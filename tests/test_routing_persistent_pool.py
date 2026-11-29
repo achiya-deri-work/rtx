@@ -150,11 +150,12 @@ def test_saved_transport_fp64(e, k, lengths, steps, threads, backend):
 
 @cuda
 @pytest.mark.parametrize("hybrid", [False, True])
-def test_compiled_replay_exact_routes_runtime_boundaries_and_live_allocations(monkeypatch, hybrid):
+@torch._inductor.config.patch({"triton.cudagraphs": False})
+def test_compiled_replay_exact_routes_runtime_boundaries_and_live_allocations(hybrid):
     import gc
     from torch._dynamo.testing import CompileCounterWithBackend
     from rtx._routing_varlen import workspace_bounds
-    monkeypatch.setattr(torch._inductor.config.triton, "cudagraphs", False)
+    torch._dynamo.reset_code(BalancedRouter.forward.__code__)
 
     torch.manual_seed(5121)
     geometry = SinkhornKernelConfig(threads=128, column_groups=4)

@@ -221,6 +221,7 @@ def test_cpu_full_moe_varlen_and_all_parameters_against_separate_calls():
 
 
 def test_fake_fullgraph_packed_router_has_visible_buffers_and_no_boundary_read():
+    torch._dynamo.reset_code(BalancedRouter.forward.__code__)
     from torch._subclasses.fake_tensor import FakeTensorMode,FakeTensor
     def fake(mode,shape,dtype,grad=False):
         return FakeTensor(mode,torch.empty(shape,device='meta',dtype=dtype,requires_grad=grad),torch.device('cuda:0'))
