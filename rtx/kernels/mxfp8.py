@@ -632,7 +632,7 @@ class MXFP8FwdConfig:
 
 
 DEFAULT_MXFP8_FWD_CONFIG = MXFP8FwdConfig()
-MXFP8_FWD_KERNEL_REVISION = 26
+MXFP8_FWD_KERNEL_REVISION = 27
 
 
 # Block coordinates supplement, rather than replace, their primitive fields.
@@ -652,7 +652,7 @@ SMEM_RMEM_TILE_COORDINATES: tuple[tuple[int, int, int, int, int], ...] = tuple(
 # allocation change in the same proposal. Expose those coupled basin entries
 # explicitly so coordinate descent never has to accept an illegal intermediate.
 CTA_REUSE_TILE_COORDINATES: tuple[tuple[int, int, int, int, int, int], ...] = (
-    (128, 128, 2, 2, 232, 255),
+    (128, 128, 2, 2, 192, 255),
     *tuple(
         (tile_m, tile_n, bf16_stages, 1, consumer_registers, 160)
         for tile_m, tile_n in ((128, 256), (256, 128))

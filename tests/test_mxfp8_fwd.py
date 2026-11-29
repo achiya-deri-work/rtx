@@ -163,6 +163,14 @@ class MXFP8ConfigTests(unittest.TestCase):
         self.assertEqual(three_role.num_threads, 416)
         self.assertIsNone(three_role.implementation_rejection(problem))
 
+    def test_advertised_cta_reuse_coordinates_fit_default_warp_geometry(self) -> None:
+        from rtx.kernels.mxfp8 import CTA_REUSE_TILE_COORDINATES
+        problem = MXFP8Problem(512, 512, 512)
+        for coordinate in CTA_REUSE_TILE_COORDINATES:
+            with self.subTest(coordinate=coordinate):
+                config = normalize_fwd_config(cta_reuse_tile=coordinate)
+                self.assertIsNone(config.implementation_rejection(problem))
+
     def test_compound_reuse_tile_enters_a_legal_wide_tma_basin(self) -> None:
         problem = MXFP8Problem(512, 1536, 1536)
         config = normalize_fwd_config(
