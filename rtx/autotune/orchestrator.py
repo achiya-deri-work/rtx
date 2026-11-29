@@ -196,6 +196,13 @@ class AutotuneOrchestrator(Generic[ConfigT]):
         final_records = [o for o in restored if o.strategy == "final_challenger"]
         history = SearchHistory([o for o in restored if o.strategy != "final_challenger"],
                                 self.adapter.context.identifier)
+        # A terminal comparison belongs to the exact challenger geometry.
+        # Keep it out of native rankings, but reuse it on budget refinement.
+        terminal_by_id = {
+            o.config_id: o for o in final_records
+            if o.context_id == self.adapter.context.identifier
+            and (o.outcome.timing_eligible or not o.successful)
+        }
         by_config = {}
         for item in history.current:
             by_config.setdefault(item.config_id, []).append(item)
@@ -495,7 +502,16 @@ class AutotuneOrchestrator(Generic[ConfigT]):
 
         names = tuple(self.strategies)
         empty_attempts = 0
-        while resumed_active + evaluated < search_limit:
+        while resumed_active + evaluated < self.budget.max_trials:
+            if resumed_active + evaluated >= search_limit:
+                # The reserved slot is available for native exploration only
+                # when the current native winner already has a final comparison.
+                best_native = history.best
+                if not terminal_by_id or best_native is None or not terminal:
+                    break
+                challenger = self.final_proposal(best_native.config)
+                if challenger is None or self.adapter.config_id(challenger.config) not in terminal_by_id:
+                    break
             if time.monotonic() - started >= search_seconds:
                 break
             trial_index = resumed_native + evaluated
@@ -609,14 +625,12 @@ class AutotuneOrchestrator(Generic[ConfigT]):
                 proposal.parent_config_id = best.config_id
                 cid = self.adapter.config_id(proposal.config)
                 if cid != best.config_id:
-                    if (cid not in abandoned_ids and resumed_active + evaluated < self.budget.max_trials
-                            and time.monotonic() - started < final_seconds):
+                    final_observation = terminal_by_id.get(cid)
+                    if final_observation is not None:
+                        history.observations.append(final_observation)
+                    elif (cid not in abandoned_ids and resumed_active + evaluated < self.budget.max_trials
+                          and time.monotonic() - started < final_seconds):
                         final_observation = run(proposal)
-                    else:
-                        final_observation = next((o for o in reversed(final_records)
-                            if o.context_id == self.adapter.context.identifier and o.config_id == cid), None)
-                        if final_observation is not None:
-                            history.observations.append(final_observation)
                     if (final_observation is not None and final_observation.outcome.timing_eligible
                             and final_observation.score < best.score * (1 - self.finalist_margin)):
                         best = final_observation

@@ -75,7 +75,7 @@ def test_independent_neighbor_split_is_reachable_inside_small_portfolio(monkeypa
 
 def test_existing_onchip_short_family_opening_stays_4_then_8(monkeypatch):
     _,seeds=_adapter(monkeypatch,(11296,256,768,256),prepared=False)
-    assert {c.gate_backward.dw.split_reduction for c in seeds[:6]} >= {4,8}
+    assert [c.gate_backward.dw.split_reduction for c in seeds[:2]] == [4, 8]
     assert all(c.gate_backend==c.down_backend==c.recompute_backend=='prequant' for c in seeds[:6])
     assert seeds[0].down_gemm.epilogue=='hybrid'
 
@@ -124,7 +124,7 @@ def test_real_shared_eight_trial_opening_precedes_generic_neighbors(monkeypatch,
 
 def test_seed_change_invalidates_disk_winners_missing_transport_coverage():
     from rtx.autotune.mlp import MLP_AUTOTUNE_REVISION
-    assert MLP_AUTOTUNE_REVISION==50
+    assert MLP_AUTOTUNE_REVISION==51
 
 
 @pytest.mark.parametrize('schedule',['legacy','progressive'])

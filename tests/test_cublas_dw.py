@@ -41,6 +41,23 @@ def test_final_trial_is_last_and_counts_towards_the_budget(terminal_ms):
     assert len(list(store.records(a.context))) == 8
 
 
+def test_budget_refinement_reuses_an_identical_terminal_challenger():
+    from rtx.autotune.effort import make_effort_autotuner
+    from tests.test_autotune_coverage import Config, adapter
+
+    task = adapter()
+    store = InMemoryTuningStore()
+    final = Config(a=200)
+    for trials in (4, 8):
+        tuner = make_effort_autotuner(task, store, rtx.AutotunePolicy(
+            max_trials=trials, search_schedule="progressive", confirmation_repeats=0))
+        tuner.final_proposal = lambda _best: Proposal(final, "terminal")
+        tuner.tune()
+    records = list(store.records(task.context))
+    assert len(records) == len({record["config_id"] for record in records}) == 8
+    assert sum(record["strategy"] == "final_challenger" for record in records) == 1
+
+
 def test_vendor_config_keeps_dx_and_excludes_joint_quantization():
     from rtx.kernels.mxfp8_bwd import DEFAULT_FUSED_MXFP8_BWD_CONFIG
 
