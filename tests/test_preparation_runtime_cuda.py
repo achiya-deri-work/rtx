@@ -42,6 +42,10 @@ def test_preparation_selectors_use_operand_device_and_restore_current(tmp_path):
 @pytest.mark.parametrize("compiled", [False, True])
 def test_hot_preparation_training_does_not_retain_live_allocations(tmp_path, monkeypatch, compiled):
     import gc
+    if compiled:
+        # Force valid numerical measurements with unusable clocks on the compiled path.
+        monkeypatch.setattr("rtx.autotune.preparation_runtime.runtime_timing_metadata",
+                            lambda _: {"sampling": {"collection": {"stationary": False}}})
     monkeypatch.setenv("RTX_PREPARATION_SELECTION", "1")
     torch.compiler.reset()
     layer = rtx.MXFP8Linear(128,128,device="cuda",backend="auto",autotune="balanced",

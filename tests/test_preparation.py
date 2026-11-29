@@ -171,6 +171,36 @@ def test_composed_selection_cache_and_policy_isolation(tmp_path):
     assert not list(store.records(revised.context))
 
 
+def test_preparation_refinement_rechecks_noisy_seed_on_current_operands(tmp_path):
+    from tests.test_autotune_coverage import adapter
+    from rtx.autotune.first_hit import FirstHitPolicy
+    from rtx.autotune.outcomes import TrialOutcome
+    from rtx.autotune.preparation_runtime import _runtime_preparation_config
+    from rtx.autotune.store import JsonlTuningStore
+
+    task = adapter()
+    store = JsonlTuningStore(tmp_path)
+    seed = task.initial_config
+    task.evaluator = lambda _: TrialOutcome("ok", median_ms=1., max_abs_error=0.,
+        metadata={"sampling": {"collection": {"stationary": False}}})
+    options = dict(score=lambda _: 0, plan_of=lambda _: "staged", progress=None,
+                   refine=True, policy=FirstHitPolicy(max_trials=1, confirmation_repeats=0))
+    validations = []
+    def validate(candidate, *, validate_only):
+        assert candidate == seed and validate_only
+        validations.append(candidate)
+        return TrialOutcome("ok", max_abs_error=0.)
+
+    for count in (0, 1):
+        with pytest.warns(RuntimeWarning, match="unstable"):
+            assert _runtime_preparation_config(task, store, [seed], validate=validate, **options) == seed
+        assert len(validations) == count
+        assert len(list(store.records(task.context))) == 1
+    with pytest.raises(RuntimeError, match="validation failed"):
+        _runtime_preparation_config(task, store, [seed],
+            validate=lambda *args, **kwargs: TrialOutcome("correctness_error"), **options)
+
+
 def test_composed_adapter_rejects_different_workloads():
     from dataclasses import replace
     from tests.test_autotune_coverage import adapter

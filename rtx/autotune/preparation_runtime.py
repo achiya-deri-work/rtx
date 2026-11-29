@@ -10,6 +10,8 @@ from .adapters import make_mxfp8_fwd_adapter, make_mxfp8_prequant_adapter
 from .first_hit import FirstHitPolicy
 from .legacy import DeviceFingerprint, default_cache_dir
 from .outcomes import TrialOutcome, raise_if_fatal_device_context_error
+from .orchestrator import NoEligibleTimingError
+from .runtime import checked_seed_validator, run_runtime_tuner
 from .preparation import PreparationCandidate, make_preparation_adapter, tune_preparation, expand_preparation_candidates
 from .preparation_mxfp8 import numerical_policy, execution_signature, fused_forward_preparation_seeds
 from .store import JsonlTuningStore
@@ -62,6 +64,21 @@ def _warm_measurement_graph(graph):
     return {"pilot_graph_ms": graph_ms, "warmup_replays": replays}
 
 
+def _runtime_preparation_config(adapter, store, candidates, *, validate, **options):
+    def search():
+        try:
+            result = tune_preparation(adapter, store, candidates, **options)
+        except NoEligibleTimingError as exc:
+            if exc.fallback_config is None:
+                exc.fallback_validation = checked_seed_validator(adapter, validate, store)
+            raise
+        if result.config is None or not math.isfinite(result.median_ms):
+            raise RuntimeError("no valid preparation configuration")
+        return result
+
+    return run_runtime_tuner(search).config
+
+
 def select_forward_runner(x, weight, request):
     # CUDA events/capture queries without an explicit device use the current
     # device, which need not be the input's device in a multi-GPU application.
@@ -94,7 +111,7 @@ def _select_forward_runner(x, weight, request):
     reference = None
     out = None
 
-    def evaluate(name, config):
+    def evaluate(name, config, *, validate_only=False):
         nonlocal reference, out
         try:
             with torch.no_grad():
@@ -110,6 +127,8 @@ def _select_forward_runner(x, weight, request):
                 rrms = reference.square().mean().sqrt().item()
                 if not bool(out.isfinite().all()) or rms > max(.06 * rrms, 1e-6):
                     return TrialOutcome("correctness_error", error="preparation FP32 reference gate failed")
+                if validate_only:
+                    return TrialOutcome("ok", max_abs_error=error.abs().max().item())
                 stream = torch.cuda.Stream(device=x.device)
                 stream.wait_stream(torch.cuda.current_stream(x.device))
                 with torch.cuda.stream(stream):
@@ -161,16 +180,15 @@ def _select_forward_runner(x, weight, request):
     budget = request.policy
     if budget is not None and any(getattr(budget, field, None) for field in ("prior_artifact", "predictor_artifact")):
         raise ValueError("experimental preparation selection needs a preparation-specific qualified prior")
-    result = tune_preparation(adapter,
+    config = _runtime_preparation_config(adapter,
         JsonlTuningStore(Path(request.cache_dir or default_cache_dir()) / "preparation"),
         candidates, score=lambda _: 0, refine=getattr(budget, "cache_behavior", "reuse") == "refine",
+        validate=lambda c, **kw: evaluate(c.implementation, c.config, **kw),
         policy=FirstHitPolicy(max_trials=getattr(budget,"forward_trials",None) or getattr(budget,"max_trials",None) or 8,
                               seconds=getattr(budget,"max_seconds",getattr(budget,"time_budget_s",30.0)),
                               pool_size=getattr(budget,"pool_size",128),
                               confirmation_repeats=getattr(budget,"confirmation_repeats",1)))
-    if result.config is None or not math.isfinite(result.median_ms):
-        raise RuntimeError("no valid preparation configuration")
-    return build(result.config)
+    return build(config)
 
 
 def select_backward_config(dy, x, weight, request, phase="backward"):
@@ -195,7 +213,7 @@ def _select_backward_config(dy, x, weight, request, phase="backward"):
     names = ("dx", "dw") if phase == "backward" else (phase,)
     refs, outputs = None, None
 
-    def evaluate(config):
+    def evaluate(config, *, validate_only=False):
         nonlocal refs, outputs
         try:
             with torch.no_grad():
@@ -221,6 +239,8 @@ def _select_backward_config(dy, x, weight, request, phase="backward"):
                     metrics[name] = {"rms": rms, "reference_rms": rrms, "max_abs": error.abs().max().item()}
                     if not bool(outputs[name].isfinite().all()) or rms > max(.06 * rrms, 1e-6):
                         return TrialOutcome("correctness_error", error=f"{name} FP32 reference gate failed")
+                if validate_only:
+                    return TrialOutcome("ok", max_abs_error=max(v["max_abs"] for v in metrics.values()))
                 stream = torch.cuda.Stream(device=x.device)
                 stream.wait_stream(torch.cuda.current_stream(x.device))
                 with torch.cuda.stream(stream):
@@ -273,13 +293,12 @@ def _select_backward_config(dy, x, weight, request, phase="backward"):
     budget = request.policy
     if budget is not None and any(getattr(budget, field, None) for field in ("prior_artifact", "predictor_artifact")):
         raise ValueError("experimental preparation selection needs a preparation-specific qualified prior")
-    result = tune_preparation(adapter,
+    config = _runtime_preparation_config(adapter,
         JsonlTuningStore(Path(request.cache_dir or default_cache_dir()) / "preparation"),
         candidates, score=lambda _: 0, refine=getattr(budget,"cache_behavior","reuse") == "refine",
         plan_of=lambda c: execution_plan(c, phase),
+        validate=lambda c, **kw: evaluate(c.config, **kw),
         policy=FirstHitPolicy(max_trials=getattr(budget,"backward_trials",None) or getattr(budget,"max_trials",None) or 8,
             seconds=getattr(budget,"max_seconds",getattr(budget,"time_budget_s",30.0)),
             pool_size=getattr(budget,"pool_size",128), confirmation_repeats=getattr(budget,"confirmation_repeats",1)))
-    if result.config is None or not math.isfinite(result.median_ms):
-        raise RuntimeError("no valid backward preparation configuration")
-    return result.config.config
+    return config.config

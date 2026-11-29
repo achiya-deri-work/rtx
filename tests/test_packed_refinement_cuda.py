@@ -82,7 +82,13 @@ class PackedRefinementCudaTests(unittest.TestCase):
                         self.assertEqual(document['variant'], delayed_scale_variant(scale_config))
                     evidence=document['metadata']['tuning_evidence']
                     self.assertEqual(evidence['attempted_trials'],budget)
-                    self.assertEqual(evidence['finalist_rounds'],2)
+                    decision = evidence['winner_decision']
+                    if decision['reason'] == 'only_candidate':
+                        self.assertEqual({row['config_id'] for row in eligible}, {decision['config_id']})
+                        self.assertIsNone(decision['confirmation'])
+                        self.assertEqual(evidence['finalist_rounds'], 0)
+                    else:
+                        self.assertEqual(evidence['finalist_rounds'], 2, decision)
 
     def test_mxfp8_weight_packed(self): self._case('mxfp8','weight_prequantized')
     def test_mxfp8_fully_packed(self): self._case('mxfp8','fully_prequantized')
