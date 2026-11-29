@@ -73,6 +73,14 @@ class MXFP8ConfigTests(unittest.TestCase):
         self.assertIsNone(normalize_fwd_config(config, quantizer_warps=8).implementation_rejection(
             MXFP8Problem(96, 768, 1280)))
 
+    def test_implicit_consumer_budget_preserves_explicit_register_requests(self) -> None:
+        problem = MXFP8Problem(128, 128, 128)
+        config = normalize_fwd_config(load_engine="tma", schedule="three_role")
+        self.assertIsNone(config.implementation_rejection(problem))
+        explicit = normalize_fwd_config(config, consumer_registers=232)
+        self.assertEqual(explicit.consumer_registers, 232)
+        self.assertIn("per-CTA register file", explicit.implementation_rejection(problem))
+
     def test_tma_checks_physical_stride_for_each_orientation(self) -> None:
         config = normalize_fwd_config(load_engine="tma")
         self.assertIn("TMA A BF16 row stride", config.implementation_rejection(
@@ -319,6 +327,25 @@ class MXFP8ConfigTests(unittest.TestCase):
 
 @unittest.skipUnless(torch.cuda.is_available(), "CUDA is required")
 class MXFP8CudaTests(unittest.TestCase):
+    def test_fused_preparation_seed_forward_and_both_gradients(self) -> None:
+        if torch.cuda.get_device_capability()[0] != 12:
+            self.skipTest("native kernel requires SM120/SM121")
+        from rtx.autotune.preparation_mxfp8 import backward_plan_config, fused_forward_preparation_seeds
+
+        torch.manual_seed(417)
+        # Dyadic samples keep the reference accumulator exact at K=128.
+        x, weight, dy = (torch.randint(-64, 65, (128, 128), device="cuda").bfloat16() / 32
+                         for _ in range(3))
+        x.requires_grad_()
+        weight.requires_grad_()
+        output = mxfp8_linear(x, weight, forward_config=fused_forward_preparation_seeds()[0],
+                              backward_config=backward_plan_config("fused"), autotune="off")
+        dx, dw = torch.autograd.grad(output, (x, weight), dy)
+        for actual, expected in ((output, _reference_linear(x.detach(), weight.detach())),
+                                 (dx, _reference_linear(dy, weight.detach().T)),
+                                 (dw, _reference_linear(dy.T, x.detach().T))):
+            torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
     def test_fused_frontend_uses_direct_fullgraph_lowering(self) -> None:
         if torch.cuda.get_device_capability()[0] != 12:
             self.skipTest("native kernel requires SM120/SM121")

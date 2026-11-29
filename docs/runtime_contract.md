@@ -7,7 +7,7 @@
 | GPU | NVIDIA RTX Blackwell SM120/SM121 |
 | OS | Linux |
 | Python | 3.11–3.13 |
-| PyTorch | 2.12.1 or 2.13.0 with CUDA 13.2 |
+| PyTorch | 2.14.1 or 2.15.0 with CUDA 13.2 |
 | TorchAO | 0.18.0 |
 | CUTLASS DSL | 4.7.0, `nvidia-cutlass-dsl[cu13]` |
 | Input/master dtype | BF16 |

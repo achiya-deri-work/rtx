@@ -26,7 +26,7 @@ class RuntimeContractTests(unittest.TestCase):
             "pyarrow": "25.0.0",
             "einops": "0.8.2",
         }
-        for torch_version in ("2.12.1+cu132", "2.13.0+cu132"):
+        for torch_version in ("2.14.1+cu132", "2.15.0+cu132"):
             with self.subTest(torch=torch_version):
                 runtime.validate_runtime_environment.cache_clear()
                 with (
@@ -43,6 +43,14 @@ class RuntimeContractTests(unittest.TestCase):
                 self.assertEqual(resolved["nvidia-cutlass-dsl"], "4.7.0")
                 self.assertEqual(resolved["cuda-python"], "13.3.1")
                 self.assertEqual(resolved["torchao"], "0.18.0+cu132")
+
+    def test_retired_and_unqualified_torch_versions_are_rejected(self) -> None:
+        for version in ("2.12.1", "2.13.0", "2.14.0", "2.14.2", "2.15.1"):
+            with self.subTest(version=version), patch.object(torch, "__version__", version):
+                runtime.validate_runtime_environment.cache_clear()
+                with self.assertRaises(RuntimeError) as raised:
+                    runtime.validate_runtime_environment()
+                self.assertIn(f"PyTorch {version} is unsupported", str(raised.exception))
 
     def test_public_version_preserves_exact_contract_with_cuda_build_tag(self) -> None:
         self.assertEqual(runtime._public_version("0.18.0+cu132"), "0.18.0")

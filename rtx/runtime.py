@@ -67,7 +67,7 @@ _CUTE_TARGETS = {
     "sm120": "sm_120a",
 }
 
-_SUPPORTED_TORCH = frozenset({"2.12.1", "2.13.0"})
+_SUPPORTED_TORCH = frozenset({"2.14.1", "2.15.0"})
 _SUPPORTED_CUDA = "13.2"
 _REQUIRED_PACKAGES = {
     "torchao": "0.18.0",
@@ -117,7 +117,7 @@ def validate_runtime_environment() -> dict[str, str]:
     if torch_version not in _SUPPORTED_TORCH:
         errors.append(
             f"PyTorch {torch_version} is unsupported; expected exactly "
-            "2.12.1 or 2.13.0"
+            f"{' or '.join(sorted(_SUPPORTED_TORCH))}"
         )
     if cuda_version != _SUPPORTED_CUDA:
         errors.append(

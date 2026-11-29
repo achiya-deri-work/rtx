@@ -10,7 +10,7 @@ namespace is `rtx`. Install from the repository for the feature-branch APIs.
 |---|---|
 | OS / GPU | Linux; RTX Blackwell SM120/SM121 |
 | Python | Metadata requires >=3.11; documented qualification targets 3.11–3.13 |
-| Torch | 2.13.0+cu132 or 2.12.1+cu132 |
+| Torch | 2.15.0+cu132 or 2.14.1+cu132 |
 | TorchAO | 0.18.0 |
 | CuTe DSL | `nvidia-cutlass-dsl[cu13]==4.7.0` |
 | FFI | `apache-tvm-ffi==0.1.13.post2` |
@@ -19,6 +19,9 @@ namespace is `rtx`. Install from the repository for the feature-branch APIs.
 A compatible NVIDIA driver must expose CUDA to the process. Runtime validation
 checks the pinned Torch/CUDA, TorchAO, and DSL versions; importing `rtx` alone
 does not prove the native execution environment is usable.
+
+For an existing Torch 2.12.1 or 2.13.0 installation, use RTX commit
+`dd4568a` with the requirements file from that revision.
 
 ## Preferred environment
 
@@ -33,8 +36,8 @@ python -m pip install --no-deps -e .
 python -m pip check
 ```
 
-For Torch 2.12.1, use a separate environment and substitute
-`requirements-torch212-cu132.txt` for `requirements.txt`. Do not install the two
+For Torch 2.14.1, use a separate environment and substitute
+`requirements-torch214-cu132.txt` for `requirements.txt`. Do not install the two
 Torch stacks into the same environment.
 
 The requirements files select the CUDA-local wheel from the CUDA 13.2 PyTorch

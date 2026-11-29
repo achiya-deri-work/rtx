@@ -40,6 +40,7 @@ SM120_GEMM_RUNTIME_SMEM_RESERVE_BYTES = 1_024
 # The struct is 1 KiB aligned, so reserve one complete alignment quantum beyond
 # the explicitly modeled BF16/E4M3/E8M0/output arrays.
 SM120_FUSED_RUNTIME_SMEM_RESERVE_BYTES = 1_024
+SM120_REGISTERS_PER_CTA = 65_536
 
 
 @dataclass(frozen=True, slots=True)
@@ -398,18 +399,18 @@ class MXFP8FwdConfig:
                 + (self.quantizer_warps * self.quantizer_registers
                    if self.schedule == "three_role" else 0)
             )
-            if requested_registers > 65536:
-                return "setmaxregister role budgets exceed the SM120 per-CTA register file"
             # A decrease cannot request more registers than the initial CTA
             # allocation can possibly supply. The 800-thread/96-register
             # quantizer case faults with cudaErrorIllegalInstruction on SM120.
-            initial_register_ceiling = min(self.maxrregcount, 65536 // self.num_threads)
+            initial_register_ceiling = min(self.maxrregcount, SM120_REGISTERS_PER_CTA // self.num_threads)
             decrease_registers = max(
                 self.producer_registers,
                 self.quantizer_registers if self.schedule == "three_role" else 0,
             )
             if decrease_registers > initial_register_ceiling:
                 return "setmaxregister decrease exceeds the initial CTA register ceiling"
+            if requested_registers > SM120_REGISTERS_PER_CTA:
+                return "setmaxregister role budgets exceed the SM120 per-CTA register file"
         if self.load_engine == "cpasync" and self.schedule != "cooperative":
             return "cp.async staging currently uses the cooperative schedule"
         if self.schedule == "cooperative" and self.producer_warps != 0:
@@ -631,7 +632,7 @@ class MXFP8FwdConfig:
 
 
 DEFAULT_MXFP8_FWD_CONFIG = MXFP8FwdConfig()
-MXFP8_FWD_KERNEL_REVISION = 25
+MXFP8_FWD_KERNEL_REVISION = 26
 
 
 # Block coordinates supplement, rather than replace, their primitive fields.
@@ -1100,6 +1101,16 @@ def normalize_fwd_config(
     role_quantizer_warps = (
         int(values["quantizer_warps"]) if schedule == "three_role" else 0
     )
+    if (schedule in ("warp_specialized", "three_role") and mma_warps > 0
+            and "consumer_registers" not in updates
+            and updates.keys() & {"schedule", "atom_layout_m", "atom_layout_n", "quantizer_warps"}):
+        # Reserve registers for producer and quantizer warps before assigning
+        # the MMA warps their implicit budget. setmaxnreg uses multiples of 8.
+        available = SM120_REGISTERS_PER_CTA // 32 - producer_warps * int(values["producer_registers"])
+        available -= role_quantizer_warps * int(values["quantizer_registers"])
+        ceiling = available // (8 * mma_warps) * 8
+        if ceiling >= 24:
+            values["consumer_registers"] = min(int(values["consumer_registers"]), ceiling)
     values.update(
         num_mma_warps=mma_warps,
         producer_warps=producer_warps,

@@ -30,7 +30,7 @@ local qualification as a released support guarantee.
 
 ## Install from this checkout
 
-Supported stacks are Torch **2.13.0+cu132** or **2.12.1+cu132**, TorchAO **0.18.0**,
+Supported stacks are Torch **2.15.0+cu132** or **2.14.1+cu132**, TorchAO **0.18.0**,
 and `nvidia-cutlass-dsl[cu13]==4.7.0`. Python metadata requires 3.11+.
 The requirements include PyArrow, Apache TVM FFI, CUDA Python, NumPy and Einops.
 
@@ -43,8 +43,8 @@ python -m pip install --no-deps -e .
 rtx-autotune probe
 ```
 
-Use `requirements-torch212-cu132.txt` in a separate environment for Torch
-2.12.1. A bare package install cannot choose the required CUDA-local Torch
+Use `requirements-torch214-cu132.txt` in a separate environment for Torch
+2.14.1. A bare package install cannot choose the required CUDA-local Torch
 wheel for you. See [installation](docs/installation.md).
 
 ## Train
