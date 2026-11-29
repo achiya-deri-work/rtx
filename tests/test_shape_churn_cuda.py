@@ -109,6 +109,13 @@ class ShapeChurnCudaTests(unittest.TestCase):
                 for name,c in active.items():
                     self.assertEqual(len(c),c.max_entries,name)
                     self.assertTrue(all(key not in c for key in first_keys[name]),name)
+                # A live compiled callable owns its working set independently
+                # of the LRU. Retire those idle owners to exercise rebuilding
+                # the evicted runners from durable decisions on the next call.
+                from rtx.execution import clear_automatic_resources
+                clear_automatic_resources()
+                gc.collect();torch.cuda.synchronize()
+                for name in active:
                     self.assertTrue(all(ref() is None for ref in refs[name]),name)
                 evidence=journal_bytes()
                 self.assertEqual(sum(len(data.splitlines()) for data in evidence.values()),48)
