@@ -1117,7 +1117,7 @@ class TestMXFP8BwdCuda(unittest.TestCase):
         weight = torch.randn(n, k, device="cuda", dtype=torch.bfloat16)
         grad_output = torch.randn(m, n, device="cuda", dtype=torch.bfloat16)
         base = normalize_fwd_config(
-            cta_reuse_tile=(128, 128, 2, 2, 232, 255)
+            cta_reuse_tile=(128, 128, 2, 2, 192, 255)
         )
         wide_dw = normalize_fwd_config(
             cta_reuse_tile=(128, 256, 2, 1, 96, 160)

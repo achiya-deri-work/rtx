@@ -221,6 +221,7 @@ def test_cpu_full_moe_varlen_and_all_parameters_against_separate_calls():
 
 
 def test_fake_fullgraph_packed_router_has_visible_buffers_and_no_boundary_read():
+    torch._dynamo.reset_code(BalancedRouter.forward.__code__)
     from torch._subclasses.fake_tensor import FakeTensorMode,FakeTensor
     def fake(mode,shape,dtype,grad=False):
         return FakeTensor(mode,torch.empty(shape,device='meta',dtype=dtype,requires_grad=grad),torch.device('cuda:0'))
@@ -612,7 +613,7 @@ def test_cuda_tiny_mostly_empty_batch_uses_nonempty_workspace_bound():
 @pytest.mark.parametrize('d,shared,e,k,h',[(384,256,24,6,128),(384,256,32,4,128),
                                         (512,384,64,8,128),(768,512,48,6,256)])
 @pytest.mark.parametrize('packed_execution',['original','warp_cached','fused_route','hybrid','fused_dy','fused_all'])
-def test_cuda_whole_packed_moe_all_four_designs_compiled_all_gradients(d,shared,e,k,h,packed_execution):
+def test_cuda_whole_packed_moe_all_four_designs_compiled_all_gradients(d,shared,e,k,h,packed_execution,monkeypatch):
     from rtx.moe import BalancedMoE,DEFAULT_MOE_CONFIG
     torch.manual_seed(8717+d+e)
     rc=config() if packed_execution=='original' else replace(config(),packed_row_backend='warp',packed_column_cache_items=32)
@@ -645,11 +646,8 @@ def test_cuda_whole_packed_moe_all_four_designs_compiled_all_gradients(d,shared,
     # Keep the original router Parameters in the derivative set; their saved
     # Sinkhorn backward still executes through the shared route tensor.
     parameters=tuple(model.parameters())
-    original_router=model.router
-    frozen=original_router(x,cu_seqlens=cu)
-    class FrozenRoute(torch.nn.Module):
-        def forward(self,value,*,cu_seqlens=None):return frozen
-    model.router=FrozenRoute()
+    frozen=model.router(x,cu_seqlens=cu)
+    monkeypatch.setattr(model.router, "forward", lambda value, *, cu_seqlens=None: frozen)
     expected=model(x,cu_seqlens=cu)
     ref_grads=torch.autograd.grad(expected,(x,*parameters),dy,retain_graph=True)
     fn=torch.compile(model,fullgraph=True,dynamic=False,options={'triton.cudagraphs':False})

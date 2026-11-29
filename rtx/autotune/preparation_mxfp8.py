@@ -110,7 +110,7 @@ def backward_plan_config(plan, stages=2):
         leg = getattr(config, name)
         if fused:
             schedule = normalize_fwd_config(leg.fused,
-                cta_reuse_tile=(128, 128, stages, 1, 232, 255))
+                cta_reuse_tile=(128, 128, stages, 1, 192, 255))
             schedule = replace(schedule, quant_math="fp32", quant_amax="fp32")
             leg = replace(leg, backend="fused", fused=schedule)
         legs[name] = leg
@@ -128,6 +128,6 @@ def fused_forward_preparation_seeds():
     from ..kernels.mxfp8 import DEFAULT_MXFP8_FWD_CONFIG, normalize_fwd_config
     return tuple(
         replace(normalize_fwd_config(DEFAULT_MXFP8_FWD_CONFIG,
-            cta_reuse_tile=(128,128,stages,1,232,255)),
+            cta_reuse_tile=(128,128,stages,1,192,255)),
             quant_math="fp32", quant_amax="fp32") for stages in (2,3,1)
     ) + (DEFAULT_MXFP8_FWD_CONFIG,)

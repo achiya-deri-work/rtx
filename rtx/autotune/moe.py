@@ -21,7 +21,7 @@ from ..configs.moe import DEFAULT_PREPARED_MOE_CONFIG,JOINT_RECOMPUTE_ENGINES,ST
 from ..configs.moe_backward import route_gradient_scratch_bytes
 from ..runtime import BoundedCache
 
-MOE_KERNEL_REVISION=15
+MOE_KERNEL_REVISION=16
 MEASUREMENT_CONTRACT=dict(revision=1,timing='cuda_graph',objective='whole_routed_expert_path',
                           oracle='torch_fp64_quantized',gradient_nrms=.006,output_nrms=.003)
 _choices=BoundedCache(256)
@@ -1208,19 +1208,26 @@ def structural_seeds(shape,initial=DEFAULT_MOE_CONFIG,*,training=True):
             candidate=replace(initial,family='grouped_prepared',gather_mode='warp',
                 prepared=replace(DEFAULT_PREPARED_MOE_CONFIG,input_preparation=mode))
             if rejection(candidate,shape,'train' if training else 'forward') is None:yield candidate
-    # When inherited padding doubles the work, offer a legal compact shape
-    # before spending the opening budget on reduction variants of that padding.
+    warp_transposes = (
+        replace(initial, family='grouped_prepared', gather_mode='warp',
+                prepared=replace(base, transpose_mode='warp', transpose_warp_tokens=lanes,
+                                 transpose_warp_raster=raster, quant_grid=grid))
+        for lanes in (8, 4, 2)
+        for raster in ('features', 'tokens')
+        for grid in ('operand', 'expert', 'portfolio')
+    )
+    # Reserve one training transpose before the many reduction variants.
+    # Keep compact-shape challengers first when inherited padding doubles work.
+    if training:
+        warp = next(warp_transposes)
+        if rejection(warp, shape, 'train') is None:
+            yield warp
     yield from token_reduce_seeds(shape,initial,training=training)
     if training:
         yield from joint_recompute_seeds(shape,initial)
         yield from short_dw_seeds(shape,initial)
     yield replace(initial,family='grouped_prepared',gather_mode='warp',prepared=replace(base,input_preparation='quantize_once'))
-    for token_lanes in (8,4,2):
-        for raster in ('features','tokens'):
-            for grid in ('operand','expert','portfolio'):
-                yield replace(initial,family='grouped_prepared',gather_mode='warp',
-                    prepared=replace(base,transpose_mode='warp',transpose_warp_tokens=token_lanes,
-                                     transpose_warp_raster=raster,quant_grid=grid))
+    yield from warp_transposes
     for mode in ('expert','portfolio'):
         yield replace(initial,family='grouped_prepared',gather_mode='warp',prepared=replace(base,quant_grid=mode))
     adapter=make_moe_adapter(shape,None,initial=replace(initial,family='grouped_prepared'),
@@ -1569,15 +1576,31 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
     # all other execution engines out of a small-budget prefix. First cycle
     # engines, then cycle complete layout/traffic families within each engine.
     engines=defaultdict(deque)
-    for identity,group in groups.items():
+    for group in groups.values():
         first=group[0]
-        engine=(first.family,first.prepared.forward_engine,first.prepared.dy_preparation!='materialized',
-                first.prepared.joint_recompute_engine!='legacy',first.prepared.active_prefix) if first.family=='grouped_prepared' else (
-            first.family,first.gate_up.load_engine,first.gate_up.schedule)
-        engines[engine].append(group)
+        if first.family=='grouped_prepared':
+            p=first.prepared
+            features={(first.family,p.forward_engine)}
+            if p.dy_preparation!='materialized':features.add('fused_dy')
+            if p.joint_recompute_engine!='legacy':features.add('joint_recompute')
+            if p.active_prefix and 'prepared.active_prefix' in adapter.axes:features.add('active_prefix')
+        else:
+            features={(first.family,first.gate_up.load_engine,first.gate_up.schedule)}
+        engines[frozenset(features)].append(group)
+    # Order the first rotation by additional features covered. This keeps
+    # independent backward choices reachable alongside each forward engine
+    # even when several prepared configurations cover overlapping features.
+    remaining=list(engines)
+    covered=set()
+    queues=[]
+    while remaining:
+        features=max(remaining,key=lambda features:len(features-covered))
+        covered.update(features)
+        queues.append(engines[features])
+        remaining.remove(features)
     portfolio=[]
-    while any(engines.values()):
-        for queue in engines.values():
+    while any(queues):
+        for queue in queues:
             if queue:
                 group=queue.popleft();portfolio.append(group.popleft())
                 if group:queue.append(group)
@@ -1590,7 +1613,7 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
     tuner.scheduler.minimum_pulls={**tuner.scheduler.minimum_pulls,'prepared_components':2}
     if tuner.checkpoint_key is not None:
         opening_revision=dict(cold_packed_opening=1) if packed_opening else {}
-        tuner.checkpoint_key=stable_id(dict(shared=tuner.checkpoint_key,expert_portfolio_revision=27,
+        tuner.checkpoint_key=stable_id(dict(shared=tuner.checkpoint_key,expert_portfolio_revision=28,
                                            portfolio=[adapter.config_id(c) for c in portfolio],**opening_revision))
     state=adapter.context.tags.get('saved_expert_trial')
     if state and policy.allow_saved_moe and adapter.context.workload['phase']=='train':

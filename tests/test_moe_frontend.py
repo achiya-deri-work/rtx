@@ -164,6 +164,8 @@ def test_cold_compiled_dense_layer_needs_no_prepare(tmp_path):
 @cuda
 @pytest.mark.parametrize('phase',['train','forward'])
 def test_optional_all_component_tuning_preserves_grads_and_binds_hot(tmp_path,monkeypatch,phase):
+    # Each phase tests a freshly tuned layer and needs its own Dynamo guard budget.
+    torch._dynamo.reset_code(rtx.BalancedMoE.forward.__code__)
     model=rtx.BalancedMoE(64,8,64,top_k=2,shared_hidden_features=64,
                           device='cuda',autotune='off').eval()
     stream=torch.cuda.Stream();stream.wait_stream(torch.cuda.current_stream())

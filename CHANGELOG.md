@@ -5,6 +5,16 @@ project follows semantic versioning while it is in active alpha development.
 
 ## Unreleased
 
+- Target PyTorch 2.15.0+cu132 by default and 2.14.1+cu132 as the alternate.
+  The last checkout with the 2.12.1/2.13.0 runtime pins is `dd4568a`.
+
+- Fit implicit fused MXFP8 consumer register budgets to the selected warp layout.
+  Restore legal three-role preparation candidates and early MoE coverage for
+  forward transport, warp transpose, packed active prefixes and recomputation.
+  Preserve early MLP comparisons of dW partitions and fused gradient
+  preparation. Reuse eligible cuBLAS challenger timings on budget refinement.
+  Advance the fused forward, operand preparation, MLP and MoE tuning revisions.
+
 - Fix the long-reduction MXFP8 dW scale-transport cliff on half-aligned token
   counts. Native TMA scales can use a zero-filled final packed tile without
   padding BF16 inputs. Reach this transport and alternative split counts in

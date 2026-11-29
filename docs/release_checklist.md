@@ -13,7 +13,7 @@ or a test report from a different source revision does not satisfy the gate.
 - `python -m pytest -q` passes (unittest classes and pytest functions);
 - `python -m build` and `python -m twine check dist/*` pass;
 - the built wheel imports as `rtx` in a clean environment;
-- both `requirements.txt` and `requirements-torch212-cu132.txt` satisfy
+- both `requirements.txt` and `requirements-torch214-cu132.txt` satisfy
   `rtx.validate_runtime_environment()`.
 
 ## GPU matrix
@@ -62,7 +62,7 @@ M/N/K, dX-only, dW-only, combined backward, long-sequence dW accumulation,
 multiple streams, runtime-cache bounds, PTQ conversion, and every retained
 NVFP4 scaling policy.
 
-Run the matrix once with PyTorch 2.12.1+cu132 and once with 2.13.0+cu132. A
+Run the matrix once with PyTorch 2.14.1+cu132 and once with 2.15.0+cu132. A
 native release is blocked if either stack fails runtime validation or produces
 a CUDA-gated test failure.
 

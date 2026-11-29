@@ -26,7 +26,7 @@ from ..mlp import DEFAULT_MLP_CONFIG,MLP_CONFIG_REVISION,_parse,_validate,mxfp8_
 # Revision 49 opens legal, backward-matched prepared forwards when dW has too
 # few reduction panels for the existing 4/8-way family. Arithmetic is unchanged.
 # Revision 50 deduplicates unused on-chip gate schedules in prepared execution.
-MLP_AUTOTUNE_REVISION = 50
+MLP_AUTOTUNE_REVISION = 51
 MLP_INDEPENDENT_DW_OPENING_REVISION = 1
 _PREPARED_DW_PARTITIONS = (4,8)
 from ..configs.glu import normalize_glu_config,glu_rejection,prequant_recompute_rejection
@@ -814,6 +814,7 @@ def mlp_structural_seeds(adapter,precision,phase):
     """Cheap complete schedules shared by offline and first-hit portfolios."""
     seeds=[]
     opening=[]
+    long_preparation=[]
     long_reduction=False
     base=adapter.initial_config
     if phase=='train' and hasattr(adapter,'context') and all(
@@ -901,8 +902,12 @@ def mlp_structural_seeds(adapter,precision,phase):
                     # A baseline already fusing two preparations should spend
                     # its bounded structural prefix comparing both layouts of
                     # the third. The unchanged baseline is measured first.
-                    opening=[adapter.update_fn(base,'gradient_transpose_path',swizzle)
-                             for swizzle in ('none','xor_16b')]+opening
+                    long_preparation=[adapter.update_fn(base,'gradient_transpose_path',swizzle)
+                                      for swizzle in ('none','xor_16b')]
+                elif (base.down_backend == 'prequant' and
+                      base.gate_backward.dw.split_partition == base.down_backward.dw.split_partition == 'balanced'):
+                    # Compare fused preparation on the incumbent's balanced grids.
+                    long_preparation=[prepared]
             else:
                 # A fully prepared incumbent already paid for independent
                 # backward quantizers. Compare its smallest pass-elimination
@@ -985,7 +990,10 @@ def mlp_structural_seeds(adapter,precision,phase):
                         if candidate==prepared or adapter.rejection(candidate) is not None:continue
                         alternatives=list(mlp_row_store_seeds(adapter,candidate,phase))
                         if alternatives:
-                            prefix.append(alternatives[-1])
+                            # Cold trials compare both partition counts before
+                            # refining one. Prepared incumbents compare stores first.
+                            position = len(prefix) if prepared == base else 1
+                            prefix.insert(position, alternatives[-1])
                             if prepared==base:
                                 # The direct A control is already trial one.
                                 # Use its spare slot for an independent-leg
@@ -1016,7 +1024,7 @@ def mlp_structural_seeds(adapter,precision,phase):
     # Budgeted search uses only two structural opening proposals. Spend them
     # on complete, distinct execution schedules, not partial materialization
     # moves that cannot reveal the combined benefit. Invalid shapes are filtered.
-    for candidate in [*_small_forward_opening(adapter),*opening,*seeds]:
+    for candidate in [*_small_forward_opening(adapter),*long_preparation,*opening,*seeds]:
         if candidate == base or candidate in unique:
             continue
         if hasattr(adapter,'rejection') and adapter.rejection(candidate) is not None:

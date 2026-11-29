@@ -6,13 +6,13 @@ on:
 jobs:
   qualify:
     runs-on: [self-hosted, linux, x64, sm120]
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       # One GPU must not benchmark/test two stacks concurrently.
       max-parallel: 1
       matrix:
-        stack: [torch212, torch213]
+        stack: [torch214, torch215]
     steps:
       - uses: actions/checkout@v4
       - name: Create isolated supported runtime
@@ -22,8 +22,8 @@ jobs:
           runtime_python="$RUNNER_TEMP/rtx-release-${{ matrix.stack }}/bin/python"
           "$runtime_python" -m pip install --upgrade pip
           requirements_file=requirements.txt
-          if [[ '${{ matrix.stack }}' == torch212 ]]; then
-            requirements_file=requirements-torch212-cu132.txt
+          if [[ '${{ matrix.stack }}' == torch214 ]]; then
+            requirements_file=requirements-torch214-cu132.txt
           fi
           "$runtime_python" -m pip install -r "$requirements_file"
           "$runtime_python" -m pip install --no-deps -e .

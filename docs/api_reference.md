@@ -63,6 +63,18 @@ class BalancedMoE(nn.Module):
     def autotune_experts_(self, x, *, cu_seqlens=None, route=None, phase='train', tuning_policy=None, output_dir=None, progress=None)
 ```
 
+## `rtx.balanced_moe_checkpoint_policy`
+
+Explicit feature/compatibility export; provider `rtx.moe.balanced_moe_checkpoint_policy`.
+
+[Source](../rtx/moe.py)
+
+Build a PyTorch selective-checkpoint policy that saves packed hard assignments.
+
+```python
+balanced_moe_checkpoint_policy(fallback=None)
+```
+
 ## `rtx.MXFP8MoEConfig`
 
 Explicit feature/compatibility export; provider `rtx.moe.MXFP8MoEConfig`.
@@ -92,6 +104,7 @@ class MXFP8MoEConfig:
     onchip_down_stages: int = 1
     onchip_pipeline: str = 'serial'
     prepared: MXFP8PreparedMoEConfig = field(default_factory=MXFP8PreparedMoEConfig)
+    training_state: str = 'recompute'
     def to_dict(self)
     def from_dict(cls, values)
 ```
@@ -276,7 +289,9 @@ class AutotunePolicy:
     backward_measurement_mode: str = 'host'
     forward_trials: int | None = None
     backward_trials: int | None = None
+    allow_bf16_dw: bool = True
     preparation_selection: bool = False
+    allow_saved_moe: bool = False
     def preset(cls, name, **overrides)
     def for_pass(self, backward=False)
     def evidence_contract(self)
@@ -1486,6 +1501,7 @@ class CoordinateDescentPolicy:
     randomize_coordinates: bool = False
     seed: int = 0
     coordinate_order: tuple[str, ...] = FWD_COORDINATE_ORDER
+    allow_bf16_dw: bool = True
 ```
 
 ## `rtx.load_cached_mxfp8_fwd_config`
