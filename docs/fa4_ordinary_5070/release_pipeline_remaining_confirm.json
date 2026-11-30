@@ -1,0 +1,303 @@
+{
+  "command": [
+    "/home/achiya/rtx-torch-migration.Xkkplg/env215/bin/python",
+    "bench_rtx_fa4.py",
+    "--rtx-source",
+    "src",
+    "--phase",
+    "training",
+    "--fa4-source",
+    "/home/achiya/fa4-push.ObPxEN/pr",
+    "--pairs",
+    "3",
+    "--replays",
+    "32",
+    "--cases",
+    "packed_detector64",
+    "--order-seed",
+    "2753",
+    "--output",
+    "remaining-confirm.json"
+  ],
+  "run_id": "a811935b8b5e477a869df0fa4c331594",
+  "seed": 1234,
+  "order_seed": 2753,
+  "pairs": 3,
+  "replays": 32,
+  "timing_protocol": "balanced-permutations-prewarm-v2",
+  "min_prewarm_ms": 10.0,
+  "phases": [
+    "training"
+  ],
+  "environment": {
+    "rtx": {
+      "module": "/tmp/rtx-fa4-publish.58OYPwV7/src/rtx/__init__.py",
+      "rtx_py_sha256": "a93f878cd1b0b25a153b42f34e78910dcc68ba2080b7cfe229f2cb9c792d0270",
+      "rtx_native_sha256": "c110459f7d0297fe68c0aa7dc764e09118cf9a17aab36a9b01b0cab93ca94b96",
+      "dispatch_env_sha256": {},
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "gpu_uuid": "b0836378-ca9c-0930-374a-04ea364211e1",
+      "capability": [
+        12,
+        0
+      ],
+      "sms": 36,
+      "visible_devices": null,
+      "versions": {
+        "nvidia-cutlass-dsl": "4.7.0",
+        "quack-kernels": "0.6.5",
+        "triton": "3.9.0",
+        "cuda-bindings": "13.5.0"
+      }
+    },
+    "fa4": {
+      "module": "/home/achiya/fa4-follow.MVQvWo/pr/flash_attn/cute/interface.py",
+      "pin": "064643897f27c3d7b2058743d9e4dbdbf0d66325",
+      "cute_py_sha256": "cc60a4442c2e3b082dde3c866853d0d938349fa9d12b85225523baae2ef538cd",
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "gpu_uuid": "b0836378-ca9c-0930-374a-04ea364211e1",
+      "capability": [
+        12,
+        0
+      ],
+      "sms": 36,
+      "visible_devices": null,
+      "versions": {
+        "nvidia-cutlass-dsl": "4.7.0",
+        "quack-kernels": "0.6.5",
+        "triton": "3.9.0",
+        "cuda-bindings": "13.5.0"
+      }
+    },
+    "fa2": {
+      "module": "/home/achiya/rtx-torch-migration.Xkkplg/env215/lib/python3.12/site-packages/torch/__init__.py",
+      "sdp_backend": "FLASH_ATTENTION",
+      "flash_impl_override": null,
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "gpu_uuid": "b0836378-ca9c-0930-374a-04ea364211e1",
+      "capability": [
+        12,
+        0
+      ],
+      "sms": 36,
+      "visible_devices": null,
+      "versions": {
+        "nvidia-cutlass-dsl": "4.7.0",
+        "quack-kernels": "0.6.5",
+        "triton": "3.9.0",
+        "cuda-bindings": "13.5.0"
+      }
+    }
+  },
+  "cases": {
+    "packed_detector64": {
+      "shape": {
+        "packed": true,
+        "q_lengths": [
+          96,
+          192
+        ],
+        "k_lengths": [
+          173,
+          257
+        ],
+        "hq": 8,
+        "hkv": 8,
+        "d": 64,
+        "causal": false,
+        "scale": 1.0
+      },
+      "seed": 1236,
+      "setup": {
+        "rtx": {
+          "inputs_sha256": "79bf1d61e87e15540f22fce7927ed27fe23cdd41b1abe38edac5fb7a6ba7b39b",
+          "dtype": "torch.bfloat16",
+          "training": {
+            "first_call_wall_ms": 3355.0932119978825,
+            "cute_compile_calls_ms": [
+              1120.2520389924757,
+              273.6344870063476,
+              863.4825260087382,
+              191.93160599388648
+            ],
+            "capture_instantiate_wall_ms": 5.067661011707969,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensor000o111012_tensor000o101112_tensorptrbf16gmemalign16oi64div_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensorptrbf16gmemalign16oi64div81i64div8_None_tensorp_0",
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemal_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div41_tensorptrbf16gmemalign16oi64div8i64div81_tensorptri32_gmem__0"
+            ],
+            "relative_l2": {
+              "o": 0.002145129721611738,
+              "dq": 0.0024145422503352165,
+              "dk": 0.002368552377447486,
+              "dv": 0.00234501576051116
+            }
+          }
+        },
+        "fa4": {
+          "inputs_sha256": "79bf1d61e87e15540f22fce7927ed27fe23cdd41b1abe38edac5fb7a6ba7b39b",
+          "dtype": "torch.bfloat16",
+          "training": {
+            "first_call_wall_ms": 2323.937911991379,
+            "cute_compile_calls_ms": [
+              949.1609200049425,
+              251.6952010046225,
+              926.9170359912096,
+              182.48602699895855
+            ],
+            "capture_instantiate_wall_ms": 3.8941609964240342,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensor000o111012_tensor000o101112_tensorptrbf16gmemalign16_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensorptrbf16gmemalign16oi64div81i64div8_None__0",
+              "kernel_cutlass_kernel_flash_attncutesm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf1_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div41_tensorptrbf16gmemalign16oi64div8i64div81_tensorptri3_0"
+            ],
+            "relative_l2": {
+              "o": 0.002145129721611738,
+              "dq": 0.0024144919589161873,
+              "dk": 0.002368552377447486,
+              "dv": 0.00234501576051116
+            }
+          }
+        },
+        "fa2": {
+          "inputs_sha256": "79bf1d61e87e15540f22fce7927ed27fe23cdd41b1abe38edac5fb7a6ba7b39b",
+          "dtype": "torch.bfloat16",
+          "training": {
+            "first_call_wall_ms": 10.401514009572566,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 3.718481006217189,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi64ELi128ELi128ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi128ELi128ELi4ES3_EELb0ELb0ELb0ELb0ELb0ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE",
+              "_ZN13pytorch_flash25flash_bwd_dot_do_o_kernelILb1E23Flash_bwd_kernel_traitsILi64ELi64ELi128ELi8ELi2ELi4ELi4ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi64ELi128ELi8ES3_EEEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash44flash_bwd_dq_dk_dv_loop_seqk_parallel_kernelI23Flash_bwd_kernel_traitsILi64ELi64ELi128ELi8ELi2ELi4ELi4ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi64ELi128ELi8ES3_EELb0ELb0ELb0ELb0ELb0ELb1ELb0EEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash27flash_bwd_convert_dq_kernelI23Flash_bwd_kernel_traitsILi64ELi64ELi128ELi8ELi2ELi4ELi4ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi64ELi128ELi8ES3_EEEEvNS_16Flash_bwd_paramsEi"
+            ],
+            "relative_l2": {
+              "o": 0.0021579135209321976,
+              "dq": 0.002411278197541833,
+              "dk": 0.002366098575294018,
+              "dv": 0.0023447994608432055
+            }
+          }
+        }
+      },
+      "phases": {
+        "training": {
+          "order": [
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ],
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ],
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              30.719999223947525,
+              30.81599995493889,
+              30.720999464392662,
+              30.84699995815754,
+              30.81599995493889,
+              30.7839997112751
+            ],
+            "fa4": [
+              41.06000065803528,
+              41.02500155568123,
+              40.95400124788284,
+              40.96100106835365,
+              40.995001792907715,
+              40.95999896526337
+            ],
+            "fa2": [
+              55.39200082421303,
+              57.69599974155426,
+              57.472001761198044,
+              57.08799883723259,
+              55.1690012216568,
+              59.80899930000305
+            ]
+          },
+          "median_us": {
+            "rtx": 30.799999833106995,
+            "fa4": 40.978001430630684,
+            "fa2": 57.28000029921532
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 1.3309251513337523,
+            "fa2": 1.8607274453935587
+          },
+          "pilot_us": {
+            "fa4": 41.471999138593674,
+            "rtx": 31.727999448776245,
+            "fa2": 66.3520023226738
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "fa4": 241,
+            "rtx": 315,
+            "fa2": 151
+          },
+          "prewarm_ms": {
+            "rtx": [
+              9.657279968261719,
+              9.853055953979492,
+              9.662240028381348,
+              9.671039581298828,
+              10.01632022857666,
+              9.658559799194336
+            ],
+            "fa4": [
+              10.629631996154785,
+              9.85814380645752,
+              9.845824241638184,
+              9.850367546081543,
+              9.85427188873291,
+              9.922656059265137
+            ],
+            "fa2": [
+              8.206560134887695,
+              9.538687705993652,
+              8.38758373260498,
+              8.86956787109375,
+              8.303423881530762,
+              8.728608131408691
+            ]
+          }
+        }
+      }
+    }
+  },
+  "complete": true
+}

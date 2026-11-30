@@ -7,6 +7,18 @@ Configuration listings show locally declared fields; inherited fields follow the
 `rtx.__version__` is the package version. Stable below means wildcard-export membership,
 not a declaration that this development checkout is a released 1.0 build.
 
+## `rtx.flash_attention`
+
+Stable runtime export; provider `rtx.attention.flash_attention`.
+
+[Source](../rtx/attention.py)
+
+Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 tensors.
+
+```python
+flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_q: int | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, sink_logit: Tensor | float | None=None)
+```
+
 ## `rtx.VirtualLayer`
 
 Stable runtime export; provider `rtx.virtual.VirtualLayer`.

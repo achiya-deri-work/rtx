@@ -427,6 +427,11 @@ def clear_runtime_caches(*, synchronize: bool = True, device=None,
     from ._workspace import clear_scratch_pools
     from .execution import clear_automatic_resources
 
+    import sys
+
+    compressed = sys.modules.get("rtx._fa4.sm120.compressed_scratch")
+    if compressed is not None:
+        compressed.clear_eager_pools()
     clear_automatic_resources()
     clear_scratch_pools()
     return released

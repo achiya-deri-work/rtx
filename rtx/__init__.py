@@ -4,6 +4,7 @@ from ._version import __version__
 
 
 _LAZY_EXPORTS = {
+    "flash_attention": ("attention", "flash_attention"),
     "VirtualLayer": ("virtual", "VirtualLayer"),
     "BalancedRouter": ("routing", "BalancedRouter"),
     "BalancedMoE": ("moe", "BalancedMoE"),
@@ -130,6 +131,7 @@ _LAZY_EXPORTS = {
 # Historical tuner symbols remain directly addressable for compatibility, but
 # new integrations should import them from ``rtx.autotune``.
 _STABLE_EXPORTS = (
+    "flash_attention",
     "VirtualLayer",
     "WorkspacePolicy", "configure_workspace", "workspace_report", "ExecutionResources",
     "retire_runtime_contexts", "runtime_memory_report",

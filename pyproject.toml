@@ -8,8 +8,8 @@ dynamic = ["version"]
 description = "Low-precision training and inference kernels for NVIDIA RTX Blackwell"
 readme = "README.md"
 requires-python = ">=3.11"
-license = "Apache-2.0"
-license-files = ["LICENSE"]
+license = "Apache-2.0 AND BSD-3-Clause"
+license-files = ["LICENSE", "rtx/_fa4/LICENSE"]
 authors = [
   {name = "Achiya Deri @LATENT ADVANTAGE LTD", email = "achiya.work@gmail.com"},
 ]
@@ -22,6 +22,8 @@ dependencies = [
   "pyarrow>=16",
   "apache-tvm-ffi==0.1.13.post2",
   "einops>=0.8,<0.9",
+  "quack-kernels==0.6.5",
+  "torch-c-dlpack-ext==0.1.5",
 ]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -60,6 +62,11 @@ include = ["rtx", "rtx.*"]
 
 [tool.setuptools.package-data]
 rtx = ["py.typed", "autotune/artifacts/**/*.json"]
+"rtx._fa4" = ["LICENSE", "AUTHORS", "UPSTREAM.md"]
+"rtx._fa4.sm120" = ["vmm_allocator.cpp"]
+
+[tool.setuptools.data-files]
+"share/rtx-blackwell/patches" = ["docs/fa4_sm120_packed_query_split.patch"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

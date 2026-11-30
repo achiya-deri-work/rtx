@@ -5,6 +5,13 @@ project follows semantic versioning while it is in active alpha development.
 
 ## Unreleased
 
+- Add `rtx.flash_attention` for BF16 dense and packed SM120 training with
+  optional fixed-zero and differentiable per-query zero-value sinks.
+  Recompute centered sink gradients to preserve weak contributions and ties
+  under large common logit offsets. Speed up long sink training with a joint
+  score/derivative reduction and fused dQ/dK/dV computation.
+  [API and benchmark results](docs/flash_attention.md)
+
 - Target PyTorch 2.15.0+cu132 by default and 2.14.1+cu132 as the alternate.
   The last checkout with the 2.12.1/2.13.0 runtime pins is `dd4568a`.
 

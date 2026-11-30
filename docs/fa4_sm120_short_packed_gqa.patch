@@ -1,0 +1,111 @@
+--- a/flash_attn/cute/sm120/bwd_runtime.py
++++ b/flash_attn/cute/sm120/bwd_runtime.py
+@@ -507,6 +507,18 @@
+     tile_m, tile_n, stages_q, stages_do, warps, kv_warps_sdp, kv_warps_dkv = dkdv_config(
+         head_dim, head_dim_v, not fused, qhead_per_kvhead
+     )
++    short_packed = (
++        cu_seqlens_q is not None and cu_seqlens_k is not None and fused
++        and head_dim == head_dim_v == 128 and qhead_per_kvhead == 4
++        and not deterministic and not local and block_sparse_tensors is None
++        and causal and q.dtype == torch.bfloat16 and num_head == 8 and num_head_kv == 2
++        and seqused_q is None and seqused_k is None and learnable_sink is None
++        and score_mod is None and score_mod_bwd is None and mask_mod is None
++        and 0 < q.shape[0] <= 512 and 0 < k.shape[0] <= 512
++        and 2 <= cu_seqlens_q.numel() <= 9
++    )
++    if short_packed:
++        tile_m, tile_n, stages_q, stages_do, warps, kv_warps_sdp, kv_warps_dkv = 32, 64, 1, 1, 4, 4, 4
+     accum_multiple = HDIM_MULTIPLE_OF
+     accum_hdims = (_round_up(head_dim, accum_multiple), _round_up(head_dim_v, accum_multiple))
+     if not deterministic:
+@@ -542,7 +554,7 @@
+     split_slots = deterministic and head_split > 1
+     seq_tensors = (cu_seqlens_q, cu_seqlens_k, seqused_q, seqused_k)
+     # Fused d64 / d96 / d128: a TMA producer warpgroup feeds two out-of-phase consumer groups.
+-    tma_ws = _tma_producer_eligible(fused, head_dim, head_dim_v)
++    tma_ws = _tma_producer_eligible(fused, head_dim, head_dim_v) and not short_packed
+     # Dense calls whose keys fit one KV tile: the kernel stores complete dQ tiles, so there is
+     # no fp32 dQ accumulator (zero fill, reductions, postprocess). Non-causal, non-local calls
+     # over two KV tiles take the same route with one CTA sweeping both for its Q range
+@@ -674,7 +686,14 @@
+             *tail_scratch,
+             torch.zeros(fixups, dtype=torch.int32, device=device) if head_split == 1 else None,
+         )
+-    if head_split == 1:
++    convert_together = (
++        short_packed and head_split > 1 and not fake_mode
++        and all(t.is_contiguous() for t in (dq, dk, dv))
++    )
++    if convert_together:
++        shape, _ = _dkv_accum_shapes(k, cu_seqlens_k, tile_n, num_head_kv, accum_hdims)
++        dk_out, dv_out = torch.zeros((2, *shape), dtype=torch.float32, device=device).unbind(0)
++    elif head_split == 1:
+         dk_out, dv_out = dk, dv
+     else:
+         heads = num_head_kv * (head_split if split_slots else 1)
+@@ -805,6 +824,17 @@
+             _block_sparse_args(sparse),
+             aux_call,
+         )
++    if convert_together:
++        from flash_attn.cute.sm120.packed_grad import convert_packed_grads
++        rows = 16
++        grid = ((max(q.shape[0], k.shape[0]) + rows - 1) // rows,
++                num_head + 2 * num_head_kv, cu_seqlens_q.numel() - 1)
++        convert_packed_grads[grid](
++            dq_accum, dk_out, dv_out, dq, dk, dv, cu_seqlens_q, cu_seqlens_k,
++            dq_accum.stride(0), dk_out.stride(0), num_head, num_head_kv, tile_m, tile_n,
++            softmax_scale, rows, head_dim, num_warps=4,
++        )
++        return dq, dk, dv
+     if split_slots:
+         dk_out, dv_out = (_sum_slots(t, head_split) for t in (dk_out, dv_out))
+     if head_split > 1:
+--- /dev/null
++++ b/flash_attn/cute/sm120/packed_grad.py
+@@ -0,0 +1,44 @@
++"""Convert row-major FP32 partials into packed BF16 gradients in one launch."""
++import triton
++import triton.language as tl
++
++
++@triton.jit
++def convert_packed_grads(
++    AQ, AK, AV, DQ, DK, DV, CUQ, CUK,
++    Q_STRIDE: tl.constexpr, KV_STRIDE: tl.constexpr,
++    HQ: tl.constexpr, HK: tl.constexpr, TILE_Q: tl.constexpr, TILE_K: tl.constexpr,
++    SCALE, ROWS: tl.constexpr, D: tl.constexpr,
++):
++    row0 = tl.program_id(0) * ROWS
++    group = tl.program_id(1)
++    batch = tl.program_id(2)
++    if group < HQ:
++        head = group
++        heads = HQ
++        src = AQ + head * Q_STRIDE
++        dst = DQ + head * D
++        start = tl.load(CUQ + batch)
++        end = tl.load(CUQ + batch + 1)
++        padded = (start // TILE_Q + batch) * TILE_Q
++        scale = SCALE
++    else:
++        head = (group - HQ) % HK
++        heads = HK
++        start = tl.load(CUK + batch)
++        end = tl.load(CUK + batch + 1)
++        padded = (start // TILE_K + batch) * TILE_K
++        if group < HQ + HK:
++            src = AK + head * KV_STRIDE
++            dst = DK + head * D
++            scale = SCALE
++        else:
++            src = AV + head * KV_STRIDE
++            dst = DV + head * D
++            scale = 1.0
++    if row0 < end - start:
++        rows = row0 + tl.arange(0, ROWS)
++        cols = tl.arange(0, D)
++        valid = rows[:, None] < end - start
++        x = tl.load(src + (padded + rows[:, None]) * D + cols[None, :], valid, 0.0)
++        tl.store(dst + (start + rows[:, None]) * heads * D + cols[None, :], x * scale, valid)

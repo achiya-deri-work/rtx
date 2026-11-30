@@ -1,0 +1,1812 @@
+{
+  "command": [
+    "/home/achiya/rtx-torch-migration.Xkkplg/env215/bin/python",
+    "bench_v2.py",
+    "--rtx-source",
+    "src",
+    "--fa4-source",
+    "/home/achiya/fa4-push.ObPxEN/pr",
+    "--suite",
+    "smoke",
+    "--order-seed",
+    "291",
+    "--replays",
+    "40",
+    "--output",
+    "native32-smoke.json"
+  ],
+  "run_id": "ceac090fab10479ca979375435886e3d",
+  "seed": 1234,
+  "order_seed": 291,
+  "pairs": 3,
+  "replays": 40,
+  "timing_protocol": "balanced-permutations-prewarm-v2",
+  "min_prewarm_ms": 10.0,
+  "environment": {
+    "rtx": {
+      "module": "/tmp/rtx-ordinary-short.OBXTZX/src/rtx/__init__.py",
+      "rtx_py_sha256": "6813175206b72a03f73068805c28b204d0eacf00be7d1a75b20770c7e6e9ae28",
+      "rtx_native_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "dispatch_env_sha256": {},
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "gpu_uuid": "b0836378-ca9c-0930-374a-04ea364211e1",
+      "capability": [
+        12,
+        0
+      ],
+      "sms": 36,
+      "visible_devices": null,
+      "versions": {
+        "nvidia-cutlass-dsl": "4.7.0",
+        "quack-kernels": "0.6.5",
+        "triton": "3.9.0",
+        "cuda-bindings": "13.5.0"
+      }
+    },
+    "fa4": {
+      "module": "/home/achiya/fa4-follow.MVQvWo/pr/flash_attn/cute/interface.py",
+      "pin": "064643897f27c3d7b2058743d9e4dbdbf0d66325",
+      "cute_py_sha256": "cc60a4442c2e3b082dde3c866853d0d938349fa9d12b85225523baae2ef538cd",
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "gpu_uuid": "b0836378-ca9c-0930-374a-04ea364211e1",
+      "capability": [
+        12,
+        0
+      ],
+      "sms": 36,
+      "visible_devices": null,
+      "versions": {
+        "nvidia-cutlass-dsl": "4.7.0",
+        "quack-kernels": "0.6.5",
+        "triton": "3.9.0",
+        "cuda-bindings": "13.5.0"
+      }
+    },
+    "fa2": {
+      "module": "/home/achiya/rtx-torch-migration.Xkkplg/env215/lib/python3.12/site-packages/torch/__init__.py",
+      "sdp_backend": "FLASH_ATTENTION",
+      "flash_impl_override": null,
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "gpu_uuid": "b0836378-ca9c-0930-374a-04ea364211e1",
+      "capability": [
+        12,
+        0
+      ],
+      "sms": 36,
+      "visible_devices": null,
+      "versions": {
+        "nvidia-cutlass-dsl": "4.7.0",
+        "quack-kernels": "0.6.5",
+        "triton": "3.9.0",
+        "cuda-bindings": "13.5.0"
+      }
+    }
+  },
+  "cases": {
+    "dense_mha64": {
+      "shape": {
+        "packed": false,
+        "q_lengths": [
+          257,
+          257
+        ],
+        "k_lengths": [
+          257,
+          257
+        ],
+        "hq": 8,
+        "hkv": 8,
+        "d": 64,
+        "causal": false,
+        "scale": 1.0
+      },
+      "seed": 1234,
+      "setup": {
+        "rtx": {
+          "inputs_sha256": "d583a0a4e3985268178d3113642adc92445a7328e13b91b28e511cec51f842a7",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 1514.7879969990754,
+            "cute_compile_calls_ms": [
+              740.879926001071
+            ],
+            "capture_instantiate_wall_ms": 5.510469998625922,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16oi64div81i64div8i64div8_tensor0000o11101213_tensor0000o10111213_tensorptrbf16gmema_0"
+            ],
+            "relative_l2": {
+              "o": 0.0021542406175285578
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 1138.8755969983322,
+            "cute_compile_calls_ms": [
+              204.85518799978308,
+              787.6122039997426,
+              139.68264200047997
+            ],
+            "capture_instantiate_wall_ms": 2.50236800093262,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16oi64div81i64div8i64div8_tensor0000o11101213_tensor0000o10111213_tensorptrbf16gmema_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8i64div8_tensorptrbf16gmemalign16oi64div81i64div8i64div_0",
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div8i64div81_tenso_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div4i64div41_tensorptrbf16gmemalign16oi64div8i64div8i64div81_None_0"
+            ],
+            "relative_l2": {
+              "o": 0.0021542406175285578,
+              "dq": 0.0023960715625435114,
+              "dk": 0.0023538083769381046,
+              "dv": 0.002348339417949319
+            }
+          }
+        },
+        "fa4": {
+          "inputs_sha256": "d583a0a4e3985268178d3113642adc92445a7328e13b91b28e511cec51f842a7",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 727.4349889994483,
+            "cute_compile_calls_ms": [
+              720.8225899994432
+            ],
+            "capture_instantiate_wall_ms": 3.6831050001637777,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16oi64div81i64div8i64div8_tensor0000o11101213_tensor0000o10111213_tensorptrbf_0"
+            ],
+            "relative_l2": {
+              "o": 0.0021542406175285578
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 1464.5045649995154,
+            "cute_compile_calls_ms": [
+              207.43520199903287,
+              1113.5730370006058,
+              137.54093299939996
+            ],
+            "capture_instantiate_wall_ms": 2.4138159988069674,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16oi64div81i64div8i64div8_tensor0000o11101213_tensor0000o10111213_tensorptrbf_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8i64div8_tensorptrbf16gmemalign16oi64div81i64div_0",
+              "kernel_cutlass_kernel_flash_attncutesm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div8i64div8_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div4i64div41_tensorptrbf16gmemalign16oi64div8i64div8i64div_0"
+            ],
+            "relative_l2": {
+              "o": 0.0021542406175285578,
+              "dq": 0.002396165393292904,
+              "dk": 0.0023538086097687483,
+              "dv": 0.0023483375553041697
+            }
+          }
+        },
+        "fa2": {
+          "inputs_sha256": "d583a0a4e3985268178d3113642adc92445a7328e13b91b28e511cec51f842a7",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 12.382823999359971,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 3.382573999260785,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi64ELi128ELi128ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi128ELi128ELi4ES3_EELb0ELb0ELb0ELb0ELb0ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE"
+            ],
+            "relative_l2": {
+              "o": 0.0021738335490226746
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 5.625920999591472,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 1.6140019997692434,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi64ELi128ELi128ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi128ELi128ELi4ES3_EELb0ELb0ELb0ELb0ELb0ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE",
+              "_ZN13pytorch_flash25flash_bwd_dot_do_o_kernelILb1E23Flash_bwd_kernel_traitsILi64ELi64ELi128ELi8ELi2ELi4ELi4ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi64ELi128ELi8ES3_EEEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash44flash_bwd_dq_dk_dv_loop_seqk_parallel_kernelI23Flash_bwd_kernel_traitsILi64ELi64ELi128ELi8ELi2ELi4ELi4ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi64ELi128ELi8ES3_EELb0ELb0ELb0ELb0ELb0ELb1ELb0EEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash27flash_bwd_convert_dq_kernelI23Flash_bwd_kernel_traitsILi64ELi64ELi128ELi8ELi2ELi4ELi4ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi64ELi128ELi8ES3_EEEEvNS_16Flash_bwd_paramsEi"
+            ],
+            "relative_l2": {
+              "o": 0.0021738335490226746,
+              "dq": 0.0023981172125786543,
+              "dk": 0.002355456817895174,
+              "dv": 0.002348243724554777
+            }
+          }
+        }
+      },
+      "phases": {
+        "forward": {
+          "order": [
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ],
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ],
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              15.296000242233276,
+              15.460799634456635,
+              12.416800111532211,
+              12.518399953842163,
+              12.362399697303772,
+              12.417600303888321
+            ],
+            "fa4": [
+              19.071200489997864,
+              17.419999837875366,
+              22.492000460624695,
+              21.452000737190247,
+              20.162400603294373,
+              17.8056001663208
+            ],
+            "fa2": [
+              24.5511993765831,
+              24.65440034866333,
+              24.55279976129532,
+              24.55040067434311,
+              24.55040067434311,
+              24.5511993765831
+            ]
+          },
+          "median_us": {
+            "rtx": 12.468000128865242,
+            "fa4": 19.616800546646118,
+            "fa2": 24.5511993765831
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 1.5324228925537173,
+            "fa2": 1.9691371963535766
+          },
+          "pilot_us": {
+            "fa4": 18.424000591039658,
+            "fa2": 25.087999179959297,
+            "rtx": 12.807999737560749
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "fa4": 543,
+            "fa2": 399,
+            "rtx": 781
+          },
+          "prewarm_ms": {
+            "rtx": [
+              11.955231666564941,
+              11.835200309753418,
+              9.748479843139648,
+              9.654496192932129,
+              9.682111740112305,
+              10.528351783752441
+            ],
+            "fa4": [
+              10.880767822265625,
+              10.931103706359863,
+              11.129216194152832,
+              10.47811222076416,
+              9.656288146972656,
+              9.843135833740234
+            ],
+            "fa2": [
+              9.784832000732422,
+              9.797504425048828,
+              9.78598403930664,
+              9.790975570678711,
+              9.785856246948242,
+              9.788448333740234
+            ]
+          }
+        },
+        "training": {
+          "order": [
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ],
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ],
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              47.11439907550812,
+              47.308799624443054,
+              47.257599234580994,
+              47.10400104522705,
+              47.308799624443054,
+              47.06239998340607
+            ],
+            "fa4": [
+              61.082398891448975,
+              62.87440061569214,
+              63.07920217514038,
+              63.07920217514038,
+              61.31359934806824,
+              61.375999450683594
+            ],
+            "fa2": [
+              71.9111979007721,
+              72.21760153770447,
+              72.32080101966858,
+              72.27839827537537,
+              73.19039702415466,
+              73.29360246658325
+            ]
+          },
+          "median_us": {
+            "rtx": 47.185999155044556,
+            "fa4": 62.125200033187866,
+            "fa2": 72.29959964752197
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 1.3165810684113013,
+            "fa2": 1.5323978501499527
+          },
+          "pilot_us": {
+            "fa2": 72.9760006070137,
+            "fa4": 62.991999089717865,
+            "rtx": 47.61600121855736
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "fa2": 137,
+            "fa4": 159,
+            "rtx": 210
+          },
+          "prewarm_ms": {
+            "rtx": [
+              9.88310432434082,
+              9.914239883422852,
+              9.896224021911621,
+              9.893376350402832,
+              9.925024032592773,
+              9.890848159790039
+            ],
+            "fa4": [
+              9.676992416381836,
+              9.973119735717773,
+              10.002880096435547,
+              10.020416259765625,
+              10.56595230102539,
+              10.269599914550781
+            ],
+            "fa2": [
+              9.861215591430664,
+              9.87440013885498,
+              9.871520042419434,
+              9.859328269958496,
+              9.921504020690918,
+              10.02678394317627
+            ]
+          }
+        }
+      }
+    },
+    "dense_gqa128_long": {
+      "shape": {
+        "packed": false,
+        "q_lengths": [
+          1536
+        ],
+        "k_lengths": [
+          1536
+        ],
+        "hq": 8,
+        "hkv": 2,
+        "d": 128,
+        "causal": true,
+        "scale": null
+      },
+      "seed": 1235,
+      "setup": {
+        "rtx": {
+          "inputs_sha256": "725913111b723a6e2bd39ccddac352dcd9a6ac5a69c2fb8ee4c0c91bfe5584fe",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 1820.9402119991864,
+            "cute_compile_calls_ms": [
+              1818.5713700004271
+            ],
+            "capture_instantiate_wall_ms": 3.4536490002210485,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32i64div8_tensor0000o11101213_tensor0000o10111213_tensorptr_0"
+            ],
+            "relative_l2": {
+              "o": 0.002009000862017274
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 1332.594417999644,
+            "cute_compile_calls_ms": [
+              200.35767700028373,
+              867.1813269993436,
+              131.05290599924047,
+              119.14129199976742
+            ],
+            "capture_instantiate_wall_ms": 3.408304000913631,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32i64div8_tensor0000o11101213_tensor0000o10111213_tensorptr_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8i64div8_tensorptrbf16gmemalign16oi64div81i64div8i64div_0",
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div8i64div81_tenso_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div4i64div41_tensorptrbf16gmemalign16oi64div8i64div8i64div81_None_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div4i64div41_tensorptrbf16gmemalign16oi64div8i64div8i64div81_None_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div4i64div41_tensorptrbf16gmemalign16oi64div8i64div8i64div81_None_0"
+            ],
+            "relative_l2": {
+              "o": 0.002009000862017274,
+              "dq": 0.0024703459348529577,
+              "dk": 0.0024303158279508352,
+              "dv": 0.0022646645084023476
+            }
+          }
+        },
+        "fa4": {
+          "inputs_sha256": "725913111b723a6e2bd39ccddac352dcd9a6ac5a69c2fb8ee4c0c91bfe5584fe",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 1826.1111740011984,
+            "cute_compile_calls_ms": [
+              1823.621344001367
+            ],
+            "capture_instantiate_wall_ms": 3.227102000892046,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32i64div8_tensor0000o11101213_tensor0000o10111213_te_0"
+            ],
+            "relative_l2": {
+              "o": 0.002009000862017274
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 1317.5179560003016,
+            "cute_compile_calls_ms": [
+              179.84101099864347,
+              877.2931639996386,
+              129.2337190006947,
+              118.77466099940648
+            ],
+            "capture_instantiate_wall_ms": 3.2180079997488065,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32i64div8_tensor0000o11101213_tensor0000o10111213_te_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8i64div8_tensorptrbf16gmemalign16oi64div81i64div_0",
+              "kernel_cutlass_kernel_flash_attncutesm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div8i64div8_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div4i64div41_tensorptrbf16gmemalign16oi64div8i64div8i64div_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div4i64div41_tensorptrbf16gmemalign16oi64div8i64div8i64div_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div4i64div41_tensorptrbf16gmemalign16oi64div8i64div8i64div_0"
+            ],
+            "relative_l2": {
+              "o": 0.002009000862017274,
+              "dq": 0.0024703498929739,
+              "dk": 0.002430316060781479,
+              "dv": 0.0022646645084023476
+            }
+          }
+        },
+        "fa2": {
+          "inputs_sha256": "725913111b723a6e2bd39ccddac352dcd9a6ac5a69c2fb8ee4c0c91bfe5584fe",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 3.0040849997021724,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 1.1260690007475205,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi128ELi128ELi64ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi128ELi64ELi4ES3_EELb0ELb1ELb0ELb0ELb1ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE"
+            ],
+            "relative_l2": {
+              "o": 0.0020090071484446526
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 25.460533001023578,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 1.1926900006073993,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi128ELi128ELi64ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi128ELi64ELi4ES3_EELb0ELb1ELb0ELb0ELb1ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE",
+              "_ZN13pytorch_flash25flash_bwd_dot_do_o_kernelILb1E23Flash_bwd_kernel_traitsILi128ELi64ELi64ELi8ELi4ELi2ELi2ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi64ELi8ES3_EEEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash44flash_bwd_dq_dk_dv_loop_seqk_parallel_kernelI23Flash_bwd_kernel_traitsILi128ELi64ELi64ELi8ELi4ELi2ELi2ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi64ELi8ES3_EELb0ELb1ELb0ELb0ELb1ELb1ELb0EEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash27flash_bwd_convert_dq_kernelI23Flash_bwd_kernel_traitsILi128ELi64ELi64ELi8ELi4ELi2ELi2ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi64ELi8ES3_EEEEvNS_16Flash_bwd_paramsEi",
+              "_ZN2at6native13reduce_kernelILi128ELi4ENS0_8ReduceOpIN3c108BFloat16ENS0_14func_wrapper_tIS4_ZNS0_11sum_functorIS4_fS4_EclERNS_14TensorIteratorEEUlffE_EEjS4_Li4ELi8EEEEEvT1_",
+              "_ZN2at6native13reduce_kernelILi128ELi4ENS0_8ReduceOpIN3c108BFloat16ENS0_14func_wrapper_tIS4_ZNS0_11sum_functorIS4_fS4_EclERNS_14TensorIteratorEEUlffE_EEjS4_Li4ELi8EEEEEvT1_"
+            ],
+            "relative_l2": {
+              "o": 0.0020090071484446526,
+              "dq": 0.0024703971575945616,
+              "dk": 0.00293012335896492,
+              "dv": 0.0028297347016632557
+            }
+          }
+        }
+      },
+      "phases": {
+        "forward": {
+          "order": [
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ],
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ],
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              117.15999841690063,
+              122.34400510787964,
+              119.36240196228027,
+              115.08159637451172,
+              121.96880578994751,
+              118.24400424957275
+            ],
+            "fa4": [
+              114.93120193481445,
+              122.6207971572876,
+              118.33280324935913,
+              119.24959421157837,
+              117.63279438018799,
+              120.32079696655273
+            ],
+            "fa2": [
+              173.91120195388794,
+              186.188805103302,
+              182.2983980178833,
+              173.9016056060791,
+              184.72959995269775,
+              185.5072021484375
+            ]
+          },
+          "median_us": {
+            "rtx": 118.80320310592651,
+            "fa4": 118.79119873046875,
+            "fa2": 183.51399898529053
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 0.9968182934756782,
+            "fa2": 1.5182054413855481
+          },
+          "pilot_us": {
+            "fa4": 115.9679964184761,
+            "fa2": 174.3360012769699,
+            "rtx": 114.94400352239609
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "fa4": 86,
+            "fa2": 57,
+            "rtx": 87
+          },
+          "prewarm_ms": {
+            "rtx": [
+              9.996383666992188,
+              10.299967765808105,
+              10.370176315307617,
+              10.00598430633545,
+              10.488927841186523,
+              10.292415618896484
+            ],
+            "fa4": [
+              9.893343925476074,
+              10.548543930053711,
+              10.206656455993652,
+              9.979007720947266,
+              10.321727752685547,
+              10.122528076171875
+            ],
+            "fa2": [
+              9.903936386108398,
+              10.646783828735352,
+              10.338751792907715,
+              10.3372163772583,
+              10.603903770446777,
+              10.636863708496094
+            ]
+          }
+        },
+        "training": {
+          "order": [
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ],
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ],
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              460.211181640625,
+              474.3175983428955,
+              464.46242332458496,
+              475.5871772766113,
+              461.6943836212158,
+              566.7416095733643
+            ],
+            "fa4": [
+              463.0703926086426,
+              466.9960021972656,
+              476.31359100341797,
+              478.6344051361084,
+              483.3024024963379,
+              557.0568084716797
+            ],
+            "fa2": [
+              554.1368007659912,
+              553.166389465332,
+              549.504804611206,
+              552.9079914093018,
+              582.6672077178955,
+              616.4968013763428
+            ]
+          },
+          "median_us": {
+            "rtx": 469.39001083374023,
+            "fa4": 477.4739980697632,
+            "fa2": 553.6515951156616
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 1.0063100599274377,
+            "fa2": 1.1746673968312566
+          },
+          "pilot_us": {
+            "fa2": 549.6320128440857,
+            "fa4": 465.1600122451782,
+            "rtx": 466.17600321769714
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "fa2": 18,
+            "fa4": 21,
+            "rtx": 21
+          },
+          "prewarm_ms": {
+            "rtx": [
+              9.773920059204102,
+              10.015040397644043,
+              9.730976104736328,
+              9.961183547973633,
+              9.763711929321289,
+              11.823103904724121
+            ],
+            "fa4": [
+              9.801183700561523,
+              9.824352264404297,
+              9.882783889770508,
+              10.024864196777344,
+              10.005151748657227,
+              11.531999588012695
+            ],
+            "fa2": [
+              10.10431957244873,
+              10.02940845489502,
+              9.934720039367676,
+              10.10591983795166,
+              10.334207534790039,
+              10.694623947143555
+            ]
+          }
+        }
+      }
+    },
+    "packed_detector64": {
+      "shape": {
+        "packed": true,
+        "q_lengths": [
+          96,
+          192
+        ],
+        "k_lengths": [
+          173,
+          257
+        ],
+        "hq": 8,
+        "hkv": 8,
+        "d": 64,
+        "causal": false,
+        "scale": 1.0
+      },
+      "seed": 1236,
+      "setup": {
+        "rtx": {
+          "inputs_sha256": "79bf1d61e87e15540f22fce7927ed27fe23cdd41b1abe38edac5fb7a6ba7b39b",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 571.7504549993464,
+            "cute_compile_calls_ms": [
+              570.186722001381
+            ],
+            "capture_instantiate_wall_ms": 1.384184000926325,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensor000o111012_tensor000o101112_tensorptrbf16gmemalign16oi64div_0"
+            ],
+            "relative_l2": {
+              "o": 0.002145129721611738
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 988.8524819998565,
+            "cute_compile_calls_ms": [
+              190.52150899915432,
+              633.4725510005228,
+              156.2719229987124
+            ],
+            "capture_instantiate_wall_ms": 1.7775090000213822,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensor000o111012_tensor000o101112_tensorptrbf16gmemalign16oi64div_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensorptrbf16gmemalign16oi64div81i64div8_None_tensorp_0",
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemal_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div41_tensorptrbf16gmemalign16oi64div8i64div81_tensorptri32_gmem__0"
+            ],
+            "relative_l2": {
+              "o": 0.002145129721611738,
+              "dq": 0.002414536429569125,
+              "dk": 0.002368552377447486,
+              "dv": 0.00234501576051116
+            }
+          }
+        },
+        "fa4": {
+          "inputs_sha256": "79bf1d61e87e15540f22fce7927ed27fe23cdd41b1abe38edac5fb7a6ba7b39b",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 581.2291959991853,
+            "cute_compile_calls_ms": [
+              579.8255990011967
+            ],
+            "capture_instantiate_wall_ms": 1.2121449999540346,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensor000o111012_tensor000o101112_tensorptrbf16gmemalign16_0"
+            ],
+            "relative_l2": {
+              "o": 0.002145129721611738
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 1150.9638059997087,
+            "cute_compile_calls_ms": [
+              207.578232000742,
+              778.9386840013321,
+              152.56234499975108
+            ],
+            "capture_instantiate_wall_ms": 1.7094260001613293,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensor000o111012_tensor000o101112_tensorptrbf16gmemalign16_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensorptrbf16gmemalign16oi64div81i64div8_None__0",
+              "kernel_cutlass_kernel_flash_attncutesm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf1_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div41_tensorptrbf16gmemalign16oi64div8i64div81_tensorptri3_0"
+            ],
+            "relative_l2": {
+              "o": 0.002145129721611738,
+              "dq": 0.0024144919589161873,
+              "dk": 0.002368552377447486,
+              "dv": 0.00234501576051116
+            }
+          }
+        },
+        "fa2": {
+          "inputs_sha256": "79bf1d61e87e15540f22fce7927ed27fe23cdd41b1abe38edac5fb7a6ba7b39b",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 0.5413790004240582,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 0.8985209988168208,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi64ELi128ELi128ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi128ELi128ELi4ES3_EELb0ELb0ELb0ELb0ELb0ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE"
+            ],
+            "relative_l2": {
+              "o": 0.0021579135209321976
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 1.2725950000458397,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 1.301942000281997,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi64ELi128ELi128ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi128ELi128ELi4ES3_EELb0ELb0ELb0ELb0ELb0ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE",
+              "_ZN13pytorch_flash25flash_bwd_dot_do_o_kernelILb1E23Flash_bwd_kernel_traitsILi64ELi64ELi128ELi8ELi2ELi4ELi4ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi64ELi128ELi8ES3_EEEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash44flash_bwd_dq_dk_dv_loop_seqk_parallel_kernelI23Flash_bwd_kernel_traitsILi64ELi64ELi128ELi8ELi2ELi4ELi4ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi64ELi128ELi8ES3_EELb0ELb0ELb0ELb0ELb0ELb1ELb0EEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash27flash_bwd_convert_dq_kernelI23Flash_bwd_kernel_traitsILi64ELi64ELi128ELi8ELi2ELi4ELi4ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi64ELi64ELi128ELi8ES3_EEEEvNS_16Flash_bwd_paramsEi"
+            ],
+            "relative_l2": {
+              "o": 0.0021579135209321976,
+              "dq": 0.002411278197541833,
+              "dk": 0.002366098575294018,
+              "dv": 0.0023447994608432055
+            }
+          }
+        }
+      },
+      "phases": {
+        "forward": {
+          "order": [
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ],
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ],
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              13.019999861717224,
+              12.31359988451004,
+              12.31359988451004,
+              12.31520026922226,
+              12.84720003604889,
+              13.052800297737122
+            ],
+            "fa4": [
+              12.31279969215393,
+              12.31440007686615,
+              12.31359988451004,
+              12.31359988451004,
+              12.97920048236847,
+              12.84720003604889
+            ],
+            "fa2": [
+              23.80640059709549,
+              19.102400541305542,
+              18.636000156402588,
+              21.609599888324738,
+              23.09039980173111,
+              19.945600628852844
+            ]
+          },
+          "median_us": {
+            "rtx": 12.581200152635574,
+            "fa4": 12.313999980688095,
+            "fa2": 20.77760025858879
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 0.9999350240078426,
+            "fa2": 1.6530175010175088
+          },
+          "pilot_us": {
+            "rtx": 12.791999615728855,
+            "fa4": 12.799999676644802,
+            "fa2": 16.888000071048737
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "rtx": 782,
+            "fa4": 781,
+            "fa2": 592
+          },
+          "prewarm_ms": {
+            "rtx": [
+              9.612031936645508,
+              9.69279956817627,
+              9.581088066101074,
+              9.717344284057617,
+              9.795904159545898,
+              10.039551734924316
+            ],
+            "fa4": [
+              9.597855567932129,
+              9.819552421569824,
+              10.022303581237793,
+              9.779040336608887,
+              10.081888198852539,
+              10.134783744812012
+            ],
+            "fa2": [
+              11.482239723205566,
+              12.37279987335205,
+              11.782624244689941,
+              12.05459213256836,
+              12.665247917175293,
+              11.054880142211914
+            ]
+          }
+        },
+        "training": {
+          "order": [
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ],
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ],
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              30.796799063682556,
+              30.797600746154785,
+              30.796799063682556,
+              30.745598673820496,
+              30.746400356292725,
+              30.744799971580505
+            ],
+            "fa4": [
+              39.27040100097656,
+              40.80800116062164,
+              40.807199478149414,
+              40.55120050907135,
+              40.65360128879547,
+              39.27119970321655
+            ],
+            "fa2": [
+              56.05760216712952,
+              55.852800607681274,
+              57.02639818191528,
+              57.13919997215271,
+              58.12159776687622,
+              60.35599708557129
+            ]
+          },
+          "median_us": {
+            "rtx": 30.77159970998764,
+            "fa4": 40.60240089893341,
+            "fa2": 57.082799077034
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 1.3205750627310804,
+            "fa2": 1.8550751224578899
+          },
+          "pilot_us": {
+            "rtx": 31.231999397277832,
+            "fa2": 51.45600065588951,
+            "fa4": 39.93599861860275
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "rtx": 320,
+            "fa2": 194,
+            "fa4": 250
+          },
+          "prewarm_ms": {
+            "rtx": [
+              9.818400382995605,
+              9.824000358581543,
+              9.812640190124512,
+              9.820992469787598,
+              9.823519706726074,
+              9.833375930786133
+            ],
+            "fa4": [
+              10.014559745788574,
+              9.839296340942383,
+              10.170111656188965,
+              10.005663871765137,
+              10.155455589294434,
+              10.164416313171387
+            ],
+            "fa2": [
+              10.674304008483887,
+              10.733311653137207,
+              11.35366439819336,
+              10.714912414550781,
+              11.415616035461426,
+              11.383232116699219
+            ]
+          }
+        }
+      }
+    },
+    "packed_gqa128": {
+      "shape": {
+        "packed": true,
+        "q_lengths": [
+          129,
+          257
+        ],
+        "k_lengths": [
+          129,
+          257
+        ],
+        "hq": 8,
+        "hkv": 2,
+        "d": 128,
+        "causal": true,
+        "scale": null
+      },
+      "seed": 1237,
+      "setup": {
+        "rtx": {
+          "inputs_sha256": "b879c9a8b725104c39e22d03c67bfe5ad1ad6bacd486bb77a497e45cf539ed00",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 1784.7870730001887,
+            "cute_compile_calls_ms": [
+              1782.0713450000767
+            ],
+            "capture_instantiate_wall_ms": 1.5866900012042606,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32_tensor000o111012_tensor000o101112_tensorptrbf16gmemalign_0"
+            ],
+            "relative_l2": {
+              "o": 0.0019011495169252157
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 1070.9323940009199,
+            "cute_compile_calls_ms": [
+              851.6914880001423
+            ],
+            "capture_instantiate_wall_ms": 3.2718870006647194,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32_tensor000o111012_tensor000o101112_tensorptrbf16gmemalign_0",
+              "prepare_packed_grads",
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemal_0",
+              "convert_packed_grads"
+            ],
+            "relative_l2": {
+              "o": 0.0019011495169252157,
+              "dq": 0.002528627635911107,
+              "dk": 0.0025187612045556307,
+              "dv": 0.002265139250084758
+            }
+          }
+        },
+        "fa4": {
+          "inputs_sha256": "b879c9a8b725104c39e22d03c67bfe5ad1ad6bacd486bb77a497e45cf539ed00",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 1894.4118790004723,
+            "cute_compile_calls_ms": [
+              1892.0436589996825
+            ],
+            "capture_instantiate_wall_ms": 1.7440190003981115,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32_tensor000o111012_tensor000o101112_tensorptrbf16gm_0"
+            ],
+            "relative_l2": {
+              "o": 0.0019011495169252157
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 1411.8539500013867,
+            "cute_compile_calls_ms": [
+              215.12557999994897,
+              869.8911999999837,
+              165.7120549989486,
+              153.46109200072533
+            ],
+            "capture_instantiate_wall_ms": 3.2342110007448355,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32_tensor000o111012_tensor000o101112_tensorptrbf16gm_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensorptrbf16gmemalign16oi64div81i64div8_None__0",
+              "kernel_cutlass_kernel_flash_attncutesm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf1_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div41_tensorptrbf16gmemalign16oi64div8i64div81_tensorptri3_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div41_tensorptrbf16gmemalign16oi64div8i64div81_tensorptri3_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div41_tensorptrbf16gmemalign16oi64div8i64div81_tensorptri3_0"
+            ],
+            "relative_l2": {
+              "o": 0.0019011495169252157,
+              "dq": 0.002528627635911107,
+              "dk": 0.0025187600404024124,
+              "dv": 0.002265092683956027
+            }
+          }
+        },
+        "fa2": {
+          "inputs_sha256": "b879c9a8b725104c39e22d03c67bfe5ad1ad6bacd486bb77a497e45cf539ed00",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 1.377517000946682,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 1.1565910008357605,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi128ELi128ELi64ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi128ELi64ELi4ES3_EELb0ELb1ELb0ELb0ELb0ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE"
+            ],
+            "relative_l2": {
+              "o": 0.0019011633703485131
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 4.741269998703501,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 2.209512000263203,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi128ELi128ELi64ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi128ELi64ELi4ES3_EELb0ELb1ELb0ELb0ELb0ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE",
+              "_ZN13pytorch_flash25flash_bwd_dot_do_o_kernelILb1E23Flash_bwd_kernel_traitsILi128ELi64ELi64ELi8ELi4ELi2ELi2ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi64ELi8ES3_EEEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash44flash_bwd_dq_dk_dv_loop_seqk_parallel_kernelI23Flash_bwd_kernel_traitsILi128ELi64ELi64ELi8ELi4ELi2ELi2ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi64ELi8ES3_EELb0ELb1ELb0ELb0ELb0ELb1ELb0EEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash27flash_bwd_convert_dq_kernelI23Flash_bwd_kernel_traitsILi128ELi64ELi64ELi8ELi4ELi2ELi2ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi64ELi8ES3_EEEEvNS_16Flash_bwd_paramsEi",
+              "_ZN2at6native13reduce_kernelILi128ELi4ENS0_8ReduceOpIN3c108BFloat16ENS0_14func_wrapper_tIS4_ZNS0_11sum_functorIS4_fS4_EclERNS_14TensorIteratorEEUlffE_EEjS4_Li4ELi8EEEEEvT1_",
+              "_ZN2at6native13reduce_kernelILi128ELi4ENS0_8ReduceOpIN3c108BFloat16ENS0_14func_wrapper_tIS4_ZNS0_11sum_functorIS4_fS4_EclERNS_14TensorIteratorEEUlffE_EEjS4_Li4ELi8EEEEEvT1_"
+            ],
+            "relative_l2": {
+              "o": 0.0019011633703485131,
+              "dq": 0.0025286239106208086,
+              "dk": 0.0030339197255671024,
+              "dv": 0.0028468058444559574
+            }
+          }
+        }
+      },
+      "phases": {
+        "forward": {
+          "order": [
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ],
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ],
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              20.183999836444855,
+              22.621600329875946,
+              15.565599501132965,
+              16.871200501918793,
+              14.41279947757721,
+              16.819199919700623
+            ],
+            "fa4": [
+              18.534399569034576,
+              20.369599759578705,
+              23.9887997508049,
+              15.694400668144226,
+              15.565599501132965,
+              16.527199745178223
+            ],
+            "fa2": [
+              37.10080087184906,
+              50.120002031326294,
+              38.254401087760925,
+              34.79039967060089,
+              35.896798968315125,
+              35.80400049686432
+            ]
+          },
+          "median_us": {
+            "rtx": 16.845200210809708,
+            "fa4": 17.5307996571064,
+            "fa2": 36.49879992008209
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 0.9564434434716298,
+            "fa2": 2.1721696378005886
+          },
+          "pilot_us": {
+            "fa4": 17.400000244379044,
+            "rtx": 17.416000366210938,
+            "fa2": 37.671998143196106
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "fa4": 575,
+            "rtx": 574,
+            "fa2": 265
+          },
+          "prewarm_ms": {
+            "rtx": [
+              11.719743728637695,
+              11.428159713745117,
+              9.886783599853516,
+              8.859007835388184,
+              8.646592140197754,
+              8.852095603942871
+            ],
+            "fa4": [
+              10.447648048400879,
+              9.616415977478027,
+              12.354207992553711,
+              8.57795238494873,
+              8.518336296081543,
+              8.904352188110352
+            ],
+            "fa2": [
+              12.730624198913574,
+              12.478272438049316,
+              10.869824409484863,
+              9.215583801269531,
+              9.49068832397461,
+              9.46457576751709
+            ]
+          }
+        },
+        "training": {
+          "order": [
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ],
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ],
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              53.017598390579224,
+              52.326399087905884,
+              52.54719853401184,
+              52.55759954452515,
+              52.505600452423096,
+              52.71599888801575
+            ],
+            "fa4": [
+              75.85279941558838,
+              76.11039876937866,
+              75.90399980545044,
+              76.10880136489868,
+              76.16000175476074,
+              76.2615978717804
+            ],
+            "fa2": [
+              93.05599927902222,
+              92.9032027721405,
+              90.3007984161377,
+              92.02319979667664,
+              92.80080199241638,
+              92.3143982887268
+            ]
+          },
+          "median_us": {
+            "rtx": 52.552399039268494,
+            "fa4": 76.10960006713867,
+            "fa2": 92.5576001405716
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 1.4473763275974671,
+            "fa2": 1.7531777525228338
+          },
+          "pilot_us": {
+            "rtx": 53.49599942564964,
+            "fa4": 76.03199779987335,
+            "fa2": 88.83199840784073
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "rtx": 187,
+            "fa4": 132,
+            "fa2": 113
+          },
+          "prewarm_ms": {
+            "rtx": [
+              9.891488075256348,
+              9.834527969360352,
+              9.893919944763184,
+              9.755040168762207,
+              9.788224220275879,
+              9.869695663452148
+            ],
+            "fa4": [
+              10.015487670898438,
+              10.037376403808594,
+              10.028351783752441,
+              10.044768333435059,
+              10.042816162109375,
+              10.051263809204102
+            ],
+            "fa2": [
+              10.481216430664062,
+              10.494912147521973,
+              9.98259162902832,
+              10.473088264465332,
+              10.01142406463623,
+              10.456159591674805
+            ]
+          }
+        }
+      }
+    },
+    "packed_gqa128_fallback": {
+      "shape": {
+        "packed": true,
+        "q_lengths": [
+          1,
+          1024
+        ],
+        "k_lengths": [
+          1,
+          1024
+        ],
+        "hq": 8,
+        "hkv": 2,
+        "d": 128,
+        "causal": true,
+        "scale": null
+      },
+      "seed": 1238,
+      "setup": {
+        "rtx": {
+          "inputs_sha256": "583edf110ea9a5d27d9a808c39953adf6f78cc1cc000933694409173ede8f2a9",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 0.7415069994749501,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 1.4791659996262752,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32_tensor000o111012_tensor000o101112_tensorptrbf16gmemalign_0"
+            ],
+            "relative_l2": {
+              "o": 0.0019336044788360596
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 799.2422369989072,
+            "cute_compile_calls_ms": [
+              795.0146910006879
+            ],
+            "capture_instantiate_wall_ms": 1.5960660002747318,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32_tensor000o111012_tensor000o101112_tensorptrbf16gmemalign_0",
+              "prepare_packed_grads",
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemal_0",
+              "convert_packed_grads"
+            ],
+            "relative_l2": {
+              "o": 0.0019336044788360596,
+              "dq": 0.0024964488111436367,
+              "dk": 0.002498797606676817,
+              "dv": 0.002283669775351882
+            }
+          }
+        },
+        "fa4": {
+          "inputs_sha256": "583edf110ea9a5d27d9a808c39953adf6f78cc1cc000933694409173ede8f2a9",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 0.6284619994403329,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 1.223299999765004,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32_tensor000o111012_tensor000o101112_tensorptrbf16gm_0"
+            ],
+            "relative_l2": {
+              "o": 0.0019336044788360596
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 0.9636729992053006,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 1.1769969987653894,
+            "cuda_kernel_symbols": [
+              "kernel_cutlass_kernel_flash_attncutesm120flash_fwdFlashAttentionForwardSm120_object_at__tensorptrbf16gmemalign16o4i64div8i64div81i64div32_tensor000o111012_tensor000o101112_tensorptrbf16gm_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8_tensorptrbf16gmemalign16oi64div81i64div8_None__0",
+              "kernel_cutlass_kernel_flash_attncutesm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf1_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div41_tensorptrbf16gmemalign16oi64div8i64div81_tensorptri3_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div41_tensorptrbf16gmemalign16oi64div8i64div81_tensorptri3_0",
+              "kernel_cutlass_kernel_flash_attncuteflash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div41_tensorptrbf16gmemalign16oi64div8i64div81_tensorptri3_0"
+            ],
+            "relative_l2": {
+              "o": 0.0019336044788360596,
+              "dq": 0.002496439730748534,
+              "dk": 0.002498832531273365,
+              "dv": 0.0022836464922875166
+            }
+          }
+        },
+        "fa2": {
+          "inputs_sha256": "583edf110ea9a5d27d9a808c39953adf6f78cc1cc000933694409173ede8f2a9",
+          "dtype": "torch.bfloat16",
+          "forward": {
+            "first_call_wall_ms": 0.34780599889927544,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 1.0976699995808303,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi128ELi128ELi64ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi128ELi64ELi4ES3_EELb0ELb1ELb0ELb0ELb0ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE"
+            ],
+            "relative_l2": {
+              "o": 0.0019335926044732332
+            }
+          },
+          "training": {
+            "first_call_wall_ms": 0.8354279998457059,
+            "cute_compile_calls_ms": [],
+            "capture_instantiate_wall_ms": 1.0074989986605942,
+            "cuda_kernel_symbols": [
+              "_ZN13pytorch_flash16flash_fwd_kernelI23Flash_fwd_kernel_traitsILi128ELi128ELi64ELi4ELb0ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi128ELi64ELi4ES3_EELb0ELb1ELb0ELb0ELb0ELb1ELb0ELb0EEEvNS_16Flash_fwd_paramsE",
+              "_ZN13pytorch_flash25flash_bwd_dot_do_o_kernelILb1E23Flash_bwd_kernel_traitsILi128ELi64ELi64ELi8ELi4ELi2ELi2ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi64ELi8ES3_EEEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash44flash_bwd_dq_dk_dv_loop_seqk_parallel_kernelI23Flash_bwd_kernel_traitsILi128ELi64ELi64ELi8ELi4ELi2ELi2ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi64ELi8ES3_EELb0ELb1ELb0ELb0ELb0ELb1ELb0EEEvNS_16Flash_bwd_paramsE",
+              "_ZN13pytorch_flash27flash_bwd_convert_dq_kernelI23Flash_bwd_kernel_traitsILi128ELi64ELi64ELi8ELi4ELi2ELi2ELb1ELb0EN7cutlass10bfloat16_tE19Flash_kernel_traitsILi128ELi64ELi64ELi8ES3_EEEEvNS_16Flash_bwd_paramsEi",
+              "_ZN2at6native13reduce_kernelILi128ELi4ENS0_8ReduceOpIN3c108BFloat16ENS0_14func_wrapper_tIS4_ZNS0_11sum_functorIS4_fS4_EclERNS_14TensorIteratorEEUlffE_EEjS4_Li4ELi8EEEEEvT1_",
+              "_ZN2at6native13reduce_kernelILi128ELi4ENS0_8ReduceOpIN3c108BFloat16ENS0_14func_wrapper_tIS4_ZNS0_11sum_functorIS4_fS4_EclERNS_14TensorIteratorEEUlffE_EEjS4_Li4ELi8EEEEEvT1_"
+            ],
+            "relative_l2": {
+              "o": 0.0019335926044732332,
+              "dq": 0.0024964665062725544,
+              "dk": 0.003003805410116911,
+              "dv": 0.002794787520542741
+            }
+          }
+        }
+      },
+      "phases": {
+        "forward": {
+          "order": [
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ],
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ],
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              61.696797609329224,
+              63.00079822540283,
+              62.6039981842041,
+              61.952799558639526,
+              62.82399892807007,
+              62.13200092315674
+            ],
+            "fa4": [
+              62.72159814834595,
+              63.48879933357239,
+              62.831997871398926,
+              64.29600119590759,
+              63.35520148277283,
+              63.22159767150879
+            ],
+            "fa2": [
+              105.59680461883545,
+              105.16560077667236,
+              106.08639717102051,
+              108.7488055229187,
+              109.80000495910645,
+              106.20479583740234
+            ]
+          },
+          "median_us": {
+            "rtx": 62.36799955368042,
+            "fa4": 63.28839957714081,
+            "fa2": 106.14559650421143
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 1.012532839680401,
+            "fa2": 1.7104428238739244
+          },
+          "pilot_us": {
+            "fa2": 105.80799728631973,
+            "rtx": 63.231997191905975,
+            "fa4": 63.231997191905975
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "fa2": 95,
+            "rtx": 158,
+            "fa4": 158
+          },
+          "prewarm_ms": {
+            "rtx": [
+              9.754176139831543,
+              9.835007667541504,
+              9.861568450927734,
+              9.817824363708496,
+              9.988191604614258,
+              9.838175773620605
+            ],
+            "fa4": [
+              9.862943649291992,
+              9.920191764831543,
+              9.932031631469727,
+              10.09500789642334,
+              10.193280220031738,
+              9.983200073242188
+            ],
+            "fa2": [
+              9.923616409301758,
+              10.01968002319336,
+              10.074080467224121,
+              10.32096004486084,
+              10.395423889160156,
+              10.429183959960938
+            ]
+          }
+        },
+        "training": {
+          "order": [
+            [
+              "rtx",
+              "fa2",
+              "fa4"
+            ],
+            [
+              "fa4",
+              "fa2",
+              "rtx"
+            ],
+            [
+              "fa2",
+              "fa4",
+              "rtx"
+            ],
+            [
+              "rtx",
+              "fa4",
+              "fa2"
+            ],
+            [
+              "fa4",
+              "rtx",
+              "fa2"
+            ],
+            [
+              "fa2",
+              "rtx",
+              "fa4"
+            ]
+          ],
+          "samples_us": {
+            "rtx": [
+              236.8216037750244,
+              235.915207862854,
+              235.29040813446045,
+              247.51040935516357,
+              234.63358879089355,
+              235.74719429016113
+            ],
+            "fa4": [
+              297.487998008728,
+              295.3991889953613,
+              303.9655923843384,
+              310.0935935974121,
+              296.1575984954834,
+              308.0712080001831
+            ],
+            "fa2": [
+              314.41359519958496,
+              304.3231964111328,
+              315.2640104293823,
+              307.8752040863037,
+              310.7952117919922,
+              309.6575975418091
+            ]
+          },
+          "median_us": {
+            "rtx": 235.83120107650757,
+            "fa4": 300.7267951965332,
+            "fa2": 310.22640466690063
+          },
+          "paired_rtx_speedup_vs": {
+            "fa4": 1.2591911554042585,
+            "fa2": 1.3190568205124131
+          },
+          "pilot_us": {
+            "fa2": 302.5999963283539,
+            "rtx": 233.47200453281403,
+            "fa4": 298.7520098686218
+          },
+          "prewarm_target_ms": 10.0,
+          "warm_replays": {
+            "fa2": 33,
+            "rtx": 43,
+            "fa4": 33
+          },
+          "prewarm_ms": {
+            "rtx": [
+              10.188032150268555,
+              10.094112396240234,
+              10.165056228637695,
+              10.575455665588379,
+              10.065279960632324,
+              10.225184440612793
+            ],
+            "fa4": [
+              9.941920280456543,
+              9.779104232788086,
+              10.165535926818848,
+              10.252032279968262,
+              9.844608306884766,
+              9.897600173950195
+            ],
+            "fa2": [
+              10.383584022521973,
+              10.10700798034668,
+              10.235136032104492,
+              10.291584014892578,
+              10.318719863891602,
+              10.370176315307617
+            ]
+          }
+        }
+      }
+    }
+  },
+  "complete": true
+}

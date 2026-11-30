@@ -1,6 +1,6 @@
 # RTX Blackwell
 
-**Distribution:** `rtx-blackwell` · **Import:** `rtx` · **License:** Apache-2.0
+**Distribution:** `rtx-blackwell` · **Import:** `rtx` · **Licenses:** Apache-2.0 and BSD-3-Clause (vendored FA4)
 
 Bias-free MXFP8 and NVFP4 linear layers for NVIDIA RTX Blackwell, with a
 persistent, composable GPU autotuner. Dynamic model tensors remain BF16;
@@ -27,6 +27,12 @@ Native kernels target **SM120/SM121** on Linux. SM110/Jetson Thor and datacenter
 Blackwell are outside this implementation's scope. This remains a development
 project: read the [release checklist](docs/release_checklist.md) before treating
 local qualification as a released support guarantee.
+
+### BF16 attention for SM120
+
+`rtx.flash_attention` supports training with dense and packed inputs, grouped
+query heads, causal masking, and optional per-query zero-value sinks.
+[API, supported shapes and laptop measurements](docs/flash_attention.md)
 
 ## Install from this checkout
 

@@ -1,0 +1,58 @@
+{
+  "b16_4k_bidi_mha128": {
+    "stages": {
+      "bwd": {
+        "ops_per_sm_cycle": 476.8651656016593,
+        "logical_ops": 1614655078400,
+        "counted_ops": 1635568844800.0,
+        "fraction_floor_with_padding": 0.9387109559087782,
+        "fraction_floor_without_padding": 0.9267078037874761,
+        "graph_ms": 36.430573
+      },
+      "fwd": {
+        "ops_per_sm_cycle": 471.90950453539745,
+        "logical_ops": 645862031360,
+        "counted_ops": 655955591168.0,
+        "fraction_floor_with_padding": 0.928955717589365,
+        "fraction_floor_without_padding": 0.9146613503780482,
+        "graph_ms": 13.803563
+      },
+      "overhead": {
+        "graph_ms": 1.974463
+      }
+    },
+    "public_gpu_total_ms": 52.20859900000001,
+    "speedup_if_all_non_tensor_overhead_removed_fraction_floor_with_padding": 1.1103327850320999,
+    "speedup_if_pointwise_phases_remain_fraction_floor_with_padding": 1.0655873059558676,
+    "speedup_if_all_non_tensor_overhead_removed_fraction_floor_without_padding": 1.125522934816222,
+    "speedup_if_pointwise_phases_remain_fraction_floor_without_padding": 1.079570115292401
+  },
+  "b16_4k_causal_gqa128": {
+    "stages": {
+      "bwd": {
+        "ops_per_sm_cycle": 476.70641595016167,
+        "logical_ops": 807579197440,
+        "counted_ops": 843852021760.0,
+        "fraction_floor_with_padding": 0.9383984565948065,
+        "fraction_floor_without_padding": 0.8980615711214155,
+        "graph_ms": 18.406431
+      },
+      "fwd": {
+        "ops_per_sm_cycle": 461.90074957586575,
+        "logical_ops": 323031678976,
+        "counted_ops": 331064803328.0,
+        "fraction_floor_with_padding": 0.9092534440469798,
+        "fraction_floor_without_padding": 0.8871908571754992,
+        "graph_ms": 6.983599
+      },
+      "overhead": {
+        "graph_ms": 2.563453
+      }
+    },
+    "public_gpu_total_ms": 27.953483000000002,
+    "speedup_if_all_non_tensor_overhead_removed_fraction_floor_with_padding": 1.183345045512708,
+    "speedup_if_pointwise_phases_remain_fraction_floor_with_padding": 1.0675021063217465,
+    "speedup_if_all_non_tensor_overhead_removed_fraction_floor_without_padding": 1.2300278960885955,
+    "speedup_if_pointwise_phases_remain_fraction_floor_without_padding": 1.105346196736542
+  }
+}

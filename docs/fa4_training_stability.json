@@ -1,0 +1,5697 @@
+{
+  "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+  "driver": "610.88",
+  "suites": {
+    "2.14.1+cu132": {
+      "passed": 37,
+      "pytest": [
+        "37 passed, 17 warnings in 41.36s"
+      ],
+      "allocator": {
+        "live_bytes": [
+          68098560,
+          68098560,
+          68098560,
+          68098560,
+          68098560
+        ],
+        "reserved_bytes": [
+          132120576,
+          132120576,
+          132120576,
+          132120576,
+          132120576
+        ],
+        "peak_allocated": 71072256
+      }
+    },
+    "2.15.0+cu132": {
+      "passed": 37,
+      "pytest": [
+        "7 passed, 7 warnings in 11.76s",
+        "30 passed, 16 warnings in 39.48s"
+      ],
+      "allocator": {
+        "live_bytes": [
+          989696,
+          989696,
+          989696,
+          989696,
+          989696
+        ],
+        "reserved_bytes": [
+          111149056,
+          111149056,
+          111149056,
+          111149056,
+          111149056
+        ],
+        "peak_allocated": 3963392
+      }
+    }
+  },
+  "numerics": [
+    {
+      "torch": "2.14.1+cu132",
+      "cuda": "13.2",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "capability": [
+        12,
+        0
+      ],
+      "rtx_path": "/home/achiya/rtx-fa4-release.hLrk5X/candidate-v2/rtx/__init__.py",
+      "command": [
+        "qualify_fa4_numerics.py",
+        "--output",
+        "candidate-matrix-214.json"
+      ],
+      "chunk_size": 128,
+      "seeds": [
+        173,
+        911,
+        2027
+      ],
+      "gates": {
+        "l2": "error_norm <= 0.025 * reference_norm + 2e-5",
+        "max_abs": "max_error <= 0.06 * reference_max + 2e-5"
+      },
+      "results": [
+        {
+          "case": "dense_mqa",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              263,
+              263
+            ],
+            "k_lengths": [
+              193,
+              193
+            ],
+            "hq": 8,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.4,
+              1.2,
+              0.7
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.001992613161831339,
+              "max_abs": 0.0043059587478637695,
+              "reference_max_abs": 2.046875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002376426568188019,
+              "max_abs": 0.007535457611083984,
+              "reference_max_abs": 1.938876748085022,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002376249844466435,
+              "max_abs": 0.014409542083740234,
+              "reference_max_abs": 3.54665470123291,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002345668242766045,
+              "max_abs": 0.01794290542602539,
+              "reference_max_abs": 5.214890956878662,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.390115628959758e-07,
+              "max_abs": 8.344650268554688e-07,
+              "reference_max_abs": 2.668473720550537,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 80827904
+        },
+        {
+          "case": "dense_mqa",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              263,
+              263
+            ],
+            "k_lengths": [
+              193,
+              193
+            ],
+            "hq": 8,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.4,
+              1.2,
+              0.7
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.001989947867095781,
+              "max_abs": 0.003939032554626465,
+              "reference_max_abs": 1.996058702468872,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024216394648905707,
+              "max_abs": 0.009456157684326172,
+              "reference_max_abs": 2.6978468894958496,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002369201958686599,
+              "max_abs": 0.011652469635009766,
+              "reference_max_abs": 4.492550373077393,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002323778478987814,
+              "max_abs": 0.01330256462097168,
+              "reference_max_abs": 5.444020748138428,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.212782884570702e-07,
+              "max_abs": 9.5367431640625e-07,
+              "reference_max_abs": 3.000591516494751,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 80827904
+        },
+        {
+          "case": "dense_mqa",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              263,
+              263
+            ],
+            "k_lengths": [
+              193,
+              193
+            ],
+            "hq": 8,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.4,
+              1.2,
+              0.7
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002005500288913535,
+              "max_abs": 0.003821253776550293,
+              "reference_max_abs": 2.0187642574310303,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024004629602618105,
+              "max_abs": 0.012089252471923828,
+              "reference_max_abs": 2.1464333534240723,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002305715178240466,
+              "max_abs": 0.013186931610107422,
+              "reference_max_abs": 3.9498257637023926,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023893068494064596,
+              "max_abs": 0.01891803741455078,
+              "reference_max_abs": 4.763664722442627,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.5555568098551393e-07,
+              "max_abs": 1.5497207641601562e-06,
+              "reference_max_abs": 3.0525460243225098,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 80827904
+        },
+        {
+          "case": "dense_gqa3",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              191,
+              191
+            ],
+            "k_lengths": [
+              287,
+              287
+            ],
+            "hq": 9,
+            "hkv": 3,
+            "d": 128,
+            "causal": false,
+            "sink": "zero",
+            "scale": -0.0625,
+            "amplitudes": [
+              0.8,
+              0.6,
+              1.6
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0023090421878305062,
+              "max_abs": 0.0014195144176483154,
+              "reference_max_abs": 0.4304557144641876,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023463248147571687,
+              "max_abs": 0.0006849914789199829,
+              "reference_max_abs": 0.21108949184417725,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023442340049618284,
+              "max_abs": 0.0012835860252380371,
+              "reference_max_abs": 0.3682134747505188,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023162866569936312,
+              "max_abs": 0.0012636780738830566,
+              "reference_max_abs": 0.41235965490341187,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 95490560
+        },
+        {
+          "case": "dense_gqa3",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              191,
+              191
+            ],
+            "k_lengths": [
+              287,
+              287
+            ],
+            "hq": 9,
+            "hkv": 3,
+            "d": 128,
+            "causal": false,
+            "sink": "zero",
+            "scale": -0.0625,
+            "amplitudes": [
+              0.8,
+              0.6,
+              1.6
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0022960312160567025,
+              "max_abs": 0.001382589340209961,
+              "reference_max_abs": 0.4235753118991852,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023424594733389395,
+              "max_abs": 0.0006723701953887939,
+              "reference_max_abs": 0.20146048069000244,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002339775708474875,
+              "max_abs": 0.001253962516784668,
+              "reference_max_abs": 0.38380205631256104,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023024472558110264,
+              "max_abs": 0.0014238357543945312,
+              "reference_max_abs": 0.3658565282821655,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 95490560
+        },
+        {
+          "case": "dense_gqa3",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              191,
+              191
+            ],
+            "k_lengths": [
+              287,
+              287
+            ],
+            "hq": 9,
+            "hkv": 3,
+            "d": 128,
+            "causal": false,
+            "sink": "zero",
+            "scale": -0.0625,
+            "amplitudes": [
+              0.8,
+              0.6,
+              1.6
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0023352444315770785,
+              "max_abs": 0.0014286637306213379,
+              "reference_max_abs": 0.3977160155773163,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023446084440263,
+              "max_abs": 0.0007382780313491821,
+              "reference_max_abs": 0.20891650021076202,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023405115859826795,
+              "max_abs": 0.0011120140552520752,
+              "reference_max_abs": 0.39665687084198,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002340291696830147,
+              "max_abs": 0.0012987256050109863,
+              "reference_max_abs": 0.3322828412055969,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 95490560
+        },
+        {
+          "case": "dense_32h",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              513
+            ],
+            "k_lengths": [
+              513
+            ],
+            "hq": 32,
+            "hkv": 8,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019718213265872545,
+              "max_abs": 0.009705305099487305,
+              "reference_max_abs": 4.0625,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0025250288740924134,
+              "max_abs": 0.014982223510742188,
+              "reference_max_abs": 3.4398441314697266,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002516005883048786,
+              "max_abs": 0.018308639526367188,
+              "reference_max_abs": 5.231691360473633,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022736389200188356,
+              "max_abs": 0.02195119857788086,
+              "reference_max_abs": 11.10615348815918,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 208022016
+        },
+        {
+          "case": "dense_32h",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              513
+            ],
+            "k_lengths": [
+              513
+            ],
+            "hq": 32,
+            "hkv": 8,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019673703168710233,
+              "max_abs": 0.008654117584228516,
+              "reference_max_abs": 3.6875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002500532753298674,
+              "max_abs": 0.012381553649902344,
+              "reference_max_abs": 3.206979990005493,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002479685623555463,
+              "max_abs": 0.018575191497802734,
+              "reference_max_abs": 5.184974670410156,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023192068281368185,
+              "max_abs": 0.03133201599121094,
+              "reference_max_abs": 9.531332015991211,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 208022016
+        },
+        {
+          "case": "dense_32h",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              513
+            ],
+            "k_lengths": [
+              513
+            ],
+            "hq": 32,
+            "hkv": 8,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019635560683539536,
+              "max_abs": 0.00874471664428711,
+              "reference_max_abs": 3.3125,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002516693049708383,
+              "max_abs": 0.012276887893676758,
+              "reference_max_abs": 3.0587525367736816,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002501411024512901,
+              "max_abs": 0.01902627944946289,
+              "reference_max_abs": 5.411543369293213,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022904061685510586,
+              "max_abs": 0.024259567260742188,
+              "reference_max_abs": 9.270894050598145,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 208022016
+        },
+        {
+          "case": "one_query_8k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              1
+            ],
+            "k_lengths": [
+              8193
+            ],
+            "hq": 16,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0023257150113542634,
+              "max_abs": 0.0001672506332397461,
+              "reference_max_abs": 0.05536926910281181,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0022141750760660637,
+              "max_abs": 0.00014276057481765747,
+              "reference_max_abs": 0.06012115254998207,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002320882120443095,
+              "max_abs": 5.109049379825592e-05,
+              "reference_max_abs": 0.01572427898645401,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002342262566848158,
+              "max_abs": 4.4362619519233704e-05,
+              "reference_max_abs": 0.0141292754560709,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 1.3372058700428263e-05,
+              "max_abs": 1.5124678611755371e-06,
+              "reference_max_abs": 0.09269644320011139,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 366659072
+        },
+        {
+          "case": "one_query_8k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              1
+            ],
+            "k_lengths": [
+              8193
+            ],
+            "hq": 16,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002238324324605634,
+              "max_abs": 0.00015514343976974487,
+              "reference_max_abs": 0.07812672853469849,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023491357776508847,
+              "max_abs": 0.00023663043975830078,
+              "reference_max_abs": 0.0661696195602417,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002349650240133566,
+              "max_abs": 7.165595889091492e-05,
+              "reference_max_abs": 0.022824600338935852,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002321449106126378,
+              "max_abs": 5.802419036626816e-05,
+              "reference_max_abs": 0.02195361815392971,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 1.4406651566555778e-05,
+              "max_abs": 1.6130506992340088e-06,
+              "reference_max_abs": 0.08882971853017807,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 366659072
+        },
+        {
+          "case": "one_query_8k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              1
+            ],
+            "k_lengths": [
+              8193
+            ],
+            "hq": 16,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002332591446973576,
+              "max_abs": 0.00018873810768127441,
+              "reference_max_abs": 0.05650576949119568,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0022275172682415536,
+              "max_abs": 0.0001446455717086792,
+              "reference_max_abs": 0.058216847479343414,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023331051520553182,
+              "max_abs": 5.408935248851776e-05,
+              "reference_max_abs": 0.016832638531923294,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002351212702437402,
+              "max_abs": 2.8780195862054825e-05,
+              "reference_max_abs": 0.01415662094950676,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 9.35293439051739e-06,
+              "max_abs": 5.587935447692871e-07,
+              "reference_max_abs": 0.07001359015703201,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 366659072
+        },
+        {
+          "case": "packed_32",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63
+            ],
+            "k_lengths": [
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65
+            ],
+            "hq": 16,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0021438922303116358,
+              "max_abs": 0.005128145217895508,
+              "reference_max_abs": 2.3642678260803223,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002362953731102262,
+              "max_abs": 0.010084033012390137,
+              "reference_max_abs": 2.3588433265686035,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023438567022924716,
+              "max_abs": 0.007791280746459961,
+              "reference_max_abs": 2.4941799640655518,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023238799644108264,
+              "max_abs": 0.010579109191894531,
+              "reference_max_abs": 3.3086087703704834,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.582127118503546e-07,
+              "max_abs": 1.430511474609375e-06,
+              "reference_max_abs": 2.872894048690796,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 85700608
+        },
+        {
+          "case": "packed_32",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63
+            ],
+            "k_lengths": [
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65
+            ],
+            "hq": 16,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0021350198113613164,
+              "max_abs": 0.007611513137817383,
+              "reference_max_abs": 2.322493076324463,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023590050264919358,
+              "max_abs": 0.009766340255737305,
+              "reference_max_abs": 2.2753913402557373,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023311410519959285,
+              "max_abs": 0.009894847869873047,
+              "reference_max_abs": 3.21993088722229,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023291248195996,
+              "max_abs": 0.008224248886108398,
+              "reference_max_abs": 3.288633346557617,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.6530069548058326e-07,
+              "max_abs": 9.5367431640625e-07,
+              "reference_max_abs": 2.5688037872314453,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 85700608
+        },
+        {
+          "case": "packed_32",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63
+            ],
+            "k_lengths": [
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65
+            ],
+            "hq": 16,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0021563602740945114,
+              "max_abs": 0.004870891571044922,
+              "reference_max_abs": 2.01151704788208,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002357076109430552,
+              "max_abs": 0.007908225059509277,
+              "reference_max_abs": 2.422534465789795,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002346412403638954,
+              "max_abs": 0.011413097381591797,
+              "reference_max_abs": 2.656385660171509,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023460537211441664,
+              "max_abs": 0.010991096496582031,
+              "reference_max_abs": 2.980340003967285,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.6914175702220037e-07,
+              "max_abs": 1.0728836059570312e-06,
+              "reference_max_abs": 3.147932291030884,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 85700608
+        },
+        {
+          "case": "dense_4k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              4097
+            ],
+            "k_lengths": [
+              4159
+            ],
+            "hq": 4,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0022771215571709695,
+              "max_abs": 0.0004759877920150757,
+              "reference_max_abs": 0.16374747455120087,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023850127975206595,
+              "max_abs": 0.001191645860671997,
+              "reference_max_abs": 0.3373042345046997,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023492440393845615,
+              "max_abs": 0.0009915828704833984,
+              "reference_max_abs": 0.282291442155838,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023158436069905045,
+              "max_abs": 0.0007178336381912231,
+              "reference_max_abs": 0.26725414395332336,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 186528768
+        },
+        {
+          "case": "dense_4k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              4097
+            ],
+            "k_lengths": [
+              4159
+            ],
+            "hq": 4,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002241419686516227,
+              "max_abs": 0.0005914419889450073,
+              "reference_max_abs": 0.18099956214427948,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023869041373852993,
+              "max_abs": 0.000674024224281311,
+              "reference_max_abs": 0.19801582396030426,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002348254350850726,
+              "max_abs": 0.0007655322551727295,
+              "reference_max_abs": 0.24458476901054382,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023747640505666916,
+              "max_abs": 0.0005457401275634766,
+              "reference_max_abs": 0.18185850977897644,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 186528768
+        },
+        {
+          "case": "dense_4k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              4097
+            ],
+            "k_lengths": [
+              4159
+            ],
+            "hq": 4,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002256641748512823,
+              "max_abs": 0.0005066543817520142,
+              "reference_max_abs": 0.16705544292926788,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002388092475047196,
+              "max_abs": 0.0008116662502288818,
+              "reference_max_abs": 0.23179739713668823,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023418064334668905,
+              "max_abs": 0.0007107406854629517,
+              "reference_max_abs": 0.23659394681453705,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023515720404508945,
+              "max_abs": 0.0007334351539611816,
+              "reference_max_abs": 0.17848782241344452,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 186528768
+        },
+        {
+          "case": "packed_10",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              16,
+              37,
+              0,
+              79,
+              127,
+              211,
+              17,
+              53
+            ],
+            "k_lengths": [
+              5,
+              0,
+              21,
+              17,
+              13,
+              54,
+              199,
+              77,
+              16,
+              81
+            ],
+            "hq": 6,
+            "hkv": 2,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 1.0,
+            "amplitudes": [
+              0.125,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0020715947708427815,
+              "max_abs": 0.00697016716003418,
+              "reference_max_abs": 2.6505417823791504,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002376759912150447,
+              "max_abs": 0.058895111083984375,
+              "reference_max_abs": 15.22555923461914,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023125664367383216,
+              "max_abs": 0.006988048553466797,
+              "reference_max_abs": 2.1221892833709717,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002358744098308136,
+              "max_abs": 0.010326623916625977,
+              "reference_max_abs": 4.024022579193115,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.2677202306681405e-07,
+              "max_abs": 1.430511474609375e-06,
+              "reference_max_abs": 4.7822489738464355,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 78092800
+        },
+        {
+          "case": "packed_10",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              16,
+              37,
+              0,
+              79,
+              127,
+              211,
+              17,
+              53
+            ],
+            "k_lengths": [
+              5,
+              0,
+              21,
+              17,
+              13,
+              54,
+              199,
+              77,
+              16,
+              81
+            ],
+            "hq": 6,
+            "hkv": 2,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 1.0,
+            "amplitudes": [
+              0.125,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002064203990163571,
+              "max_abs": 0.007660865783691406,
+              "reference_max_abs": 2.5,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024081497481019164,
+              "max_abs": 0.06511306762695312,
+              "reference_max_abs": 20.706024169921875,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002452156665787424,
+              "max_abs": 0.011070728302001953,
+              "reference_max_abs": 2.886070728302002,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023320973825611863,
+              "max_abs": 0.009971380233764648,
+              "reference_max_abs": 2.9229700565338135,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.264614237078731e-07,
+              "max_abs": 1.1920928955078125e-06,
+              "reference_max_abs": 4.014570236206055,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 78092800
+        },
+        {
+          "case": "packed_10",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              16,
+              37,
+              0,
+              79,
+              127,
+              211,
+              17,
+              53
+            ],
+            "k_lengths": [
+              5,
+              0,
+              21,
+              17,
+              13,
+              54,
+              199,
+              77,
+              16,
+              81
+            ],
+            "hq": 6,
+            "hkv": 2,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 1.0,
+            "amplitudes": [
+              0.125,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0020533260191459364,
+              "max_abs": 0.005252718925476074,
+              "reference_max_abs": 3.109375,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023565920960167304,
+              "max_abs": 0.08189582824707031,
+              "reference_max_abs": 21.58189582824707,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002356780776191052,
+              "max_abs": 0.007855534553527832,
+              "reference_max_abs": 2.5736212730407715,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.00231716930716107,
+              "max_abs": 0.010988473892211914,
+              "reference_max_abs": 3.6808629035949707,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.167169576081015e-07,
+              "max_abs": 9.5367431640625e-07,
+              "reference_max_abs": 3.080141544342041,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 78092800
+        },
+        {
+          "case": "packed_flat",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              17,
+              257
+            ],
+            "k_lengths": [
+              0,
+              113
+            ],
+            "hq": 5,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "zero",
+            "scale": 0.0,
+            "amplitudes": [
+              1.0,
+              1.0,
+              0.5
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0016230893736595207,
+              "max_abs": 0.0013021230697631836,
+              "reference_max_abs": 0.6796875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022290809096275213,
+              "max_abs": 0.00925135612487793,
+              "reference_max_abs": 3.9045488834381104,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 71811584
+        },
+        {
+          "case": "packed_flat",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              17,
+              257
+            ],
+            "k_lengths": [
+              0,
+              113
+            ],
+            "hq": 5,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "zero",
+            "scale": 0.0,
+            "amplitudes": [
+              1.0,
+              1.0,
+              0.5
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0015764049128408667,
+              "max_abs": 0.001953125,
+              "reference_max_abs": 1.0703125,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023899746961043395,
+              "max_abs": 0.013986349105834961,
+              "reference_max_abs": 5.821638584136963,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 71811584
+        },
+        {
+          "case": "packed_flat",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              17,
+              257
+            ],
+            "k_lengths": [
+              0,
+              113
+            ],
+            "hq": 5,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "zero",
+            "scale": 0.0,
+            "amplitudes": [
+              1.0,
+              1.0,
+              0.5
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0015971750587231571,
+              "max_abs": 0.0009765923023223877,
+              "reference_max_abs": 0.44921875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002309571246588726,
+              "max_abs": 0.015474796295166016,
+              "reference_max_abs": 4.566644191741943,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 71811584
+        },
+        {
+          "case": "packed_1023",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              512
+            ],
+            "k_lengths": [
+              511,
+              512
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.001966127969725415,
+              "max_abs": 0.008139610290527344,
+              "reference_max_abs": 3.6875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024821993030476218,
+              "max_abs": 0.011797666549682617,
+              "reference_max_abs": 2.719730854034424,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0024451994987056713,
+              "max_abs": 0.01508951187133789,
+              "reference_max_abs": 4.606006622314453,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002293779961901576,
+              "max_abs": 0.020196914672851562,
+              "reference_max_abs": 9.244894981384277,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 116036096
+        },
+        {
+          "case": "packed_1023",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              512
+            ],
+            "k_lengths": [
+              511,
+              512
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.001971859212951288,
+              "max_abs": 0.00793910026550293,
+              "reference_max_abs": 3.484375,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002478561974231537,
+              "max_abs": 0.011655807495117188,
+              "reference_max_abs": 2.8251495361328125,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0024552022342307525,
+              "max_abs": 0.014317512512207031,
+              "reference_max_abs": 4.182251930236816,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022893094489889335,
+              "max_abs": 0.02514028549194336,
+              "reference_max_abs": 8.305729866027832,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 116036096
+        },
+        {
+          "case": "packed_1023",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              512
+            ],
+            "k_lengths": [
+              511,
+              512
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019574481382200293,
+              "max_abs": 0.008013248443603516,
+              "reference_max_abs": 2.9997904300689697,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0025047299440459896,
+              "max_abs": 0.013522148132324219,
+              "reference_max_abs": 3.4761312007904053,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002478258836845825,
+              "max_abs": 0.01653289794921875,
+              "reference_max_abs": 5.02844762802124,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023148038326908757,
+              "max_abs": 0.025455951690673828,
+              "reference_max_abs": 9.424797058105469,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 116036096
+        },
+        {
+          "case": "packed_1024",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              513
+            ],
+            "k_lengths": [
+              511,
+              513
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019662050132798464,
+              "max_abs": 0.008139610290527344,
+              "reference_max_abs": 3.6875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002482211139716191,
+              "max_abs": 0.011797666549682617,
+              "reference_max_abs": 2.719730854034424,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0024581570753475085,
+              "max_abs": 0.01508951187133789,
+              "reference_max_abs": 4.606006622314453,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002298291197389752,
+              "max_abs": 0.02231121063232422,
+              "reference_max_abs": 9.247042655944824,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 116062208
+        },
+        {
+          "case": "packed_1024",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              513
+            ],
+            "k_lengths": [
+              511,
+              513
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019719103397061997,
+              "max_abs": 0.00793910026550293,
+              "reference_max_abs": 3.484375,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.00247852779450703,
+              "max_abs": 0.011655807495117188,
+              "reference_max_abs": 2.8251495361328125,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002441565266772472,
+              "max_abs": 0.012897253036499023,
+              "reference_max_abs": 4.181161880493164,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022757864430322733,
+              "max_abs": 0.02514028549194336,
+              "reference_max_abs": 8.311507225036621,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 116062208
+        },
+        {
+          "case": "packed_1024",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              513
+            ],
+            "k_lengths": [
+              511,
+              513
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019574990548065206,
+              "max_abs": 0.008013248443603516,
+              "reference_max_abs": 2.9997904300689697,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0025046951265547653,
+              "max_abs": 0.013522148132324219,
+              "reference_max_abs": 3.4761312007904053,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0024845151283519923,
+              "max_abs": 0.015392303466796875,
+              "reference_max_abs": 5.029824256896973,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022992862656401472,
+              "max_abs": 0.0259552001953125,
+              "reference_max_abs": 9.424797058105469,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 116062208
+        },
+        {
+          "case": "packed_1025",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              514
+            ],
+            "k_lengths": [
+              511,
+              514
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019662557984182157,
+              "max_abs": 0.008139610290527344,
+              "reference_max_abs": 3.6875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024821263440652267,
+              "max_abs": 0.011797666549682617,
+              "reference_max_abs": 2.719730854034424,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002457026586019461,
+              "max_abs": 0.01508951187133789,
+              "reference_max_abs": 4.606006622314453,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002294144529948837,
+              "max_abs": 0.023340225219726562,
+              "reference_max_abs": 9.246746063232422,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 118166016
+        },
+        {
+          "case": "packed_1025",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              514
+            ],
+            "k_lengths": [
+              511,
+              514
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019719678836221223,
+              "max_abs": 0.00793910026550293,
+              "reference_max_abs": 3.484375,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024784589891697823,
+              "max_abs": 0.011655807495117188,
+              "reference_max_abs": 2.8251495361328125,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002446213994673379,
+              "max_abs": 0.01435995101928711,
+              "reference_max_abs": 4.183338165283203,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022781200493774017,
+              "max_abs": 0.02514028549194336,
+              "reference_max_abs": 8.310946464538574,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 118166016
+        },
+        {
+          "case": "packed_1025",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              514
+            ],
+            "k_lengths": [
+              511,
+              514
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019575482121928353,
+              "max_abs": 0.008013248443603516,
+              "reference_max_abs": 2.9997904300689697,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0025046736731095987,
+              "max_abs": 0.013522148132324219,
+              "reference_max_abs": 3.4761312007904053,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002483410261869255,
+              "max_abs": 0.015421390533447266,
+              "reference_max_abs": 5.029196739196777,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002306018167746264,
+              "max_abs": 0.02737140655517578,
+              "reference_max_abs": 9.424797058105469,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 118166016
+        },
+        {
+          "case": "packed_mqa_4k",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              13,
+              4099,
+              0,
+              33
+            ],
+            "k_lengths": [
+              0,
+              4171,
+              59,
+              1
+            ],
+            "hq": 4,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 0.1,
+            "amplitudes": [
+              1.35,
+              1.2,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002098106282139616,
+              "max_abs": 0.0050525665283203125,
+              "reference_max_abs": 2.5,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023811222059589607,
+              "max_abs": 0.011690378189086914,
+              "reference_max_abs": 2.4889492988586426,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023581004042557297,
+              "max_abs": 0.01140594482421875,
+              "reference_max_abs": 3.698807954788208,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002334694417846489,
+              "max_abs": 0.01383209228515625,
+              "reference_max_abs": 4.78865909576416,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 1.4325817566922433e-06,
+              "max_abs": 3.814697265625e-06,
+              "reference_max_abs": 4.278698444366455,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 215011840
+        },
+        {
+          "case": "packed_mqa_4k",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              13,
+              4099,
+              0,
+              33
+            ],
+            "k_lengths": [
+              0,
+              4171,
+              59,
+              1
+            ],
+            "hq": 4,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 0.1,
+            "amplitudes": [
+              1.35,
+              1.2,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002094946023471244,
+              "max_abs": 0.0039702653884887695,
+              "reference_max_abs": 3.296875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002388081937642367,
+              "max_abs": 0.009579181671142578,
+              "reference_max_abs": 3.197293519973755,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002350760091726411,
+              "max_abs": 0.011765003204345703,
+              "reference_max_abs": 3.921096086502075,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023446904407236637,
+              "max_abs": 0.014058351516723633,
+              "reference_max_abs": 3.507248878479004,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 1.4752707180040039e-06,
+              "max_abs": 7.3909759521484375e-06,
+              "reference_max_abs": 3.7643909454345703,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 215011840
+        },
+        {
+          "case": "packed_mqa_4k",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              13,
+              4099,
+              0,
+              33
+            ],
+            "k_lengths": [
+              0,
+              4171,
+              59,
+              1
+            ],
+            "hq": 4,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 0.1,
+            "amplitudes": [
+              1.35,
+              1.2,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002084381098371272,
+              "max_abs": 0.006375312805175781,
+              "reference_max_abs": 2.421875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002377414636103846,
+              "max_abs": 0.015779495239257812,
+              "reference_max_abs": 3.1080007553100586,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002356011967575307,
+              "max_abs": 0.017493247985839844,
+              "reference_max_abs": 4.88174295425415,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002339213633603474,
+              "max_abs": 0.008076906204223633,
+              "reference_max_abs": 4.877451419830322,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 1.4430508759108296e-06,
+              "max_abs": 4.172325134277344e-06,
+              "reference_max_abs": 4.236215591430664,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 215011840
+        }
+      ],
+      "passed": true
+    },
+    {
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "capability": [
+        12,
+        0
+      ],
+      "rtx_path": "/home/achiya/rtx-fa4-release.hLrk5X/candidate-v2/rtx/__init__.py",
+      "command": [
+        "qualify_fa4_numerics.py",
+        "--output",
+        "candidate-matrix-215.json"
+      ],
+      "chunk_size": 128,
+      "seeds": [
+        173,
+        911,
+        2027
+      ],
+      "gates": {
+        "l2": "error_norm <= 0.025 * reference_norm + 2e-5",
+        "max_abs": "max_error <= 0.06 * reference_max + 2e-5"
+      },
+      "results": [
+        {
+          "case": "dense_mqa",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              263,
+              263
+            ],
+            "k_lengths": [
+              193,
+              193
+            ],
+            "hq": 8,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.4,
+              1.2,
+              0.7
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.001992613161831339,
+              "max_abs": 0.0043059587478637695,
+              "reference_max_abs": 2.046875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023764148386362983,
+              "max_abs": 0.007535457611083984,
+              "reference_max_abs": 1.938876748085022,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023759837123322075,
+              "max_abs": 0.014409542083740234,
+              "reference_max_abs": 3.54665470123291,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002345668242766045,
+              "max_abs": 0.01794290542602539,
+              "reference_max_abs": 5.214890956878662,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.354098040924816e-07,
+              "max_abs": 8.344650268554688e-07,
+              "reference_max_abs": 2.668473720550537,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 46312448
+        },
+        {
+          "case": "dense_mqa",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              263,
+              263
+            ],
+            "k_lengths": [
+              193,
+              193
+            ],
+            "hq": 8,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.4,
+              1.2,
+              0.7
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.001989947867095781,
+              "max_abs": 0.003939032554626465,
+              "reference_max_abs": 1.996058702468872,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024217413851728856,
+              "max_abs": 0.009456157684326172,
+              "reference_max_abs": 2.6978468894958496,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002369210762702208,
+              "max_abs": 0.011652469635009766,
+              "reference_max_abs": 4.492550373077393,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002323778478987814,
+              "max_abs": 0.01330256462097168,
+              "reference_max_abs": 5.444020748138428,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.3418054510300975e-07,
+              "max_abs": 9.5367431640625e-07,
+              "reference_max_abs": 3.000591516494751,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 46312448
+        },
+        {
+          "case": "dense_mqa",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              263,
+              263
+            ],
+            "k_lengths": [
+              193,
+              193
+            ],
+            "hq": 8,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.4,
+              1.2,
+              0.7
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002005500288913535,
+              "max_abs": 0.003821253776550293,
+              "reference_max_abs": 2.0187642574310303,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024004629602618105,
+              "max_abs": 0.012089252471923828,
+              "reference_max_abs": 2.1464333534240723,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002305715178240466,
+              "max_abs": 0.013186931610107422,
+              "reference_max_abs": 3.9498257637023926,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023893068494064596,
+              "max_abs": 0.01891803741455078,
+              "reference_max_abs": 4.763664722442627,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.596680273362886e-07,
+              "max_abs": 1.5497207641601562e-06,
+              "reference_max_abs": 3.0525460243225098,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 46312448
+        },
+        {
+          "case": "dense_gqa3",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              191,
+              191
+            ],
+            "k_lengths": [
+              287,
+              287
+            ],
+            "hq": 9,
+            "hkv": 3,
+            "d": 128,
+            "causal": false,
+            "sink": "zero",
+            "scale": -0.0625,
+            "amplitudes": [
+              0.8,
+              0.6,
+              1.6
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0023090421878305062,
+              "max_abs": 0.0014195144176483154,
+              "reference_max_abs": 0.4304557144641876,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002346303006013409,
+              "max_abs": 0.0006849914789199829,
+              "reference_max_abs": 0.21108949184417725,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002344299238505031,
+              "max_abs": 0.0012835860252380371,
+              "reference_max_abs": 0.3682134747505188,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023162866569936312,
+              "max_abs": 0.0012636780738830566,
+              "reference_max_abs": 0.41235965490341187,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 59862528
+        },
+        {
+          "case": "dense_gqa3",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              191,
+              191
+            ],
+            "k_lengths": [
+              287,
+              287
+            ],
+            "hq": 9,
+            "hkv": 3,
+            "d": 128,
+            "causal": false,
+            "sink": "zero",
+            "scale": -0.0625,
+            "amplitudes": [
+              0.8,
+              0.6,
+              1.6
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0022960312160567025,
+              "max_abs": 0.001382589340209961,
+              "reference_max_abs": 0.4235753118991852,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002342457879046408,
+              "max_abs": 0.0006723701953887939,
+              "reference_max_abs": 0.20146048069000244,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023397488672444035,
+              "max_abs": 0.001253962516784668,
+              "reference_max_abs": 0.38380205631256104,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023024472558110264,
+              "max_abs": 0.0014238357543945312,
+              "reference_max_abs": 0.3658565282821655,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 59862528
+        },
+        {
+          "case": "dense_gqa3",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              191,
+              191
+            ],
+            "k_lengths": [
+              287,
+              287
+            ],
+            "hq": 9,
+            "hkv": 3,
+            "d": 128,
+            "causal": false,
+            "sink": "zero",
+            "scale": -0.0625,
+            "amplitudes": [
+              0.8,
+              0.6,
+              1.6
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0023352444315770785,
+              "max_abs": 0.0014286637306213379,
+              "reference_max_abs": 0.3977160155773163,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002344661309769084,
+              "max_abs": 0.0007382780313491821,
+              "reference_max_abs": 0.20891650021076202,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002340416505011741,
+              "max_abs": 0.0011120140552520752,
+              "reference_max_abs": 0.39665687084198,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002340291696830147,
+              "max_abs": 0.0012987256050109863,
+              "reference_max_abs": 0.3322828412055969,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 59862528
+        },
+        {
+          "case": "dense_32h",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              513
+            ],
+            "k_lengths": [
+              513
+            ],
+            "hq": 32,
+            "hkv": 8,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019718213265872545,
+              "max_abs": 0.009705305099487305,
+              "reference_max_abs": 4.0625,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0025250288740924134,
+              "max_abs": 0.014982223510742188,
+              "reference_max_abs": 3.4398441314697266,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002516005883048786,
+              "max_abs": 0.018308639526367188,
+              "reference_max_abs": 5.231691360473633,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022736389200188356,
+              "max_abs": 0.02195119857788086,
+              "reference_max_abs": 11.10615348815918,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 159692800
+        },
+        {
+          "case": "dense_32h",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              513
+            ],
+            "k_lengths": [
+              513
+            ],
+            "hq": 32,
+            "hkv": 8,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019673703168710233,
+              "max_abs": 0.008654117584228516,
+              "reference_max_abs": 3.6875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002500533346776638,
+              "max_abs": 0.012381553649902344,
+              "reference_max_abs": 3.206979990005493,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002479685623555463,
+              "max_abs": 0.018575191497802734,
+              "reference_max_abs": 5.184974670410156,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023192068281368185,
+              "max_abs": 0.03133201599121094,
+              "reference_max_abs": 9.531332015991211,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 159692800
+        },
+        {
+          "case": "dense_32h",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              513
+            ],
+            "k_lengths": [
+              513
+            ],
+            "hq": 32,
+            "hkv": 8,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019635560683539536,
+              "max_abs": 0.00874471664428711,
+              "reference_max_abs": 3.3125,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002516693049708383,
+              "max_abs": 0.012276887893676758,
+              "reference_max_abs": 3.0587525367736816,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002501411024512901,
+              "max_abs": 0.01902627944946289,
+              "reference_max_abs": 5.411543369293213,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022904061685510586,
+              "max_abs": 0.024259567260742188,
+              "reference_max_abs": 9.270894050598145,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 159692800
+        },
+        {
+          "case": "one_query_8k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              1
+            ],
+            "k_lengths": [
+              8193
+            ],
+            "hq": 16,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0023257150113542634,
+              "max_abs": 0.0001672506332397461,
+              "reference_max_abs": 0.05536926910281181,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0022141750760660637,
+              "max_abs": 0.00014276057481765747,
+              "reference_max_abs": 0.06012115254998207,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002320882120443095,
+              "max_abs": 5.109049379825592e-05,
+              "reference_max_abs": 0.01572427898645401,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002342262566848158,
+              "max_abs": 4.4362619519233704e-05,
+              "reference_max_abs": 0.0141292754560709,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 1.3182029237328872e-05,
+              "max_abs": 1.2516975402832031e-06,
+              "reference_max_abs": 0.09269644320011139,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 329434624
+        },
+        {
+          "case": "one_query_8k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              1
+            ],
+            "k_lengths": [
+              8193
+            ],
+            "hq": 16,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002238324324605634,
+              "max_abs": 0.00015514343976974487,
+              "reference_max_abs": 0.07812672853469849,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002349137094381086,
+              "max_abs": 0.00023663043975830078,
+              "reference_max_abs": 0.0661696195602417,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023496506806899983,
+              "max_abs": 7.165595889091492e-05,
+              "reference_max_abs": 0.022824600338935852,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002321449106126378,
+              "max_abs": 5.802419036626816e-05,
+              "reference_max_abs": 0.02195361815392971,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 1.4652050702575315e-05,
+              "max_abs": 1.6130506992340088e-06,
+              "reference_max_abs": 0.08882971853017807,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 329434624
+        },
+        {
+          "case": "one_query_8k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              1
+            ],
+            "k_lengths": [
+              8193
+            ],
+            "hq": 16,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002332591446973576,
+              "max_abs": 0.00018873810768127441,
+              "reference_max_abs": 0.05650576949119568,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0022275172682415536,
+              "max_abs": 0.0001446455717086792,
+              "reference_max_abs": 0.058216847479343414,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023331051520553182,
+              "max_abs": 5.408935248851776e-05,
+              "reference_max_abs": 0.016832638531923294,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002351212702437402,
+              "max_abs": 2.8780195862054825e-05,
+              "reference_max_abs": 0.01415662094950676,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 9.106836196816473e-06,
+              "max_abs": 5.587935447692871e-07,
+              "reference_max_abs": 0.07001359015703201,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 329434624
+        },
+        {
+          "case": "packed_32",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63
+            ],
+            "k_lengths": [
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65
+            ],
+            "hq": 16,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0021438922303116358,
+              "max_abs": 0.005128145217895508,
+              "reference_max_abs": 2.3642678260803223,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023630046199858857,
+              "max_abs": 0.010084033012390137,
+              "reference_max_abs": 2.3588433265686035,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002343857544014474,
+              "max_abs": 0.007791280746459961,
+              "reference_max_abs": 2.4941799640655518,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023238799644108264,
+              "max_abs": 0.010579109191894531,
+              "reference_max_abs": 3.3086087703704834,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.582147481446911e-07,
+              "max_abs": 1.430511474609375e-06,
+              "reference_max_abs": 2.872894048690796,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 52133888
+        },
+        {
+          "case": "packed_32",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63
+            ],
+            "k_lengths": [
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65
+            ],
+            "hq": 16,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0021350198113613164,
+              "max_abs": 0.007611513137817383,
+              "reference_max_abs": 2.322493076324463,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002358999484222164,
+              "max_abs": 0.009766340255737305,
+              "reference_max_abs": 2.2753913402557373,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002331165001234182,
+              "max_abs": 0.009894847869873047,
+              "reference_max_abs": 3.21993088722229,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023291248195996,
+              "max_abs": 0.008224248886108398,
+              "reference_max_abs": 3.288633346557617,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.688194815310938e-07,
+              "max_abs": 1.0728836059570312e-06,
+              "reference_max_abs": 2.5688037872314453,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 52133888
+        },
+        {
+          "case": "packed_32",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63,
+              0,
+              1,
+              7,
+              63
+            ],
+            "k_lengths": [
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65,
+              5,
+              0,
+              9,
+              65
+            ],
+            "hq": 16,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "tensor",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0021563602740945114,
+              "max_abs": 0.004870891571044922,
+              "reference_max_abs": 2.01151704788208,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002357077655568811,
+              "max_abs": 0.007908225059509277,
+              "reference_max_abs": 2.422534465789795,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002346416048309282,
+              "max_abs": 0.011413097381591797,
+              "reference_max_abs": 2.656385660171509,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023460537211441664,
+              "max_abs": 0.010991096496582031,
+              "reference_max_abs": 2.980340003967285,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.734799026176862e-07,
+              "max_abs": 1.3113021850585938e-06,
+              "reference_max_abs": 3.147932291030884,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 52133888
+        },
+        {
+          "case": "dense_4k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              4097
+            ],
+            "k_lengths": [
+              4159
+            ],
+            "hq": 4,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0022771215571709695,
+              "max_abs": 0.0004759877920150757,
+              "reference_max_abs": 0.16374747455120087,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002385011673392848,
+              "max_abs": 0.001191645860671997,
+              "reference_max_abs": 0.3373042345046997,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023492440393845615,
+              "max_abs": 0.0009915828704833984,
+              "reference_max_abs": 0.282291442155838,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023158436069905045,
+              "max_abs": 0.0007178336381912231,
+              "reference_max_abs": 0.26725414395332336,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 135939072
+        },
+        {
+          "case": "dense_4k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              4097
+            ],
+            "k_lengths": [
+              4159
+            ],
+            "hq": 4,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002241419686516227,
+              "max_abs": 0.0005914419889450073,
+              "reference_max_abs": 0.18099956214427948,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002386914788063434,
+              "max_abs": 0.000674024224281311,
+              "reference_max_abs": 0.19801582396030426,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002348254350850726,
+              "max_abs": 0.0007655322551727295,
+              "reference_max_abs": 0.24458476901054382,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023747640505666916,
+              "max_abs": 0.0005457401275634766,
+              "reference_max_abs": 0.18185850977897644,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 135939072
+        },
+        {
+          "case": "dense_4k",
+          "shape": {
+            "packed": false,
+            "q_lengths": [
+              4097
+            ],
+            "k_lengths": [
+              4159
+            ],
+            "hq": 4,
+            "hkv": 4,
+            "d": 64,
+            "causal": false,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002256641748512823,
+              "max_abs": 0.0005066543817520142,
+              "reference_max_abs": 0.16705544292926788,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023880821047281946,
+              "max_abs": 0.0008116662502288818,
+              "reference_max_abs": 0.23179739713668823,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023418064334668905,
+              "max_abs": 0.0007107406854629517,
+              "reference_max_abs": 0.23659394681453705,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023515720404508945,
+              "max_abs": 0.0007334351539611816,
+              "reference_max_abs": 0.17848782241344452,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 135939072
+        },
+        {
+          "case": "packed_10",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              16,
+              37,
+              0,
+              79,
+              127,
+              211,
+              17,
+              53
+            ],
+            "k_lengths": [
+              5,
+              0,
+              21,
+              17,
+              13,
+              54,
+              199,
+              77,
+              16,
+              81
+            ],
+            "hq": 6,
+            "hkv": 2,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 1.0,
+            "amplitudes": [
+              0.125,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0020715947708427815,
+              "max_abs": 0.00697016716003418,
+              "reference_max_abs": 2.6505417823791504,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.00237676160188633,
+              "max_abs": 0.058895111083984375,
+              "reference_max_abs": 15.22555923461914,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002312566735561404,
+              "max_abs": 0.006988048553466797,
+              "reference_max_abs": 2.1221892833709717,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002358744098308136,
+              "max_abs": 0.010326623916625977,
+              "reference_max_abs": 4.024022579193115,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.256431966184636e-07,
+              "max_abs": 1.430511474609375e-06,
+              "reference_max_abs": 4.7822489738464355,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 43790848
+        },
+        {
+          "case": "packed_10",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              16,
+              37,
+              0,
+              79,
+              127,
+              211,
+              17,
+              53
+            ],
+            "k_lengths": [
+              5,
+              0,
+              21,
+              17,
+              13,
+              54,
+              199,
+              77,
+              16,
+              81
+            ],
+            "hq": 6,
+            "hkv": 2,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 1.0,
+            "amplitudes": [
+              0.125,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002064203990163571,
+              "max_abs": 0.007660865783691406,
+              "reference_max_abs": 2.5,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024081497481019164,
+              "max_abs": 0.06511306762695312,
+              "reference_max_abs": 20.706024169921875,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002452156665787424,
+              "max_abs": 0.011070728302001953,
+              "reference_max_abs": 2.886070728302002,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023320973825611863,
+              "max_abs": 0.009971380233764648,
+              "reference_max_abs": 2.9229700565338135,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.177621148748838e-07,
+              "max_abs": 1.1920928955078125e-06,
+              "reference_max_abs": 4.014570236206055,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 43790848
+        },
+        {
+          "case": "packed_10",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              0,
+              1,
+              16,
+              37,
+              0,
+              79,
+              127,
+              211,
+              17,
+              53
+            ],
+            "k_lengths": [
+              5,
+              0,
+              21,
+              17,
+              13,
+              54,
+              199,
+              77,
+              16,
+              81
+            ],
+            "hq": 6,
+            "hkv": 2,
+            "d": 64,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 1.0,
+            "amplitudes": [
+              0.125,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0020533260191459364,
+              "max_abs": 0.005252718925476074,
+              "reference_max_abs": 3.109375,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002356630164602084,
+              "max_abs": 0.08189582824707031,
+              "reference_max_abs": 21.58189582824707,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023567752038533424,
+              "max_abs": 0.007855534553527832,
+              "reference_max_abs": 2.5736212730407715,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.00231716930716107,
+              "max_abs": 0.010988473892211914,
+              "reference_max_abs": 3.6808629035949707,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 3.123261574966341e-07,
+              "max_abs": 9.5367431640625e-07,
+              "reference_max_abs": 3.080141544342041,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 43790848
+        },
+        {
+          "case": "packed_flat",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              17,
+              257
+            ],
+            "k_lengths": [
+              0,
+              113
+            ],
+            "hq": 5,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "zero",
+            "scale": 0.0,
+            "amplitudes": [
+              1.0,
+              1.0,
+              0.5
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0016230893736595207,
+              "max_abs": 0.0013021230697631836,
+              "reference_max_abs": 0.6796875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022290809096275213,
+              "max_abs": 0.00925135612487793,
+              "reference_max_abs": 3.9045488834381104,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 37672960
+        },
+        {
+          "case": "packed_flat",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              17,
+              257
+            ],
+            "k_lengths": [
+              0,
+              113
+            ],
+            "hq": 5,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "zero",
+            "scale": 0.0,
+            "amplitudes": [
+              1.0,
+              1.0,
+              0.5
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0015764049128408667,
+              "max_abs": 0.001953125,
+              "reference_max_abs": 1.0703125,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023899746961043395,
+              "max_abs": 0.013986349105834961,
+              "reference_max_abs": 5.821638584136963,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 37672960
+        },
+        {
+          "case": "packed_flat",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              17,
+              257
+            ],
+            "k_lengths": [
+              0,
+              113
+            ],
+            "hq": 5,
+            "hkv": 1,
+            "d": 64,
+            "causal": true,
+            "sink": "zero",
+            "scale": 0.0,
+            "amplitudes": [
+              1.0,
+              1.0,
+              0.5
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0015971750587231571,
+              "max_abs": 0.0009765923023223877,
+              "reference_max_abs": 0.44921875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "reference_max_abs": 0.0,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002309571246588726,
+              "max_abs": 0.015474796295166016,
+              "reference_max_abs": 4.566644191741943,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 37672960
+        },
+        {
+          "case": "packed_1023",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              512
+            ],
+            "k_lengths": [
+              511,
+              512
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.001966127969725415,
+              "max_abs": 0.008139610290527344,
+              "reference_max_abs": 3.6875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024822010180435127,
+              "max_abs": 0.011797666549682617,
+              "reference_max_abs": 2.719730854034424,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002445209446822525,
+              "max_abs": 0.01508951187133789,
+              "reference_max_abs": 4.606006622314453,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002293780496284095,
+              "max_abs": 0.020196914672851562,
+              "reference_max_abs": 9.244894981384277,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 78746112
+        },
+        {
+          "case": "packed_1023",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              512
+            ],
+            "k_lengths": [
+              511,
+              512
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.001971859212951288,
+              "max_abs": 0.00793910026550293,
+              "reference_max_abs": 3.484375,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024785636906790257,
+              "max_abs": 0.011655807495117188,
+              "reference_max_abs": 2.8251495361328125,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0024552039396691745,
+              "max_abs": 0.014317512512207031,
+              "reference_max_abs": 4.182251930236816,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022893044613295998,
+              "max_abs": 0.02514028549194336,
+              "reference_max_abs": 8.305729866027832,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 78746112
+        },
+        {
+          "case": "packed_1023",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              512
+            ],
+            "k_lengths": [
+              511,
+              512
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019574481382200293,
+              "max_abs": 0.008013248443603516,
+              "reference_max_abs": 2.9997904300689697,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0025047299440459896,
+              "max_abs": 0.013522148132324219,
+              "reference_max_abs": 3.4761312007904053,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002478265879434649,
+              "max_abs": 0.01653289794921875,
+              "reference_max_abs": 5.02844762802124,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023148038326908757,
+              "max_abs": 0.025455951690673828,
+              "reference_max_abs": 9.424797058105469,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 78746112
+        },
+        {
+          "case": "packed_1024",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              513
+            ],
+            "k_lengths": [
+              511,
+              513
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019662050132798464,
+              "max_abs": 0.008139610290527344,
+              "reference_max_abs": 3.6875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002482211354059952,
+              "max_abs": 0.011797666549682617,
+              "reference_max_abs": 2.719730854034424,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0024580804708826515,
+              "max_abs": 0.01508951187133789,
+              "reference_max_abs": 4.606006622314453,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002298289594447447,
+              "max_abs": 0.02231121063232422,
+              "reference_max_abs": 9.247042655944824,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 78763520
+        },
+        {
+          "case": "packed_1024",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              513
+            ],
+            "k_lengths": [
+              511,
+              513
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019719103397061997,
+              "max_abs": 0.00793910026550293,
+              "reference_max_abs": 3.484375,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024785256491932357,
+              "max_abs": 0.011655807495117188,
+              "reference_max_abs": 2.8251495361328125,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0024415661194093215,
+              "max_abs": 0.012897253036499023,
+              "reference_max_abs": 4.181161880493164,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002275783949533267,
+              "max_abs": 0.02514028549194336,
+              "reference_max_abs": 8.311507225036621,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 78763520
+        },
+        {
+          "case": "packed_1024",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              513
+            ],
+            "k_lengths": [
+              511,
+              513
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019574990548065206,
+              "max_abs": 0.008013248443603516,
+              "reference_max_abs": 2.9997904300689697,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002504694913389132,
+              "max_abs": 0.013522148132324219,
+              "reference_max_abs": 3.4761312007904053,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0024845151283519923,
+              "max_abs": 0.015392303466796875,
+              "reference_max_abs": 5.029824256896973,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022992871433438903,
+              "max_abs": 0.0259552001953125,
+              "reference_max_abs": 9.424797058105469,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 78763520
+        },
+        {
+          "case": "packed_1025",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              514
+            ],
+            "k_lengths": [
+              511,
+              514
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019662557984182157,
+              "max_abs": 0.008139610290527344,
+              "reference_max_abs": 3.6875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024821263440652267,
+              "max_abs": 0.011797666549682617,
+              "reference_max_abs": 2.719730854034424,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002457021085044411,
+              "max_abs": 0.01508951187133789,
+              "reference_max_abs": 4.606006622314453,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002294144529948837,
+              "max_abs": 0.023340225219726562,
+              "reference_max_abs": 9.246746063232422,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 80859136
+        },
+        {
+          "case": "packed_1025",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              514
+            ],
+            "k_lengths": [
+              511,
+              514
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019719678836221223,
+              "max_abs": 0.00793910026550293,
+              "reference_max_abs": 3.484375,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0024784589891697823,
+              "max_abs": 0.011655807495117188,
+              "reference_max_abs": 2.8251495361328125,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0024462122895915366,
+              "max_abs": 0.01435995101928711,
+              "reference_max_abs": 4.183338165283203,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0022781200493774017,
+              "max_abs": 0.02514028549194336,
+              "reference_max_abs": 8.310946464538574,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 80859136
+        },
+        {
+          "case": "packed_1025",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              511,
+              514
+            ],
+            "k_lengths": [
+              511,
+              514
+            ],
+            "hq": 8,
+            "hkv": 2,
+            "d": 128,
+            "causal": true,
+            "sink": "none",
+            "scale": null,
+            "amplitudes": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.0019575482121928353,
+              "max_abs": 0.008013248443603516,
+              "reference_max_abs": 2.9997904300689697,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0025046736731095987,
+              "max_abs": 0.013522148132324219,
+              "reference_max_abs": 3.4761312007904053,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0024834106885723425,
+              "max_abs": 0.015421390533447266,
+              "reference_max_abs": 5.029196739196777,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023060169391697183,
+              "max_abs": 0.02737140655517578,
+              "reference_max_abs": 9.424797058105469,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 80859136
+        },
+        {
+          "case": "packed_mqa_4k",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              13,
+              4099,
+              0,
+              33
+            ],
+            "k_lengths": [
+              0,
+              4171,
+              59,
+              1
+            ],
+            "hq": 4,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 0.1,
+            "amplitudes": [
+              1.35,
+              1.2,
+              1.0
+            ]
+          },
+          "seed": 173,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002098106282139616,
+              "max_abs": 0.0050525665283203125,
+              "reference_max_abs": 2.5,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.002381147933540101,
+              "max_abs": 0.011690378189086914,
+              "reference_max_abs": 2.4889492988586426,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.002358081123781027,
+              "max_abs": 0.01140594482421875,
+              "reference_max_abs": 3.698807954788208,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002334694417846489,
+              "max_abs": 0.01383209228515625,
+              "reference_max_abs": 4.78865909576416,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 1.431293245469941e-06,
+              "max_abs": 3.814697265625e-06,
+              "reference_max_abs": 4.278698444366455,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 172639232
+        },
+        {
+          "case": "packed_mqa_4k",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              13,
+              4099,
+              0,
+              33
+            ],
+            "k_lengths": [
+              0,
+              4171,
+              59,
+              1
+            ],
+            "hq": 4,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 0.1,
+            "amplitudes": [
+              1.35,
+              1.2,
+              1.0
+            ]
+          },
+          "seed": 911,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002094946023471244,
+              "max_abs": 0.0039702653884887695,
+              "reference_max_abs": 3.296875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023880805462216047,
+              "max_abs": 0.009579181671142578,
+              "reference_max_abs": 3.197293519973755,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023507725170573823,
+              "max_abs": 0.011765003204345703,
+              "reference_max_abs": 3.921096086502075,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.0023446904407236637,
+              "max_abs": 0.014058351516723633,
+              "reference_max_abs": 3.507248878479004,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 1.4671260540808071e-06,
+              "max_abs": 7.152557373046875e-06,
+              "reference_max_abs": 3.7643909454345703,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 172639232
+        },
+        {
+          "case": "packed_mqa_4k",
+          "shape": {
+            "packed": true,
+            "q_lengths": [
+              13,
+              4099,
+              0,
+              33
+            ],
+            "k_lengths": [
+              0,
+              4171,
+              59,
+              1
+            ],
+            "hq": 4,
+            "hkv": 1,
+            "d": 128,
+            "causal": true,
+            "sink": "tensor",
+            "scale": 0.1,
+            "amplitudes": [
+              1.35,
+              1.2,
+              1.0
+            ]
+          },
+          "seed": 2027,
+          "errors": {
+            "o": {
+              "finite": true,
+              "relative_l2": 0.002084381098371272,
+              "max_abs": 0.006375312805175781,
+              "reference_max_abs": 2.421875,
+              "passed": true
+            },
+            "dq": {
+              "finite": true,
+              "relative_l2": 0.0023774100961060835,
+              "max_abs": 0.015779495239257812,
+              "reference_max_abs": 3.1080007553100586,
+              "passed": true
+            },
+            "dk": {
+              "finite": true,
+              "relative_l2": 0.0023560218677726474,
+              "max_abs": 0.017493247985839844,
+              "reference_max_abs": 4.88174295425415,
+              "passed": true
+            },
+            "dv": {
+              "finite": true,
+              "relative_l2": 0.002339213633603474,
+              "max_abs": 0.008076906204223633,
+              "reference_max_abs": 4.877451419830322,
+              "passed": true
+            },
+            "dsink": {
+              "finite": true,
+              "relative_l2": 1.441601857850893e-06,
+              "max_abs": 4.5299530029296875e-06,
+              "reference_max_abs": 4.236215591430664,
+              "passed": true
+            }
+          },
+          "passed": true,
+          "peak_allocated_bytes": 172639232
+        }
+      ],
+      "passed": true
+    }
+  ],
+  "original_sink_regressions": [
+    "test_single_key_recovers_each_saturated_gradient",
+    "test_single_key_orthogonal_upstream_has_zero_logit_gradients",
+    "test_large_equal_logits_keep_half_mass_in_backward"
+  ],
+  "ordinary": {
+    "input_definition": "Q, K and V are zero in every channel except dimension 0. One query and one head, D64, explicit scale 1. The loss is the first component of O.",
+    "concentrated": {
+      "q": 1,
+      "k": [
+        1,
+        -7
+      ],
+      "v": [
+        1,
+        0
+      ]
+    },
+    "large_equal": {
+      "q": 4096,
+      "k": [
+        4096,
+        4096
+      ],
+      "v": [
+        1,
+        0
+      ]
+    },
+    "measurements": {
+      "torch": "2.15.0+cu132",
+      "pinned_fa4": "064643897f27c3d7b2058743d9e4dbdbf0d66325",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "concentrated": {
+        "reference-fp64": {
+          "o": [
+            0.9996646498695336
+          ],
+          "dq": [
+            0.002681901366051688
+          ],
+          "dk": [
+            0.00033523767075636815,
+            -0.0003352376707564743
+          ],
+          "dv": [
+            0.9996646498695336,
+            0.00033535013046647816
+          ]
+        },
+        "rtx": {
+          "o": [
+            1.0
+          ],
+          "dq": [
+            0.002349853515625
+          ],
+          "dk": [
+            0.0,
+            -0.000335693359375
+          ],
+          "dv": [
+            1.0,
+            0.000335693359375
+          ]
+        },
+        "pinned-fa4": {
+          "o": [
+            1.0
+          ],
+          "dq": [
+            0.002349853515625
+          ],
+          "dk": [
+            0.0,
+            -0.000335693359375
+          ],
+          "dv": [
+            1.0,
+            0.000335693359375
+          ]
+        },
+        "torch-flash": {
+          "o": [
+            1.0
+          ],
+          "dq": [
+            0.002349853515625
+          ],
+          "dk": [
+            0.0,
+            -0.000335693359375
+          ],
+          "dv": [
+            1.0,
+            0.000335693359375
+          ]
+        }
+      },
+      "large_equal": {
+        "reference-fp64": {
+          "o": [
+            0.5
+          ],
+          "dq": [
+            0.0
+          ],
+          "dk": [
+            1024.0,
+            -1024.0
+          ],
+          "dv": [
+            0.5,
+            0.5
+          ]
+        },
+        "rtx": {
+          "o": [
+            0.5
+          ],
+          "dq": [
+            0.0
+          ],
+          "dk": [
+            512.0,
+            -512.0
+          ],
+          "dv": [
+            0.25,
+            0.25
+          ]
+        },
+        "pinned-fa4": {
+          "o": [
+            0.5
+          ],
+          "dq": [
+            0.0
+          ],
+          "dk": [
+            512.0,
+            -512.0
+          ],
+          "dv": [
+            0.25,
+            0.25
+          ]
+        },
+        "torch-flash": {
+          "o": [
+            0.5
+          ],
+          "dq": [
+            0.0
+          ],
+          "dk": [
+            2048.0,
+            -2048.0
+          ],
+          "dv": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    }
+  },
+  "timing": {
+    "command": [
+      "/home/achiya/rtx-torch-migration.Xkkplg/env215/bin/python",
+      "bench_fa4_sink_training.py",
+      "--baseline",
+      "/home/achiya/rtx-fa4-release.hLrk5X/wheel-install",
+      "--candidate",
+      "/home/achiya/rtx-fa4-release.hLrk5X/candidate-v2",
+      "--output",
+      "candidate-paired.json"
+    ],
+    "pairs": 4,
+    "replays": 40,
+    "environment": {
+      "baseline": {
+        "rtx": "/home/achiya/rtx-fa4-release.hLrk5X/wheel-install/rtx/__init__.py",
+        "rtx_py_sha256": "9511bae8fde9e6651acfcdd76ad5755a8a8438a4b999d336553092b8b5ebeff0",
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+        "visible_devices": null
+      },
+      "candidate": {
+        "rtx": "/home/achiya/rtx-fa4-release.hLrk5X/candidate-v2/rtx/__init__.py",
+        "rtx_py_sha256": "0f2ae801ba72ed89e902eaf16a70a049d5b54701e48741782df3b15e3c207f47",
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+        "visible_devices": null
+      }
+    },
+    "cases": {
+      "packed": {
+        "shape": {
+          "packed": true,
+          "q_lengths": [
+            129,
+            257
+          ],
+          "k_lengths": [
+            129,
+            257
+          ],
+          "hq": 8,
+          "hkv": 2,
+          "d": 128,
+          "causal": true,
+          "scale": null
+        },
+        "seed": 891,
+        "cuda_kernel_symbols": {
+          "baseline": {
+            "backward": [
+              "prepare_packed_grads",
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemal_0",
+              "convert_packed_grads",
+              "_ZN2at6native18elementwise_kernelILi128ELi2EZNS0_22gpu_kernel_impl_nocastINS0_15CUDAFunctor_addIfEEEEvRNS_18TensorIteratorBaseERKT_EUliE_EEviT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_49_GLOBAL__N__037c6ad9_16_TensorCompare_cu_71e06f4e20isneginf_kernel_implERNS_18TensorIteratorBaseEENKUlvE_clEvENKUlvE0_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_15exp_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE0_clEvENKUlvE0_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_11FillFunctorIfEESt5arrayIPcLm1EELb0EEEviT0_T1_",
+              "_ZN2at6native18elementwise_kernelILi128ELi2EZNS0_22gpu_kernel_impl_nocastIZZZNS0_49_GLOBAL__N__037c6ad9_16_TensorCompare_cu_71e06f4e17where_kernel_implERNS_14TensorIteratorEENKUlvE_clEvENKUlvE1_clEvEUlbjjE_EEvRNS_18TensorIteratorBaseERKT_EUliE_EEviT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZNS0_27converting_copy_kernel_cudaIN3c108BFloat16EfEEvRNS_18TensorIteratorBaseEEUlS4_E_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZNS0_27converting_copy_kernel_cudaIN3c108BFloat16EfEEvRNS_18TensorIteratorBaseEEUlS4_E_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIfffNS0_15binary_internal10MulFunctorIfEEEESt5arrayIPcLm3EELb0EEEviT0_T1_",
+              "_ZN2at6native13reduce_kernelILi512ELi1ENS0_8ReduceOpIfNS0_14func_wrapper_tIfZNS0_11sum_functorIfffEclERNS_14TensorIteratorEEUlffE_EEjfLi4ELi4EEEEEvT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_15neg_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE0_clEvENKUlvE5_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIfffNS0_15binary_internal10MulFunctorIfEEEESt5arrayIPcLm3EELb0EEEviT0_T1_"
+            ],
+            "training": [
+              "_sink_forward_kernel",
+              "prepare_packed_grads",
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div81_tensorptrbf16gmemal_0",
+              "convert_packed_grads",
+              "_ZN2at6native18elementwise_kernelILi128ELi2EZNS0_22gpu_kernel_impl_nocastINS0_15CUDAFunctor_addIfEEEEvRNS_18TensorIteratorBaseERKT_EUliE_EEviT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_49_GLOBAL__N__037c6ad9_16_TensorCompare_cu_71e06f4e20isneginf_kernel_implERNS_18TensorIteratorBaseEENKUlvE_clEvENKUlvE0_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_15exp_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE0_clEvENKUlvE0_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_11FillFunctorIfEESt5arrayIPcLm1EELb0EEEviT0_T1_",
+              "_ZN2at6native18elementwise_kernelILi128ELi2EZNS0_22gpu_kernel_impl_nocastIZZZNS0_49_GLOBAL__N__037c6ad9_16_TensorCompare_cu_71e06f4e17where_kernel_implERNS_14TensorIteratorEENKUlvE_clEvENKUlvE1_clEvEUlbjjE_EEvRNS_18TensorIteratorBaseERKT_EUliE_EEviT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZNS0_27converting_copy_kernel_cudaIN3c108BFloat16EfEEvRNS_18TensorIteratorBaseEEUlS4_E_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZNS0_27converting_copy_kernel_cudaIN3c108BFloat16EfEEvRNS_18TensorIteratorBaseEEUlS4_E_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIfffNS0_15binary_internal10MulFunctorIfEEEESt5arrayIPcLm3EELb0EEEviT0_T1_",
+              "_ZN2at6native13reduce_kernelILi512ELi1ENS0_8ReduceOpIfNS0_14func_wrapper_tIfZNS0_11sum_functorIfffEclERNS_14TensorIteratorEEUlffE_EEjfLi4ELi4EEEEEvT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_15neg_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE0_clEvENKUlvE5_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIfffNS0_15binary_internal10MulFunctorIfEEEESt5arrayIPcLm3EELb0EEEviT0_T1_"
+            ]
+          },
+          "candidate": {
+            "backward": [
+              "_query_backward",
+              "_query_backward",
+              "_key_backward"
+            ],
+            "training": [
+              "_sink_forward_kernel",
+              "_query_backward",
+              "_query_backward",
+              "_key_backward"
+            ]
+          }
+        },
+        "phases": {
+          "backward": {
+            "order": [
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ]
+            ],
+            "samples_us": {
+              "baseline": [
+                55.03680109977722,
+                54.96320128440857,
+                55.0104022026062,
+                55.04080057144165,
+                55.11839985847473,
+                55.01520037651062,
+                54.91200089454651,
+                55.25439977645874
+              ],
+              "candidate": [
+                88.44799995422363,
+                88.83039951324463,
+                89.55439925193787,
+                88.3463978767395,
+                88.73040080070496,
+                88.80720138549805,
+                88.85520100593567,
+                89.4208014011383
+              ]
+            },
+            "median_us": {
+              "baseline": 55.02600073814392,
+              "candidate": 88.81880044937134
+            },
+            "paired_baseline_over_candidate": [
+              0.6222503745507143,
+              0.6187431508310794,
+              0.6142680053924412,
+              0.6230112590242143,
+              0.6211895738223333,
+              0.6194903061712115,
+              0.6179942228804175,
+              0.6179143880470228
+            ],
+            "median_speedup": 0.6191167285011454
+          },
+          "training": {
+            "order": [
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ]
+            ],
+            "samples_us": {
+              "baseline": [
+                73.92320036888123,
+                73.96079897880554,
+                73.85600209236145,
+                74.67679977416992,
+                73.98480176925659,
+                74.39519762992859,
+                74.47119951248169,
+                74.44639801979065
+              ],
+              "candidate": [
+                107.77599811553955,
+                108.0839991569519,
+                108.13519954681396,
+                108.38160514831543,
+                108.49360227584839,
+                108.50319862365723,
+                108.85200500488281,
+                108.74960422515869
+              ]
+            },
+            "median_us": {
+              "baseline": 74.18999969959259,
+              "candidate": 108.43760371208191
+            },
+            "paired_baseline_over_candidate": [
+              0.6858966899998739,
+              0.6842899925585185,
+              0.6829968632035275,
+              0.6890172891606285,
+              0.6819277839180592,
+              0.6856498110066592,
+              0.6841509213279178,
+              0.6845670708433516
+            ],
+            "median_speedup": 0.6844285317009351
+          }
+        },
+        "inputs_sha256": "bbd33068ef542852999945bb8d53571fe35710e64e1ff10f6e3a8a9aeac54c56",
+        "agreement": {
+          "backward": {
+            "dq": {
+              "relative_l2": 0.0014929176915868727,
+              "max_abs": 0.00390625,
+              "passed": true
+            },
+            "dk": {
+              "relative_l2": 0.0016506086300925415,
+              "max_abs": 0.00390625,
+              "passed": true
+            },
+            "dv": {
+              "relative_l2": 0.000152685364890785,
+              "max_abs": 0.00390625,
+              "passed": true
+            },
+            "dsink": {
+              "relative_l2": 0.002456902258135177,
+              "max_abs": 0.005857706069946289,
+              "passed": true
+            }
+          },
+          "training": {
+            "o": {
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "passed": true
+            },
+            "dq": {
+              "relative_l2": 0.0014929176915868727,
+              "max_abs": 0.00390625,
+              "passed": true
+            },
+            "dk": {
+              "relative_l2": 0.0016506086300925415,
+              "max_abs": 0.00390625,
+              "passed": true
+            },
+            "dv": {
+              "relative_l2": 0.00015088006027746387,
+              "max_abs": 0.00390625,
+              "passed": true
+            },
+            "dsink": {
+              "relative_l2": 0.002456902258135177,
+              "max_abs": 0.005857706069946289,
+              "passed": true
+            }
+          }
+        }
+      },
+      "dense": {
+        "shape": {
+          "packed": false,
+          "q_lengths": [
+            1024
+          ],
+          "k_lengths": [
+            1024
+          ],
+          "hq": 8,
+          "hkv": 8,
+          "d": 64,
+          "causal": false,
+          "scale": null
+        },
+        "seed": 893,
+        "cuda_kernel_symbols": {
+          "baseline": {
+            "backward": [
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8i64div8_tensorptrbf16gmemalign16oi64div81i64div8i64div_0",
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div8i64div81_tenso_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div4i64div41_tensorptrbf16gmemalign16oi64div8i64div8i64div81_None_0",
+              "_ZN2at6native18elementwise_kernelILi128ELi2EZNS0_22gpu_kernel_impl_nocastINS0_15CUDAFunctor_addIfEEEEvRNS_18TensorIteratorBaseERKT_EUliE_EEviT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_49_GLOBAL__N__037c6ad9_16_TensorCompare_cu_71e06f4e20isneginf_kernel_implERNS_18TensorIteratorBaseEENKUlvE_clEvENKUlvE0_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_15exp_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE0_clEvENKUlvE0_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_11FillFunctorIfEESt5arrayIPcLm1EELb0EEEviT0_T1_",
+              "_ZN2at6native18elementwise_kernelILi128ELi2EZNS0_22gpu_kernel_impl_nocastIZZZNS0_49_GLOBAL__N__037c6ad9_16_TensorCompare_cu_71e06f4e17where_kernel_implERNS_14TensorIteratorEENKUlvE_clEvENKUlvE1_clEvEUlbjjE_EEvRNS_18TensorIteratorBaseERKT_EUliE_EEviT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZNS0_27converting_copy_kernel_cudaIN3c108BFloat16EfEEvRNS_18TensorIteratorBaseEEUlS4_E_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZNS0_27converting_copy_kernel_cudaIN3c108BFloat16EfEEvRNS_18TensorIteratorBaseEEUlS4_E_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIfffNS0_15binary_internal10MulFunctorIfEEEESt5arrayIPcLm3EELb0EEEviT0_T1_",
+              "_ZN2at6native13reduce_kernelILi512ELi1ENS0_8ReduceOpIfNS0_14func_wrapper_tIfZNS0_11sum_functorIfffEclERNS_14TensorIteratorEEUlffE_EEjfLi4ELi4EEEEEvT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_15neg_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE0_clEvENKUlvE5_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIfffNS0_15binary_internal10MulFunctorIfEEEESt5arrayIPcLm3EELb0EEEviT0_T1_"
+            ],
+            "training": [
+              "_sink_forward_kernel",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_preprocessFlashAttentionBackwardPreprocess_object_at__tensorptrbf16gmemalign16oi64div81i64div8i64div8_tensorptrbf16gmemalign16oi64div81i64div8i64div_0",
+              "kernel_cutlass_kernel_rtx_fa4sm120flash_bwdFlashAttentionBackwardDKDVSm120_object_at__tensorptrbf16gmemalign16oi64div8i64div8i64div81_tensorptrbf16gmemalign16oi64div8i64div8i64div81_tenso_0",
+              "kernel_cutlass_kernel_rtx_fa4flash_bwd_postprocessFlashAttentionBackwardPostprocess_object_at__tensorptrf32gmemalign16oi64div4i64div41_tensorptrbf16gmemalign16oi64div8i64div8i64div81_None_0",
+              "_ZN2at6native18elementwise_kernelILi128ELi2EZNS0_22gpu_kernel_impl_nocastINS0_15CUDAFunctor_addIfEEEEvRNS_18TensorIteratorBaseERKT_EUliE_EEviT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_49_GLOBAL__N__037c6ad9_16_TensorCompare_cu_71e06f4e20isneginf_kernel_implERNS_18TensorIteratorBaseEENKUlvE_clEvENKUlvE0_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_15exp_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE0_clEvENKUlvE0_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_11FillFunctorIfEESt5arrayIPcLm1EELb0EEEviT0_T1_",
+              "_ZN2at6native18elementwise_kernelILi128ELi2EZNS0_22gpu_kernel_impl_nocastIZZZNS0_49_GLOBAL__N__037c6ad9_16_TensorCompare_cu_71e06f4e17where_kernel_implERNS_14TensorIteratorEENKUlvE_clEvENKUlvE1_clEvEUlbjjE_EEvRNS_18TensorIteratorBaseERKT_EUliE_EEviT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZNS0_27converting_copy_kernel_cudaIN3c108BFloat16EfEEvRNS_18TensorIteratorBaseEEUlS4_E_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZNS0_27converting_copy_kernel_cudaIN3c108BFloat16EfEEvRNS_18TensorIteratorBaseEEUlS4_E_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIfffNS0_15binary_internal10MulFunctorIfEEEESt5arrayIPcLm3EELb0EEEviT0_T1_",
+              "_ZN2at6native13reduce_kernelILi512ELi1ENS0_8ReduceOpIfNS0_14func_wrapper_tIfZNS0_11sum_functorIfffEclERNS_14TensorIteratorEEUlffE_EEjfLi4ELi4EEEEEvT1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4EZZZNS0_15neg_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE0_clEvENKUlvE5_clEvEUlfE_St5arrayIPcLm2EELb0EEEviT0_T1_",
+              "_ZN2at6native29vectorized_elementwise_kernelILi4ENS0_13BinaryFunctorIfffNS0_15binary_internal10MulFunctorIfEEEESt5arrayIPcLm3EELb0EEEviT0_T1_"
+            ]
+          },
+          "candidate": {
+            "backward": [
+              "_query_backward",
+              "_query_backward",
+              "_key_backward"
+            ],
+            "training": [
+              "_sink_forward_kernel",
+              "_query_backward",
+              "_query_backward",
+              "_key_backward"
+            ]
+          }
+        },
+        "phases": {
+          "backward": {
+            "order": [
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ]
+            ],
+            "samples_us": {
+              "baseline": [
+                153.52400541305542,
+                169.61040496826172,
+                167.83360242843628,
+                167.52640008926392,
+                167.47599840164185,
+                170.15279531478882,
+                167.631995677948,
+                167.37279891967773
+              ],
+              "candidate": [
+                362.52079010009766,
+                382.81359672546387,
+                387.4311923980713,
+                376.61359310150146,
+                385.7935905456543,
+                378.59199047088623,
+                387.08159923553467,
+                378.548002243042
+              ]
+            },
+            "median_us": {
+              "baseline": 167.57919788360596,
+              "candidate": 380.70279359817505
+            },
+            "paired_baseline_over_candidate": [
+              0.42349020968056766,
+              0.4430626456820927,
+              0.4331958957398387,
+              0.4448230312391134,
+              0.4341077781120445,
+              0.44943580317997667,
+              0.43306629922221096,
+              0.44214418760085844
+            ],
+            "median_speedup": 0.43812598285645143
+          },
+          "training": {
+            "order": [
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "candidate",
+                "baseline"
+              ],
+              [
+                "baseline",
+                "candidate"
+              ]
+            ],
+            "samples_us": {
+              "baseline": [
+                248.10559749603271,
+                253.92720699310303,
+                250.72720050811768,
+                248.1168031692505,
+                245.40319442749023,
+                253.7735939025879,
+                250.0648021697998,
+                252.5439977645874
+              ],
+              "candidate": [
+                462.4231815338135,
+                468.2759761810303,
+                468.37759017944336,
+                461.8919849395752,
+                463.4471893310547,
+                471.287202835083,
+                471.4968204498291,
+                463.9495849609375
+              ]
+            },
+            "median_us": {
+              "baseline": 250.39600133895874,
+              "candidate": 466.1127805709839
+            },
+            "paired_baseline_over_candidate": [
+              0.5365336501364187,
+              0.5422597355174539,
+              0.5353099844338408,
+              0.5371749483847597,
+              0.5295170627352562,
+              0.5384690956511938,
+              0.5303637083516847,
+              0.5443350009373334
+            ],
+            "median_speedup": 0.5368542992605891
+          }
+        },
+        "inputs_sha256": "b549ea4158288f9983786c22fd71e2adafd0a675f7cf1cb89da5f51701808863",
+        "agreement": {
+          "backward": {
+            "dq": {
+              "relative_l2": 0.0013076544981647689,
+              "max_abs": 0.001953125,
+              "passed": true
+            },
+            "dk": {
+              "relative_l2": 0.0012809415926544263,
+              "max_abs": 0.0009765625,
+              "passed": true
+            },
+            "dv": {
+              "relative_l2": 0.00013464777552478241,
+              "max_abs": 0.00048828125,
+              "passed": true
+            },
+            "dsink": {
+              "relative_l2": 0.0022946207558338853,
+              "max_abs": 0.0011888444423675537,
+              "passed": true
+            }
+          },
+          "training": {
+            "o": {
+              "relative_l2": 0.0,
+              "max_abs": 0.0,
+              "passed": true
+            },
+            "dq": {
+              "relative_l2": 0.001307538032148447,
+              "max_abs": 0.001953125,
+              "passed": true
+            },
+            "dk": {
+              "relative_l2": 0.0012809415926544263,
+              "max_abs": 0.0009765625,
+              "passed": true
+            },
+            "dv": {
+              "relative_l2": 0.00013464777552478241,
+              "max_abs": 0.00048828125,
+              "passed": true
+            },
+            "dsink": {
+              "relative_l2": 0.0022946207558338853,
+              "max_abs": 0.0011888444423675537,
+              "passed": true
+            }
+          }
+        }
+      }
+    },
+    "complete": true
+  },
+  "memcheck": {
+    "valid_device_instrumentation": false,
+    "reason": "Failed to initialize WDDM debugger interface. Device not supported by this sanitizer configuration.",
+    "tool": "CUDA 13.2 compute-sanitizer --tool memcheck",
+    "gpu_host": "laptop_5070",
+    "host_driver_api_reports": 20
+  },
+  "tested_files_sha256": {
+    "tests/test_fa4_numerical_edges.py": "fdf08ec827b7c2a53ab437b66a6e8b11b58932f9a752b900e0646a946858213f",
+    "tests/test_fa4_training_usage.py": "b256971003c866b19ed72a6991775d473986cb86fae1a63637ee1c46cf6fe5b2",
+    "tests/test_fa4_runtime_stability.py": "6adb344889fcc8b29e3333e94f20b58e8e5807bbd6a5c6a60a200d061b92b0c2",
+    "tests/test_fa4_attention.py": "17eac5b7a0741a148f33be36f4883f12ebb642939a1f5187a3f207a6a4b0edf7",
+    "rtx/attention.py": "4b9e5bbe7391a215896949b60f9f174afe87ffb5f042560e005b09f95e5c0691",
+    "rtx/_fa4_sink.py": "06390b5d063afb3b6c9ad96a51c31335cdb0e5b95807f4de1a075451c412327a",
+    "rtx/_fa4_backend.py": "d2e6301bbaabe07936d94c937d2d69e8f8f4f6ae6fce860a8aa33efa9fc69e1e",
+    "benchmarks/qualify_fa4_numerics.py": "1c862e5cbbd8580883b0e3806df07df222d830a6129ffb0230bcde796b6e3402",
+    "benchmarks/bench_fa4_sink_training.py": "d24a832091b35f9d6e5fdcb0295b52a8a59fc9d6a51e51322d6585eeee8befa1"
+  }
+}

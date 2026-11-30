@@ -1,0 +1,417 @@
+--- a/flash_attn/cute/sm120/bwd_runtime.py
++++ b/flash_attn/cute/sm120/bwd_runtime.py
+@@ -338,6 +338,8 @@
+     "kv_warps_dkv",
+     "head_split",
+     "split_slots",
++    "query_parts",
++    "packed_k_tiles",
+     "tail_split",
+     "l2_group_bytes",
+     "l2_group_ctas",
+@@ -474,6 +476,7 @@
+     seqused_q,
+     seqused_k,
+     max_seqlen_q: Optional[int],
++    max_seqlen_k: Optional[int] = None,
+     deterministic: bool,
+     dq,
+     dk,
+@@ -507,9 +510,39 @@
+     tile_m, tile_n, stages_q, stages_do, warps, kv_warps_sdp, kv_warps_dkv = dkdv_config(
+         head_dim, head_dim_v, not fused, qhead_per_kvhead
+     )
++    packed_bound = max_seqlen_q if isinstance(max_seqlen_q, int) else q.shape[0]
++    short_packed = (
++        cu_seqlens_q is not None
++        and cu_seqlens_k is not None
++        and fused
++        and causal
++        and not local
++        and q.dtype == torch.bfloat16
++        and (head_dim, head_dim_v, num_head, num_head_kv) == (128, 128, 8, 2)
++        and block_sparse_tensors is None
++        and seqused_q is None and seqused_k is None
++        and learnable_sink is None
++        and score_mod is None and score_mod_bwd is None and mask_mod is None
++        and 0 < q.shape[0] <= 1024 and 0 < k.shape[0] <= 1024
++        and 2 <= cu_seqlens_q.numel() <= 9
++    )
++    bounded_batch = (
++        short_packed and 4 <= cu_seqlens_q.numel() - 1
++        and max(q.shape[0], k.shape[0]) > 512 and packed_bound <= 160
++        and isinstance(max_seqlen_k, int) and 0 < max_seqlen_k <= 160
++    )
++    # The integer bound covers every replay of a captured graph. There are at
++    # most three 64-row tile counts for the bounded path.
++    packed_k_tiles = (max_seqlen_k + 63) // 64 if bounded_batch else 0
++    if short_packed:
++        tile_m, tile_n = 32, 64
++        warps = kv_warps_sdp = kv_warps_dkv = 4
++        stages_q = stages_do = 2 if bounded_batch or packed_bound >= 192 else 1
+     accum_multiple = HDIM_MULTIPLE_OF
+     accum_hdims = (_round_up(head_dim, accum_multiple), _round_up(head_dim_v, accum_multiple))
+-    if not deterministic:
++    if bounded_batch:
++        head_split = 2
++    elif not deterministic:
+         head_split = _head_split(
+             q,
+             k,
+@@ -518,7 +551,7 @@
+             tile_n,
+             qhead_per_kvhead,
+             num_head_kv,
+-            max_seqlen_q,
++            packed_bound if short_packed and torch.is_tensor(max_seqlen_q) else max_seqlen_q,
+             causal and not local,
+             # Q, dO and (fused) the fp32 dQaccum row of one Q head.
+             q.element_size() * (head_dim + head_dim_v) + (4 * accum_hdims[0] if fused else 0),
+@@ -539,10 +572,16 @@
+             accum_hdims,
+         )
+     # Deterministic splits add into one fp32 slot each, summed after the dK/dV kernel.
++    # Long causal prefixes leave an uneven number of Q tiles per KV tile.
++    # The split shares the existing atomic accumulators for all three gradients.
++    query_parts = 2 if short_packed and packed_bound >= 192 and head_split > 1 else 1
++    if bounded_batch:
++        query_parts = 1
++    # Deterministic splits add into one fp32 slot each, summed after the dK / dV kernel.
+     split_slots = deterministic and head_split > 1
+     seq_tensors = (cu_seqlens_q, cu_seqlens_k, seqused_q, seqused_k)
+     # Fused d64 / d96 / d128: a TMA producer warpgroup feeds two out-of-phase consumer groups.
+-    tma_ws = _tma_producer_eligible(fused, head_dim, head_dim_v)
++    tma_ws = _tma_producer_eligible(fused, head_dim, head_dim_v) and not short_packed
+     # Dense calls whose keys fit one KV tile: the kernel stores complete dQ tiles, so there is
+     # no fp32 dQ accumulator (zero fill, reductions, postprocess). Non-causal, non-local calls
+     # over two KV tiles take the same route with one CTA sweeping both for its Q range
+@@ -623,23 +662,28 @@
+             if fused
+             else None
+         )
+-    _bwd_preprocess(
+-        out,
+-        dout,
+-        dpsum,
+-        lse,
+-        lse_log2,
+-        None if direct_dq else dq_accum,
+-        cu_seqlens_q,
+-        seqused_q,
+-        dlse,
+-        dtype,
+-        head_dim,
+-        head_dim_v,
+-        scratch_tile_m,
+-        hdim_multiple_of=accum_multiple,
+-        fake_mode=fake_mode,
++    convert_together = (
++        short_packed and head_split > 1 and not fake_mode
++        and all(t.is_contiguous() for t in (dq, dk, dv))
+     )
++    if not convert_together:
++        _bwd_preprocess(
++            out,
++            dout,
++            dpsum,
++            lse,
++            lse_log2,
++            None if direct_dq else dq_accum,
++            cu_seqlens_q,
++            seqused_q,
++            dlse,
++            dtype,
++            head_dim,
++            head_dim_v,
++            scratch_tile_m,
++            hdim_multiple_of=accum_multiple,
++            fake_mode=fake_mode,
++        )
+ 
+     mod_key = (
+         utils.hash_callable(score_mod) if score_mod is not None else None,
+@@ -674,7 +718,22 @@
+             *tail_scratch,
+             torch.zeros(fixups, dtype=torch.int32, device=device) if head_split == 1 else None,
+         )
+-    if head_split == 1:
++    if convert_together:
++        from flash_attn.cute.sm120.packed_grad import prepare_packed_grads
++
++        shape, _ = _dkv_accum_shapes(k, cu_seqlens_k, tile_n, num_head_kv, accum_hdims)
++        dk_out, dv_out = torch.empty((2, *shape), dtype=torch.float32, device=device).unbind(0)
++        rows = 8
++        max_rows = max(_round_up(q.shape[0], tile_m), _round_up(k.shape[0], tile_n))
++        grid = (max_rows // rows, num_head + num_head_kv, cu_seqlens_q.numel() - 1)
++        prepare_packed_grads[grid](
++            out, dout, lse, dlse, dpsum, lse_log2, dq_accum, dk_out, dv_out,
++            cu_seqlens_q, cu_seqlens_k, *out.stride(), *dout.stride(), *lse.stride(),
++            *(dlse.stride() if dlse is not None else (0, 0)), dlse is not None,
++            dpsum.stride(0), dk_out.stride(0), num_head, num_head_kv, tile_m, tile_n,
++            rows, head_dim, num_warps=4,
++        )
++    elif head_split == 1:
+         dk_out, dv_out = dk, dv
+     else:
+         heads = num_head_kv * (head_split if split_slots else 1)
+@@ -714,6 +773,8 @@
+         kv_warps_dkv,
+         head_split,
+         split_slots,
++        query_parts,
++        packed_k_tiles,
+         tail_split,
+         l2_group_bytes,
+         l2_group_ctas,
+@@ -751,6 +812,8 @@
+             fuse_dq=fused,
+             head_split=head_split,
+             split_slots=split_slots,
++            query_parts=query_parts,
++            packed_k_tiles=packed_k_tiles,
+             tail_split=tail_split,
+             l2_group_bytes=l2_group_bytes,
+             l2_group_ctas=l2_group_ctas,
+@@ -805,6 +868,17 @@
+             _block_sparse_args(sparse),
+             aux_call,
+         )
++    if convert_together:
++        from flash_attn.cute.sm120.packed_grad import convert_packed_grads
++        rows = 16
++        grid = ((max(q.shape[0], k.shape[0]) + rows - 1) // rows,
++                num_head + 2 * num_head_kv, cu_seqlens_q.numel() - 1)
++        convert_packed_grads[grid](
++            dq_accum, dk_out, dv_out, dq, dk, dv, cu_seqlens_q, cu_seqlens_k,
++            dq_accum.stride(0), dk_out.stride(0), num_head, num_head_kv, tile_m, tile_n,
++            softmax_scale, rows, head_dim, num_warps=4,
++        )
++        return dq, dk, dv
+     if split_slots:
+         dk_out, dv_out = (_sum_slots(t, head_split) for t in (dk_out, dv_out))
+     if head_split > 1:
+--- a/flash_attn/cute/sm120/flash_bwd.py
++++ b/flash_attn/cute/sm120/flash_bwd.py
+@@ -239,6 +239,8 @@
+         fuse_dq: bool = False,
+         head_split: int = 1,
+         split_slots: bool = False,
++        query_parts: int = 1,
++        packed_k_tiles: int = 0,
+         tail_split: int = 1,
+         l2_group_bytes: int = 50 * 1024 * 1024,
+         l2_group_ctas: int = 0,
+@@ -265,6 +267,9 @@
+         # h_kv * head_split), which the host sums after the kernel: deterministic.
+         assert not split_slots or head_split > 1
+         self.split_slots = split_slots
++        assert query_parts == 1 or (fuse_dq and head_split > 1 and not split_slots and tail_split == 1)
++        self.packed_k_tiles = packed_k_tiles
++        self.query_parts = query_parts
+         # tail_split > 1: the last tail_tiles KV tiles of the grid order (the
+         # partial last wave) each run as tail_split CTAs over equal shares of their Q tiles.
+         # Without a head split their dK / dV partials meet in a per-tile fp32 scratch; the
+@@ -529,6 +534,14 @@
+         )
+         tile_sched_params = TileScheduler.to_underlying_arguments(tile_sched_args)
+         grid_dim = TileScheduler.get_grid_shape(tile_sched_params)
++        if const_expr(self.query_parts > 1 or self.packed_k_tiles):
++            # Visit low KV tiles first across all batches and heads. The device
++            # length check drops tiles outside an individual packed sequence.
++            grid_dim = (
++                num_head_kv * self.head_split * self.query_parts,
++                num_batch,
++                self.packed_k_tiles if const_expr(self.packed_k_tiles) else cute.ceil_div(seqlen_k, self.n_block_size),
++            )
+         if const_expr(self.tail_split > 1):
+             tail_tiles = Int32(tail_tiles)
+             grid_dim = (grid_dim[0] + tail_tiles * (self.tail_split - 1), grid_dim[1], grid_dim[2])
+@@ -665,25 +678,32 @@
+         blocksparse_tensors: Optional[BlockSparseTensors] = None,
+     ):
+         tidx, _, _ = cute.arch.thread_idx()
+-        if const_expr(self.tail_split > 1):
+-            # Blocks past base are tail_split parts of the grid order's last tail_tiles tiles.
+-            bidx = cute.arch.block_idx()[0]
+-            base = tile_sched_params.total_blocks - tail_tiles
+-            is_tail = bidx >= base
+-            tile_lin, tail_part, tail_i = bidx, Int32(0), Int32(0)
+-            if is_tail:
+-                tail_i = (bidx - base) // self.tail_split
+-                tail_part = (bidx - base) - tail_i * self.tail_split
+-                tile_lin = base + tail_i
+-            tile_scheduler = TileScheduler(tile_sched_params, tile_lin)
++        if const_expr(self.query_parts > 1 or self.packed_k_tiles):
++            slot_part, batch_idx, n_block = cute.arch.block_idx()
++            head_slot = slot_part // self.query_parts
++            length = mCuSeqlensK[batch_idx + 1] - mCuSeqlensK[batch_idx]
++            valid = n_block * self.n_block_size < length
+         else:
+-            tile_scheduler = TileScheduler.create(tile_sched_params)
+-        work_tile = tile_scheduler.initial_work_tile_info()
+-        n_block, head_slot, batch_idx, _ = work_tile.tile_idx
++            if const_expr(self.tail_split > 1):
++                # Blocks past base are tail_split parts of the grid order's last tail_tiles tiles.
++                bidx = cute.arch.block_idx()[0]
++                base = tile_sched_params.total_blocks - tail_tiles
++                is_tail = bidx >= base
++                tile_lin, tail_part, tail_i = bidx, Int32(0), Int32(0)
++                if is_tail:
++                    tail_i = (bidx - base) // self.tail_split
++                    tail_part = (bidx - base) - tail_i * self.tail_split
++                    tile_lin = base + tail_i
++                tile_scheduler = TileScheduler(tile_sched_params, tile_lin)
++            else:
++                tile_scheduler = TileScheduler.create(tile_sched_params)
++            work_tile = tile_scheduler.initial_work_tile_info()
++            n_block, head_slot, batch_idx, _ = work_tile.tile_idx
++            valid = work_tile.is_valid_tile
+         head_idx_kv = head_slot // self.head_split
+         split_idx = head_slot - head_idx_kv * self.head_split
+ 
+-        if work_tile.is_valid_tile:
++        if valid:
+             seqlen = SeqlenInfoQK.create(
+                 batch_idx,
+                 mQ.shape[1],
+@@ -705,6 +725,11 @@
+                 window_size_right,
+             )
+             m_block_min, m_block_max = block_info.get_m_block_min_max(seqlen, n_block)
++            if const_expr(self.query_parts > 1):
++                part = cute.arch.block_idx()[0] % self.query_parts
++                count = m_block_max - m_block_min
++                m_block_max = m_block_min + (part + 1) * count // self.query_parts
++                m_block_min = m_block_min + part * count // self.query_parts
+             if const_expr(self.block_sparse):
+                 # Each head visits the Q tiles of its list; the causal / local masks still apply.
+                 m_block_min = Int32(0)
+--- /dev/null
++++ b/flash_attn/cute/sm120/packed_grad.py
+@@ -0,0 +1,86 @@
++"""Prepare row statistics and FP32 scratch, and convert completed packed gradients."""
++import triton
++import triton.language as tl
++
++
++@triton.jit
++def convert_packed_grads(
++    AQ, AK, AV, DQ, DK, DV, CUQ, CUK,
++    Q_STRIDE: tl.constexpr, KV_STRIDE: tl.constexpr,
++    HQ: tl.constexpr, HK: tl.constexpr, TILE_Q: tl.constexpr, TILE_K: tl.constexpr,
++    SCALE, ROWS: tl.constexpr, D: tl.constexpr,
++):
++    row0 = tl.program_id(0) * ROWS
++    group = tl.program_id(1)
++    batch = tl.program_id(2)
++    if group < HQ:
++        head = group
++        heads = HQ
++        src = AQ + head * Q_STRIDE
++        dst = DQ + head * D
++        start = tl.load(CUQ + batch)
++        end = tl.load(CUQ + batch + 1)
++        padded = (start // TILE_Q + batch) * TILE_Q
++        scale = SCALE
++    else:
++        head = (group - HQ) % HK
++        heads = HK
++        start = tl.load(CUK + batch)
++        end = tl.load(CUK + batch + 1)
++        padded = (start // TILE_K + batch) * TILE_K
++        if group < HQ + HK:
++            src = AK + head * KV_STRIDE
++            dst = DK + head * D
++            scale = SCALE
++        else:
++            src = AV + head * KV_STRIDE
++            dst = DV + head * D
++            scale = 1.0
++    if row0 < end - start:
++        rows = row0 + tl.arange(0, ROWS)
++        cols = tl.arange(0, D)
++        valid = rows[:, None] < end - start
++        x = tl.load(src + (padded + rows[:, None]) * D + cols[None, :], valid, 0.0)
++        tl.store(dst + (start + rows[:, None]) * heads * D + cols[None, :], x * scale, valid)
++
++
++@triton.jit
++def prepare_packed_grads(
++    O, DO, LSE, DLSE, DELTA, LOG2_LSE, AQ, AK, AV, CUQ, CUK,
++    O_ROW: tl.constexpr, O_HEAD: tl.constexpr, O_COL: tl.constexpr,
++    DO_ROW: tl.constexpr, DO_HEAD: tl.constexpr, DO_COL: tl.constexpr,
++    L_HEAD: tl.constexpr, L_ROW: tl.constexpr,
++    DL_HEAD: tl.constexpr, DL_ROW: tl.constexpr, HAS_DL: tl.constexpr,
++    STAT_HEAD: tl.constexpr, KV_HEAD: tl.constexpr,
++    HQ: tl.constexpr, HK: tl.constexpr, TM: tl.constexpr, TN: tl.constexpr,
++    ROWS: tl.constexpr, D: tl.constexpr,
++):
++    begin = tl.program_id(0) * ROWS
++    head = tl.program_id(1)
++    batch = tl.program_id(2)
++    row = begin + tl.arange(0, ROWS)
++    col = tl.arange(0, D)
++    if head < HQ:
++        start = tl.load(CUQ + batch)
++        length = tl.load(CUQ + batch + 1) - start
++        if begin < tl.cdiv(length, TM) * TM:
++            token = start + row
++            padded = ((start // TM + batch) * TM + row) + head * STAT_HEAD
++            valid = row < length
++            o = tl.load(O + token[:, None] * O_ROW + head * O_HEAD + col[None, :] * O_COL, valid[:, None], 0).to(tl.float32)
++            do = tl.load(DO + token[:, None] * DO_ROW + head * DO_HEAD + col[None, :] * DO_COL, valid[:, None], 0).to(tl.float32)
++            delta = tl.sum(o * do, axis=1)
++            if HAS_DL:
++                delta -= tl.load(DLSE + head * DL_HEAD + token * DL_ROW, valid, 0)
++            lse = tl.load(LSE + head * L_HEAD + token * L_ROW, valid, float("inf"))
++            tl.store(DELTA + padded, delta)
++            tl.store(LOG2_LSE + padded, tl.where(lse == -float("inf"), 0., lse * 1.4426950408889634))
++            tl.store(AQ + padded[:, None] * D + col[None, :], 0.)
++    else:
++        start = tl.load(CUK + batch)
++        length = tl.load(CUK + batch + 1) - start
++        if begin < tl.cdiv(length, TN) * TN:
++            padded = (start // TN + batch) * TN + row
++            offset = (head - HQ) * KV_HEAD + padded[:, None] * D + col[None, :]
++            tl.store(AK + offset, 0.)
++            tl.store(AV + offset, 0.)
+--- a/flash_attn/cute/interface.py
++++ b/flash_attn/cute/interface.py
+@@ -2295,6 +2295,7 @@
+             seqused_q=seqused_q,
+             seqused_k=seqused_k,
+             max_seqlen_q=max_seqlen_q,
++            max_seqlen_k=max_seqlen_k,
+             deterministic=deterministic,
+             dq=dq,
+             dk=dk,
+--- a/tests/cute/test_flash_attn_bwd_sm120.py
++++ b/tests/cute/test_flash_attn_bwd_sm120.py
+@@ -1125,3 +1125,27 @@
+         call(head_dim=256)
+     with pytest.raises(ValueError, match="multiple of the backward tile"):
+         call(block_size=(128, 64))
++
++
++@pytest.mark.parametrize(
++    "lens_q,lens_k,parts,k_tiles,tma",
++    [
++        ([1, 511], [3, 509], 2, 0, False),
++        ([64] * 4, [64] * 4, 1, 0, False),
++        ([128] * 8, [128] * 8, 1, 2, False),
++        ([512, 512], [513, 511], 2, 0, False),
++        ([1, 1024], [1, 1024], 1, 0, True),
++    ],
++)
++@maybe_fake_tensor_mode(USE_FAKE_TENSOR)
++def test_sm120_bwd_packed_query_parts(monkeypatch, lens_q, lens_k, parts, k_tiles, tma):
++    from flash_attn.cute.sm120.bwd_runtime import DKDV_KEY_FIELDS
++
++    seen = _record_dkdv_kernels(monkeypatch)
++    _check(torch.bfloat16, 128, (8, 2), True, "causal", False, sink=False, softcap=0.0,
++           lens_q=lens_q, lens_k=lens_k)
++    field = DKDV_KEY_FIELDS.index("query_parts")
++    assert seen.keys and all(key[field] == parts for key in seen.keys)
++    k_field = DKDV_KEY_FIELDS.index("packed_k_tiles")
++    assert all(key[k_field] == k_tiles for key in seen.keys)
++    assert all(selected_tma == tma for selected_tma, _, _ in seen)

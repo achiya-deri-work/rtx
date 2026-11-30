@@ -1,0 +1,725 @@
+{
+  "rtx_source_sha256": "985e8ab0e3d1ba77a99f55e9452974aabc7de6442205f2d7e5be632c95154c11",
+  "device": "RTX 5070 Laptop",
+  "suites": {
+    "214": {
+      "tests": "43",
+      "errors": "0",
+      "failures": "0",
+      "skips": "0",
+      "seconds": "21.800",
+      "cases": [
+        "test_fa4_forward_and_all_gradients[lengths_q0-lengths_k0-4-4-64-False-False-none]",
+        "test_fa4_forward_and_all_gradients[lengths_q1-lengths_k1-8-8-64-False-False-none]",
+        "test_fa4_forward_and_all_gradients[lengths_q2-lengths_k2-8-8-64-True-False-none]",
+        "test_fa4_forward_and_all_gradients[lengths_q3-lengths_k3-8-2-128-False-True-tensor]",
+        "test_fa4_forward_and_all_gradients[lengths_q4-lengths_k4-4-4-64-False-True-zero]",
+        "test_fa4_forward_and_all_gradients[lengths_q5-lengths_k5-8-2-128-True-True-none]",
+        "test_fa4_forward_and_all_gradients[lengths_q6-lengths_k6-8-2-128-True-True-zero]",
+        "test_fa4_forward_and_all_gradients[lengths_q7-lengths_k7-8-2-128-True-True-tensor]",
+        "test_fa4_forward_and_all_gradients[lengths_q8-lengths_k8-4-4-64-True-False-tensor]",
+        "test_fa4_forward_and_all_gradients[lengths_q9-lengths_k9-8-2-128-True-True-none]",
+        "test_fa4_forward_and_all_gradients[lengths_q10-lengths_k10-4-4-64-True-True-tensor]",
+        "test_fa4_forward_and_all_gradients[lengths_q11-lengths_k11-4-2-64-True-False-zero]",
+        "test_fa4_fullgraph_training",
+        "test_fa4_capture_replays_new_packed_offsets[False]",
+        "test_fa4_capture_replays_new_packed_offsets[True]",
+        "test_signed_scales_and_loose_packed_bounds[-0.125]",
+        "test_signed_scales_and_loose_packed_bounds[0.0]",
+        "test_registered_forward_opcheck[False]",
+        "test_registered_forward_opcheck[True]",
+        "test_deterministic_backward_on_strided_inputs[None]",
+        "test_deterministic_backward_on_strided_inputs[0.0]",
+        "test_checkpoint_amp_accumulation_and_optimizer_updates[False]",
+        "test_checkpoint_amp_accumulation_and_optimizer_updates[True]",
+        "test_partial_gradients_and_frozen_inputs[trainable0-True]",
+        "test_partial_gradients_and_frozen_inputs[trainable1-True]",
+        "test_partial_gradients_and_frozen_inputs[trainable2-False]",
+        "test_partial_gradients_and_frozen_inputs[trainable3-True]",
+        "test_registered_sink_lse_gradients[3-False]",
+        "test_registered_sink_lse_gradients[3-True]",
+        "test_registered_sink_lse_gradients[0-False]",
+        "test_two_streams_and_inference_first_use",
+        "test_repeated_training_releases_live_cuda_storage",
+        "test_single_key_recovers_each_saturated_gradient",
+        "test_single_key_orthogonal_upstream_has_zero_logit_gradients",
+        "test_large_equal_logits_keep_half_mass_in_backward",
+        "test_three_query_heads_per_kv_head_and_one_visible_key[None]",
+        "test_three_query_heads_per_kv_head_and_one_visible_key[0.0]",
+        "test_disabled_sink_two_real_keys_preserve_softmax_derivative[False]",
+        "test_disabled_sink_two_real_keys_preserve_softmax_derivative[True]",
+        "test_long_packed_sink_gradient_replay[False-64]",
+        "test_long_packed_sink_gradient_replay[False-128]",
+        "test_long_packed_sink_gradient_replay[True-64]",
+        "test_long_packed_sink_gradient_replay[True-128]"
+      ]
+    },
+    "215": {
+      "tests": "43",
+      "errors": "0",
+      "failures": "0",
+      "skips": "0",
+      "seconds": "21.263",
+      "cases": [
+        "test_fa4_forward_and_all_gradients[lengths_q0-lengths_k0-4-4-64-False-False-none]",
+        "test_fa4_forward_and_all_gradients[lengths_q1-lengths_k1-8-8-64-False-False-none]",
+        "test_fa4_forward_and_all_gradients[lengths_q2-lengths_k2-8-8-64-True-False-none]",
+        "test_fa4_forward_and_all_gradients[lengths_q3-lengths_k3-8-2-128-False-True-tensor]",
+        "test_fa4_forward_and_all_gradients[lengths_q4-lengths_k4-4-4-64-False-True-zero]",
+        "test_fa4_forward_and_all_gradients[lengths_q5-lengths_k5-8-2-128-True-True-none]",
+        "test_fa4_forward_and_all_gradients[lengths_q6-lengths_k6-8-2-128-True-True-zero]",
+        "test_fa4_forward_and_all_gradients[lengths_q7-lengths_k7-8-2-128-True-True-tensor]",
+        "test_fa4_forward_and_all_gradients[lengths_q8-lengths_k8-4-4-64-True-False-tensor]",
+        "test_fa4_forward_and_all_gradients[lengths_q9-lengths_k9-8-2-128-True-True-none]",
+        "test_fa4_forward_and_all_gradients[lengths_q10-lengths_k10-4-4-64-True-True-tensor]",
+        "test_fa4_forward_and_all_gradients[lengths_q11-lengths_k11-4-2-64-True-False-zero]",
+        "test_fa4_fullgraph_training",
+        "test_fa4_capture_replays_new_packed_offsets[False]",
+        "test_fa4_capture_replays_new_packed_offsets[True]",
+        "test_signed_scales_and_loose_packed_bounds[-0.125]",
+        "test_signed_scales_and_loose_packed_bounds[0.0]",
+        "test_registered_forward_opcheck[False]",
+        "test_registered_forward_opcheck[True]",
+        "test_deterministic_backward_on_strided_inputs[None]",
+        "test_deterministic_backward_on_strided_inputs[0.0]",
+        "test_checkpoint_amp_accumulation_and_optimizer_updates[False]",
+        "test_checkpoint_amp_accumulation_and_optimizer_updates[True]",
+        "test_partial_gradients_and_frozen_inputs[trainable0-True]",
+        "test_partial_gradients_and_frozen_inputs[trainable1-True]",
+        "test_partial_gradients_and_frozen_inputs[trainable2-False]",
+        "test_partial_gradients_and_frozen_inputs[trainable3-True]",
+        "test_registered_sink_lse_gradients[3-False]",
+        "test_registered_sink_lse_gradients[3-True]",
+        "test_registered_sink_lse_gradients[0-False]",
+        "test_two_streams_and_inference_first_use",
+        "test_repeated_training_releases_live_cuda_storage",
+        "test_single_key_recovers_each_saturated_gradient",
+        "test_single_key_orthogonal_upstream_has_zero_logit_gradients",
+        "test_large_equal_logits_keep_half_mass_in_backward",
+        "test_three_query_heads_per_kv_head_and_one_visible_key[None]",
+        "test_three_query_heads_per_kv_head_and_one_visible_key[0.0]",
+        "test_disabled_sink_two_real_keys_preserve_softmax_derivative[False]",
+        "test_disabled_sink_two_real_keys_preserve_softmax_derivative[True]",
+        "test_long_packed_sink_gradient_replay[False-64]",
+        "test_long_packed_sink_gradient_replay[False-128]",
+        "test_long_packed_sink_gradient_replay[True-64]",
+        "test_long_packed_sink_gradient_replay[True-128]"
+      ]
+    }
+  },
+  "forward_neighborhood": {
+    "2x255x257": {
+      "us": [
+        [
+          12.880999594926834,
+          12.28250004351139,
+          12.337000109255314,
+          12.336499989032745,
+          12.32099998742342,
+          12.32099998742342
+        ],
+        [
+          12.336499989032745,
+          12.35250011086464,
+          12.35250011086464,
+          12.337000109255314,
+          12.337000109255314,
+          12.303999625146389
+        ]
+      ],
+      "differences": [
+        0.0,
+        0.0
+      ]
+    },
+    "2x257x257": {
+      "us": [
+        [
+          17.088500782847404,
+          17.80799962580204,
+          18.91300082206726,
+          17.05149933695793,
+          17.105000093579292,
+          17.088500782847404
+        ],
+        [
+          13.418000191450119,
+          12.832500040531158,
+          12.369000352919102,
+          12.880999594926834,
+          13.32900021225214,
+          12.399000115692616
+        ]
+      ],
+      "differences": [
+        0.0,
+        0.0
+      ]
+    },
+    "2x260x256": {
+      "us": [
+        [
+          15.304500237107277,
+          14.833999797701836,
+          14.417500235140324,
+          14.433500356972218,
+          14.433500356972218,
+          14.433500356972218
+        ],
+        [
+          13.271000236272812,
+          13.042000122368336,
+          14.434999786317348,
+          14.546000398695469,
+          12.304499745368958,
+          12.304999865591526
+        ]
+      ],
+      "differences": [
+        0.0,
+        0.0
+      ]
+    },
+    "2x272x272": {
+      "us": [
+        [
+          17.952000722289085,
+          17.601000145077705,
+          19.888000562787056,
+          16.91400073468685,
+          17.650999128818512,
+          18.545499071478844
+        ],
+        [
+          12.666000053286552,
+          12.67900038510561,
+          12.482999823987484,
+          12.395000085234642,
+          12.530500069260597,
+          12.69300002604723
+        ]
+      ],
+      "differences": [
+        0.0,
+        0.0
+      ]
+    },
+    "2x280x319": {
+      "us": [
+        [
+          17.649000510573387,
+          17.568500712513924,
+          17.53699965775013,
+          16.529500484466553,
+          16.820499673485756,
+          19.071999937295914
+        ],
+        [
+          12.561500072479248,
+          12.384500354528427,
+          12.400999665260315,
+          12.480000033974648,
+          12.400999665260315,
+          12.641499750316143
+        ]
+      ],
+      "differences": [
+        0.0,
+        0.0
+      ]
+    },
+    "2x288x256": {
+      "us": [
+        [
+          15.009500086307526,
+          16.615500673651695,
+          14.84800036996603,
+          14.763499610126019,
+          15.039999969303608,
+          14.711500145494938
+        ],
+        [
+          11.265500448644161,
+          10.587500408291817,
+          12.17649970203638,
+          10.960499756038189,
+          10.688499547541142,
+          10.273500345647335
+        ]
+      ],
+      "differences": [
+        0.0,
+        0.0
+      ]
+    },
+    "1x257x256": {
+      "us": [
+        [
+          10.479499585926533,
+          10.273000225424767,
+          10.272500105202198,
+          10.288000106811523,
+          11.296000331640244,
+          11.889499612152576
+        ],
+        [
+          12.292999774217606,
+          10.272500105202198,
+          10.272500105202198,
+          10.273500345647335,
+          10.805999860167503,
+          11.964499950408936
+        ]
+      ],
+      "differences": [
+        0.0,
+        0.0
+      ]
+    },
+    "2x257x256": {
+      "us": [
+        [
+          14.433000236749649,
+          14.416499994695187,
+          14.42050002515316,
+          15.088999643921852,
+          14.433500356972218,
+          14.417500235140324
+        ],
+        [
+          12.288499623537064,
+          12.288999743759632,
+          12.321500107645988,
+          12.273499742150307,
+          12.288999743759632,
+          12.257000431418419
+        ]
+      ],
+      "differences": [
+        0.0,
+        0.0
+      ]
+    },
+    "2x257x321": {
+      "us": [
+        [
+          20.976999774575233,
+          21.42450027167797,
+          21.85700088739395,
+          20.992500707507133,
+          22.810999304056168,
+          21.840499714016914
+        ],
+        [
+          14.495999552309513,
+          14.417000114917755,
+          14.433500356972218,
+          14.417000114917755,
+          14.433500356972218,
+          14.399000443518162
+        ]
+      ],
+      "differences": [
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "backward_neighborhood": {
+    "(False, (257, 257), (257, 257))": {
+      "times": [
+        [
+          45.98499834537506,
+          46.01699858903885,
+          46.144999563694,
+          47.93800041079521
+        ],
+        [
+          36.8649996817112,
+          36.86400130391121,
+          36.8649996817112,
+          37.29400038719177
+        ]
+      ],
+      "relative_l2": [
+        1.1850828741444275e-05,
+        1.3683656106877606e-05,
+        9.256526936951559e-06
+      ]
+    },
+    "(False, (290,), (319,))": {
+      "times": [
+        [
+          28.609000146389008,
+          28.70599925518036,
+          28.60799990594387,
+          28.64000014960766
+        ],
+        [
+          28.70500087738037,
+          28.672000393271446,
+          28.70500087738037,
+          28.673000633716583
+        ]
+      ],
+      "relative_l2": [
+        2.220552778453566e-05,
+        0.0,
+        0.0
+      ]
+    },
+    "(False, (64,), (384,))": {
+      "times": [
+        [
+          12.35399954020977,
+          13.346999883651733,
+          12.35399954020977,
+          12.353000231087208
+        ],
+        [
+          10.851000435650349,
+          14.004000462591648,
+          12.066000141203403,
+          10.850000195205212
+        ]
+      ],
+      "relative_l2": [
+        3.556723129349848e-07,
+        0.0,
+        0.0
+      ]
+    },
+    "(True, (101, 300), (161, 333))": {
+      "times": [
+        [
+          38.88100013136864,
+          38.913000375032425,
+          38.88100013136864,
+          38.913000375032425
+        ],
+        [
+          30.849000439047813,
+          30.75299970805645,
+          30.8810006827116,
+          30.8810006827116
+        ]
+      ],
+      "relative_l2": [
+        1.2015082575089764e-05,
+        0.0,
+        0.0
+      ]
+    },
+    "(True, (512, 513), (512, 513))": {
+      "times": [
+        [
+          143.45599710941315,
+          143.96999776363373,
+          143.86999607086182,
+          143.5849964618683
+        ],
+        [
+          113.76000195741653,
+          113.69600147008896,
+          114.78599905967712,
+          114.33500051498413
+        ]
+      ],
+      "relative_l2": [
+        1.3075308743282221e-05,
+        3.1830430089030415e-05,
+        3.244766412535682e-05
+      ]
+    },
+    "(True, (768, 375), (768, 375))": {
+      "times": [
+        [
+          155.457004904747,
+          156.09200298786163,
+          156.03399276733398,
+          158.36499631404877
+        ],
+        [
+          138.8459950685501,
+          138.7850046157837,
+          141.5330022573471,
+          141.47299528121948
+        ]
+      ],
+      "relative_l2": [
+        1.8760063539957628e-05,
+        1.989757947740145e-05,
+        2.8580043363035657e-05
+      ]
+    },
+    "(True, (1000, 1024), (1024, 1024))": {
+      "times": [
+        [
+          2018.9149379730225,
+          467.397004365921,
+          468.8679873943329,
+          486.71698570251465
+        ],
+        [
+          1378.687024116516,
+          381.79001212120056,
+          347.1809923648834,
+          352.70801186561584
+        ]
+      ],
+      "relative_l2": [
+        2.137580122507643e-05,
+        8.855600754031911e-05,
+        9.210321877617389e-05
+      ]
+    }
+  },
+  "other_fp32_neighbors": [
+    [
+      [
+        false,
+        [
+          290
+        ],
+        [
+          319
+        ],
+        8,
+        8,
+        64,
+        false
+      ],
+      [
+        0.002207127632573247,
+        0.0023881958331912756,
+        0.002344844164326787,
+        0.002351555274799466
+      ]
+    ],
+    [
+      [
+        true,
+        [
+          101,
+          300
+        ],
+        [
+          161,
+          333
+        ],
+        8,
+        8,
+        64,
+        false
+      ],
+      [
+        0.002155137015506625,
+        0.002391332760453224,
+        0.0023367246612906456,
+        0.0023341672495007515
+      ]
+    ],
+    [
+      [
+        true,
+        [
+          0,
+          257
+        ],
+        [
+          300,
+          0
+        ],
+        8,
+        8,
+        64,
+        false
+      ],
+      [
+        0,
+        0,
+        0,
+        0
+      ]
+    ],
+    [
+      [
+        true,
+        [
+          513,
+          512
+        ],
+        [
+          513,
+          512
+        ],
+        8,
+        2,
+        128,
+        true
+      ],
+      [
+        0.0019730222411453724,
+        0.0024785439018160105,
+        0.0024693701416254044,
+        0.002325918758288026
+      ]
+    ],
+    [
+      [
+        true,
+        [
+          800,
+          256
+        ],
+        [
+          512,
+          544
+        ],
+        8,
+        2,
+        128,
+        true
+      ],
+      [
+        0.001997346291318536,
+        0.0024984360206872225,
+        0.002470306819304824,
+        0.002327065682038665
+      ]
+    ],
+    [
+      [
+        true,
+        [
+          1000,
+          1024
+        ],
+        [
+          1024,
+          1024
+        ],
+        8,
+        2,
+        128,
+        true
+      ],
+      [
+        0.002052582334727049,
+        0.0024445010349154472,
+        0.0024252627044916153,
+        0.0022905594669282436
+      ]
+    ]
+  ],
+  "b16_forward_tile_control": {
+    "b16_2k_causal_gqa128": {
+      "base": {
+        "errors": [
+          0.0,
+          0.0
+        ],
+        "fw": [
+          1458.6879412333171,
+          1611.0986073811848,
+          1604.1760444641113,
+          1610.0692749023438,
+          1601.1892954508464,
+          1604.6080589294434,
+          1590.4266039530437,
+          1676.1226654052734
+        ],
+        "both": [
+          6558.7202707926435,
+          6590.13303120931,
+          6581.247965494792,
+          8310.960133870443,
+          8165.253321329753,
+          7490.66162109375,
+          6834.165573120117,
+          6621.530532836914
+        ]
+      },
+      "small": {
+        "errors": [
+          0.0,
+          0.0
+        ],
+        "fw": [
+          1455.9520085652669,
+          1505.9626897176106,
+          1479.669411977132,
+          1491.2907282511394,
+          1484.8213195800781,
+          1505.616029103597,
+          1485.5573972066243,
+          1506.3039461771648
+        ],
+        "both": [
+          6538.063685099284,
+          6529.6370188395185,
+          6551.557540893555,
+          7515.77631632487,
+          8359.423955281576,
+          8275.04030863444,
+          6636.655807495117,
+          6604.117075602214
+        ]
+      }
+    },
+    "b16_2k_bidi_mha128": {
+      "base": {
+        "errors": [
+          0.0,
+          0.0
+        ],
+        "fw": [
+          3045.0239181518555,
+          3030.703862508138,
+          2959.877332051595,
+          3041.0451889038086,
+          2975.2747217814126,
+          3045.88254292806,
+          2970.1013565063477,
+          3044.5868174235025
+        ],
+        "both": [
+          11204.544067382812,
+          13688.218434651693,
+          13045.738220214844,
+          11258.08588663737,
+          11238.058725992838,
+          13505.189259847006,
+          12886.693318684896,
+          11456.671396891275
+        ]
+      },
+      "small": {
+        "errors": [
+          0.0,
+          0.0
+        ],
+        "fw": [
+          2768.02126566569,
+          2817.194620768229,
+          2769.06681060791,
+          2841.5838877360025,
+          2754.5652389526367,
+          2856.255849202474,
+          2762.2400919596353,
+          2871.983846028646
+        ],
+        "both": [
+          11659.79258219401,
+          13641.39175415039,
+          11522.218068440756,
+          11215.131123860678,
+          12059.642791748047,
+          13036.56005859375,
+          11847.909291585287,
+          11558.41064453125
+        ]
+      }
+    }
+  }
+}
