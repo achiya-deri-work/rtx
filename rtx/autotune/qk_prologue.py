@@ -6,6 +6,7 @@ from functools import lru_cache
 import hashlib
 from pathlib import Path
 import statistics
+from typing import NamedTuple
 
 import torch
 
@@ -23,15 +24,73 @@ from .store import ResidualTuningStore
 from .winners import load_runtime_winner, runtime_tuning_lock, runtime_winner_key, save_runtime_winner
 
 
-DEFAULT_CONFIG = (8, 4)
-_CANDIDATES = (DEFAULT_CONFIG, (4, 2), (16, 4), (16, 8), (4, 1), (8, 2), (32, 4), (32, 8))
-DEFAULT_BACKWARD_CONFIG = (32, 4)
-_BACKWARD_CANDIDATES = (DEFAULT_BACKWARD_CONFIG, (16, 4), (64, 4), (16, 2), (32, 8), (64, 8))
+class QKPrologueConfig(NamedTuple):
+    rows: int
+    warps: int
+    head_tile: int = 1
+    form: str = "baseline"
+
+
+DEFAULT_CONFIG = QKPrologueConfig(8, 4)
+DEFAULT_BACKWARD_CONFIG = QKPrologueConfig(32, 4)
 _FAMILY = "qk_prologue"
 _BACKWARD_FAMILY = "qk_prologue_backward"
-_REVISION = 1
+_REVISION = 2
 _SELECTIONS = BoundedCache(512)
 _DEFAULT_POLICY = AutotunePolicy.preset("quick")
+
+
+def _tile_extent(size, limit):
+    return 1 << (max(1, min(size, limit)).bit_length() - 1)
+
+
+@lru_cache(maxsize=128)
+def _forward_candidates(tokens, heads, width, shared_affine):
+    baseline = (
+        QKPrologueConfig({32: 32, 64: 16, 128: 4}[width], 1 if width == 128 else 4),
+        QKPrologueConfig(4, 2), QKPrologueConfig(16, 4), QKPrologueConfig(32, 4),
+        QKPrologueConfig(8, 2), QKPrologueConfig(32, 8), QKPrologueConfig(64, 4),
+    )
+    if not shared_affine:
+        return tuple(dict.fromkeys((DEFAULT_CONFIG, *baseline)))
+
+    # The Q sweep favors more token rows for few heads and smaller tiles for
+    # wide heads. Offer both high head sharing and a narrower, multi-token CTA.
+    target_rows = {32: 64, 64: 32, 128: 16}[width]
+    head_tile = _tile_extent(heads, target_rows)
+    narrow_heads = max(1, head_tile // 2)
+    compact_rows = _tile_extent(tokens, max(1, min(16, target_rows) // head_tile))
+    wide_rows = _tile_extent(tokens, max(1, target_rows // head_tile))
+    multi_rows = _tile_extent(tokens, min(64, 2 * target_rows // narrow_heads))
+    compact = (compact_rows, 1 if width == 128 or compact_rows == 1 else 2, head_tile)
+    wide = (wide_rows, 4, head_tile)
+    multi = (multi_rows, 4 if multi_rows * narrow_heads <= 64 else 8, narrow_heads)
+    opening, alternate = (compact, wide) if tokens <= 512 else (wide, compact)
+    return tuple(dict.fromkeys((
+        DEFAULT_CONFIG, QKPrologueConfig(*opening, "direct"), QKPrologueConfig(*opening, "fold"),
+        baseline[0], QKPrologueConfig(*alternate, "direct"), QKPrologueConfig(*alternate, "fold"),
+        QKPrologueConfig(*multi, "direct"), QKPrologueConfig(*multi, "fold"), *baseline,
+    )))
+
+
+@lru_cache(maxsize=128)
+def _backward_candidates(tokens, heads, width):
+    baseline = (
+        DEFAULT_BACKWARD_CONFIG, QKPrologueConfig(16, 4), QKPrologueConfig(64, 4),
+        QKPrologueConfig(16, 2), QKPrologueConfig(32, 8), QKPrologueConfig(64, 8),
+    )
+    if heads <= 1:
+        return baseline
+    head_tile = _tile_extent(heads, 8 if width <= 64 else 4)
+    narrow_heads = max(2, head_tile // 2)
+    group_rows = _tile_extent(tokens, 32 // head_tile)
+    wide_rows = _tile_extent(tokens, 64 // narrow_heads)
+    return tuple(dict.fromkeys((
+        baseline[0], QKPrologueConfig(group_rows, 4, head_tile, "grouped"), baseline[1],
+        QKPrologueConfig(wide_rows, 4, narrow_heads, "grouped"), baseline[2],
+        QKPrologueConfig(group_rows, 2, head_tile, "grouped"),
+        QKPrologueConfig(wide_rows, 8, narrow_heads, "grouped"), *baseline[3:],
+    )))
 
 
 @lru_cache(maxsize=64)
@@ -72,13 +131,12 @@ def _layout(tensor):
 
 
 def _encode(config):
-    rows, warps = config
-    return {"rows": rows, "warps": warps}
+    return config._asdict()
 
 
 def _decode(payload, candidates):
-    config = payload["rows"], payload["warps"]
-    if any(type(value) is not int for value in config) or config not in candidates:
+    config = QKPrologueConfig(payload["rows"], payload["warps"], payload["head_tile"], payload["form"])
+    if any(type(value) is not int for value in config[:3]) or config not in candidates:
         raise ValueError("invalid Q/K prologue tuning configuration")
     return config
 
@@ -90,6 +148,10 @@ def _sample_indices(size, limit, device):
     return torch.arange(count, device=device) * (size - 1) // max(1, count - 1)
 
 
+def _effective_affine(affine, log_gain):
+    return affine if log_gain is None else affine * log_gain.exp().unsqueeze(-1)
+
+
 def _reference(x, affine, sin, cos, eps):
     indices = _sample_indices(x.shape[0], 32, x.device)
     values = x.index_select(0, indices).float()
@@ -97,26 +159,38 @@ def _reference(x, affine, sin, cos, eps):
     left, right = (values * rstd.unsqueeze(-1) * affine).chunk(2, dim=-1)
     s = sin.index_select(0, indices).unsqueeze(1)
     c = cos.index_select(0, indices).unsqueeze(1)
-    rotated = torch.cat((left * c - right * s, right * c + left * s), dim=-1)
-    return indices, rotated, rstd
+    left_c, left_s, right_c, right_s = left * c, left * s, right * c, right * s
+    rotated = torch.cat((left_c - right_s, right_c + left_s), dim=-1)
+    magnitude = torch.cat((left_c.abs() + right_s.abs(), right_c.abs() + left_s.abs()), dim=-1)
+    return indices, rotated, rstd, magnitude
 
 
-def _check_outputs(outputs, indices, rotated, expected_rstd, mx):
+def _close(actual, expected, error, rtol, atol):
+    close = (error.isfinite() & (error <= atol + rtol * expected.abs())) | (actual == expected)
+    return close | (actual.isnan() & expected.isnan())
+
+
+def _check_outputs(outputs, indices, rotated, expected_rstd, magnitude, mx):
     payload, scales, rstd = outputs
     actual_rstd = rstd.index_select(0, indices)
     torch.testing.assert_close(actual_rstd, expected_rstd, rtol=2e-5, atol=2e-6, equal_nan=True)
     if not mx:
         actual = payload.index_select(0, indices).float()
         expected = rotated.to(payload.dtype).float()
-        torch.testing.assert_close(actual, expected, rtol=2 * torch.finfo(payload.dtype).eps,
-                                   atol=2e-6, equal_nan=True)
-        return float(torch.nan_to_num((actual - expected).abs(), nan=0.).amax())
+        error = (actual - expected).abs()
+        # Direct and folded forms reorder the FP32 products. Use the terms
+        # before subtraction to bound rounding when those products cancel.
+        if not bool(_close(actual, expected, error, 2 * torch.finfo(payload.dtype).eps,
+                           2e-6 + 4e-6 * magnitude).all()):
+            raise AssertionError("Q/K prologue payload differs from the FP32 reference")
+        return float(torch.where(error.isfinite(), error, 0.).amax())
 
     # Byte views keep index_select independent of float8 kernel coverage.
     actual = payload.view(torch.uint8).index_select(0, indices).view(payload.dtype).float()
     actual = actual.reshape(*rotated.shape[:-1], -1, 32)
     raw_scales = scales.index_select(0, indices).to(torch.int32)
     values = rotated.reshape_as(actual)
+    magnitude = magnitude.reshape_as(actual)
     amax = values.abs().amax(dim=-1)
     finite = amax.isfinite()
     powers = (amax.double() / 448).log2().ceil().clamp(-126, 127).int()
@@ -124,7 +198,9 @@ def _check_outputs(outputs, indices, rotated, expected_rstd, mx):
     # A tiny FP32 RMS difference can move a scale across an exact power-of-two
     # boundary. Only accept adjacent codes at that boundary.
     boundary = torch.ldexp(torch.full_like(amax, 448.0), raw_scales.minimum(expected_scales) - 127)
-    adjacent = ((raw_scales - expected_scales).abs() == 1) & torch.isclose(amax, boundary, rtol=4e-6, atol=0.)
+    adjacent = ((raw_scales - expected_scales).abs() == 1) & (
+        (amax - boundary).abs() <= 4e-6 * magnitude.amax(dim=-1)
+    )
     invalid = (raw_scales < 1) | (raw_scales > 254) | ((raw_scales != expected_scales) & ~adjacent)
     if bool((finite & invalid).any()):
         raise AssertionError("E8M0 scale differs from the FP32 reference")
@@ -132,24 +208,26 @@ def _check_outputs(outputs, indices, rotated, expected_rstd, mx):
     scaled = torch.ldexp(values, (127 - raw_scales).unsqueeze(-1)).clamp(-448, 448)
     nearest = scaled.to(payload.dtype).float()
     error = (actual - scaled).abs()
-    allowed = (nearest - scaled).abs() + scaled.abs() * 4e-6 + 2e-6
+    rounding_slack = 4e-6 * torch.ldexp(magnitude, (127 - raw_scales).unsqueeze(-1))
+    allowed = (nearest - scaled).abs() + rounding_slack + 2e-6
     if bool((finite.unsqueeze(-1) & ~(error <= allowed)).any()):
         raise AssertionError("E4M3 payload differs from the reference rounding")
     return float(torch.where(finite.unsqueeze(-1), (actual - nearest).abs(), 0.).amax())
 
 
-def _make_evaluator(x, affine, sin, cos, eps, mx, policy):
+def _make_evaluator(x, affine, sin, cos, eps, mx, policy, *, log_gain=None):
     from ..kernels.qk_prologue import forward
 
-    indices, rotated, rstd = _reference(x, affine, sin, cos, eps)
+    indices, rotated, rstd, magnitude = _reference(x, _effective_affine(affine, log_gain), sin, cos, eps)
     if not bool(rotated.isfinite().any()):
         return None
 
     def run(config):
-        return forward(x, affine, sin, cos, eps, mx, *config)
+        return forward(x, affine, sin, cos, eps, mx, config.rows, config.warps,
+                       log_gain=log_gain, form=config.form, head_tile=config.head_tile)
 
     def check(outputs):
-        return _check_outputs(outputs, indices, rotated, rstd, mx)
+        return _check_outputs(outputs, indices, rotated, rstd, magnitude, mx)
 
     return _evaluator(run, check, x.device, policy)
 
@@ -190,7 +268,7 @@ def _backward_reference(dy, x, affine, sin, cos, rstd, payload, scales, grad_mas
     head_ids = _sample_indices(heads, 4, device)
     pairs = _sample_indices(half, 8, device)
     columns = torch.cat((pairs, pairs + half))
-    dx = dw = ds = dc = affine_magnitude = None
+    dx = dw = ds = dc = dx_magnitude = affine_magnitude = sine_magnitude = cosine_magnitude = None
     if need_dx or need_sin or need_cos:
         dy_rows, ga, normalized, weights, inverse_rms, y = terms(
             token_ids, torch.arange(heads, device=device), torch.arange(half, device=device), need_dx,
@@ -198,14 +276,20 @@ def _backward_reference(dy, x, affine, sin, cos, rstd, payload, scales, grad_mas
         if need_dx:
             gx = ga * weights
             projection = gx * normalized if y is None else dy_rows * y
-            dx = ((gx - normalized * projection.mean(dim=-1, keepdim=True)) * inverse_rms).to(input_dtype)
+            correction = normalized * projection.mean(dim=-1, keepdim=True)
+            dx = ((gx - correction) * inverse_rms).to(input_dtype)
+            dx_magnitude = (gx.abs() + correction.abs()) * inverse_rms.abs()
         if need_sin or need_cos:
             g0, g1 = dy_rows.chunk(2, dim=-1)
             a0, a1 = (normalized * weights).chunk(2, dim=-1)
             if need_sin:
-                ds = (g1 * a0 - g0 * a1).sum(dim=1)
+                first, second = g1 * a0, g0 * a1
+                ds = (first - second).sum(dim=1)
+                sine_magnitude = (first.abs() + second.abs()).sum(dim=1)
             if need_cos:
-                dc = (g0 * a0 + g1 * a1).sum(dim=1)
+                first, second = g0 * a0, g1 * a1
+                dc = (first + second).sum(dim=1)
+                cosine_magnitude = (first.abs() + second.abs()).sum(dim=1)
     if need_affine:
         # dAffine reduces all tokens. Sample heads/channels and chunk the
         # reduction so even very long inputs need little oracle scratch.
@@ -217,13 +301,14 @@ def _backward_reference(dy, x, affine, sin, cos, rstd, payload, scales, grad_mas
             contribution = ga * normalized
             dw += contribution.sum(dim=0)
             affine_magnitude += contribution.abs().sum(dim=0)
-    return (dx, dw, ds, dc), token_ids, head_ids, columns, affine_magnitude
+    magnitudes = (dx_magnitude, affine_magnitude, sine_magnitude, cosine_magnitude)
+    return (dx, dw, ds, dc), token_ids, head_ids, columns, magnitudes
 
 
 def _check_backward_outputs(outputs, reference):
-    expected, token_ids, head_ids, columns, affine_magnitude = reference
+    expected, token_ids, head_ids, columns, magnitudes = reference
     max_error = 0.
-    for index, (actual, target) in enumerate(zip(outputs, expected)):
+    for index, (actual, target, magnitude) in enumerate(zip(outputs, expected, magnitudes)):
         if target is None:
             if actual is not None:
                 raise AssertionError("backward produced an unrequested gradient")
@@ -238,27 +323,27 @@ def _check_backward_outputs(outputs, reference):
             raise AssertionError("backward returned a gradient with the wrong shape")
         rtol = max(2e-4, 2 * torch.finfo(target.dtype).eps)
         actual, target = actual.float(), target.float()
-        atol = 2e-6 if index != 1 else 2e-6 + 3e-6 * affine_magnitude
+        atol = 2e-6 if magnitude is None else 2e-6 + 3e-6 * magnitude
         error = (actual - target).abs()
-        close = (error.isfinite() & (error <= atol + rtol * target.abs())) | (actual == target)
-        close |= actual.isnan() & target.isnan()
-        if not bool(close.all()):
+        if not bool(_close(actual, target, error, rtol, atol).all()):
             raise AssertionError(f"Q/K gradient {index} differs from the FP32 reference")
         max_error = max(max_error, float(torch.where(error.isfinite(), error, 0.).amax()))
     return max_error
 
 
-def _make_backward_evaluator(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype, policy):
+def _make_backward_evaluator(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype,
+                             policy, *, log_gain=None):
     from ..kernels.qk_prologue import backward
 
-    reference = _backward_reference(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype)
+    reference = _backward_reference(dy, x, _effective_affine(affine, log_gain), sin, cos,
+                                    rstd, payload, scales, grad_mask, input_dtype)
     if not any(bool(grad.isfinite().any()) for grad in reference[0] if grad is not None):
         return None
 
     def run(config):
-        rows, warps = config
         return backward(
-            dy, affine, sin, cos, rstd, x, payload, scales, input_dtype=input_dtype, rows=rows, warps=warps,
+            dy, affine, sin, cos, rstd, x, payload, scales, input_dtype=input_dtype, log_gain=log_gain,
+            rows=config.rows, warps=config.warps, form=config.form, head_tile=config.head_tile,
             need_dx=bool(grad_mask & 1), need_affine=bool(grad_mask & 2),
             need_sin=bool(grad_mask & 4), need_cos=bool(grad_mask & 8),
         )
@@ -353,8 +438,6 @@ def _tune(make_evaluator, candidates, policy, context, key, root):
 
 def _select(tensors, workload, family, candidates, make_evaluator, policy, cache_dir):
     primary = tensors[0]
-    if policy is False or primary.numel() == 0:
-        return candidates[0]
     if policy is not None and not isinstance(policy, AutotunePolicy):
         raise TypeError("Q/K prologue tuning policy must be AutotunePolicy, None, or False")
     backward = family == _BACKWARD_FAMILY
@@ -391,28 +474,32 @@ def _select(tensors, workload, family, candidates, make_evaluator, policy, cache
         return chosen
 
 
-def select_config(x, affine, sin, cos, eps, mx, policy=None, *, cache_dir=None):
+def select_config(x, affine, sin, cos, eps, mx, policy=None, *, log_gain=None, cache_dir=None):
     """Return the warmed or persistently installed forward schedule."""
+    if policy is False or x.numel() == 0:
+        return DEFAULT_CONFIG
+    shared_affine = x.shape[1] == 1 or affine.stride(0) == 0
     return _select(
-        (x, affine, sin, cos), {"eps": eps, "mxfp8": mx}, _FAMILY, _CANDIDATES,
-        lambda effort: _make_evaluator(x, affine, sin, cos, eps, mx, effort), policy, cache_dir,
+        (x, affine, sin, cos, log_gain), {"eps": eps, "mxfp8": mx}, _FAMILY,
+        _forward_candidates(*x.shape, shared_affine),
+        lambda effort: _make_evaluator(x, affine, sin, cos, eps, mx, effort, log_gain=log_gain), policy, cache_dir,
     )
 
 
 def select_backward_config(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask,
-                           policy=None, *, input_dtype=None, cache_dir=None):
+                           policy=None, *, input_dtype=None, log_gain=None, cache_dir=None):
     """Return the backward schedule for the requested gradients and saved state."""
-    if not grad_mask:
+    if policy is False or not grad_mask or dy.numel() == 0:
         return DEFAULT_BACKWARD_CONFIG
     if input_dtype is None:
         input_dtype = dy.dtype if x is None else x.dtype
     state = "dense" if payload is None else ("mxfp8_output" if x is None else "mxfp8_input")
     return _select(
-        (dy, x, affine, sin, cos, rstd, payload, scales),
+        (dy, x, affine, sin, cos, rstd, payload, scales, log_gain),
         {"grad_mask": grad_mask, "state": state, "input_dtype": str(input_dtype)},
-        _BACKWARD_FAMILY, _BACKWARD_CANDIDATES,
+        _BACKWARD_FAMILY, _backward_candidates(*dy.shape),
         lambda effort: _make_backward_evaluator(
-            dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype, effort,
+            dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype, effort, log_gain=log_gain,
         ),
         policy, cache_dir,
     )

@@ -42,7 +42,7 @@ def measure(dim, args):
                 a, b = reference(x, y, weight, log_scale, sin, cos)
             else:
                 a, b = qknorm_rope_scale(x, y, weight, log_scale, sin, cos,
-                                         output_format=mode, tuning_policy=False)
+                                         output_format=mode, tuning_policy=None if args.autotune else False)
                 if mode == "mxfp8":
                     a, b = a.dequantize(), b.dequantize()
             # Identical FP32 attention math in every arm isolates the prologue.
@@ -72,6 +72,7 @@ if __name__ == "__main__":
     parser.add_argument("--batch", type=int, default=2)
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--steps", type=int, default=12)
+    parser.add_argument("--autotune", action="store_true", help="Use RTX first-hit tuning for forward and backward")
     parser.add_argument("--seed", type=int, default=20261204)
     args = parser.parse_args()
     torch.set_float32_matmul_precision("highest")

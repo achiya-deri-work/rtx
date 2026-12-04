@@ -322,3 +322,59 @@ def test_prologue_registered_forward(device, mx):
     args = (q.detach(), weight[0].detach().expand(q.shape[1], -1),
             sin.detach().squeeze(1), cos.detach().squeeze(1), _EPS, mx, "off")
     torch.library.opcheck(_forward, args)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")
+@pytest.mark.parametrize("forward_form", ["direct", "fold"])
+@pytest.mark.parametrize("state", ["dense", "mxfp8_output", "mxfp8_input"])
+def test_structural_schedules_match_cpu_with_head_and_token_tails(monkeypatch, forward_form, state):
+    from rtx.autotune import qk_prologue as tuning
+
+    # Both branches have a tail in a four-head group; their token lengths also
+    # differ. Every RoPE table, input and query gain has a non-unit stride.
+    monkeypatch.setattr(tuning, "select_config", lambda *a, **kw: tuning.QKPrologueConfig(4, 4, 4, forward_form))
+    monkeypatch.setattr(tuning, "select_backward_config",
+                        lambda *a, **kw: tuning.QKPrologueConfig(4, 4, 4, "grouped"))
+    rng = torch.Generator().manual_seed(71)
+    def normal(*shape):
+        return torch.randn(shape, generator=rng)
+    q = normal(11, 7, 128)[..., ::2]
+    k = normal(9, 3, 128)[..., ::2]
+    w = (normal(2, 1, 128).sigmoid() + 0.5)[..., ::2]
+    log = (normal(14, 1, 1) * .25)[::2]
+    a, b = normal(11, 64), normal(9, 64)
+    inputs = (q, k, w, log, a.sin()[..., ::2], a.cos()[..., ::2],
+              b.sin()[..., ::2], b.cos()[..., ::2])
+
+    def on_device(t, device):
+        out = torch.empty_strided(t.shape, t.stride(), device=device, dtype=t.dtype)
+        return out.copy_(t).requires_grad_()
+
+    def run(device):
+        leaves = tuple(on_device(t, device) for t in inputs)
+        fmt = "dense" if state == "dense" else "mxfp8"
+        out = qknorm_rope_scale(*leaves[:6], k_sin=leaves[6], k_cos=leaves[7],
+                                output_format=fmt, backward_state="input" if state.endswith("input") else "output")
+        ys = tuple(o.dequantize() for o in out) if fmt == "mxfp8" else out
+        upstream = tuple(u.to(device) for u in grads)
+        return tuple(y.detach().cpu() for y in ys + torch.autograd.grad(ys, leaves, upstream))
+
+    grads = (normal(*q.shape), normal(*k.shape))
+    for cpu, cuda in zip(run("cpu"), run("cuda"), strict=True):
+        torch.testing.assert_close(cpu, cuda, rtol=1e-4, atol=4e-5)
+
+
+@pytest.mark.parametrize("active", ["weight", "log_gain"])
+def test_parameter_only_gradient(device, active):
+    leaves = list(_inputs(32, torch.float32, "THD", device))
+    index = 2 if active == "weight" else 3
+    leaves = [x.detach().requires_grad_(i == index) for i, x in enumerate(leaves)]
+    got = _run(leaves, "THD")
+    expected = _reference(leaves, "THD")
+    upstream = _upstream(got, torch.float32)
+    # K has no dependency on the query log gain.
+    loss = sum((y * g).sum() for y, g in zip(got, upstream))
+    ref_loss = sum((y * g).sum() for y, g in zip(expected, upstream))
+    actual, = torch.autograd.grad(loss, leaves[index])
+    target, = torch.autograd.grad(ref_loss, leaves[index])
+    torch.testing.assert_close(actual, target, rtol=1e-5, atol=3e-5)
