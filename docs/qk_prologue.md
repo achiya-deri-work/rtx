@@ -26,7 +26,9 @@ The prologue supports D=32, 64 and 128. RTX FlashAttention currently consumes BF
 
 ## Forward and backward precision
 
-The scalar gain for a query head commutes with its RoPE rotation. RTX computes `effective_affine[h,d] = exp(scales[h]) * weight_q[d]` once per forward for reuse over all token rows. Gradients reach both original FP32 parameters. A general channel-wise affine cannot move across a rotation that mixes two different channel gains.
+The scalar gain for a query head commutes with its RoPE rotation. The CUDA forward tuner can prepare an effective per-head affine, multiply the gain into inverse RMS, or combine gain and inverse RMS while forming the four RoPE–affine coefficients on chip. The last two forms can process several tokens and heads per thread block. K uses the same choices without a query gain. The learned affine keeps its two independent weights for every channel pair. No per-position coefficient table is written.
+
+Backward chooses its own token and head tile, independently of the selected forward formula. Grouping heads reuses the same RoPE values. For learned RoPE tables, the grouped kernel also sums their per-head contributions inside each block. Q backward applies gain inside the kernel and differentiates the effective affine with a per-head reduction, so both the master affine and the query log-gain receive gradients.
 
 `output_format="dense"` writes the input dtype. `output_format="mxfp8"` quantizes the FP32 rotated result in the forward kernel. Each consecutive group of 32 channels has one power-of-two E8M0 scale, rounded up to fit its maximum finite value into E4M3FN. Upstream gradients travel in the logical activation dtype.
 
@@ -41,6 +43,8 @@ For MX output-only training, storage for these row values is `D + D/32 + 4` byte
 ## Tuning and numerical check
 
 CUDA defaults to RTX first-hit tuning with persistent winners, keyed by device, software, shape, dtype, strides and output mode. The backward search also distinguishes saved state and requested gradients. Use `tuning_policy=rtx.AutotunePolicy.preset("quick", max_trials=2)` to cap trials per context, or `tuning_policy=False` for the fixed schedules. Warm representative forward and backward calls outside CUDA graph capture. CPU uses a PyTorch implementation.
+
+The RTX 5070 Laptop measurements cover 144 packed workloads through 32,768 tokens and 64 heads. The paired training results include both Q and K and the gradients of both learned parameters. [Autotuned forward and backward results](qk_training_autotune_5070/README.md) · [Forward coefficient reuse experiment](qk_rope_fold_5070/README.md)
 
 Run `PYTHONPATH=. python benchmarks/check_qk_prologue_updates.py` to compare a BF16 dense prologue and an MXFP8 output-only prologue against the same unfused FP32 reference. Each arm trains its own affine and query log-scale using AdamW. All arms see the same BF16-representable inputs and FP32 attention/mean-squared-error loss. Results report relative L2 across 12 steps, computed separately for activation gradients and the actual parameter updates. This synthetic comparison isolates prologue error. Model training and convergence require separate evidence.
 
