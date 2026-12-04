@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 import hashlib
+import math
 from pathlib import Path
 import statistics
 from typing import NamedTuple
@@ -148,17 +149,27 @@ def _sample_indices(size, limit, device):
     return torch.arange(count, device=device) * (size - 1) // max(1, count - 1)
 
 
+def _problem_shape(x):
+    return math.prod(x.shape[:-2]), *x.shape[-2:]
+
+
+def _token_indices(index, length):
+    # Address a sampled token without flattening a strided or broadcast batch.
+    return (index,) if length is None else (index // length, index % length)
+
+
 def _effective_affine(affine, log_gain):
     return affine if log_gain is None else affine * log_gain.exp().unsqueeze(-1)
 
 
 def _reference(x, affine, sin, cos, eps):
-    indices = _sample_indices(x.shape[0], 32, x.device)
-    values = x.index_select(0, indices).float()
+    indices = _sample_indices(_problem_shape(x)[0], 32, x.device)
+    at = _token_indices(indices, x.shape[1] if x.ndim == 4 else None)
+    values = x[at].float()
     rstd = (values.square().mean(dim=-1) + eps).rsqrt()
     left, right = (values * rstd.unsqueeze(-1) * affine).chunk(2, dim=-1)
-    s = sin.index_select(0, indices).unsqueeze(1)
-    c = cos.index_select(0, indices).unsqueeze(1)
+    s = sin[at].unsqueeze(1)
+    c = cos[at].unsqueeze(1)
     left_c, left_s, right_c, right_s = left * c, left * s, right * c, right * s
     rotated = torch.cat((left_c - right_s, right_c + left_s), dim=-1)
     magnitude = torch.cat((left_c.abs() + right_s.abs(), right_c.abs() + left_s.abs()), dim=-1)
@@ -172,10 +183,11 @@ def _close(actual, expected, error, rtol, atol):
 
 def _check_outputs(outputs, indices, rotated, expected_rstd, magnitude, mx):
     payload, scales, rstd = outputs
-    actual_rstd = rstd.index_select(0, indices)
+    at = _token_indices(indices, payload.shape[1] if payload.ndim == 4 else None)
+    actual_rstd = rstd[at]
     torch.testing.assert_close(actual_rstd, expected_rstd, rtol=2e-5, atol=2e-6, equal_nan=True)
     if not mx:
-        actual = payload.index_select(0, indices).float()
+        actual = payload[at].float()
         expected = rotated.to(payload.dtype).float()
         error = (actual - expected).abs()
         # Direct and folded forms reorder the FP32 products. Use the terms
@@ -186,9 +198,9 @@ def _check_outputs(outputs, indices, rotated, expected_rstd, magnitude, mx):
         return float(torch.where(error.isfinite(), error, 0.).amax())
 
     # Byte views keep index_select independent of float8 kernel coverage.
-    actual = payload.view(torch.uint8).index_select(0, indices).view(payload.dtype).float()
+    actual = payload.view(torch.uint8)[at].view(payload.dtype).float()
     actual = actual.reshape(*rotated.shape[:-1], -1, 32)
-    raw_scales = scales.index_select(0, indices).to(torch.int32)
+    raw_scales = scales[at].to(torch.int32)
     values = rotated.reshape_as(actual)
     magnitude = magnitude.reshape_as(actual)
     amax = values.abs().amax(dim=-1)
@@ -233,26 +245,28 @@ def _make_evaluator(x, affine, sin, cos, eps, mx, policy, *, log_gain=None):
 
 
 def _backward_reference(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype):
-    tokens, heads, dim = dy.shape
+    tokens, heads, dim = _problem_shape(dy)
+    length = dy.shape[1] if dy.ndim == 4 else None
     device = dy.device
     half = dim // 2
     need_dx, need_affine, need_sin, need_cos = (bool(grad_mask & bit) for bit in (1, 2, 4, 8))
 
     def terms(token_ids, head_ids, pairs, need_projection=False):
         columns = torch.cat((pairs, pairs + half))
-        ti = token_ids[:, None, None]
+        ti = _token_indices(token_ids[:, None, None], length)
+        tr = _token_indices(token_ids[:, None], length)
         hi = head_ids[None, :, None]
-        dy_rows = dy[ti, hi, columns].float()
+        dy_rows = dy[(*ti, hi, columns)].float()
         weights = affine[head_ids[:, None], columns]
-        s = sin[token_ids[:, None], pairs].unsqueeze(1)
-        c = cos[token_ids[:, None], pairs].unsqueeze(1)
-        inverse_rms = rstd[token_ids[:, None], head_ids].unsqueeze(-1)
+        s = sin[(*tr, pairs)].unsqueeze(1)
+        c = cos[(*tr, pairs)].unsqueeze(1)
+        inverse_rms = rstd[(*tr, head_ids)].unsqueeze(-1)
         g0, g1 = dy_rows.chunk(2, dim=-1)
         ga = torch.cat((g0 * c + g1 * s, g1 * c - g0 * s), dim=-1)
         y = None
         if payload is not None and (x is None or need_projection):
-            packed = payload.view(torch.uint8)[ti, hi, columns].view(payload.dtype).float()
-            scale = scales[ti, hi, columns // 32].view(torch.float8_e8m0fnu).float()
+            packed = payload.view(torch.uint8)[(*ti, hi, columns)].view(payload.dtype).float()
+            scale = scales[(*ti, hi, columns // 32)].view(torch.float8_e8m0fnu).float()
             y = packed * scale
         if x is None:
             y0, y1 = y.chunk(2, dim=-1)
@@ -261,7 +275,7 @@ def _backward_reference(dy, x, affine, sin, cos, rstd, payload, scales, grad_mas
                                    (y1 * c - y0 * s) / determinant), dim=-1)
             normalized = unrotated / weights
         else:
-            normalized = x[ti, hi, columns].float() * inverse_rms
+            normalized = x[(*ti, hi, columns)].float() * inverse_rms
         return dy_rows, ga, normalized, weights, inverse_rms, y
 
     token_ids = _sample_indices(tokens, 32, device)
@@ -318,7 +332,8 @@ def _check_backward_outputs(outputs, reference):
         if index == 1:
             actual = actual[head_ids[:, None], columns]
         else:
-            actual = actual.index_select(0, token_ids)
+            dense = actual.ndim == (4 if index == 0 else 3)
+            actual = actual[_token_indices(token_ids, actual.shape[1] if dense else None)]
         if actual.shape != target.shape:
             raise AssertionError("backward returned a gradient with the wrong shape")
         rtol = max(2e-4, 2 * torch.finfo(target.dtype).eps)
@@ -458,7 +473,7 @@ def _select(tensors, workload, family, candidates, make_evaluator, policy, cache
             device=fingerprint.as_dict(), environment=software,
             tags={"source": _source_revision(), "effort": policy.evidence_contract(), "timing": "cuda_graph"},
         )
-        key = runtime_winner_key(family, MXFP8Problem(*primary.shape), fingerprint=fingerprint,
+        key = runtime_winner_key(family, MXFP8Problem(*_problem_shape(primary)), fingerprint=fingerprint,
                                  variant=context.identifier, kernel_revision=_REVISION)
         def load():
             return load_runtime_winner(key, lambda payload: _decode(payload, candidates),
@@ -478,10 +493,10 @@ def select_config(x, affine, sin, cos, eps, mx, policy=None, *, log_gain=None, c
     """Return the warmed or persistently installed forward schedule."""
     if policy is False or x.numel() == 0:
         return DEFAULT_CONFIG
-    shared_affine = x.shape[1] == 1 or affine.stride(0) == 0
+    shared_affine = x.shape[-2] == 1 or affine.stride(0) == 0
     return _select(
         (x, affine, sin, cos, log_gain), {"eps": eps, "mxfp8": mx}, _FAMILY,
-        _forward_candidates(*x.shape, shared_affine),
+        _forward_candidates(*_problem_shape(x), shared_affine),
         lambda effort: _make_evaluator(x, affine, sin, cos, eps, mx, effort, log_gain=log_gain), policy, cache_dir,
     )
 
@@ -497,7 +512,7 @@ def select_backward_config(dy, x, affine, sin, cos, rstd, payload, scales, grad_
     return _select(
         (dy, x, affine, sin, cos, rstd, payload, scales, log_gain),
         {"grad_mask": grad_mask, "state": state, "input_dtype": str(input_dtype)},
-        _BACKWARD_FAMILY, _backward_candidates(*dy.shape),
+        _BACKWARD_FAMILY, _backward_candidates(*_problem_shape(dy)),
         lambda effort: _make_backward_evaluator(
             dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype, effort, log_gain=log_gain,
         ),

@@ -19,6 +19,33 @@ Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 ten
 flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_q: int | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, sink_logit: Tensor | float | None=None)
 ```
 
+## `rtx.qknorm_rope_scale`
+
+Stable runtime export; provider `rtx.qk_prologue.qknorm_rope_scale`.
+
+[Source](../rtx/qk_prologue.py)
+
+Apply shared channel weights [2,1,D], split-half RoPE and exp(query log-scales).
+
+```python
+qknorm_rope_scale(q: Tensor, k: Tensor, rmsnorm_weight: Tensor, scales: Tensor, sin: Tensor, cos: Tensor, eps: float=1e-05, *, k_sin: Tensor | None=None, k_cos: Tensor | None=None, output_format: Literal['dense', 'mxfp8']='dense', backward_state: Literal['output', 'input']='output', tuning_policy: AutotunePolicy | Literal[False] | None=None, dense_layout: Literal['BHSD', 'BSHD']='BHSD')
+```
+
+## `rtx.RMSNormRoPEScale`
+
+Stable runtime export; provider `rtx.qk_prologue.RMSNormRoPEScale`.
+
+[Source](../rtx/qk_prologue.py)
+
+Apply per-head RMSNorm, split-half RoPE, and a learned query gain to Q and K.
+
+```python
+class RMSNormRoPEScale(nn.Module):
+    def __init__(self, num_heads: int, head_dim: int, eps: float=1e-05, *, initial_scale: float | None=None, output_format: Literal['dense', 'mxfp8']='dense', backward_state: Literal['output', 'input']='output', tuning_policy: AutotunePolicy | Literal[False] | None=None, dense_layout: Literal['BHSD', 'BSHD']='BHSD', device: torch.device | str | None=None)
+    def reset_parameters(self)
+    def forward(self, q: Tensor, k: Tensor, sin: Tensor, cos: Tensor, *, k_sin: Tensor | None=None, k_cos: Tensor | None=None)
+```
+
 ## `rtx.VirtualLayer`
 
 Stable runtime export; provider `rtx.virtual.VirtualLayer`.

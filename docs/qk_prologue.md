@@ -9,13 +9,15 @@ import rtx
 # [sequence, width // 2]. Let attention apply its default 1/sqrt(D).
 prologue = rtx.RMSNormRoPEScale(
     num_heads=q.shape[2], head_dim=q.shape[3], initial_scale=1.0,
-    dense_layout="BSHD", output_format="mxfp8",
-).to(q.device)
+    dense_layout="BSHD", output_format="mxfp8", device=q.device,
+)
 qm, km = prologue(q, k, sin, cos)
 out = rtx.flash_attention(qm.dequantize(), km.dequantize(), v, causal=True)
 ```
 
-The prologue supports D=32, 64 and 128. RTX FlashAttention currently consumes BF16 at D=64 or 128. The example decodes MXFP8 at that boundary. A block-scaled consumer can instead read the E4M3FN payload from `qm.qdata` and typed E8M0 scales from `qm.scale`. Use the logical tensor and its differentiable `dequantize()` method when gradients need to flow through a dense consumer. For compiled training, put the prologue and that consumer inside the same compiled function. Returning a packed wrapper across an AOTAutograd boundary can cause the compiler to infer an incompatible gradient representation.
+The stable layer entry point is `rtx.RMSNormRoPEScale(num_heads, head_dim, output_format="mxfp8")`. It owns the FP32 master parameters and defaults to first-hit CUDA tuning in both passes. Omit `output_format` for dense output. Pass `device=` to construct the parameters directly on the target device. Use `rtx.qknorm_rope_scale` when the caller owns the affine and log-gain tensors. Both entry points use the same kernels and precision policy.
+
+The prologue supports D=32, 64 and 128. RTX FlashAttention currently consumes BF16 at D=64 or 128. The example decodes MXFP8 at that boundary. Both packed outputs are instances of `rtx.MXFP8Tensor`. A block-scaled consumer can read the E4M3FN payload from `qm.qdata` and typed E8M0 scales from `qm.scale`. Use the logical tensor and its differentiable `dequantize()` method when gradients need to flow through a dense consumer. For compiled training, put the prologue and that consumer inside the same compiled function. Returning a packed wrapper across an AOTAutograd boundary can cause the compiler to infer an incompatible gradient representation.
 
 ## Shapes and parameters
 
@@ -23,6 +25,12 @@ The prologue supports D=32, 64 and 128. RTX FlashAttention currently consumes BF
 - RoPE positions are caller-owned, including resets at packed sequence boundaries. Supply `k_sin` and `k_cos` for independent positions or unequal lengths. Packed tables accept `[T,D/2]` or `[T,1,D/2]`. Dense tables accept `[S,D/2]`, `[B,S,D/2]`, or `[B,1,S,D/2]` in either dense activation layout. Singleton batch and token axes may broadcast.
 - BF16, FP16 and FP32 activations are supported. The learnable RMSNorm weights `[2,1,D]`, query log-scales `[Hq,1,1]`, and RoPE tables use FP32. Both parameters and both tables support first-order gradients. The module preserves FP32 master parameters through dtype casts.
 - The module starts with unit RMSNorm weights and defaults to query gain `1/sqrt(D)` for compatibility. Pass `scale=1.0` to RTX attention when using that initialization. The example uses `initial_scale=1.0` and leaves the conventional factor in attention.
+
+## Layout and compilation
+
+On CUDA the launchers accept strided activations and cotangents directly. Dense layouts keep separate batch and sequence strides through forward and backward. A BHSD input becomes a BSHD view at the kernel boundary, and a shared RoPE table keeps a zero batch stride. Packed inputs keep their THD layout. Position tables contain exactly D/2 frequencies. Outputs have the caller's logical axis order and may have different strides from the input.
+
+With the default Python Inductor backend, forward and backward use scheduler-owned result buffers. Inductor sees the layout views, table broadcasting, packed decode, and the per-head log-gain derivative and can eliminate unused outputs such as inverse RMS during inference. The tuned RMSNorm/RoPE kernels and their schedule-dependent partial reductions run inside RTX launchers. Compile the surrounding model with `torch.compile(model, fullgraph=True)` and warm representative shapes before explicit CUDA graph capture.
 
 ## Forward and backward precision
 

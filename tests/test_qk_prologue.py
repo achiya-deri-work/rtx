@@ -378,3 +378,112 @@ def test_parameter_only_gradient(device, active):
     actual, = torch.autograd.grad(loss, leaves[index])
     target, = torch.autograd.grad(ref_loss, leaves[index])
     torch.testing.assert_close(actual, target, rtol=1e-5, atol=3e-5)
+
+
+@pytest.mark.parametrize("option,value", [
+    ("output_format", "fp8"), ("backward_state", "inverse"), ("dense_layout", "THD"),
+    ("eps", 0.), ("tuning_policy", "fast"),
+])
+def test_layer_validates_options_at_construction(option, value):
+    from rtx import RMSNormRoPEScale
+
+    with pytest.raises((ValueError, TypeError), match=option):
+        RMSNormRoPEScale(3, 32, **{option: value})
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")
+@pytest.mark.parametrize("fmt,layout", [("dense", "BSHD"), ("mxfp8", "BHSD")])
+def test_layer_inductor_strided_training(fmt, layout, monkeypatch):
+    from rtx import RMSNormRoPEScale
+
+    layer = RMSNormRoPEScale(4, 64, device="cuda", output_format=fmt, dense_layout=layout,
+                             initial_scale=1.0, tuning_policy=False)
+    q, k, _, _, s, c, ks, kc = _inputs(64, torch.bfloat16, layout, "cuda")
+    leaves = (q, k, s, c, ks, kc, *layer.parameters())
+    calls = []
+    output_buffers = []
+    launch = torch._rtx_qk_prologue_forward
+
+    def observed(x, affine, sin, cos, *gain, **kwargs):
+        calls.append((x.data_ptr(), sin.data_ptr(), x.stride(), sin.stride()))
+        output_buffers.append(set(kwargs) & {"payload", "scales", "rstd"})
+        return launch(x, affine, sin, cos, *gain, **kwargs)
+
+    monkeypatch.setattr(torch, "_rtx_qk_prologue_forward", observed)
+
+    def run(query, key, qs, qc, ks, kc):
+        outs = layer(query, key, qs, qc, k_sin=ks, k_cos=kc)
+        if fmt == "mxfp8":
+            return outs[0].dequantize(), outs[1].dequantize()
+        return outs
+
+    compiled = torch.compile(run, fullgraph=True, dynamic=False)
+    targets = run(*leaves[:6])
+    upstream = _upstream(targets, q.dtype)
+    expected = torch.autograd.grad(targets, leaves, upstream)
+    for _ in range(2):
+        outs = compiled(*leaves[:6])
+        grads = torch.autograd.grad(outs, leaves, upstream)
+        for got, target in zip((*outs, *grads), (*targets, *expected), strict=True):
+            torch.testing.assert_close(got, target, atol=3e-5, rtol=2e-5)
+    # Non-unit channel strides, physical BHSD, and batch-broadcast tables must
+    # reach the actual compiled launcher as views of their caller's storage.
+    for x, table in ((q, s), (k, ks)):
+        strides = (x.transpose(1, 2) if layout == "BHSD" else x).stride()
+        matches = [row for row in calls if row[:2] == (x.data_ptr(), table.data_ptr())]
+        assert matches and all(row[2] == strides for row in matches)
+        if table.ndim == 2:
+            assert all(row[3][0] == 0 for row in matches)
+
+    output_buffers.clear()
+    with torch.no_grad():
+        for got, target in zip(compiled(*leaves[:6]), targets, strict=True):
+            torch.testing.assert_close(got, target)
+    live = {"payload", "scales"} if fmt == "mxfp8" else {"payload"}
+    assert output_buffers == [live, live]
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")
+@pytest.mark.parametrize("active", ["weight", "gain"])
+def test_inductor_parameter_only_gradients(active):
+    from rtx import RMSNormRoPEScale
+
+    layer = RMSNormRoPEScale(3, 32, tuning_policy=False, device="cuda")
+    layer.rmsnorm_weight.requires_grad_(active == "weight")
+    layer.scales.requires_grad_(active == "gain")
+    trainable = next(p for p in layer.parameters() if p.requires_grad)
+    q = torch.randn(11, 3, 32, device="cuda")
+    angle = torch.randn(11, 16, device="cuda")
+    args = (q, q, angle.sin(), angle.cos())
+    delta = torch.randn_like(q)
+    eager, _ = layer(*args)
+    expected, = torch.autograd.grad(eager, trainable, delta)
+    query, _ = torch.compile(layer, fullgraph=True)(*args)
+    actual, = torch.autograd.grad(query, trainable, delta)
+    torch.testing.assert_close(actual, expected, rtol=2e-5, atol=3e-5)
+
+
+def test_layer_dynamic_sequence_length_reuses_graph():
+    from torch._dynamo.testing import CompileCounterWithBackend
+    from rtx import RMSNormRoPEScale
+
+    layer = RMSNormRoPEScale(3, 32, output_format="mxfp8")
+    backend = CompileCounterWithBackend("aot_eager")
+
+    def loss(q, sin, cos):
+        query, key = layer(q, q, sin, cos)
+        return (query.dequantize() + key.dequantize()).sum()
+
+    compiled = torch.compile(loss, backend=backend, fullgraph=True, dynamic=True)
+    for length in (7, 11):
+        q = torch.randn(2, 3, length, 32, requires_grad=True)
+        angles = torch.randn(length, 16)
+        args = q, angles.sin(), angles.cos()
+        inputs = (q, *layer.parameters())
+        expected = torch.autograd.grad(loss(*args), inputs)
+        actual = torch.autograd.grad(compiled(*args), inputs)
+        torch.testing.assert_close(actual, expected)
+        if length == 7:
+            warm_frames = backend.frame_count
+        else:
+            assert backend.frame_count == warm_frames

@@ -17,6 +17,7 @@ linear input or constructor combination.
 | API | Purpose |
 |---|---|
 | `flash_attention` | BF16 dense and packed attention with optional per-query sinks on SM120. [Guide](flash_attention.md) |
+| `RMSNormRoPEScale`, `qknorm_rope_scale` | Fused Q/K prologue at head widths 32, 64 and 128. Select dense or MXFP8 output at construction. [Guide](qk_prologue.md) |
 | `MXFP8Linear`, `mxfp8_linear` | Dynamic/AOT-weight/fully packed MXFP8; [guide](mxfp8_linear.md) |
 | `VirtualLayer` | Separate logical 2D Parameters over one zero-copy packed weight; [guide](virtual_layers.md) |
 | `BalancedRouter` | Experimental fixed-K/equal-capacity routing metadata, not expert execution; [guide](balanced_router.md) |
