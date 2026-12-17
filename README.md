@@ -1,44 +1,41 @@
 # RTX Blackwell
 
-**Distribution:** `rtx-blackwell` · **Import:** `rtx` · **Licenses:** Apache-2.0 and BSD-3-Clause (vendored FA4)
+**Train and run PyTorch transformers on RTX 50-series GPUs.** RTX includes FlashAttention, fused Q/K normalization and RoPE, MXFP8 and NVFP4 layers, balanced mixture-of-experts routing, and a persistent GPU autotuner. Start with ordinary BF16 tensors and choose where to use lower precision.
 
-Bias-free MXFP8 and NVFP4 linear layers for NVIDIA RTX Blackwell, with a
-persistent, composable GPU autotuner. Dynamic model tensors remain BF16;
-kernels quantize operands internally and accumulate with the required FP32
-precision.
+[Install](#install) · [Benchmark your GPU](#benchmark-your-gpu) · [Examples](#use-it-in-pytorch) · [Numerical studies](#measurements) · [API reference](docs/api_reference.md) · [Troubleshooting](docs/troubleshooting.md)
 
-**[Read the documentation](docs/README.md)** ·
-[Quickstart](docs/quickstart.md) · [API reference](docs/api.md) ·
-[Troubleshooting](docs/troubleshooting.md)
+On an RTX 5090, forward-only MXFP8 attention reached **1.47× the faster of FA2 and FA4** by geometric mean across 24 synthetic inputs. It won 22 cases, including the 16-image packed batch at **1.97×**. Both losses were 512-token causal workloads. These are attention timings with packing included. See [frozen model results](docs/attention_inference/README.md) for end-to-end latency and accuracy.
 
-## What is supported?
+![RTX 5090 forward speed ratios by architecture, sequence length and packing](docs/attention_inference/forward.png)
 
-| Frontend | Forward | Backward | Torch-side dynamic tensors |
-|---|---|---|---|
-| `rtx.MXFP8Linear` | MXFP8 E4M3/E8M0 | MXFP8 | BF16 |
-| `rtx.NVFP4Linear` | NVFP4 E2M1/E4M3 + policy-dependent FP32 outer scales | MXFP8 | BF16 |
+### Frozen checkpoints, no training
 
-Both replace **bias-free BF16** `nn.Linear` modules, not arbitrary linears.
-They support dynamic training/inference, prequantized-weight inference, and
-fully prequantized inference. Leading dimensions are restored at output;
-positive ragged shapes use logical padding.
+| Model | Measured batch | Full forward vs FA2 | Full forward vs FA4 | Quality check |
+|---|---|---:|---:|---|
+| DINOv3 ViT-S/16+ | 4 × 1,024² | **1.176×** | **1.162×** | 0.9972 CLS cosine with two blocks kept in BF16 |
+| Ettin Encoder 68M | 2 × 4,096 tokens | **1.142×** | **1.109×** | 4.4856 → 4.4896 masked perplexity with global layers switched |
+| TinyLlama 1.1B | 1 × 2,048 tokens | **1.057×** | **1.017×** | 7.7705 → 7.8190 WikiText-2 perplexity |
 
-Native kernels target **SM120/SM121** on Linux. SM110/Jetson Thor and datacenter
-Blackwell are outside this implementation's scope. This remains a development
-project: read the [release checklist](docs/release_checklist.md) before treating
-local qualification as a released support guarantee.
+These are selected RTX 5090 results. Short prompts and small images can favor BF16. [All measured shapes, shorter inputs, cache behavior and quality protocols](docs/attention_inference/README.md#end-to-end-inference-without-training)
 
-### BF16 attention for SM120
+## What can I use?
 
-`rtx.flash_attention` supports training with dense and packed inputs, grouped
-query heads, causal masking, and optional per-query zero-value sinks.
-[API, supported shapes and laptop measurements](docs/flash_attention.md)
+| Workload | PyTorch entry point | Scope |
+|---|---|---|
+| [FlashAttention](docs/flash_attention.md) | `rtx.flash_attention` | BF16 forward and backward, dense or packed, causal or bidirectional, MHA/GQA, optional zero-value sinks |
+| [MXFP8 attention inference](docs/attention_inference/README.md) | `inference_precision="mxfp8"` | Opt-in QK and PV quantization on frozen models. BF16 input and output. No retraining |
+| [Fused Q/K prologue](docs/qk_prologue.md) | `rtx.RMSNormRoPEScale` | RMSNorm, split-half RoPE and learned gain. Dense or packed MXFP8 Q/K output |
+| [MXFP8](docs/mxfp8_linear.md) and [NVFP4](docs/nvfp4_linear.md) projections | `rtx.MXFP8Linear`, `rtx.NVFP4Linear` | Bias-free layers. Both use MXFP8 backward. Dynamic training or prepacked inference |
+| [Gated activations](docs/mxfp8_glu.md) and feed-forward blocks | `MXFP8GLU`, [`MXFP8MLP`](docs/mxfp8_mlp.md), [`NVFP4MLP`](docs/nvfp4_mlp.md) | Experimental. Standalone GLU is forward-only. MLPs support recomputed backward |
+| [Balanced MoE](docs/balanced_moe.md) | `rtx.BalancedMoE`, `rtx.BalancedRouter` | Experimental shared and routed experts, fixed top-k, balanced expert loads and packed sequences |
+| [Conversion](docs/model_conversion.md) and [PTQ](docs/quantization_policy.md) | `convert_to_mxfp8_training`, `convert_to_nvfp4_training`, `rtx.quantize_` | Select modules, preserve training parameters or pack weights for deployment |
+| [Autotuning](docs/first_hit_autotuning.md) | `rtx.AutotunePolicy`, [`rtx.autotune`](rtx/autotune/README.md) | Bounded first-use search for supported layers, persistent winners, offline campaigns and resumable search |
 
-## Install from this checkout
+**Hardware.** Native linear kernels target Linux on SM120/SM121. FlashAttention requires SM120. Check the [precision policy](PRECISION_POLICY.md) and [release checklist](docs/release_checklist.md) before deploying this development build.
 
-Supported stacks are Torch **2.15.0+cu132** or **2.14.1+cu132**, TorchAO **0.18.0**,
-and `nvidia-cutlass-dsl[cu13]==4.7.0`. Python metadata requires 3.11+.
-The requirements include PyArrow, Apache TVM FFI, CUDA Python, NumPy and Einops.
+## Install
+
+From a checkout with Python 3.11+ and an NVIDIA driver compatible with the required CUDA build:
 
 ```bash
 python3 -m venv .venv
@@ -49,186 +46,72 @@ python -m pip install --no-deps -e .
 rtx-autotune probe
 ```
 
-Use `requirements-torch214-cu132.txt` in a separate environment for Torch
-2.14.1. A bare package install cannot choose the required CUDA-local Torch
-wheel for you. See [installation](docs/installation.md).
+The distribution is `rtx-blackwell`. Import it as `rtx`. The default stack uses Torch 2.15.0+cu132, TorchAO 0.18.0 and CuTe DSL 4.7.0. For Torch 2.14.1+cu132, substitute `requirements-torch214-cu132.txt` in a fresh environment. [Installation details](docs/installation.md)
 
-## Train
+## Benchmark your GPU
 
-```python
-import torch
-import rtx
-
-layer = rtx.MXFP8Linear(128, 256, device="cuda", autotune="cache")
-x = torch.randn(32, 128, device="cuda", dtype=torch.bfloat16,
-                requires_grad=True)
-compiled = torch.compile(layer, fullgraph=True, dynamic=False)
-compiled(x).float().square().mean().backward()
-```
-
-Use `NVFP4Linear` for NVFP4 forward and MXFP8 backward. Its dynamic default
-is current JIT-regional scaling with independent X=5/W=4 row groups.
-Tensor-delayed, block-only and tensor-current policies remain explicit options.
-See the [NVFP4 constructor guide](docs/nvfp4_linear.md) for their numerical
-tradeoffs and packed-weight restrictions.
-
-To convert selected existing modules, use
-`convert_to_mxfp8_training` / `convert_to_nvfp4_training`.
-Training conversion preserves source parameter objects; selected biased modules
-fail preflight. [Conversion guide](docs/model_conversion.md).
-
-## Inference and PTQ
-
-```python
-dynamic = rtx.MXFP8Linear(128, 256, device="cuda", autotune="cache").eval()
-with torch.inference_mode():
-    packed = dynamic.to_quantized_weight()
-    y = packed(x.detach())                    # dynamic X, packed W
-    xq = rtx.quantize_mxfp8(x.detach())
-    yq = packed(xq)                           # both packed
-```
-
-Whole-model PTQ uses `rtx.quantize_(model, rtx.MXFP8WeightOnlyConfig(), ...)`
-or `NVFP4WeightOnlyConfig`. “Weight-only” describes persistent storage:
-activations are still quantized for the low-precision GEMM. Packed modules
-are inference-only; keep your BF16 source checkpoint for future training.
-[Inference and checkpoint guide](docs/inference.md).
-
-NVFP4 PTQ supports opt-in MSE/local-Hessian weight calibration, bounded
-activation-statistics collection, and offline model-quality policy selection.
-See [quantization policy](docs/quantization_policy.md). Accuracy selection is
-separate from kernel schedule autotuning; existing defaults remain unchanged.
-
-## Autotune
-
-Linear defaults use bounded balanced first-hit search: exact cache lookup,
-then up to 16 trials / 30 seconds of search budget on a miss, with confirmation
-and persistent winners. These budgets do not interrupt an in-flight compiler.
-`autotune="cache"` forbids searches; `"off"` selects explicit/portable settings.
-Compilation is still lazy in both modes.
-
-For explicit per-shape investment, supply a tuning policy. Its presets are
-`quick` / `balanced` / `thorough` / `extensive` (8 / 16 / 32 / 64 trial caps):
-
-```python
-policy = rtx.AutotunePolicy.preset(
-    "balanced",
-    search_schedule="progressive",
-    cache_behavior="refine",
-    finalist_rounds=2,
-)
-layer = rtx.MXFP8Linear(
-    768, 3072, device="cuda", autotune="balanced", tuning_policy=policy,
-    autotune_cache_dir=".rtx-cache",
-)
-compiled_layer = torch.compile(layer, fullgraph=True, dynamic=False)
-y = compiled_layer(x)  # A new shape may tune; compatible later calls reuse it.
-```
-
-The same policy API applies to `NVFP4Linear`. `refine` allows a compatible
-lower-effort cache entry to gain more trials; `reuse` accepts the existing
-winner without extending its search. Progressive search and paired finalist
-confirmation above are explicit options, not current defaults. Time limits are
-soft admission deadlines and can stop search before the trial cap. Warm each
-required forward/backward shape before explicit CUDA graph capture. Effort
-levels express investment, not a guarantee of near-optimal speed; learned
-priors remain research opt-ins. Start with the [first-hit setup and evidence](docs/first_hit_autotuning.md), or see the [effort guide](docs/autotune_effort.md)
-for cache compatibility, qualification boundaries, and per-pass budgets.
-
-The reusable `rtx.autotune` framework includes conditional spaces, staged
-validation, random/model/local search, bandit allocation, durable residual
-journals, resumable campaigns, ask/tell workers, and CSV/Parquet exports.
-[Runtime and dataset workflow](docs/autotuning.md) ·
-[Framework extension reference](rtx/autotune/README.md).
-
-Ordinary default-mode `torch.compile` automatically retains each compiled
-working set independently of the runner LRU and shares compatible ordered
-FP32 reduction workspaces. Users do not allocate scratch, manage RTX streams,
-or add cleanup scopes. CUDA graphs are optional; when enabled by the application,
-they own captured resources and retire duplicate preparation scratch automatically.
-[Memory ownership and cleanup](docs/execution_resources.md).
-
-## GLU / recomputed MLP feature branch
-
-- `MXFP8GLU`: fused gate/up + SiLU/GELU/ReLU; BF16 or MXFP8 output;
-  **forward only**. [Guide](docs/mxfp8_glu.md).
-- `MXFP8MLP`: two-kernel forward, packed MXFP8 hidden connection, BF16 output,
-  fully recomputed first-order backward. Supports `from_linears`, explicit
-  `autotune_`, and revisioned JSON policies. [Guide](docs/mxfp8_mlp.md).
-- `NVFP4MLP`: fused FP32 SiTU gate/up epilogue, NVFP4 projections and recomputed
-  MXFP8 backward, with an on-chip packed MXFP8 hidden connection. The current
-  materialized path uses four CUDA launches, not two. [Guide](docs/nvfp4_mlp.md).
-
-GLU/MLP default to tuning off. Opt into per-shape first-hit tuning with
-`autotune="balanced"`, `tuning_policy=rtx.AutotunePolicy(...)`, and
-`autotune_cache_dir=...`, or use explicit `autotune_` before compile/capture.
-Automatic `MXFP8MLP` selection requires its MXFP8 precision policy; `NVFP4MLP`
-has its own whole-workload tuner. GLU remains forward-only.
-These feature APIs are not in the stable wildcard-export surface.
-**Known blocker:** the optional packed-down MLP schedule faults on
-M=K=H=O=1; the conservative default passes. Read the
-[numerical stress report](docs/mxfp8_mlp_numerics.md).
-
-## Balanced MoE
-
-`BalancedMoE` is an experimental MXFP8 SwiGLU MoE with one shared expert,
-fixed K distinct routed experts per token and equal scheduled expert loads:
-
-```python
-import torch
-import rtx
-
-moe = rtx.BalancedMoE(
-    384, 32, 320, top_k=4, shared_hidden_features=256, device="cuda",
-)
-model = torch.compile(moe, fullgraph=True, dynamic=False)
-x = torch.randn(8, 1024, 384, device="cuda", dtype=torch.bfloat16)
-y = model(x)  # BF16 [B,T,384] -> same shape; independent routing per sample
-y.float().square().mean().backward()
-```
-
-Tuning and cache reuse are automatic. Optional `autotune="quick"` reduces
-startup effort; `moe.autotune_(x, effort="thorough")` prepares all components
-before compilation. Packed inputs use `model(x, cu_seqlens=cu)` with 2D X.
-No caller scratch/stream management. [Layer guide](docs/balanced_moe.md) ·
-[Runnable training example](examples/balanced_moe.py) ·
-[Measured BF16 comparison](docs/mxfp8_bf16_broad_20261120.md).
-
-Training recomputes routed intermediates by default. To also benchmark saved
-activations and a final eligible BF16 cuBLAS weight-gradient trial, pass
-`tuning_policy=rtx.AutotunePolicy.preset("quick", allow_saved_moe=True)`.
-Set `allow_bf16_dw=False` on that policy to keep both gradients on the MXFP8 path.
-
-Inputs must be contiguous BF16. This remains experimental, not a general
-speedup over compiled BF16 MoE. **Known integration limitations:** cold
-first-hit tuning under `torch.inference_mode()` fails (use `torch.no_grad()`
-to warm the forward cache), and enclosing BF16 autocast currently breaks the
-router's FP32 contract even with BF16 input. Run this layer outside autocast
-for now. Device-only movement preserves its mixed-precision parameter recipe;
-whole-model `.bfloat16()` downcasts router scalars too. See the
-[application-side review](docs/balanced_moe_user_review_20261120.md) for tested
-checkpoint/cache workflows, startup behavior and exact reproductions.
-
-## Evidence and development
-
-Low-precision implementation error, precision loss versus BF16, model
-convergence, and speedup are separate measurements. FP32 references are
-numerical oracles, not an all-FP32 training baseline. Optimizer-state precision
-is selected by the training application. [Precision policy](PRECISION_POLICY.md).
-
-Documentation examples can be run on a supported GPU:
+Run this from the checkout root on an idle SM120 GPU.
 
 ```bash
-python docs/examples/basic_workflows.py --mode all
-python -m pytest -q tests/test_documentation.py
+python -m benchmarks.bench_attention
 ```
 
-[Developer guide](docs/development.md) ·
-[Benchmarks and decoder training](benchmarks/README.md) ·
-[Campaign catalogue](autotune_manifests/README.md).
+The six-case smoke benchmark compares PyTorch FlashAttention, RTX BF16 and RTX MXFP8 on identical BF16 inputs. It checks numerical error, warms the kernels and times CUDA graph replays including input packing. Higher ratios favor MXFP8. No model downloads or external FlashAttention install are needed. For a wider sweep, add `--suite broad --output forward.json`. [Workloads, measurement protocol and optional upstream FA4 comparison](docs/attention_inference/README.md)
 
-Pretrained DINOv3 source/checkpoints are optional, separately licensed test
-assets and are not shipped. [DINOv3 tests](docs/dinov3_regression.md).
-The [SM120 hardware notes](sm120_hardware.md) credit Tri Dao's Quack library.
+## Use it in PyTorch
 
-See [LICENSE](LICENSE) and [CHANGELOG](CHANGELOG.md).
+### Apply attention to a frozen model
+
+Pass Q, K and V after the model's existing projections and positional encoding. Dense tensors use `[batch, sequence, heads, head_dim]`. For packed batches, see [the variable-length example](docs/flash_attention.md).
+
+```python
+import torch
+import rtx
+
+q, k, v = torch.randn(3, 4, 2048, 8, 64, device="cuda", dtype=torch.bfloat16)
+with torch.inference_mode():
+    y = rtx.flash_attention(q, k, v, causal=False, inference_precision="mxfp8")
+```
+
+Omit `inference_precision` for BF16 attention with autograd. For language models, set `causal=True` on the prompt. Use BF16 for one-token decode. The fused Q/K prologue is optional and changes model semantics if the original model has no Q/K normalization.
+
+### Train a low-precision projection
+
+```python
+import torch
+import rtx
+
+layer = rtx.MXFP8Linear(768, 3072, device="cuda", autotune="quick")
+x = torch.randn(2048, 768, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+project = torch.compile(layer, fullgraph=True, dynamic=False)
+project(x).float().square().mean().backward()
+```
+
+`NVFP4Linear` uses NVFP4 forward and MXFP8 backward. Both frontends replace bias-free BF16 projections. The training conversion helpers preserve parameter identity. For serving, `layer.eval().to_quantized_weight()` packs the weights. Keep the BF16 checkpoint for training. [Inference and checkpoint guide](docs/inference.md)
+
+### Choose a tuning budget
+
+Linear layers look for a cached winner on first use. A miss under the default balanced policy admits up to 16 trials with a soft 30-second search budget. Use `"quick"` for eight trials, `"cache"` to reuse existing results without searching, or `"off"` to use portable settings. Compilation can still happen on first use. Warm the shapes you need before CUDA graph capture.
+
+GLU and MLP tuning is opt-in. MoE has its own search policy. Attention currently uses shape-based schedules. [Budgets and cache compatibility](docs/autotune_effort.md) · [Runtime resources](docs/execution_resources.md) · [Offline tuning](docs/autotuning.md)
+
+## Measurements
+
+| Question | Evidence |
+|---|---|
+| How fast is attention on a frozen model? | [Forward-only benchmarks and pretrained model quality](docs/attention_inference/README.md) |
+| How fast is the experimental projected MXFP8 training path? | [1.282× the faster of FA2 and FA4](docs/fa4_5090_survey/mx_followup/panels/README.md) across 22 synthetic packed workloads by geometric mean on RTX 5090. Includes backward. Excludes input projection, the rest of the model and optimizer |
+| Does training with MXFP8 change loss? | [152M-parameter FineWeb-Edu study](docs/byte_attention/fineweb/README.md). After 1.007B input positions, the causal pair scored 1.17143 BF16 and 1.17190 MXFP8 bits per target on fresh text |
+| Do other architectures behave similarly? | [TinyStories masked encoders and causal MHA/GQA decoders](docs/byte_attention/long/README.md) across two seeds and two model sizes |
+| What happens if I change precision after training? | [TinyLlama 1.1B](docs/tinyllama_attention/README.md) with frozen weights, including cached decoding and a Q/K ablation |
+| Where do the linear, MLP and MoE paths win or lose? | [Workload-level BF16 comparisons](docs/mxfp8_bf16_broad_20261120.md) |
+
+The projected MXFP8 training schedule is a research path. The public BF16 training default, MXFP8 Q/K prologue and opt-in MXFP8 inference path have different numerical contracts.
+
+## Limits and development
+
+- The optional packed-down MLP schedule has a [known fault on the all-one shape](docs/mxfp8_mlp_numerics.md). Use the conservative default.
+- For [BalancedMoE](examples/balanced_moe.py), warm cold tuning under `torch.no_grad()` outside autocast. Preserve FP32 router scalars when moving devices. See [integration limits](docs/balanced_moe_user_review_20261120.md).
+- [Run examples](docs/examples/basic_workflows.py) · [Developer guide](docs/development.md) · [Benchmark guide](benchmarks/README.md) · [Documentation index](docs/README.md) · [Changelog](CHANGELOG.md)
+
+[Apache-2.0](LICENSE) with [BSD-3-Clause vendored FA4](rtx/_fa4/UPSTREAM.md). Pretrained weights, DINOv3 source and evaluation datasets are separately licensed and excluded from the package. [SM120 notes and credits](sm120_hardware.md)

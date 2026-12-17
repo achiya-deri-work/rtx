@@ -1,8 +1,6 @@
 # RTX Blackwell documentation
 
-Install **rtx-blackwell**, import **rtx**. Bias-free MXFP8/NVFP4 linear layers
-for RTX Blackwell, with a reusable GPU autotuner. Dynamic Torch-side inputs,
-parameters, outputs and gradients are BF16; NVFP4 uses MXFP8 backward.
+Install **rtx-blackwell**, import **rtx**. The library includes [FlashAttention](flash_attention.md), [frozen-model inference](attention_inference/README.md), linear and gated layers, balanced MoE and GPU autotuning. See the [byte model training studies](byte_attention/README.md) and [TinyLlama inference study](tinyllama_attention/README.md) for model-level evidence.
 
 ## User manual
 

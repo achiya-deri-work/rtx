@@ -1,6 +1,10 @@
-# RTX_FA4 training on SM120
+# RTX FlashAttention on SM120
 
 Use `rtx.flash_attention` for BF16 self-attention or cross-attention with first-order autograd. It returns a BF16 tensor with the shape of Q. The two supported environments are Torch 2.15.0+cu132 and 2.14.1+cu132 with CuTe DSL 4.7.0. Install the corresponding RTX requirements. The package includes a private copy of the FA4 runtime. [Installation](installation.md) · [Source provenance and license](../rtx/_fa4/UPSTREAM.md)
+
+## Frozen-model inference
+
+Pass ordinary BF16 Q, K, V and `inference_precision="mxfp8"` to quantize both QK and PV inside the operation. This path is forward-only. It preserves model-specific normalization and RoPE when applied after them. Read [the inference guide](attention_inference/README.md) for accuracy, measured workloads and the separate policy for cached decode.
 
 ## Native MXFP8 Q/K
 

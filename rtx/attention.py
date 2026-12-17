@@ -163,9 +163,13 @@ def flash_attention(
     q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None = None,
     cu_seqlens_k: Tensor | None = None, max_seqlen_q: int | None = None,
     max_seqlen_k: int | None = None, causal: bool = False, scale: float | None = None,
-    sink_logit: Tensor | float | None = None,
+    sink_logit: Tensor | float | None = None, inference_precision: str | None = None,
 ) -> Tensor:
     """Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 tensors.
+
+    Set inference_precision="mxfp8" under no_grad for MXFP8 QK and PV
+    from ordinary BF16 inputs. The default preserves existing behavior.
+    This opt-in path does not accept sinks or prequantized operands.
 
     Q and K may also be BF16-logical MXFP8 tensors produced by the RTX Q/K
     prologue. This path consumes the packed values directly, supports ordinary
@@ -234,6 +238,17 @@ def flash_attention(
         scale = 1.0 / math.sqrt(q.shape[-1])
     elif not isinstance(scale, (int, float)) or isinstance(scale, bool) or not math.isfinite(scale):
         raise ValueError("scale must be a finite host scalar")
+    if inference_precision is not None:
+        if inference_precision != "mxfp8":
+            raise ValueError('inference_precision must be None or "mxfp8"')
+        if mx or sink_logit is not None:
+            raise ValueError("MXFP8 inference requires ordinary BF16 inputs without sinks")
+        if torch.is_grad_enabled() and any(t.requires_grad for t in (q, k, v)):
+            raise RuntimeError("MXFP8 inference is forward-only. Use no_grad or inference_mode")
+        from ._attention_inference import forward
+
+        return forward(q, k, v, cu_seqlens_q, cu_seqlens_k, max_q, max_k, causal, float(scale))
+
     # FA4 applies its mask before scaling. Keep masked -inf entries intact
     # also for zero and negative scales; BF16 sign changes are exact.
     if not mx and scale <= 0:

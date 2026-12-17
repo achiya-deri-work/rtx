@@ -1,0 +1,57 @@
+{
+  "model": "dino",
+  "weights_sha256": "208146e499dace99e4c9376ddb8a26f77d64c31c46c4dc4b86ff8bc63b0235e2",
+  "corpus_sha256": "841389e6f2d64f28bf17310e430aebac20ec3ba611a3c5e231dc93c645ce84de",
+  "torch": "2.14.1+cu132",
+  "transformers": "5.20.2",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "samples": 1024,
+  "quality_size": 1024,
+  "keep_bf16": [
+    0,
+    2
+  ],
+  "native_cosine": 1.0,
+  "sources": {
+    "fa2": {
+      "sdp_backend": "FLASH_ATTENTION",
+      "flash_impl_override": null
+    },
+    "rtx": {
+      "rtx_py_sha256": "f8ddb9f900d402ad6eae29abfb0bccef0ca172ab6fe7e5454c922343f9ae9b4b",
+      "rtx_native_sha256": "c110459f7d0297fe68c0aa7dc764e09118cf9a17aab36a9b01b0cab93ca94b96",
+      "dispatch_env_sha256": {}
+    },
+    "fa4": {
+      "pin": "064643897f27c3d7b2058743d9e4dbdbf0d66325",
+      "cute_py_sha256": "cc60a4442c2e3b082dde3c866853d0d938349fa9d12b85225523baae2ef538cd"
+    }
+  },
+  "scores": {
+    "fa2": {
+      "cls_cosine": 1.0,
+      "patch_cosine": 1.0,
+      "correct": 396,
+      "queries": 512
+    },
+    "rtx": {
+      "cls_cosine": 0.9999008178710938,
+      "patch_cosine": 0.9999170303344727,
+      "correct": 397,
+      "queries": 512
+    },
+    "fa4": {
+      "cls_cosine": 0.9999008178710938,
+      "patch_cosine": 0.9999170303344727,
+      "correct": 397,
+      "queries": 512
+    },
+    "mx": {
+      "cls_cosine": 0.997228741645813,
+      "patch_cosine": 0.9987179040908813,
+      "correct": 393,
+      "queries": 512
+    }
+  },
+  "timings": []
+}

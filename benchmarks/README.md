@@ -3,6 +3,8 @@
 These scripts are development tools, not public Python APIs. Run them from the
 repository root so imports and output paths are predictable.
 
+Run `python -m benchmarks.bench_attention` on SM120 for a forward-only comparison with native Torch FlashAttention. The [inference study](../docs/attention_inference/README.md) covers the broad suite, external FA4 and frozen checkpoints.
+
 NVFP4 backward and matched SiTU decoder studies are indexed in
 [the consolidated research guide](../docs/nvfp4_research.md). These opt-in
 MS-EDEN/prototype tools do not change stable `NVFP4Linear`'s MXFP8 backward.

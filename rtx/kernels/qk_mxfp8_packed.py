@@ -13,12 +13,16 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
                    HEADS: tl.constexpr, KV_HEADS: tl.constexpr, D: tl.constexpr,
                    SCALE: tl.constexpr, M: tl.constexpr, N: tl.constexpr,
                    V_MX=None, V_S=None, VM_DESC=None, CAUSAL: tl.constexpr = True, SQUARE_CODES: tl.constexpr = False,
-                   STAT_STRIDE=None):
+                   STAT_STRIDE=None, DENSE_Q=None, DENSE_K=None, QB=None, QT=None, QH=None):
     tile, head, batch = tl.program_id(0), tl.program_id(1), tl.program_id(2)
-    q0 = tl.load(CUQ + batch)
-    nq = tl.load(CUQ + batch + 1) - q0
-    k0 = tl.load(CUK + batch)
-    nk = tl.load(CUK + batch + 1) - k0
+    if CUQ is None:
+        nq, nk = DENSE_Q, DENSE_K
+        q0, k0 = batch * nq, batch * nk
+    else:
+        q0 = tl.load(CUQ + batch)
+        nq = tl.load(CUQ + batch + 1) - q0
+        k0 = tl.load(CUK + batch)
+        nk = tl.load(CUK + batch + 1) - k0
     if tile * M >= nq:
         return
     i = tile * M + tl.arange(0, M)
@@ -26,11 +30,17 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
     g = tl.arange(0, D // 32)
     qr = (q0 + i) * HEADS + head
     kv_head = head // (HEADS // KV_HEADS)
-    q = tl.load(Q + qr[:, None] * D + d[None, :], i[:, None] < nq, 0.)
-    if SQUARE_CODES:
-        qs = _square_row_scales(_square_codes(QS, q0 + tile * M, q0 + nq, head, HEADS, M, D), M, D)
+    if QS is None:
+        base = batch.to(tl.int64) * QB if CUQ is None else q0.to(tl.int64) * QT
+        addr = base + i.to(tl.int64) * QT + head * QH
+        x = tl.load(Q + addr[:, None] + d[None, :], i[:, None] < nq, 0.)
+        q, qs = _feature_mx(x.to(tl.float32), D, M)
     else:
-        qs = tl.load(QS + qr[:, None] * (D // 32) + g[None, :], i[:, None] < nq, 127)
+        q = tl.load(Q + qr[:, None] * D + d[None, :], i[:, None] < nq, 0.)
+        if SQUARE_CODES:
+            qs = _square_row_scales(_square_codes(QS, q0 + tile * M, q0 + nq, head, HEADS, M, D), M, D)
+        else:
+            qs = tl.load(QS + qr[:, None] * (D // 32) + g[None, :], i[:, None] < nq, 127)
     maximum = tl.full((M,), -float("inf"), tl.float32)
     denom = tl.full((M,), 0., tl.float32)
     acc = tl.full((M, D), 0., tl.float32)

@@ -16,7 +16,7 @@ Stable runtime export; provider `rtx.attention.flash_attention`.
 Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 tensors.
 
 ```python
-flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_q: int | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, sink_logit: Tensor | float | None=None)
+flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_q: int | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, sink_logit: Tensor | float | None=None, inference_precision: str | None=None)
 ```
 
 ## `rtx.qknorm_rope_scale`
