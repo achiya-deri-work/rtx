@@ -21,7 +21,7 @@ def _strides(x):
     return (x.stride(0) if x.ndim == 4 else 0, x.stride(-3), x.stride(-2))
 
 
-def _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale):
+def _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None):
     batch = q.shape[0] if cu_q is None else cu_q.numel() - 1
     h, d = q.shape[-2:]
     g = k.shape[-2]
@@ -45,6 +45,7 @@ def _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale):
     packed_forward[(triton.cdiv(nq, m), h, batch)](
         q, None, kd, ks, None, out, None, None, cu_q, cu_k, k_desc, None,
         h, g, d, scale, m, 64, vd, vs, v_desc, CAUSAL=causal,
+        LSE=lse, STAT_STRIDE=q.shape[0] if lse is not None and cu_q is not None else None,
         DENSE_Q=nq, DENSE_K=nk, QB=qb, QT=qt, QH=qh, num_warps=warps, num_stages=stages,
     )
     return out

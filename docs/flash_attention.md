@@ -2,6 +2,35 @@
 
 Use `rtx.flash_attention` for BF16 self-attention or cross-attention with first-order autograd. It returns a BF16 tensor with the shape of Q. The two supported environments are Torch 2.15.0+cu132 and 2.14.1+cu132 with CuTe DSL 4.7.0. Install the corresponding RTX requirements. The package includes a private copy of the FA4 runtime. [Installation](installation.md) · [Source provenance and license](../rtx/_fa4/UPSTREAM.md)
 
+## Use PyTorch SDPA and varlen_attn
+
+If a model already calls PyTorch's `scaled_dot_product_attention` or `torch.nn.attention.varlen.varlen_attn`, it can use RTX without changing the model. Register the [FlashAttention providers](https://docs.pytorch.org/docs/2.15/generated/torch.nn.attention.register_flash_attention_impl.html) once per process. Registration leaves the active implementation unchanged.
+
+```python
+import torch
+import torch.nn.attention as attention
+import torch.nn.functional as F
+from rtx.torch_attention import register_flash_attention_impls
+
+register_flash_attention_impls()
+attention.activate_flash_attention_impl("RTX_MXFP8")
+try:
+    # SDPA uses [batch, heads, sequence, head_dim].
+    q, k, v = torch.randn(3, 2, 8, 2048, 64, device="cuda", dtype=torch.bfloat16)
+    with torch.inference_mode(), attention.sdpa_kernel(attention.SDPBackend.FLASH_ATTENTION):
+        y = F.scaled_dot_product_attention(q, k, v)
+finally:
+    attention.restore_flash_attention_impl()
+```
+
+* **`RTX`** uses BF16 for inference and training. For training, omit `torch.inference_mode()` and keep the provider active through backward.
+* **`RTX_MXFP8`** quantizes BF16 inputs internally in `torch.inference_mode()`. Outside that context, including plain `torch.no_grad()`, it uses the same BF16 path as `RTX`. Both providers return BF16 on supported inputs.
+* **Scope.** Activation is process-wide. Activate before compilation or CUDA graph capture. Avoid switching providers during live work. Restoration selects PyTorch's default Flash implementation. If another provider was active, reactivate it by name instead.
+* **Selection.** The example forces Flash for a compatible workload. Omit the `sdpa_kernel` context to retain automatic backend selection, especially for models that also need arbitrary masks. Calls routed to cuDNN, math, or external FlashAttention packages bypass these providers.
+* **Coverage.** RTX handles SM120 BF16 MHA and GQA at head dimensions 64 and 128, with unit last stride, positive scale, and full or causal attention. Packed inputs keep Torch's `[tokens, heads, head_dim]` layout and contiguous CUDA int32 offsets. The adapter also supports `varlen_attn_out` and FP32 log-sum-exp. Unsupported calls such as FP16, dropout, sliding windows, paged KV, single-query decode, and non-square causal SDPA go to the original Flash kernel and retain its restrictions.
+
+Use `rtx.flash_attention` directly for sinks or prequantized Q/K. Direct inference can skip computing log-sum-exp and avoids layout copies that SDPA may require. Timings for the direct API measure a different path.
+
 ## Frozen-model inference
 
 Pass ordinary BF16 Q, K, V and `inference_precision="mxfp8"` to quantize both QK and PV inside the operation. This path is forward-only. It preserves model-specific normalization and RoPE when applied after them. Read [the inference guide](attention_inference/README.md) for accuracy, measured workloads and the separate policy for cached decode.

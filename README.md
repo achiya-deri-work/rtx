@@ -60,6 +60,8 @@ The six-case smoke benchmark compares PyTorch FlashAttention, RTX BF16 and RTX M
 
 ## Use it in PyTorch
 
+Already using PyTorch SDPA or `varlen_attn`? [Register RTX as a FlashAttention provider](docs/flash_attention.md#use-pytorch-sdpa-and-varlen_attn) to keep your model's attention calls and layouts. Choose `RTX` for BF16 or `RTX_MXFP8` for opt-in quantization under `torch.inference_mode()`.
+
 ### Apply attention to a frozen model
 
 Pass Q, K and V after the model's existing projections and positional encoding. Dense tensors use `[batch, sequence, heads, head_dim]`. For packed batches, see [the variable-length example](docs/flash_attention.md).

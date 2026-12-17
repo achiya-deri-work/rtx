@@ -13,7 +13,8 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
                    HEADS: tl.constexpr, KV_HEADS: tl.constexpr, D: tl.constexpr,
                    SCALE: tl.constexpr, M: tl.constexpr, N: tl.constexpr,
                    V_MX=None, V_S=None, VM_DESC=None, CAUSAL: tl.constexpr = True, SQUARE_CODES: tl.constexpr = False,
-                   STAT_STRIDE=None, DENSE_Q=None, DENSE_K=None, QB=None, QT=None, QH=None):
+                   STAT_STRIDE=None, DENSE_Q=None, DENSE_K=None, QB=None, QT=None, QH=None,
+                   LSE=None):
     tile, head, batch = tl.program_id(0), tl.program_id(1), tl.program_id(2)
     if CUQ is None:
         nq, nk = DENSE_Q, DENSE_K
@@ -117,6 +118,10 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
             maximum = new_max
     inv = 1. / tl.where(denom > 0., denom, 1.)
     tl.store(O + qr[:, None] * D + d[None, :], acc * inv[:, None], i[:, None] < nq)
+    if LSE is not None:
+        # ATen exposes natural-log normalization statistics even during inference.
+        row = (batch * HEADS + head) * nq + i if CUQ is None else head * STAT_STRIDE + q0 + i
+        tl.store(LSE + row, tl.where(denom > 0., maximum + tl.log(denom), -float("inf")), i < nq)
     if MAXIMUM is not None:
         # Paired schedules stream the same FP32 rows many times in backward.
         stat = head * STAT_STRIDE + q0 + i if STAT_STRIDE is not None else qr
