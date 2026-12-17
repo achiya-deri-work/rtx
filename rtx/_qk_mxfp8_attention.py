@@ -120,7 +120,7 @@ def _forward_op(
             wrap_triton(packed_forward)[(triton.cdiv(max_q, 64), q.shape[1], batch)](
                 q, qs, k, ks, v, out, maximum if save_stats else None, inv if save_stats else None,
                 cu_q, cu_k, None, None, q.shape[1], k.shape[1], d, scale, 64, 64, None, None, None,
-                CAUSAL=True, SQUARE_CODES=False, num_stages=1,
+                CAUSAL=True, SQUARE_CODES=False, STAT_STRIDE=None, num_stages=1,
             )
         return out, maximum, inv
     if q.numel() and batch:
@@ -194,6 +194,9 @@ def _packed_backward_op(
     if schedule not in range(len(SCHEDULES)):
         raise ValueError("unknown MX backward schedule")
     encoder = schedule in PAIRED
+    stat_shape = (h, q.size(0)) if encoder else out.shape[:-1]
+    if encoder and any(x.shape != stat_shape or not x.is_contiguous() for x in (maximum, inv)):
+        raise ValueError("paired schedules require contiguous [H,T] softmax statistics")
     if not causal and (match_delta or directional_ds or half_dq or not (mx_dp and mx_ds and mx_dv and do_square and qk_square
             and projected_layout(q, k, batch, max_q, max_k))):
         raise ValueError("bidirectional backward requires packed square attention with FP32 dQ")
@@ -221,7 +224,7 @@ def _packed_backward_op(
             raise ValueError("fused dQ initialization requires the projection inputs")
         from .kernels.qk_mxfp8_projection import dgrad_zero_dq
         do_payload, do_scales, prepared_delta, scratch = dgrad_zero_dq(
-            projection_grad, projection_weight, out, cu_q, max_q,
+            projection_grad, projection_weight, out, cu_q, max_q, head_major=encoder,
         )
     if match_delta:
         if (not (mx_dp and mx_dv and do_square) or do_payload is None or v_payload is None
@@ -236,9 +239,9 @@ def _packed_backward_op(
         delta = torch.empty_like(maximum)
     else:
         if (not (mx_dp and mx_dv and do_square) or do_payload is None
-                or prepared_delta.dtype != torch.float32 or prepared_delta.shape != out.shape[:-1]
+                or prepared_delta.dtype != torch.float32 or prepared_delta.shape != stat_shape
                 or prepared_delta.device != out.device or not prepared_delta.is_contiguous()):
-            raise ValueError("prepared delta requires packed dO for both dP and dV and contiguous FP32 [T,H]")
+            raise ValueError("prepared delta requires packed dO for both dP and dV and contiguous FP32 statistics")
         dq = scratch if schedule in FUSED_ZERO else torch.zeros_like(out, dtype=torch.float16 if half_dq else torch.float32)
         delta = prepared_delta
     dk, dv = torch.empty_like(v), torch.empty_like(v)
@@ -338,6 +341,7 @@ def _packed_backward_op(
             DIRECTIONAL=directional_ds, ALTERNATE=stagger or schedule == 3 or (kv_score and max_k == 8192),
             KV_SCORE=kv_score, REUSE_CODES=schedule != 0, HALF_DQ=half_dq,
             CAUSAL=causal, ENCODER=encoder, MAX_K=max_k if encoder else 0,
+            STAT_STRIDE=q.size(0) if encoder else None,
             num_warps=warps, num_stages=stages,
         )
         if h != hk:

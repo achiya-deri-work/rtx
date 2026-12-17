@@ -34,20 +34,22 @@ def _pack_mx_pv_value_fake(v, cu_k, max_k):
     return _value_outputs(v)
 
 
-def _forward_outputs(q):
+def _forward_outputs(q, head_major):
     out = q.new_empty(q.shape, dtype=torch.bfloat16)
-    maximum = q.new_empty(q.shape[:-1], dtype=torch.float32)
+    maximum = q.new_empty((q.shape[1], q.shape[0]) if head_major else q.shape[:-1], dtype=torch.float32)
     return out, maximum, torch.empty_like(maximum)
 
 
-@custom_op("rtx::qk_mxfp8_pv_forward", mutates_args=(), device_types="cuda")
+# The previous dispatcher name has cached Inductor graphs with fixed [T,H] outputs.
+@custom_op("rtx::qk_mxfp8_pv_forward_stats", mutates_args=(), device_types="cuda")
 def _mx_pv_forward_packed(
     q: Tensor, qs: Tensor, k: Tensor, ks: Tensor, v: Tensor, vs: Tensor,
-    cu_q: Tensor, cu_k: Tensor, max_q: int, scale: float, causal: bool = True, encoder: bool = False, square_codes: bool = False,
+    cu_q: Tensor, cu_k: Tensor, max_q: int, scale: float, causal: bool = True, paired: bool = False,
 ) -> tuple[Tensor, Tensor, Tensor]:
     _check_arch(q.device)
     q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
-    out, maximum, inv = _forward_outputs(q)
+    v = v.view(torch.float8_e4m3fn)
+    out, maximum, inv = _forward_outputs(q, paired)
     if q.numel():
         _, heads, d = q.shape
         kv_heads = k.shape[1]
@@ -58,25 +60,32 @@ def _mx_pv_forward_packed(
         batch = cu_q.numel() - 1
         wide_query = (batch == 4 and max_q == 8192 and d == 128 and heads == kv_heads == 8
                       and q.shape == k.shape and q.size(0) == batch * max_q and k_desc is not None)
-        m, warps = (128, 8) if wide_query else (64, 2 if encoder else 4)
+        if paired and d == 128 and max_q >= 1024 and k_desc is not None:
+            # Reuse each K/V descriptor tile across twice as many query rows.
+            m, warps = 128, 4
+        else:
+            m, warps = (128, 8) if wide_query else (64, 2 if paired and d == 64 else 4)
         grid = (triton.cdiv(max_q, m), heads, batch)
         with torch.cuda.device(q.device.index):
             packed_forward[grid](
                 q, qs, k, ks, None, out, maximum, inv, cu_q, cu_k, k_desc, None,
-                heads, kv_heads, d, scale, m, 64, v, vs, v_desc, CAUSAL=causal, SQUARE_CODES=square_codes,
+                heads, kv_heads, d, scale, m, 64, v, vs, v_desc, CAUSAL=causal,
+                SQUARE_CODES=paired and d == 128,
+                STAT_STRIDE=q.size(0) if paired else None,
                 num_warps=warps, num_stages=2 if k_desc is not None else 1,
             )
     return out, maximum, inv
 
 
 @_mx_pv_forward_packed.register_fake
-def _mx_pv_forward_packed_fake(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal=True, encoder=False, square_codes=False):
-    return _forward_outputs(q)
+def _mx_pv_forward_packed_fake(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal=True, paired=False):
+    return _forward_outputs(q, paired)
 
 
-def mx_pv_forward(q, qs, k, ks, v, cu_q, cu_k, max_q, max_k, scale, *, packed_v=None, causal=True, encoder=False, square_codes=False):
+def mx_pv_forward(q, qs, k, ks, v, cu_q, cu_k, max_q, max_k, scale, *, packed_v=None, causal=True, paired=False):
     """Run packed attention with FP32 stats and an MXFP8 value product."""
     if packed_v is None:
         packed_v = pack_mx_pv_value(v, cu_k, max_k)
     data, scales = packed_v
-    return _mx_pv_forward_packed(q, qs, k, ks, data, scales, cu_q, cu_k, max_q, scale, causal, encoder, square_codes)
+    # Use the same byte-view dispatcher contract for all three MX payloads.
+    return _mx_pv_forward_packed(q, qs, k, ks, data.view(torch.uint8), scales, cu_q, cu_k, max_q, scale, causal, paired)

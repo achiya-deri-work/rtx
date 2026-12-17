@@ -52,8 +52,7 @@ class _ProjectedAttention(torch.autograd.Function):
             v_payload, v_scales = pack_mx_pv_value(v, cu_k, max_k)
             out, maximum, inv = mx_pv_forward(
                 *packed, v, cu_q, cu_k, max_q, max_k, scale, packed_v=(v_payload, v_scales),
-                causal=causal, encoder=schedule in PAIRED and q.shape[-1] == 64,
-                square_codes=schedule == PANELS and q.shape[-1] == 128,
+                causal=causal, paired=schedule in PAIRED,
             )
         elif long_uniform:
             out, maximum, inv = mx._tma_forward(*packed, v, cu_q, cu_k, max_q, scale, True)

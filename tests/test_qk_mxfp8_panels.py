@@ -135,10 +135,13 @@ def test_compiled_gqa128():
 
 
 @cuda
-@pytest.mark.parametrize("length,hk,causal", [(2048, 8, True), (4096, 2, False)])
-def test_long_uniform_dv_once(length, hk, causal):
-    """Exercise the early dV and staggered traversal thresholds against schedule 6."""
-    layer, args, cu = _data((length,) * 4, hk, 128)
+@pytest.mark.parametrize("length,hk,d,causal", [
+    (512, 2, 64, True), (2048, 8, 64, True), (1025, 2, 128, True),
+    (2048, 8, 128, True), (4096, 2, 128, False),
+])
+def test_long_uniform_dv_once(length, hk, d, causal):
+    """Compare early dV, wide query tiles including tails, and staggered traversal with schedule 6."""
+    layer, args, cu = _data((length,) * 4, hk, d)
     dy = torch.randn_like(args[0].flatten(1))
 
     def evaluate(schedule):

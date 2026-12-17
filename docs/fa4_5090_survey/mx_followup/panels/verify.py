@@ -38,6 +38,29 @@ def compare(record):
             min(fa2["block_speedups"] + fa4["block_speedups"]))
 
 
+def check_rows():
+    directory = ROOT / "rows"
+    for name in ("b_m64_image", "c_g64_long", "b_m128_ragged2k"):
+        record = json.loads((directory / f"{name}.json").read_text())
+        assert record["case"] == name
+        assert len(record["pauses_s"]) == 3 and min(record["pauses_s"]) >= 4
+        print("head-major", name, compare(record))
+    for group, count in (("pairs", 16), ("repeat", 3), ("final", 2)):
+        records = [json.loads(s) for s in (directory / f"{group}.jsonl").read_text().splitlines()]
+        assert len(records) == len({r["case"] for r in records}) == count
+        speeds = []
+        for r in records:
+            assert len(r["pauses_s"]) == 3 and min(r["pauses_s"]) >= 4
+            assert len(set(r["live_bytes"])) == 1 and r["arm"].endswith("@8")
+            distances = r["relative_l2_vs_fa2"]
+            for key, limit in LIMIT.items():
+                assert 0 <= r["relative_l2"][key] <= .001
+                a, b = (distances[arm][key] for arm in ("A", "B"))
+                assert 0 <= a < limit and 0 <= b < limit and b <= a + .0005
+            speeds.append(check(r["timing"]))
+        print(group, "geomean", geometric_mean(speeds))
+
+
 def main():
     data = json.loads((ROOT / "gpu.json").read_text())
     for category, rows in data.items():
@@ -75,6 +98,7 @@ def main():
         assert row["max_abs"]["out"] == row["max_abs"]["dw"] == 0
         assert all(0 <= row["relative_l2"][key] < .001 for key in LIMIT)
     print("D128 follow-up geomean", geometric_mean(check(row["timing"]) for row in records))
+    check_rows()
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from rtx._qk_mxfp8_pv import mx_pv_forward, pack_mx_pv_value
+from rtx._qk_mxfp8_pv import _mx_pv_forward_packed, mx_pv_forward, pack_mx_pv_value
 
 
 pytestmark = pytest.mark.skipif(
@@ -57,6 +57,24 @@ def _inputs(qlens, klens, d, heads, kv_heads):
     k, ks = _operand(sum(klens), kv_heads, d)
     v = torch.randn((sum(klens), kv_heads, d), dtype=torch.bfloat16, device="cuda")
     return q, qs, k, ks, v
+
+
+@pytest.mark.parametrize("d", [64, 128])
+def test_paired_statistics_layout(d):
+    lengths = (65, 0, 127)
+    cu = _offsets(lengths)
+    q, qs, k, ks, v = _inputs(lengths, lengths, d, 8, 2)
+    # Both paths can read the same sequence-local square scales.
+    qs.fill_(123)
+    ks.fill_(123)
+    data, scales = pack_mx_pv_value(v, cu, 127)
+    args = (q, qs, k, ks, data.view(torch.uint8), scales, cu, cu, 127, d ** -.5, False)
+    dense = _mx_pv_forward_packed(*args)
+    paired = _mx_pv_forward_packed(*args, True)
+    for actual, expected in zip(paired[1:], dense[1:], strict=True):
+        assert actual.is_contiguous()
+        torch.testing.assert_close(actual, expected.T)
+    torch.library.opcheck(_mx_pv_forward_packed, (*args, True))
 
 
 def _reference(raw, qlens, klens, scale):

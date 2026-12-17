@@ -17,6 +17,7 @@ def _projection_dgrad(
     M: tl.constexpr, N: tl.constexpr, K: tl.constexpr, CU=None,
     MAX_SEQ: tl.constexpr = 0, SQUARE: tl.constexpr = False,
     O=None, DELTA=None, HEAD_DIM: tl.constexpr = 0, DECODED: tl.constexpr = False, ZERO=None,
+    HEAD_MAJOR: tl.constexpr = False,
 ):
     program = tl.program_id(0)
     row_tiles = tl.cdiv(rows, M) if CU is None else tl.cdiv(MAX_SEQ, M)
@@ -90,7 +91,10 @@ def _projection_dgrad(
         dots = tl.sum((operand * out).reshape(M, N // HEAD_DIM, HEAD_DIM), 2)
         heads: tl.constexpr = OUT_FEATURES // HEAD_DIM
         head = col_start // HEAD_DIM + tl.arange(0, N // HEAD_DIM)
-        dot_offset = row[:, None].to(tl.int64) * heads + head[None, :]
+        if HEAD_MAJOR:
+            dot_offset = head[None, :].to(tl.int64) * rows + row[:, None]
+        else:
+            dot_offset = row[:, None].to(tl.int64) * heads + head[None, :]
         tl.store(DELTA + dot_offset, dots, (row[:, None] < end) & (head[None, :] < heads))
 
 def _projection_shape(grad_output, weight, head_dim, out=None):
@@ -117,7 +121,8 @@ def _packed_operands(grad_output, leading_shape, head_dim):
     )
 
 
-def _launch_projection_dgrad(grad_output, weight, do, do_mx, do_s, cu_q, max_q, *, out=None, delta=None, head_dim=0, decoded=False, scratch=None):
+def _launch_projection_dgrad(grad_output, weight, do, do_mx, do_s, cu_q, max_q, *, out=None,
+                             delta=None, head_dim=0, decoded=False, scratch=None, head_major=False):
     in_features, out_features = weight.shape
     rows = math.prod(grad_output.shape[:-1])
     if not rows or not out_features:
@@ -149,7 +154,7 @@ def _launch_projection_dgrad(grad_output, weight, do, do_mx, do_s, cu_q, max_q, 
         _projection_dgrad[grid](
             grad_output, weight, do, do_mx, do_s, grad_desc, weight_desc, rows,
             in_features, out_features, m, n, k, offsets, max_q, square,
-            out, delta, head_dim, decoded, scratch, num_warps=4, num_stages=3,
+            out, delta, head_dim, decoded, scratch, head_major, num_warps=4, num_stages=3,
         )
 
 
@@ -247,20 +252,25 @@ def _projection_operand_only_fake(grad_output, weight, head_dim, cu_q, max_q):
 
 @torch.library.custom_op("rtx::qk_mxfp8_dgrad_zero_dq", mutates_args=(), device_types="cuda")
 def dgrad_zero_dq(grad: torch.Tensor, weight: torch.Tensor, out: torch.Tensor, cu: torch.Tensor,
-                  bound: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Produce decoded-dO correction and fresh zeroed FP32 scratch in the same grid."""
+                  bound: int, head_major: bool = False) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Produce decoded-dO correction and zero FP32 dQ in the same grid.
+
+    Only the correction changes layout. Paired attention consumes contiguous
+    [H,T] statistics while the other schedules consume [T,H].
+    """
     d = out.shape[-1]
     shape = _projection_shape(grad, weight, d, out)
     payload, codes = _packed_operands(grad, shape, d)
-    delta = grad.new_empty(shape, dtype=torch.float32)
+    delta = grad.new_empty(shape[::-1] if head_major else shape, dtype=torch.float32)
     scratch = grad.new_empty(out.shape, dtype=torch.float32)
     _launch_projection_dgrad(grad, weight, None, payload, codes, cu, bound, out=out, delta=delta,
-                             head_dim=d, decoded=True, scratch=scratch)
+                             head_dim=d, decoded=True, scratch=scratch, head_major=head_major)
     return payload, codes, delta, scratch
 
 
 @dgrad_zero_dq.register_fake
-def _zero_fake(grad, weight, out, cu, bound):
+def _zero_fake(grad, weight, out, cu, bound, head_major=False):
     shape = out.shape[:-1]
-    return (*_packed_operands(grad, shape, out.shape[-1]), grad.new_empty(shape, dtype=torch.float32),
+    return (*_packed_operands(grad, shape, out.shape[-1]),
+            grad.new_empty(shape[::-1] if head_major else shape, dtype=torch.float32),
             grad.new_empty(out.shape, dtype=torch.float32))

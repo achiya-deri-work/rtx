@@ -14,20 +14,23 @@ cuda = pytest.mark.skipif(
 )
 
 
-def test_fused_scratch_meta():
+@pytest.mark.parametrize("head_major", [False, True])
+def test_fused_scratch_meta(head_major):
     out = torch.empty(131, 8, 64, dtype=torch.bfloat16, device="meta")
     args = (out.new_empty((131, 96)), out.new_empty((96, 512)), out,
             out.new_empty((4,), dtype=torch.int32), 67)
-    data, scales, delta, dq = dgrad_zero_dq(*args)
+    data, scales, delta, dq = dgrad_zero_dq(*args, head_major=head_major)
     assert data.shape == out.shape and data.dtype == torch.float8_e4m3fn
     assert scales.shape == (131, 8, 2) and scales.dtype == torch.uint8
-    assert delta.shape == (131, 8) and delta.dtype == torch.float32
+    assert delta.shape == ((8, 131) if head_major else (131, 8))
+    assert delta.dtype == torch.float32 and delta.is_contiguous()
     assert dq.shape == out.shape and dq.dtype == torch.float32
 
 
 @cuda
 @pytest.mark.parametrize("d", [64, 128])
-def test_projection_zero_replay(d):
+@pytest.mark.parametrize("head_major", [False, True])
+def test_projection_zero_replay(d, head_major):
     torch.manual_seed(677)
     out = torch.randn(131, 8, d, dtype=torch.bfloat16, device="cuda")
     dy = torch.randn_like(out[:, 0])
@@ -38,17 +41,18 @@ def test_projection_zero_replay(d):
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(stream):
-        dgrad_zero_dq(*args)
+        dgrad_zero_dq(*args, head_major=head_major)
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph, stream=stream):
-            payload, codes, delta, scratch = dgrad_zero_dq(*args)
+            payload, codes, delta, scratch = dgrad_zero_dq(*args, head_major=head_major)
         for _ in range(2):
             scratch.fill_(float("nan"))
             graph.replay()
             assert not scratch.count_nonzero()
             assert torch.equal(payload.view(torch.uint8), expected[0].view(torch.uint8))
             assert torch.equal(codes, expected[1])
-            torch.testing.assert_close(delta, expected[2])
+            assert delta.is_contiguous()
+            torch.testing.assert_close(delta.T if head_major else delta, expected[2], rtol=0, atol=0)
     torch.cuda.current_stream().wait_stream(stream)
 
 

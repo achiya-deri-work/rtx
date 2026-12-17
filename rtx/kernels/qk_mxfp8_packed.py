@@ -12,7 +12,8 @@ from .qk_prologue import _amax_bits, _mxfp8_scale
 def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
                    HEADS: tl.constexpr, KV_HEADS: tl.constexpr, D: tl.constexpr,
                    SCALE: tl.constexpr, M: tl.constexpr, N: tl.constexpr,
-                   V_MX=None, V_S=None, VM_DESC=None, CAUSAL: tl.constexpr = True, SQUARE_CODES: tl.constexpr = False):
+                   V_MX=None, V_S=None, VM_DESC=None, CAUSAL: tl.constexpr = True, SQUARE_CODES: tl.constexpr = False,
+                   STAT_STRIDE=None):
     tile, head, batch = tl.program_id(0), tl.program_id(1), tl.program_id(2)
     q0 = tl.load(CUQ + batch)
     nq = tl.load(CUQ + batch + 1) - q0
@@ -107,8 +108,10 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
     inv = 1. / tl.where(denom > 0., denom, 1.)
     tl.store(O + qr[:, None] * D + d[None, :], acc * inv[:, None], i[:, None] < nq)
     if MAXIMUM is not None:
-        tl.store(MAXIMUM + qr, tl.where(denom > 0., maximum, 0.), i < nq)
-        tl.store(INV + qr, tl.where(denom > 0., inv, 0.), i < nq)
+        # Paired schedules stream the same FP32 rows many times in backward.
+        stat = head * STAT_STRIDE + q0 + i if STAT_STRIDE is not None else qr
+        tl.store(MAXIMUM + stat, tl.where(denom > 0., maximum, 0.), i < nq)
+        tl.store(INV + stat, tl.where(denom > 0., inv, 0.), i < nq)
 
 
 @triton.jit
@@ -233,7 +236,8 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
                     MX_DS: tl.constexpr = False, QK_SQUARE: tl.constexpr = False, COMPACT_KV: tl.constexpr = False,
                     DIRECTIONAL: tl.constexpr = False, ALTERNATE: tl.constexpr = False,
                     REUSE_CODES: tl.constexpr = False, HALF_DQ: tl.constexpr = False, KV_SCORE: tl.constexpr = False,
-                    CAUSAL: tl.constexpr = True, ENCODER: tl.constexpr = False, MAX_K: tl.constexpr = 0):
+                    CAUSAL: tl.constexpr = True, ENCODER: tl.constexpr = False, MAX_K: tl.constexpr = 0,
+                    STAT_STRIDE=None):
     worker = tl.program_id(0)
     if UNIFORM_LEN:
         # Nearby panels share the same Q, dO and dQ working set in L2.
@@ -308,8 +312,9 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
         first = 0
     last = tl.cdiv(nq, M)
     ragged_encoder: tl.constexpr = ENCODER and UNIFORM_LEN == 0
-    # Free the probability fragment before dQ/dK on wide, long panels.
-    early_dv: tl.constexpr = ragged_encoder or (ENCODER and D == 128 and UNIFORM_LEN >= 2048)
+    # Release probability fragments before dQ/dK on ragged, causal D64 and long D128 panels.
+    early_dv: tl.constexpr = ENCODER and (UNIFORM_LEN == 0 or (D == 64 and CAUSAL)
+                                          or (D == 128 and UNIFORM_LEN >= 2048))
     stagger: tl.constexpr = ENCODER and D == 128 and UNIFORM_LEN >= 4096
     for it in range(first, last):
         if ALTERNATE or stagger or (UNIFORM_LEN == 8192 and MX_DS and QK_SQUARE):
@@ -320,7 +325,8 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
         i = block * M + tl.arange(0, M)
         # The loop only enters a nonempty query tile. Clamp tail reads to
         # this sequence and restore the mask before softmax and dQ stores.
-        qr = (q0 + (tl.minimum(i, nq - 1) if ragged_encoder else i)) * HEADS + h
+        token = q0 + (tl.minimum(i, nq - 1) if ragged_encoder else i)
+        qr = token * HEADS + h
         valid_q = tl.full((M,), True, tl.int1) if UNIFORM_LEN or ragged_encoder else i < nq
         q = tl.load(Q + qr[:, None] * D + d[None, :], valid_q[:, None], 0.)
         if ragged_encoder:
@@ -361,9 +367,10 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
                     scale_row = _square_do_scale_row(q0, b, block * (M // 32) + groups, h, HEADS)
                 do_dv_scales = tl.load(DO_DV_S + scale_row[None, :] * (D // 32) + d[:, None] // 32,
                                        first_query[None, :] < nq, 127)
-        maximum = tl.load(MAXIMUM + qr, valid_q, 0.)
-        inv = tl.load(INV + qr, valid_q, 0.)
-        delta = tl.load(DELTA + qr, valid_q, 0.)
+        stat = h * STAT_STRIDE + token if STAT_STRIDE is not None else qr
+        maximum = tl.load(MAXIMUM + stat, valid_q, 0.)
+        inv = tl.load(INV + stat, valid_q, 0.)
+        delta = tl.load(DELTA + stat, valid_q, 0.)
         if ragged_encoder:
             valid_q = i < nq
         visible = valid_q[:, None] & valid_k[None, :]

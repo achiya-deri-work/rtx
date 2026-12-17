@@ -1,6 +1,6 @@
 # Projected MXFP8 training across masks, head widths and packing
 
-See the [D128 follow-up](followup/README.md) for comparisons with the consolidated implementation and the later change to dV scheduling.
+The [latest measurements](rows/README.md) cover head-major statistics, causal D64 backward and wider D128 forward tiles. The [D128 follow-up](followup/README.md) covers the preceding dV scheduling change at `3b1dba3`.
 
 17 December 2026, working tree based on `a91f183`. The private square training path reached **1.282× the faster of FA2 and FA4** by equal-weight geometric mean across 22 cases on two HOME RTX 5090s. All 22 paired medians reached 1.20×. In 21 cases every external block did too. The remaining case was causal MHA128 at 512 with a low block of 1.1976×. Its second-card repeat had a minimum of 1.2030×. Treat that margin as borderline.
 
