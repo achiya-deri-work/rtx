@@ -132,3 +132,19 @@ def test_compiled_gqa128():
             return (y, *torch.autograd.grad(y, (*args[:4], *layer.parameters()), dy))
         for value, ref in zip(evaluate(compiled), evaluate(_step), strict=True):
             assert (value.float() - ref.float()).norm() <= .001 * ref.float().norm()
+
+
+@cuda
+@pytest.mark.parametrize("length,hk,causal", [(2048, 8, True), (4096, 2, False)])
+def test_long_uniform_dv_once(length, hk, causal):
+    """Exercise the early dV and staggered traversal thresholds against schedule 6."""
+    layer, args, cu = _data((length,) * 4, hk, 128)
+    dy = torch.randn_like(args[0].flatten(1))
+
+    def evaluate(schedule):
+        y = _step(layer, args, cu, length, causal, schedule)
+        return (y, *torch.autograd.grad(y, (*args[:4], *layer.parameters()), dy))
+
+    for value, ref in zip(evaluate(8), evaluate(6), strict=True):
+        assert value.isfinite().all() and ref.isfinite().all()
+        assert (value.float() - ref.float()).norm() <= .001 * ref.float().norm()

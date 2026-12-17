@@ -308,8 +308,11 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
         first = 0
     last = tl.cdiv(nq, M)
     ragged_encoder: tl.constexpr = ENCODER and UNIFORM_LEN == 0
+    # Free the probability fragment before dQ/dK on wide, long panels.
+    early_dv: tl.constexpr = ragged_encoder or (ENCODER and D == 128 and UNIFORM_LEN >= 2048)
+    stagger: tl.constexpr = ENCODER and D == 128 and UNIFORM_LEN >= 4096
     for it in range(first, last):
-        if ALTERNATE or (UNIFORM_LEN == 8192 and MX_DS and QK_SQUARE):
+        if ALTERNATE or stagger or (UNIFORM_LEN == 8192 and MX_DS and QK_SQUARE):
             # Neighboring KV panels visit opposite ends of the shared dQ buffer first.
             block = tl.where(tile % 2 == 0, it, last - 1 + first - it)
         else:
@@ -414,8 +417,7 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
                     reciprocal, codes = _mxfp8_scale(maxima)
                     codes = tl.where(maxima == 0, 127, codes).to(tl.uint8)
                     ds8 = (groups * reciprocal[:, None]).reshape(N, M).to(tl.float8e4nv)
-                    if ragged_encoder:
-                        # Consume P before the two dS products to limit spills.
+                    if early_dv:
                         dv = _dv_mx(p, do_dv, do_dv_scales, dv, M, N)
                     dq = tl.dot_scaled(tl.trans(ds8), _square_row_scales(codes[None, :], M, N),
                                        "e4m3", km, kms, "e4m3")
@@ -428,7 +430,7 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
                 dk = tl.dot(ds, _wide(q, qs, M, D, UNIFORM_LEN != 0), dk)
             if DO_DV is None:
                 dv = tl.dot(p.to(tl.bfloat16), do, dv)
-            elif not ragged_encoder:
+            elif not early_dv:
                 dv = _dv_mx(p, do_dv, do_dv_scales, dv, M, N)
             if not MX_DS:
                 dq = tl.dot(tl.trans(ds), kw)

@@ -64,6 +64,17 @@ def main():
         print(f"geomean {geometric_mean(column):.4f}, min {min(column):.4f}, >=1.20 {sum(x>=1.20 for x in column)}")
     for name, record in sorted(data["repeat"].items()):
         print("repeat", name, compare(record))
+    followup = ROOT / "followup"
+    for name in ("b_m64_padded", "c_g128_1024"):
+        print("consolidated", name, compare(json.loads((followup / f"{name}.json").read_text())))
+    records = [json.loads(line) for line in (followup / "pairs.jsonl").read_text().splitlines()]
+    assert len(records) == len({row["case"] for row in records}) == 10
+    for row in records:
+        assert len(row["pauses_s"]) == 3 and min(row["pauses_s"]) >= 4
+        assert len(set(row["live_bytes"])) == 1
+        assert row["max_abs"]["out"] == row["max_abs"]["dw"] == 0
+        assert all(0 <= row["relative_l2"][key] < .001 for key in LIMIT)
+    print("D128 follow-up geomean", geometric_mean(check(row["timing"]) for row in records))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 # Projected MXFP8 training across masks, head widths and packing
 
+See the [D128 follow-up](followup/README.md) for comparisons with the consolidated implementation and the later change to dV scheduling.
+
 17 December 2026, working tree based on `a91f183`. The private square training path reached **1.282× the faster of FA2 and FA4** by equal-weight geometric mean across 22 cases on two HOME RTX 5090s. All 22 paired medians reached 1.20×. In 21 cases every external block did too. The remaining case was causal MHA128 at 512 with a low block of 1.1976×. Its second-card repeat had a minimum of 1.2030×. Treat that margin as borderline.
 
 This is a sample of packed self-attention training. The sampling covers all eight mask, head layout and head width combinations, then emphasizes long, uneven and image-shaped batches. No production frequency distribution is available to assign a percentage of real workloads covered. Timings exclude input projection, model, optimizer, compile and dispatch. Activations and gradients are synthetic. No public default changed.
