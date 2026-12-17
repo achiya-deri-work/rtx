@@ -258,7 +258,7 @@ def _backward(
     NEED_DX: tl.constexpr, NEED_AFFINE: tl.constexpr,
     NEED_SIN: tl.constexpr, NEED_COS: tl.constexpr,
     LENGTH: tl.constexpr, DY_BATCH: tl.constexpr, X_BATCH: tl.constexpr,
-    SIN_BATCH: tl.constexpr, COS_BATCH: tl.constexpr,
+    SIN_BATCH: tl.constexpr, COS_BATCH: tl.constexpr, ROUND_DY: tl.constexpr = False,
 ):
     tile, group, token, head, row, valid = _tile_coordinates(TOKENS, HEADS, ROWS, HEAD_TILE)
     row = row.reshape(ROWS, HEAD_TILE)
@@ -271,6 +271,9 @@ def _backward(
     dy_high = tl.load(dy_base[:, :, None] + high_col[None, None, :] * DY_COL, valid[:, :, None], 0).to(tl.float32)
     sin = tl.load(SIN + _token_offset(token, LENGTH, SIN_BATCH, SIN_TOKEN)[:, None] + pair[None, :] * SIN_COL, (token < TOKENS)[:, None], 0)
     cos = tl.load(COS + _token_offset(token, LENGTH, COS_BATCH, COS_TOKEN)[:, None] + pair[None, :] * COS_COL, (token < TOKENS)[:, None], 0)
+    if ROUND_DY:
+        dy_low = dy_low.to(tl.bfloat16).to(tl.float32)
+        dy_high = dy_high.to(tl.bfloat16).to(tl.float32)
     da_low = dy_low * cos[:, None, :] + dy_high * sin[:, None, :]
     da_high = dy_high * cos[:, None, :] - dy_low * sin[:, None, :]
 
@@ -348,7 +351,7 @@ def _backward(
 def backward(
     dy, affine, sin, cos, rstd, x=None, payload=None, scales=None, *,
     need_dx=True, need_affine=True, need_sin=False, need_cos=False,
-    input_dtype=None, rows=32, warps=4, log_gain=None, head_tile=1, form="baseline", out=None,
+    input_dtype=None, rows=32, warps=4, log_gain=None, head_tile=1, form="baseline", out=None, round_dy=False,
 ):
     """Return gradients for source, affine, sine, and cosine in that order.
 
@@ -388,7 +391,7 @@ def backward(
                 *(x.stride()[-3:] if x is not None else (0, 0, 0)),
                 heads, dim, rows, head_tile, x is not None, payload is not None,
                 need_dx, need_affine, need_sin, need_cos,
-                *batch_strides, num_warps=warps, enable_fp_fusion=False,
+                *batch_strides, ROUND_DY=round_dy, num_warps=warps, enable_fp_fusion=False,
             )
             if invertible is not None:
                 torch._assert_async(invertible.all(),

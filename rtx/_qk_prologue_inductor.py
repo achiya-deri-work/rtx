@@ -24,7 +24,7 @@ def _forward(x, affine, sin, cos, *gain, eps, mx, policy, payload=None, scales=N
                          out=(payload, scales, rstd))
 
 
-def _backward(dy, affine, sin, cos, rstd, *optional, present, mask, policy, dx=None, dw=None, ds=None, dc=None):
+def _backward(dy, affine, sin, cos, rstd, *optional, present, mask, policy, round_dy=False, dx=None, dw=None, ds=None, dc=None):
     from .qk_prologue import _cuda_backward
 
     tensors = iter(optional)
@@ -32,7 +32,7 @@ def _backward(dy, affine, sin, cos, rstd, *optional, present, mask, policy, dx=N
     outputs = (dx, dw, ds, dc)
     mask &= sum(1 << i for i, result in enumerate(outputs) if result is not None)
     return _cuda_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy, gain,
-                          out=outputs)
+                          out=outputs, round_dy=round_dy)
 
 
 def _outputs(name, tensors, kwargs, specs):
@@ -75,9 +75,9 @@ def register():
         ))
 
     @register_lowering(ops.qk_prologue_backward.default, type_promotion_kind=None)
-    def backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain=None):
+    def backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain=None, round_dy=False):
         if V.graph.cpp_wrapper:
-            return fallback_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain)
+            return fallback_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain, round_dy)
         # These three saved buffers use the contiguous producer ABI. Caller
         # activations, cotangents, tables, and parameters accept arbitrary strides.
         def saved(t):
@@ -85,11 +85,12 @@ def register():
 
         optional = (x, saved(payload), saved(scales), log_gain)
         tensors = [dy, affine, sin, cos, saved(rstd), *(t for t in optional if t is not None)]
-        specs = [(name, t.get_dtype(), t.get_size()) if mask & (1 << i)
+        specs = [(name, torch.bfloat16 if round_dy and i == 0 else t.get_dtype(), t.get_size()) if mask & (1 << i)
                  else (name, dy.get_dtype(), [0])
                  for i, (name, t) in enumerate(zip(("dx", "dw", "ds", "dc"), tensors[:4]))]
         return _outputs("torch._rtx_qk_prologue_backward", tensors,
-                        dict(present=tuple(t is not None for t in optional), mask=mask, policy=policy_key), specs)
+                        dict(present=tuple(t is not None for t in optional), mask=mask, policy=policy_key,
+                             round_dy=round_dy), specs)
 
     @register_lowering(ops.qk_prologue_gain_backward.default, type_promotion_kind=None)
     def gain_backward(grad, weight, log_gain, need_weight, need_gain):

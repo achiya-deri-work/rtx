@@ -347,17 +347,18 @@ def _check_backward_outputs(outputs, reference):
 
 
 def _make_backward_evaluator(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype,
-                             policy, *, log_gain=None):
+                             policy, *, log_gain=None, round_dy=False):
     from ..kernels.qk_prologue import backward
 
-    reference = _backward_reference(dy, x, _effective_affine(affine, log_gain), sin, cos,
+    reference_dy = dy.bfloat16() if round_dy else dy
+    reference = _backward_reference(reference_dy, x, _effective_affine(affine, log_gain), sin, cos,
                                     rstd, payload, scales, grad_mask, input_dtype)
     if not any(bool(grad.isfinite().any()) for grad in reference[0] if grad is not None):
         return None
 
     def run(config):
         return backward(
-            dy, affine, sin, cos, rstd, x, payload, scales, input_dtype=input_dtype, log_gain=log_gain,
+            dy, affine, sin, cos, rstd, x, payload, scales, input_dtype=input_dtype, log_gain=log_gain, round_dy=round_dy,
             rows=config.rows, warps=config.warps, form=config.form, head_tile=config.head_tile,
             need_dx=bool(grad_mask & 1), need_affine=bool(grad_mask & 2),
             need_sin=bool(grad_mask & 4), need_cos=bool(grad_mask & 8),
@@ -502,7 +503,7 @@ def select_config(x, affine, sin, cos, eps, mx, policy=None, *, log_gain=None, c
 
 
 def select_backward_config(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask,
-                           policy=None, *, input_dtype=None, log_gain=None, cache_dir=None):
+                           policy=None, *, input_dtype=None, log_gain=None, cache_dir=None, round_dy=False):
     """Return the backward schedule for the requested gradients and saved state."""
     if policy is False or not grad_mask or dy.numel() == 0:
         return DEFAULT_BACKWARD_CONFIG
@@ -511,10 +512,10 @@ def select_backward_config(dy, x, affine, sin, cos, rstd, payload, scales, grad_
     state = "dense" if payload is None else ("mxfp8_output" if x is None else "mxfp8_input")
     return _select(
         (dy, x, affine, sin, cos, rstd, payload, scales, log_gain),
-        {"grad_mask": grad_mask, "state": state, "input_dtype": str(input_dtype)},
+        {"grad_mask": grad_mask, "state": state, "input_dtype": str(input_dtype), "round_dy": round_dy},
         _BACKWARD_FAMILY, _backward_candidates(*_problem_shape(dy)),
         lambda effort: _make_backward_evaluator(
-            dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype, effort, log_gain=log_gain,
+            dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype, effort, log_gain=log_gain, round_dy=round_dy,
         ),
         policy, cache_dir,
     )

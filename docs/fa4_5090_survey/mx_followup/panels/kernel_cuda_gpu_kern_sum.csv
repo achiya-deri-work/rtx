@@ -1,0 +1,17 @@
+Time (%),Total Time (ns),Instances,Avg (ns),Med (ns),Min (ns),Max (ns),StdDev (ns),Name
+63.7,827416,1,827416.0,827416.0,827416,827416,0.0,packed_backward
+14.4,187359,1,187359.0,187359.0,187359,187359,0.0,packed_forward
+4.4,56543,1,56543.0,56543.0,56543,56543,0.0,void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8>(T1::Params)
+4.2,54975,1,54975.0,54975.0,54975,54975,0.0,_projection_dgrad
+3.7,48640,1,48640.0,48640.0,48640,48640,0.0,void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_nt_align8>(T1::Params)
+2.9,37695,2,18847.5,18847.5,9824,27871,12761.2,_backward
+2.4,31039,2,15519.5,15519.5,8031,23008,10590.3,_produce
+1.5,19808,4,4952.0,4864.0,960,9120,4522.5,"void at::native::reduce_kernel<(int)128, (int)4, at::native::ReduceOp<float, at::native::func_wrapper_t<float, at::native::sum_functor<float, float, float>::operator ()(at::TensorIterator &)::[lambda(float, float) (instance 1)]>, unsigned int, float, (int)4, (int)4>>(T3)"
+0.7,9312,2,4656.0,4656.0,4512,4800,203.6,"void at::native::_assert_async_cuda_kernel<bool>(const T1 *, at::native::Msg)"
+0.7,8512,6,1418.7,416.0,352,3520,1591.1,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::FillFunctor<float>, std::array<char *, (unsigned long)1>, (bool)0>(int, T2, T3)"
+0.4,5696,1,5696.0,5696.0,5696,5696,0.0,reduce_kv
+0.4,4704,1,4704.0,4704.0,4704,4704,0.0,pack_square_pv_value
+0.3,3616,2,1808.0,1808.0,1472,2144,475.2,"void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<bool, at::native::func_wrapper_t<bool, at::native::and_kernel_cuda(at::TensorIterator &)::[lambda() (instance 1)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(bool, bool) (instance 1)]>, unsigned int, bool, (int)4, (int)4>>(T3)"
+0.1,1856,1,1856.0,1856.0,1856,1856,0.0,"void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, __nv_bfloat16, __nv_bfloat16, float, __nv_bfloat16, (bool)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, (bool)1, (bool)0, (bool)0, (bool)0>(cublasLt::cublasSplitKParams<T6>, const T4 *, const T10 *, T9 *, T5 *, const T6 *, const T6 *, const T11 *, const T4 *, T11 *, void *, long, T6 *, int *, T6 *, T6 *, const T6 *, const T6 *, const T6 *, const T6 *, const T6 *)"
+0.1,800,1,800.0,800.0,800,800,0.0,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::CUDAFunctor_add<float>, std::array<char *, (unsigned long)3>, (bool)0>(int, T2, T3)"
+0.1,704,1,704.0,704.0,704,704,0.0,_gain_backward

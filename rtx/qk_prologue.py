@@ -90,25 +90,27 @@ def _forward_fake(x, affine, sin, cos, eps, mx, policy_key, log_gain=None):
 @torch.library.custom_op("rtx::qk_prologue_backward", mutates_args=(), device_types="cuda", tags=(torch.Tag.flexible_layout,))
 def _backward_cuda(dy: Tensor, affine: Tensor, sin: Tensor, cos: Tensor, rstd: Tensor,
                    x: Tensor | None, payload: Tensor | None, scales: Tensor | None,
-                   mask: int, policy_key: str, log_gain: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor, Tensor]:
-    results = _cuda_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain)
+                   mask: int, policy_key: str, log_gain: Tensor | None = None,
+                   round_dy: bool = False) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    results = _cuda_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain, round_dy=round_dy)
     return tuple(result if result is not None else dy.new_empty(0) for result in results)
 
 
-def _cuda_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain, out=None):
+def _cuda_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain, out=None, *, round_dy=False):
     from .autotune.qk_prologue import select_backward_config
     from .kernels.qk_prologue import backward
+    dtype = torch.bfloat16 if round_dy else dy.dtype
     cfg = select_backward_config(dy, x, affine, sin, cos, rstd, payload, scales,
-                                 mask, _decode_policy(policy_key), input_dtype=dy.dtype, log_gain=log_gain)
+                                 mask, _decode_policy(policy_key), input_dtype=dtype, log_gain=log_gain, round_dy=round_dy)
     return backward(dy, affine, sin, cos, rstd, x, payload, scales,
                     need_dx=bool(mask & 1), need_affine=bool(mask & 2),
                     need_sin=bool(mask & 4), need_cos=bool(mask & 8), rows=cfg.rows, warps=cfg.warps,
-                    input_dtype=dy.dtype, head_tile=cfg.head_tile, form=cfg.form, log_gain=log_gain, out=out)
+                    input_dtype=dtype, round_dy=round_dy, head_tile=cfg.head_tile, form=cfg.form, log_gain=log_gain, out=out)
 
 
 @_backward_cuda.register_fake
-def _backward_fake(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain=None):
-    return tuple(t.new_empty(t.shape) if mask & (1 << i) else dy.new_empty(0)
+def _backward_fake(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain=None, round_dy=False):
+    return tuple(t.new_empty(t.shape, dtype=torch.bfloat16 if round_dy and i == 0 else t.dtype) if mask & (1 << i) else dy.new_empty(0)
                  for i, t in enumerate((dy, affine, sin, cos)))
 
 
@@ -132,24 +134,29 @@ def _swap_head_sequence(t, layout):
 
 class _Branch(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, x, affine, sin, cos, eps, mx, state, policy_key, layout, log_gain):
-        payload, scales, rstd = _forward(x, affine, sin, cos, eps, mx, policy_key, log_gain)
+    def forward(ctx, x, affine, sin, cos, eps, mx, state, policy_key, layout, log_gain, cu=None, bound=0, wide_dq=False):
+        if cu is None:
+            payload, scales, rstd = _forward(x, affine, sin, cos, eps, mx, policy_key, log_gain)
+        else:
+            from ._qk_mxfp8_square import square_forward
+            payload, scales, rstd = square_forward(x, affine, sin, cos, eps, log_gain, cu, bound)
         keep_input = not mx or state == "input"
         ctx.save_for_backward(x if keep_input else None, affine, sin, cos, rstd,
                               payload if mx else None, scales if mx else None, log_gain)
+        ctx.wide_dq = wide_dq
         ctx.layout = layout
         ctx.input_dtype = x.dtype
         ctx.policy_key = policy_key
         data = _swap_head_sequence(payload, layout)
         if mx:
-            return make_qk_mxfp8_tensor(data, _swap_head_sequence(scales, layout), x.dtype)
+            return make_qk_mxfp8_tensor(data, _swap_head_sequence(scales, layout), torch.float32 if wide_dq else x.dtype)
         return data
 
     @staticmethod
     @torch.autograd.function.once_differentiable
     def backward(ctx, grad):
         x, weight, sin, cos, rstd, payload, scales, log_gain = ctx.saved_tensors
-        dy = _swap_head_sequence(grad, ctx.layout).to(ctx.input_dtype)
+        dy = _swap_head_sequence(grad, ctx.layout).to(torch.float32 if ctx.wide_dq else ctx.input_dtype)
         need_x, need_weight, need_sin, need_cos = ctx.needs_input_grad[:4]
         need_gain = ctx.needs_input_grad[9]
         needs = (need_x, need_weight or need_gain, need_sin, need_cos)
@@ -157,7 +164,7 @@ class _Branch(torch.autograd.Function):
         if dy.device.type == "cuda":
             mask = sum(1 << i for i, needed in enumerate(needs) if needed)
             outputs = _backward_cuda(dy, weight, sin, cos, rstd, x, payload, scales,
-                                     mask, ctx.policy_key, log_gain)
+                                     mask, ctx.policy_key, log_gain, ctx.wide_dq)
             dx, dw, ds, dc = (value if needed else None for value, needed in zip(outputs, needs))
         else:
             effective = weight
@@ -178,7 +185,7 @@ class _Branch(torch.autograd.Function):
                 dlog = (dw * weight).sum(-1) * gain if need_gain else None
                 dw = dw * gain.unsqueeze(-1) if need_weight else None
         return (dx, dw if need_weight else None, ds, dc, None, None, None, None,
-                None, dlog if need_gain else None)
+                None, dlog if need_gain else None) + (None,) * (len(ctx.needs_input_grad) - 10)
 
 
 def _cpu_backward(dy, affine, sin, cos, rstd, x, payload, scales, needs_grad, input_dtype):

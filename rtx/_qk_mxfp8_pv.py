@@ -1,0 +1,82 @@
+"""Experimental packed SM120 MXFP8 value product."""
+
+import torch
+import triton
+from torch import Tensor
+from torch.library import custom_op, triton_op, wrap_triton
+from triton.tools.tensor_descriptor import TensorDescriptor
+
+from .attention import _check_arch
+from .kernels.qk_mxfp8_packed import pack_square_pv_value, packed_forward
+
+
+def _value_outputs(v):
+    t, h, d = v.shape
+    return v.new_empty(v.shape, dtype=torch.float8_e4m3fn), v.new_empty((t, h, d // 32), dtype=torch.uint8)
+
+
+@triton_op("rtx::qk_mxfp8_pack_pv_value", mutates_args={})
+def pack_mx_pv_value(v: Tensor, cu_k: Tensor, max_k: int) -> tuple[Tensor, Tensor]:
+    """Encode each sequence-local 32-by-32 V patch once for PV and dP."""
+    data, scales = _value_outputs(v)
+    if v.numel():
+        _, heads, d = v.shape
+        batch = cu_k.numel() - 1
+        with torch.cuda.device(v.device.index):
+            wrap_triton(pack_square_pv_value)[(triton.cdiv(max_k, 64), heads, batch)](
+                v, data, scales, cu_k, heads, d, 64, num_warps=4,
+            )
+    return data, scales
+
+
+@pack_mx_pv_value.register_fake
+def _pack_mx_pv_value_fake(v, cu_k, max_k):
+    return _value_outputs(v)
+
+
+def _forward_outputs(q):
+    out = q.new_empty(q.shape, dtype=torch.bfloat16)
+    maximum = q.new_empty(q.shape[:-1], dtype=torch.float32)
+    return out, maximum, torch.empty_like(maximum)
+
+
+@custom_op("rtx::qk_mxfp8_pv_forward", mutates_args=(), device_types="cuda")
+def _mx_pv_forward_packed(
+    q: Tensor, qs: Tensor, k: Tensor, ks: Tensor, v: Tensor, vs: Tensor,
+    cu_q: Tensor, cu_k: Tensor, max_q: int, scale: float, causal: bool = True, encoder: bool = False, square_codes: bool = False,
+) -> tuple[Tensor, Tensor, Tensor]:
+    _check_arch(q.device)
+    q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
+    out, maximum, inv = _forward_outputs(q)
+    if q.numel():
+        _, heads, d = q.shape
+        kv_heads = k.shape[1]
+        k_desc = v_desc = None
+        if k.numel() and k.data_ptr() % 16 == 0 and v.data_ptr() % 16 == 0:
+            k_desc = TensorDescriptor.from_tensor(k.flatten(1), [64, d])
+            v_desc = TensorDescriptor.from_tensor(v.flatten(1), [64, d])
+        batch = cu_q.numel() - 1
+        wide_query = (batch == 4 and max_q == 8192 and d == 128 and heads == kv_heads == 8
+                      and q.shape == k.shape and q.size(0) == batch * max_q and k_desc is not None)
+        m, warps = (128, 8) if wide_query else (64, 2 if encoder else 4)
+        grid = (triton.cdiv(max_q, m), heads, batch)
+        with torch.cuda.device(q.device.index):
+            packed_forward[grid](
+                q, qs, k, ks, None, out, maximum, inv, cu_q, cu_k, k_desc, None,
+                heads, kv_heads, d, scale, m, 64, v, vs, v_desc, CAUSAL=causal, SQUARE_CODES=square_codes,
+                num_warps=warps, num_stages=2 if k_desc is not None else 1,
+            )
+    return out, maximum, inv
+
+
+@_mx_pv_forward_packed.register_fake
+def _mx_pv_forward_packed_fake(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal=True, encoder=False, square_codes=False):
+    return _forward_outputs(q)
+
+
+def mx_pv_forward(q, qs, k, ks, v, cu_q, cu_k, max_q, max_k, scale, *, packed_v=None, causal=True, encoder=False, square_codes=False):
+    """Run packed attention with FP32 stats and an MXFP8 value product."""
+    if packed_v is None:
+        packed_v = pack_mx_pv_value(v, cu_k, max_k)
+    data, scales = packed_v
+    return _mx_pv_forward_packed(q, qs, k, ks, data, scales, cu_q, cu_k, max_q, scale, causal, encoder, square_codes)

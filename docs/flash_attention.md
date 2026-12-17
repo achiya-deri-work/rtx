@@ -2,6 +2,27 @@
 
 Use `rtx.flash_attention` for BF16 self-attention or cross-attention with first-order autograd. It returns a BF16 tensor with the shape of Q. The two supported environments are Torch 2.15.0+cu132 and 2.14.1+cu132 with CuTe DSL 4.7.0. Install the corresponding RTX requirements. The package includes a private copy of the FA4 runtime. [Installation](installation.md) · [Source provenance and license](../rtx/_fa4/UPSTREAM.md)
 
+## Native MXFP8 Q/K
+
+Pass the BF16-logical outputs of `RMSNormRoPEScale(output_format="mxfp8")` directly as Q and K, with BF16 V. The SM120 kernel consumes one E8M0 scale per 32 head channels in the score product and its backward replay. It accumulates scores and computes online softmax in FP32, multiplies the probabilities by V with BF16 tensor cores, and returns BF16 output. Autograd keeps Q and K packed and delivers dense first-order gradients to the prologue. Compile the prologue and attention together for training. [Layer example and score scaling](qk_prologue.md)
+
+The initial kernel supports ordinary softmax, dense BSHD and packed THD, causal and bidirectional masks, MHA and GQA, and widths 64 and 128. Applications that need a sink can call the existing BF16 path with differentiable `q.dequantize()` and `k.dequantize()`. Packed causal B16 on the RTX 5090 has an optimized path for 8-head MHA D128 and 8:2 GQA D64 at medium lengths. Uniform causal 8-head MHA D128 with exactly 1,024 tokens per sequence also has a grouped backward for B16 and B32 on the 5090. These schedules use native MX score replay once per backward tile. The general path uses 32×32 tiles and handles deterministic backward.
+
+### Projected MXFP8 self-attention experiment
+
+For packed training, the private [projected attention helper](../rtx/_qk_mxfp8_projected.py) runs Q/K normalization, split-half RoPE, gain, square MXFP8 attention and a BF16 output projection in one call. It accepts eight query heads, two or eight KV heads, and D64 or D128. This is a separate numerical recipe from the public Q/K-only path. [Training results and precision limits](fa4_5090_survey/mx_followup/panels/README.md)
+
+```python
+import rtx
+from rtx._qk_mxfp8_projected import packed_projected_attention
+
+# Construct once. The attention kernel already applies 1/sqrt(D).
+prologue = rtx.RMSNormRoPEScale(8, 64, initial_scale=1., output_format="mxfp8", device=q.device)
+y = packed_projected_attention(prologue, q, k, v, weight, sin, cos, cu, bound, causal=False)
+```
+
+Use contiguous BF16 THD inputs, BF16 weight shaped [output width, 8 × D], FP32 tables shaped [T, D/2] and contiguous CUDA int32 offsets. Supply 1–64 segments with a positive total length and a shared upper bound at most 8,192. Offsets begin at zero, end at T and may repeat. The caller guarantees those values on every replay. The helper uses FP32 gradient accumulation, first-order autograd and nondeterministic atomics. The default is schedule 8. Pass a validated offline winner via `schedule=` to override it.
+
 ## Calling the operator
 
 ```python

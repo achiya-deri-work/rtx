@@ -1,0 +1,18 @@
+........................................................................ [ 57%]
+.....................................................                    [100%]
+=============================== warnings summary ===============================
+tests/test_qk_mxfp8_attention.py: 729 warnings
+tests/test_qk_mxfp8_ds.py: 64 warnings
+tests/test_qk_mxfp8_dv.py: 376 warnings
+tests/test_qk_mxfp8_encoder.py: 113 warnings
+tests/test_qk_mxfp8_panels.py: 316 warnings
+tests/test_qk_mxfp8_steps.py: 120 warnings
+  /home/achiya/vs_code_main/work/FlashDETR/.venv/lib/python3.13/site-packages/triton/compiler/code_generator.py:643: DeprecationWarning: AnnAssign.__init__ missing 1 required positional argument: 'simple'. This will become an error in Python 3.15.
+    init_node = ast.AnnAssign(target=st_target, value=default_value, annotation=annotation)
+
+tests/test_qk_mxfp8_attention.py::test_packed_causal_desktop_schedule[64-2]
+  /home/achiya/vs_code_main/work/FlashDETR/.venv/lib/python3.13/site-packages/torch/autograd/graph.py:1072: UserWarning: The AccumulateGrad node's stream does not match the stream of the node that produced the incoming gradient. This may incur unnecessary synchronization and break CUDA graph capture if the AccumulateGrad node's stream is the default stream. This mismatch is caused by an AccumulateGrad node created prior to the current iteration being kept alive. This can happen if the autograd graph is still being kept alive by tensors such as the loss, or if you are using DDP, which will stash a reference to the node. To resolve the mismatch, delete all references to the autograd graph or ensure that DDP initialization is performed under the same stream as subsequent forwards. If the mismatch is intentional, you can use torch.autograd.graph.set_warn_on_accumulate_grad_stream_mismatch(False) to suppress this warning. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/input_buffer.cpp:310.)
+    return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+125 passed, 1719 warnings in 61.22s (0:01:01)

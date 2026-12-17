@@ -1,4 +1,4 @@
-"""BF16 FlashAttention for SM120, with optional per-query softmax sinks."""
+"""SM120 FlashAttention with BF16 operands or native MXFP8 Q/K."""
 
 import math
 
@@ -167,6 +167,10 @@ def flash_attention(
 ) -> Tensor:
     """Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 tensors.
 
+    Q and K may also be BF16-logical MXFP8 tensors produced by the RTX Q/K
+    prologue. This path consumes the packed values directly, supports ordinary
+    softmax, and returns dense BF16 first-order gradients to the prologue.
+
     The query head count must be a positive multiple of the KV head count. All
     head widths are 64 or 128 and equal. Causal masking aligns the bottom-right
     corners of each Q/K pair. An entirely masked row returns zero.
@@ -183,6 +187,13 @@ def flash_attention(
     and head, or -inf to disable that sink. Sink arithmetic uses FP32 and the
     returned activation has the shape and BF16 dtype of the query.
     """
+    mx = False
+    if any(type(t) is not Tensor for t in (q, k, v)):
+        from .formats.qk_mxfp8 import QKMXFP8Tensor
+
+        mx = isinstance(q, QKMXFP8Tensor)
+        if mx != isinstance(k, QKMXFP8Tensor) or isinstance(v, QKMXFP8Tensor):
+            raise TypeError("MXFP8 attention requires both Q and K from the prologue and BF16 V")
     if q.ndim not in (3, 4) or k.ndim != q.ndim or v.ndim != q.ndim:
         raise ValueError("q, k and v must all be dense [B,S,H,D] or packed [T,H,D]")
     if k.shape != v.shape or k.shape[-1] != q.shape[-1] or q.shape[-1] not in (64, 128):
@@ -225,7 +236,7 @@ def flash_attention(
         raise ValueError("scale must be a finite host scalar")
     # FA4 applies its mask before scaling. Keep masked -inf entries intact
     # also for zero and negative scales; BF16 sign changes are exact.
-    if scale <= 0:
+    if not mx and scale <= 0:
         q = -q if scale < 0 else q * 0.0
         scale = -scale if scale < 0 else 1.0
 
@@ -239,6 +250,12 @@ def flash_attention(
             raise ValueError("sink_logit must be None, the scalar 0, or a per-query floating tensor")
 
     args = (q, k, v, cu_seqlens_q, cu_seqlens_k, max_q, max_k, causal, float(scale))
+    if mx:
+        if sink_logit is not None:
+            raise NotImplementedError("MXFP8 QK attention currently supports ordinary softmax only")
+        from ._qk_mxfp8_attention import packed_attention
+
+        return packed_attention(*args)
     if sink_logit is None:
         return _flash_forward(*args)[0]
     sink = sink_logit.float() if isinstance(sink_logit, Tensor) else None

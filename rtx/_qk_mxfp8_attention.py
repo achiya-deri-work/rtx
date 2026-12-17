@@ -1,0 +1,397 @@
+"""Tensor-only Triton operators beneath the logical MX Q/K autograd boundary."""
+
+import math
+
+import torch
+import triton
+from torch import Tensor
+from torch.library import triton_op, wrap_triton
+from triton.tools.tensor_descriptor import TensorDescriptor
+
+from ._qk_mxfp8_schedule import ENCODER, FUSED_ZERO, PAIRED, PANELS, SCHEDULES, WIDE_DQ, supports_panels
+from .attention import _check_arch
+from .kernels.qk_mxfp8_attention import _backward, _forward
+from .kernels.qk_mxfp8_packed import (
+    pack_value_gradient_operand, packed_backward, packed_forward, prepare_gradients, prepare_token_gradients,
+    reduce_kv, matched_delta, restore_half_dq,
+)
+
+
+def _buffers(q, k):
+    # Byte views keep the registered operator ABI independent of TorchAO and
+    # expose E4M3 data to dispatcher tooling that operates on ordinary dtypes.
+    return q.payload.view(torch.uint8), q.scales, k.payload.view(torch.uint8), k.scales
+
+
+def _strides(t):
+    return (0, *t.stride()) if t.ndim == 3 else t.stride()
+
+
+def _uniform_mha(q, k, batch, max_q, max_k):
+    # Equality with the sum of the upper bounds proves every sequence is full.
+    return (batch in (16, 32) and max_q == max_k == 1024
+            and q.shape == k.shape == (batch * 1024, 8, 128))
+
+
+def _long_uniform_mha(q, k, batch, max_q, max_k):
+    # Supplemental long-context screens keep total input tokens fixed at 32K.
+    return ((batch, max_q) in ((8, 4096), (4, 8192)) and max_q == max_k
+            and q.shape == k.shape == (batch * max_q, 8, 128))
+
+
+def projected_layout(q, k, batch, max_q, max_k):
+    # Private square self-attention. Offsets (including empty padding slots)
+    # determine valid rows. A loose upper bound only adds inactive tiles.
+    return (q.ndim == k.ndim == 3 and q.shape[0] == k.shape[0]
+            and q.shape[2] == k.shape[2] and max_q == max_k
+            and supports_panels(q.shape[1], k.shape[1], q.shape[2], batch, max_q, q.size(0)))
+
+
+def _use_packed_schedule(q, qs, k, ks, v, cu_q, max_q, max_k, causal, scale):
+    if cu_q is None or q.device.type != "cuda" or not causal:
+        return False
+    h, d = q.shape[-2:]
+    batch = cu_q.shape[0] - 1
+    packed = (batch == 16 and (h, k.shape[-2], d) in ((8, 8, 128), (8, 2, 64))
+              and 512 <= max_q <= 2048 and 512 <= max_k <= 2048
+              and 8 * max_q <= q.shape[0] <= 16 * max_q
+              and 8 * max_k <= k.shape[0] <= 16 * max_k)
+    return (
+        (packed or _uniform_mha(q, k, batch, max_q, max_k))
+        and scale == 1. / math.sqrt(d)
+        and all(t.is_contiguous() for t in (q, qs, k, ks, v))
+        and torch.cuda.get_device_properties(q.device).multi_processor_count == 170
+    )
+
+
+def _forward_outputs(q, v, save_stats):
+    out = v.new_empty(q.shape)
+    shape = q.shape[:-1] if save_stats else (0,)
+    maximum = v.new_empty(shape, dtype=torch.float32)
+    return out, maximum, torch.empty_like(maximum)
+
+
+@torch.library.custom_op("rtx::qk_mxfp8_tma_forward", mutates_args=(), device_types="cuda")
+def _tma_forward(
+    q: Tensor, qs: Tensor, k: Tensor, ks: Tensor, v: Tensor, cu_q: Tensor, cu_k: Tensor,
+    max_q: int, scale: float, save_stats: bool,
+) -> tuple[Tensor, Tensor, Tensor]:
+    # Torch 2.14.1's AOT Triton HOP drops the host descriptor metadata. Build
+    # it from this call's real pointers inside the CUDA dispatch boundary.
+    _check_arch(q.device)
+    q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
+    out, maximum, inv = _forward_outputs(q, v, save_stats)
+    d = q.shape[-1]
+    k_desc = v_desc = None
+    if k.data_ptr() % 16 == 0 and v.data_ptr() % 16 == 0:
+        k_desc = TensorDescriptor.from_tensor(k.flatten(1), [64, d])
+        v_desc = TensorDescriptor.from_tensor(v.flatten(1), [64, d])
+    grid = (triton.cdiv(max_q, 64), q.shape[1], cu_q.numel() - 1)
+    with torch.cuda.device(q.device.index):
+        packed_forward[grid](
+            q, qs, k, ks, v, out, maximum if save_stats else None, inv if save_stats else None,
+            cu_q, cu_k, k_desc, v_desc, q.shape[1], k.shape[1], d, scale, 64, 64,
+            num_warps=4, num_stages=2 if k_desc is not None else 1,
+        )
+    return out, maximum, inv
+
+
+@_tma_forward.register_fake
+def _tma_forward_fake(q, qs, k, ks, v, cu_q, cu_k, max_q, scale, save_stats):
+    return _forward_outputs(q, v, save_stats)
+
+
+@triton_op("rtx::qk_mxfp8_attention_forward", mutates_args={})
+def _forward_op(
+    q: Tensor, qs: Tensor, k: Tensor, ks: Tensor, v: Tensor,
+    cu_q: Tensor | None, cu_k: Tensor | None, max_q: int, max_k: int,
+    causal: bool, scale: float, save_stats: bool,
+) -> tuple[Tensor, Tensor, Tensor]:
+    fast = _use_packed_schedule(q, qs, k, ks, v, cu_q, max_q, max_k, causal, scale)
+    d = q.shape[-1]
+    if fast and d == 128:
+        return _tma_forward(q, qs, k, ks, v, cu_q, cu_k, max_q, scale, save_stats)
+    q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
+    _check_arch(q.device)
+    out, maximum, inv = _forward_outputs(q, v, save_stats)
+    batch = q.shape[0] if cu_q is None else cu_q.shape[0] - 1
+    if fast:
+        with torch.cuda.device(q.device.index):
+            wrap_triton(packed_forward)[(triton.cdiv(max_q, 64), q.shape[1], batch)](
+                q, qs, k, ks, v, out, maximum if save_stats else None, inv if save_stats else None,
+                cu_q, cu_k, None, None, q.shape[1], k.shape[1], d, scale, 64, 64, None, None, None,
+                CAUSAL=True, SQUARE_CODES=False, num_stages=1,
+            )
+        return out, maximum, inv
+    if q.numel() and batch:
+        grid = (triton.cdiv(max_q, 32), q.shape[-2], batch)
+        with torch.cuda.device(q.device.index):
+            wrap_triton(_forward)[grid](
+                q, qs, k, ks, v, out, maximum if save_stats else None, inv if save_stats else None,
+                cu_q, cu_k, scale, *_strides(q), *_strides(qs), *_strides(k), *_strides(ks),
+                *_strides(v), *_strides(out), q.shape[-2] // k.shape[-2], q.shape[-1],
+                max_q, max_k, causal, 32, 32,
+            )
+    return out, maximum, inv
+
+
+@_forward_op.register_fake
+def _forward_fake(q, qs, k, ks, v, cu_q, cu_k, max_q, max_k, causal, scale, save_stats):
+    return _forward_outputs(q, v, save_stats)
+
+
+def _grad_outputs(q, k, v):
+    return v.new_empty(q.shape), v.new_empty(k.shape), v.new_empty(v.shape)
+
+
+@triton_op("rtx::qk_mxfp8_attention_backward", mutates_args={})
+def _backward_op(
+    q: Tensor, qs: Tensor, k: Tensor, ks: Tensor, v: Tensor, dout: Tensor,
+    maximum: Tensor, inv: Tensor, delta: Tensor, cu_q: Tensor | None, cu_k: Tensor | None,
+    max_q: int, max_k: int, causal: bool, scale: float,
+) -> tuple[Tensor, Tensor, Tensor]:
+    q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
+    _check_arch(q.device)
+    dq, dk, dv = _grad_outputs(q, k, v)
+    batch = q.shape[0] if cu_q is None else cu_q.shape[0] - 1
+    for query_owner in (True, False):
+        operand, bound = (q, max_q) if query_owner else (k, max_k)
+        if operand.numel() and batch:
+            grid = (triton.cdiv(bound, 32), operand.shape[-2], batch)
+            with torch.cuda.device(q.device.index):
+                wrap_triton(_backward)[grid](
+                    q, qs, k, ks, v, dout, maximum, inv, delta, dq, dk, dv, cu_q, cu_k, scale,
+                    *_strides(q), *_strides(qs), *_strides(k), *_strides(ks), *_strides(v),
+                    *_strides(dout), *_strides(dq), *_strides(dk), q.shape[-2] // k.shape[-2],
+                    q.shape[-1], max_q, max_k, causal, query_owner, 32, 32,
+                )
+    return dq, dk, dv
+
+
+@_backward_op.register_fake
+def _backward_fake(q, qs, k, ks, v, dout, maximum, inv, delta, cu_q, cu_k, max_q, max_k, causal, scale):
+    return _grad_outputs(q, k, v)
+
+
+@triton_op("rtx::qk_mxfp8_attention_packed_backward", mutates_args={})
+def _packed_backward_op(
+    q: Tensor, qs: Tensor, k: Tensor, ks: Tensor, v: Tensor, dout: Tensor | None, out: Tensor,
+    maximum: Tensor, inv: Tensor, cu_q: Tensor, cu_k: Tensor, max_k: int, scale: float, max_q: int = -1, mx_dp: bool = False,
+    inline_v: bool = False, do_payload: Tensor | None = None, do_scales: Tensor | None = None,
+    do_square: bool = False, v_payload: Tensor | None = None, v_scales: Tensor | None = None,
+    mx_ds: bool = False, mx_dv: bool = False, qk_square: bool = False, prepared_delta: Tensor | None = None,
+    compact_kv: bool = False, match_delta: bool = False, directional_ds: bool = False,
+    schedule: int = 0, half_dq: bool = False,
+    projection_grad: Tensor | None = None, projection_weight: Tensor | None = None, causal: bool = True,
+) -> tuple[Tensor, Tensor, Tensor]:
+    q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
+    h, d = q.shape[-2:]
+    hk = k.shape[1]
+    batch = cu_q.numel() - 1
+    square_gqa64 = d == 64 and mx_dv and mx_ds and qk_square and do_square and v_payload is not None
+    if compact_kv and not (square_gqa64 and mx_dp and hk > 0 and h == 4 * hk):
+        raise ValueError("compact KV accumulation requires square MX operands and 4:1 GQA at head dim 64")
+    if schedule not in range(len(SCHEDULES)):
+        raise ValueError("unknown MX backward schedule")
+    encoder = schedule in PAIRED
+    if not causal and (match_delta or directional_ds or half_dq or not (mx_dp and mx_ds and mx_dv and do_square and qk_square
+            and projected_layout(q, k, batch, max_q, max_k))):
+        raise ValueError("bidirectional backward requires packed square attention with FP32 dQ")
+    if schedule == ENCODER and (causal or h != hk or d != 64):
+        raise ValueError("encoder schedule requires bidirectional attention")
+    if schedule == PANELS:
+        if not projected_layout(q, k, batch, max_q, max_k) or directional_ds:
+            raise ValueError("panel schedule requires packed square attention")
+        compact_kv = h != hk
+    kv_score = schedule >= 4 and h == hk
+    partial_gqa128 = schedule == 6 and d == 128 and h == 4 * hk
+    if schedule >= 4 and (half_dq or not (compact_kv or kv_score or partial_gqa128)):
+        raise ValueError("layout schedules require FP32 dQ with MHA, GQA128 or compact GQA64")
+    if schedule == 4 and not kv_score:
+        raise ValueError("KV-major MHA schedule requires equal head counts")
+    if schedule and not (qk_square and mx_dp and mx_ds and mx_dv and do_square and v_payload is not None):
+        raise ValueError("scale reuse requires all square MX operands")
+    if directional_ds and not mx_ds:
+        raise ValueError("directional encoding needs MX dS")
+    if half_dq and (prepared_delta is None or not mx_ds):
+        raise ValueError("experimental FP16 dQ requires prepared delta and MX dS")
+    if schedule in FUSED_ZERO:
+        if (projection_grad is None or projection_weight is None or match_delta
+                or prepared_delta is not None or do_payload is not None or do_scales is not None):
+            raise ValueError("fused dQ initialization requires the projection inputs")
+        from .kernels.qk_mxfp8_projection import dgrad_zero_dq
+        do_payload, do_scales, prepared_delta, scratch = dgrad_zero_dq(
+            projection_grad, projection_weight, out, cu_q, max_q,
+        )
+    if match_delta:
+        if (not (mx_dp and mx_dv and do_square) or do_payload is None or v_payload is None
+                or max_q < 1 or prepared_delta is not None):
+            raise ValueError("matched delta requires packed dO and V without a prepared delta")
+        delta = torch.empty_like(maximum)
+        dq = torch.zeros_like(out, dtype=torch.float32)
+    elif prepared_delta is None:
+        if dout is None:
+            raise ValueError("wide dO is required to compute delta")
+        dq = torch.empty_like(out, dtype=torch.float32)
+        delta = torch.empty_like(maximum)
+    else:
+        if (not (mx_dp and mx_dv and do_square) or do_payload is None
+                or prepared_delta.dtype != torch.float32 or prepared_delta.shape != out.shape[:-1]
+                or prepared_delta.device != out.device or not prepared_delta.is_contiguous()):
+            raise ValueError("prepared delta requires packed dO for both dP and dV and contiguous FP32 [T,H]")
+        dq = scratch if schedule in FUSED_ZERO else torch.zeros_like(out, dtype=torch.float16 if half_dq else torch.float32)
+        delta = prepared_delta
+    dk, dv = torch.empty_like(v), torch.empty_like(v)
+    if h == hk:
+        partial_k, partial_v = dk, dv
+        m, n, warps, stages = 16, 128, 8, 2
+        if mx_dv or mx_ds:
+            m, n, warps, stages = 32, 64, 4, 2
+        grid = (batch * h * triton.cdiv(max_k, n),)
+    else:
+        if compact_kv:
+            # Multiple query-head owners add to the same FP32 KV rows.
+            shape = (k.shape[0], hk, d)
+            partial_k = v.new_zeros(shape, dtype=torch.float32)
+            partial_v = torch.zeros_like(partial_k)
+        else:
+            shape = (k.shape[0], h, d)
+            partial_k = v.new_empty(shape, dtype=torch.float32)
+            partial_v = torch.empty_like(partial_k)
+        m, n, warps, stages = 32, 64, 4, 2
+        if square_gqa64:
+            # Cached square operands let one panel consume two query scale groups.
+            m = 64
+        grid = (batch * h, triton.cdiv(max_k, n), 1)
+    with torch.cuda.device(q.device.index):
+        v_operand = v
+        if (do_payload is None) != (do_scales is None):
+            raise ValueError("packed dO requires both its payload and scale codes")
+        if do_square and (not mx_dv or do_payload is None):
+            raise ValueError("square-packed dO requires an MX dV operand")
+        if do_payload is not None and not (mx_dp or do_square):
+            raise ValueError("feature-packed dO requires the MX dP recipe")
+        if (v_payload is None) != (v_scales is None):
+            raise ValueError("packed V requires both its payload and scale codes")
+        if (inline_v or v_payload is not None) and not mx_dp:
+            raise ValueError("inline or packed V requires the MX dP recipe")
+        if inline_v and v_payload is not None:
+            raise ValueError("inline V and prepacked V are mutually exclusive")
+        if do_payload is not None:
+            if (do_payload.shape != q.shape or do_scales.shape != qs.shape
+                    or do_payload.dtype != torch.float8_e4m3fn or do_scales.dtype != torch.uint8
+                    or not do_payload.is_contiguous() or not do_scales.is_contiguous()
+                    or do_payload.device != q.device or do_scales.device != q.device):
+                raise ValueError("invalid packed dO operand")
+        vs = v_scales
+        if v_payload is not None:
+            if (v_payload.shape != v.shape or v_scales.shape != ks.shape
+                    or v_payload.dtype != torch.float8_e4m3fn or v_scales.dtype != torch.uint8
+                    or not v_payload.is_contiguous() or not v_scales.is_contiguous()
+                    or v_payload.device != q.device or v_scales.device != q.device):
+                raise ValueError("invalid packed V operand")
+            v_operand = v_payload
+        elif mx_dp and not inline_v:
+            v_operand = torch.empty_like(v, dtype=torch.float8_e4m3fn)
+            vs = torch.empty_like(ks)
+            rows = v.numel() // d
+            wrap_triton(pack_value_gradient_operand)[(triton.cdiv(rows, 16),)](
+                v, v_operand, vs, rows, d, 16,
+            )
+        do_mx, dos = (do_payload, do_scales) if mx_dp else (None, None)
+        pack_do = mx_dp and do_mx is None
+        if pack_do:
+            do_mx, dos = torch.empty_like(q), torch.empty_like(qs)
+        do_dv = do_payload if do_square else None
+        do_dvs = do_scales if do_square else None
+        if mx_dv and not do_square:
+            do_dv = torch.empty_like(q)
+            do_dvs = qs.new_empty((q.shape[0] // 32 + batch, h, d // 32))
+            query_bound = max_q if max_q >= 0 else q.shape[0]
+            wrap_triton(prepare_token_gradients)[(triton.cdiv(query_bound, 32), batch * h)](
+                out, dout, delta, dq, cu_q, do_dv, do_dvs,
+                do_mx if pack_do else None, dos if pack_do else None, h, d, num_warps=4,
+            )
+        elif match_delta:
+            wrap_triton(matched_delta)[(triton.cdiv(max_q, 32), h, batch)](
+                q, qs, k, ks, v_operand, vs, do_mx, dos, maximum, inv, cu_q, cu_k, delta,
+                h, hk, d, scale, 32, 64, num_warps=4, num_stages=2,
+            )
+        elif prepared_delta is None:
+            wrap_triton(prepare_gradients)[(triton.cdiv(delta.numel(), 16),)](
+                out, dout, delta, dq, delta.numel(), d, 16, do_mx if pack_do else None, dos if pack_do else None,
+            )
+        if schedule == 2 or (kv_score and max_k == 1024):
+            stages = 3
+        uniform = _uniform_mha(q, k, batch, max_q, max_k) or _long_uniform_mha(q, k, batch, max_q, max_k)
+        if encoder:
+            m, warps, stages = 32, (2 if d == 64 else 4), 2
+            grid = (batch * h * triton.cdiv(max_k, n),)
+            uniform = batch % 4 == 0 and q.size(0) == batch * max_q and max_q % n == 0
+            if uniform and causal and h == hk and d == 128 and max_k <= 512:
+                stages = 3
+        stagger = encoder and not uniform and not causal and max_k > 2048
+        wrap_triton(packed_backward)[grid](
+            q, qs, k, ks, v_operand, dout, maximum, inv, delta, dq, partial_k, partial_v, cu_q, cu_k,
+            h, hk, d, scale, m, n, batch, max_k if uniform else 0,
+            vs, do_mx, dos, do_dv, do_dvs, do_square, MX_DS=mx_ds, QK_SQUARE=qk_square, COMPACT_KV=compact_kv,
+            DIRECTIONAL=directional_ds, ALTERNATE=stagger or schedule == 3 or (kv_score and max_k == 8192),
+            KV_SCORE=kv_score, REUSE_CODES=schedule != 0, HALF_DQ=half_dq,
+            CAUSAL=causal, ENCODER=encoder, MAX_K=max_k if encoder else 0,
+            num_warps=warps, num_stages=stages,
+        )
+        if h != hk:
+            rows = k.shape[0] * hk
+            wrap_triton(reduce_kv)[(triton.cdiv(rows, 16),)](
+                partial_k, partial_v, dk, dv, rows, 1 if compact_kv else h // hk, d, 16,
+            )
+        if half_dq:
+            restored = torch.empty_like(out)
+            wrap_triton(restore_half_dq)[(triton.cdiv(dq.numel(), 512),)](
+                dq, restored, dq.numel(), 512,
+            )
+            return restored, dk, dv
+    return (dq if schedule in WIDE_DQ else dq.to(v.dtype)), dk, dv
+
+
+@_packed_backward_op.register_fake
+def _packed_backward_fake(q, qs, k, ks, v, dout, out, maximum, inv, cu_q, cu_k, max_k, scale, max_q=-1, mx_dp=False,
+                          inline_v=False, do_payload=None, do_scales=None, do_square=False, v_payload=None,
+                          v_scales=None, mx_ds=False, mx_dv=False, qk_square=False, prepared_delta=None,
+                          compact_kv=False, match_delta=False, directional_ds=False, schedule=0, half_dq=False,
+                          projection_grad=None, projection_weight=None, causal=True):
+    if schedule in WIDE_DQ:
+        return v.new_empty(q.shape, dtype=torch.float32), v.new_empty(k.shape), v.new_empty(v.shape)
+    return _grad_outputs(q, k, v)
+
+
+class _PackedAttention(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, q, k, v, cu_q, cu_k, max_q, max_k, causal, scale):
+        packed = _buffers(q, k)
+        out, maximum, inv = _forward_op(*packed, v, cu_q, cu_k, max_q, max_k, causal, scale, True)
+        ctx.save_for_backward(*packed, v, out, maximum, inv, cu_q, cu_k)
+        ctx.options = (max_q, max_k, causal, scale)
+        return out
+
+    @staticmethod
+    @torch.autograd.function.once_differentiable
+    def backward(ctx, dout):
+        q, qs, k, ks, v, out, maximum, inv, cu_q, cu_k = ctx.saved_tensors
+        max_q, max_k, causal, scale = ctx.options
+        if (dout.is_contiguous() and not torch.are_deterministic_algorithms_enabled()
+                and _use_packed_schedule(q, qs, k, ks, v, cu_q, max_q, max_k, causal, scale)):
+            dq, dk, dv = _packed_backward_op(q, qs, k, ks, v, dout, out, maximum, inv,
+                                             cu_q, cu_k, max_k, scale, max_q)
+        else:
+            delta = (out.float() * dout.float()).sum(dim=-1)
+            dq, dk, dv = _backward_op(q, qs, k, ks, v, dout, maximum, inv, delta, cu_q, cu_k, *ctx.options)
+        return dq, dk, dv, None, None, None, None, None, None
+
+
+@torch.compiler.allow_in_graph
+def packed_attention(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale):
+    if torch.is_grad_enabled() and (q.requires_grad or k.requires_grad or v.requires_grad):
+        return _PackedAttention.apply(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale)
+    return _forward_op(*_buffers(q, k), v, cu_q, cu_k,
+                       max_q, max_k, causal, scale, False)[0]

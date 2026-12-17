@@ -12,12 +12,12 @@ prologue = rtx.RMSNormRoPEScale(
     dense_layout="BSHD", output_format="mxfp8", device=q.device,
 )
 qm, km = prologue(q, k, sin, cos)
-out = rtx.flash_attention(qm.dequantize(), km.dequantize(), v, causal=True)
+out = rtx.flash_attention(qm, km, v, causal=True)
 ```
 
 The stable layer entry point is `rtx.RMSNormRoPEScale(num_heads, head_dim, output_format="mxfp8")`. It owns the FP32 master parameters and defaults to first-hit CUDA tuning in both passes. Omit `output_format` for dense output. Pass `device=` to construct the parameters directly on the target device. Use `rtx.qknorm_rope_scale` when the caller owns the affine and log-gain tensors. Both entry points use the same kernels and precision policy.
 
-The prologue supports D=32, 64 and 128. RTX FlashAttention currently consumes BF16 at D=64 or 128. The example decodes MXFP8 at that boundary. Both packed outputs are instances of `rtx.MXFP8Tensor`. A block-scaled consumer can read the E4M3FN payload from `qm.qdata` and typed E8M0 scales from `qm.scale`. Use the logical tensor and its differentiable `dequantize()` method when gradients need to flow through a dense consumer. For compiled training, put the prologue and that consumer inside the same compiled function. Returning a packed wrapper across an AOTAutograd boundary can cause the compiler to infer an incompatible gradient representation.
+The prologue supports D=32, 64 and 128. RTX FlashAttention consumes the packed Q and K directly at D=64 or 128 for ordinary softmax with BF16 V. The example uses that native SM120 path. Both packed outputs are instances of `rtx.MXFP8Tensor`. A block-scaled consumer can read the E4M3FN payload from `qm.qdata` and typed E8M0 scales from `qm.scale`. Use the logical tensor and its differentiable `dequantize()` method when gradients need to flow through a dense consumer. For compiled training, put the prologue and that consumer inside the same compiled function. Returning a packed wrapper across an AOTAutograd boundary can cause the compiler to infer an incompatible gradient representation.
 
 ## Shapes and parameters
 
