@@ -28,6 +28,8 @@ def bind_qualified_mlp_plans_(module, bindings):
         raise RuntimeError('bind MLP plans before compilation')
     if not isinstance(module, MXFP8MLP) or module.precision != 'mxfp8':
         raise TypeError('requires an existing MXFP8MLP with mxfp8 precision')
+    if module.backward_state != "recompute":
+        raise ValueError("bound MLP plans require backward_state='recompute'")
     if module._shape_configs:
         raise ValueError('remove manual shape overrides before binding phase-specific plans')
     device = module.gate_up_weight.device
@@ -91,6 +93,8 @@ def require_qualified_mlp_cache_(module, requests):
     from .mlp import MXFP8MLP
     if not isinstance(module, MXFP8MLP) or module.precision != 'mxfp8':
         raise TypeError('requires an existing MXFP8MLP with mxfp8 precision')
+    if module.backward_state != "recompute":
+        raise ValueError("qualified MLP plans require backward_state='recompute'")
     if torch.compiler.is_compiling():
         raise RuntimeError('qualify cached deployment before compilation')
     if isinstance(requests, (str, Path)):

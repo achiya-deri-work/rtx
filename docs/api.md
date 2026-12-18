@@ -55,7 +55,7 @@ training precision policy or run inside compiled forwards.
 | Frontend | Default | First-hit boundary |
 |---|---|---|
 | `MXFP8Linear`, `NVFP4Linear` | Environment override, otherwise balanced | Forward/backward and operand states have separate contexts |
-| `MXFP8GLU` | Off | Opt-in balanced; forward only, configured backend |
+| `MXFP8GLU` | Off | Opt-in balanced search times forward on the configured backend |
 | `MXFP8SelfAttention` | Off | Balanced times complete plans on first eager use or across representative packs. Cache mode only reuses winners. [Calibration](attention_autotuning/plans.md) |
 | `MXFP8MLP` | Off | Opt-in balanced; automatic selection requires MXFP8 precision |
 | `BalancedRouter` | Balanced unless a config is explicit | Training/inference routing contexts; joint forward/backward execution search |
@@ -111,12 +111,14 @@ compatible scratch automatically. `runtime_memory_report()` exposes accounting;
 
 ## Feature-branch GLU and MLP
 
-`MXFP8GLU`, `mxfp8_glu`, `mxfp8_glu_packed` expose forward-only paired projection
-with activation. `MXFP8GLUConfig`, `MXFP8GLUGemmConfig`,
+`MXFP8GLU` and `mxfp8_glu` support training with `backward_state="bf16"` or
+`"mxfp8"`. `mxfp8_glu_packed` remains forward-only. `MXFP8GLUConfig`, `MXFP8GLUGemmConfig`,
 `MXFP8GLUPrequantConfig` configure it. The packed function returns a tensor-only
 data/scales pair; it is not a BF16 hidden tensor.
 
-`MXFP8MLP`, `mxfp8_mlp`, `MXFP8MLPConfig` add fully recomputed training. Public
+`glu_down` takes an existing BF16 gate/up projection and a down weight.
+`MXFP8MLP` and `NVFP4MLP` default to recomputation and optionally [save the
+gated product](saved_glu/README.md) for the down weight gradient. Public
 helpers include `MXFP8MLP.from_linears`, `.autotune_`, and config
 `.to_dict/from_dict/to_json/from_json`. Read [MLP limitations](mxfp8_mlp.md).
 These feature APIs are explicitly importable but excluded from `rtx.__all__`.

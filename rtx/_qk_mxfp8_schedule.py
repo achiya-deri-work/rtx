@@ -30,6 +30,8 @@ class PanelPlan(NamedTuple):
     stages: int = 0
     partial_kv: bool = False
     long_first: bool = False
+    local_dkv: bool = False
+    combined: bool = False
 
 
 PLANS = (
@@ -45,6 +47,8 @@ PLANS = (
     PanelPlan("partial_kv", partial_kv=True),
     PanelPlan("quad", group=4),
     PanelPlan("long_first", long_first=True),
+    PanelPlan("local_dkv", local_dkv=True),
+    PanelPlan("combined_qkv", combined=True),
 )
 
 
@@ -64,7 +68,7 @@ def uniform_panels(tokens, batch, bound):
     return batch % 4 == 0 and tokens == batch * bound and bound % 64 == 0
 
 
-def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0):
+def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, combined=False):
     """Distinct, legal panel alternatives in search order, including the seed."""
     uniform = uniform_panels(tokens, batch, bound)
     wide = d == 128 and bound >= 1024
@@ -79,6 +83,14 @@ def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0):
     partial_bytes = 2 * 4 * capacity * (8 - hk) * d
     result = [0]
     for index, plan in enumerate(PLANS[1:], 1):
+        if plan.combined:
+            if combined:
+                result.insert(2, index)
+            continue
+        if plan.local_dkv:
+            if backward and not causal and d == 64 and bound > 2048:
+                result.insert(1, index)
+            continue
         if plan.long_first:
             if causal:
                 result.insert(1, index)

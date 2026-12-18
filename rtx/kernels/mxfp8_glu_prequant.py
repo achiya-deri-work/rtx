@@ -10,6 +10,7 @@ from .mxfp8_fwd import MXFP8LinearFwdKernel
 
 
 class MXFP8PrequantGLUKernel(MXFP8GemmKernel):
+    _pack_state = MXFP8GLUKernel._pack_state
     _glu_epilogue = MXFP8GLUKernel._glu_epilogue
     _scratch = MXFP8GLUKernel._scratch
     _activate = MXFP8GLUKernel._activate
@@ -36,8 +37,12 @@ class MXFP8PrequantGLUKernel(MXFP8GemmKernel):
 
 
 @lru_cache(maxsize=128)
-def compile_prequant_glu(problem, config, activation="silu", output_format="bf16", *, _byte_scales=False):
+def compile_prequant_glu(problem, config, activation="silu", output_format="bf16", *, _byte_scales=False, save_gu=False):
     kernel = MXFP8PrequantGLUKernel(problem,config,activation,output_format)
+    kernel.save_gu = bool(save_gu)
+    kernel.pack_gu = save_gu == "mxfp8"
+    if kernel.pack_gu:
+        kernel.glu_scratch_elems = max(kernel.glu_scratch_elems, config.tile_m*config.tile_n//2)
     scale_dtype = Uint8 if _byte_scales else Float8E8M0FNU
     if _byte_scales:
         from ._mxfp8_byte_scales import ByteGemm
@@ -57,6 +62,11 @@ def compile_prequant_glu(problem, config, activation="silu", output_format="bf16
     width = h if output_format == "bf16" else (h+31)//32*32
     out = fake(BFloat16 if output_format=="bf16" else Float8E4M3FN,problem.m,width)
     aux = out if output_format=="bf16" else fake(Uint8,problem.m,width//32)
+    if save_gu == "mxfp8":
+        g = (h + 31) // 32
+        aux = (aux, (fake(Float8E4M3FN,2*problem.m,32*g), fake(Uint8,2*problem.m,g)))
+    elif save_gu:
+        aux = (aux, fake(BFloat16,problem.m,problem.n))
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
     return cute.compile(kernel,qx,qw,sx,sw,out,aux,stream,
                         options="--enable-tvm-ffi --opt-level 3 "
@@ -64,7 +74,7 @@ def compile_prequant_glu(problem, config, activation="silu", output_format="bf16
 
 
 def build_prequant_glu_runner(x,weight,out,scales,config,activation,output_format,*,bind_inputs=True,
-                             derivative=False,emit_hidden=False,separate_hidden=False,
+                             derivative=False,emit_hidden=False,separate_hidden=False,save_gu=False,
                              emit_gradient_quant=False,emit_hidden_quant=False,
                              gradient_quant_policy=('fp32','fp32'),hidden_quant_policy=('fp32','fp32'),
                              emit_gradient_transpose_quant=False,gradient_transpose_quant_policy=('fp32','fp32')):
@@ -100,14 +110,14 @@ def build_prequant_glu_runner(x,weight,out,scales,config,activation,output_forma
                                              gradient_quant_policy,hidden_quant_policy,
                                              emit_gradient_transpose_quant,gradient_transpose_quant_policy)
     else:
-        gemm = compile_prequant_glu(MXFP8Problem(m,n,storage_k),config.gemm,activation,output_format)
+        gemm = compile_prequant_glu(MXFP8Problem(m,n,storage_k),config.gemm,activation,output_format,save_gu=save_gu)
     def run(runtime_x,runtime_weight,runtime_out,runtime_scales):
         if config.quant_launches == "dual":
             quant_dual(runtime_x,runtime_weight,qx,qw,sx,sw)
         else:
             quant_x(runtime_x,qx,sx)
             quant_w(runtime_weight,qw,sw)
-        aux = runtime_out if output_format=="bf16" and not derivative else runtime_scales
+        aux = runtime_out if output_format=="bf16" and not derivative and not save_gu else runtime_scales
         gemm(qx,qw,sx,sw,runtime_out,aux)
     from .._managed import guard_submission
     run=guard_submission(run)

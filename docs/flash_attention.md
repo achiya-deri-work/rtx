@@ -121,6 +121,37 @@ parameters. Without normalization this choice controls the operand saved
 for the query gain gradient. V is retained only as packed data and scales.
 The supported projection policy is `projection_precision="bf16"`.
 
+`qkv_projection="auto"` starts from three separate projections. The module
+tuner can compare a combined BF16 linear with a shared input gradient.
+Use `rtx.MXFP8AttentionConfig(qkv_projection="combined")` to force this
+layout, or `"separate"` to exclude it. Combining requires normalized Q/K,
+`backward_state="output"` and fixed RoPE tables when present. Q/K/V still
+have independent parameters and checkpoint keys. Concatenating weights
+costs temporary storage, and the shared gradient changes BF16 rounding.
+Combined backward writes dV directly into its final slice of the QKV
+gradient, after FP32 reduction for grouped heads. See the
+[four-layer timing and memory measurements](transformer_stack/direct_qkv.md).
+
+To save the normalized activation, pass your existing input LayerNorm or
+RMSNorm as `checkpoint_norm` and supply the BF16 residual before that norm.
+This is separate from Q/K RMSNorm inside attention.
+
+```python
+# norm and attn belong to the caller. Reuse them on every step.
+batch = dict(sin=sin, cos=cos, cu_seqlens=offsets, max_seqlen=bound)
+# For balanced or cache mode, warm once per bucket before compilation.
+attn.autotune_(x, checkpoint_norm=norm, **batch)
+x = x + attn(x, checkpoint_norm=norm, **batch)
+```
+
+Skip `autotune_` when tuning is off. The norm must operate on the last
+dimension only and use contiguous BF16 or FP32 parameters on the same GPU.
+RTX converts its output to BF16. The training checkpoint covers the norm
+and QKV linears together, leaving attention outside recomputation. It works
+with either projection layout. Under `no_grad` the norm still runs and
+there is no checkpoint. Its parameters stay in the caller's state dict.
+Omit `checkpoint_norm` when passing already normalized activations.
+
 The function and default module use the panel schedule. Set
 `autotune="balanced"` on the module to compare eligible FP32-dQ panel plans for
 the entire sublayer on first eager use. A grad-enabled call with trainable
@@ -146,7 +177,8 @@ the persistent winner location. The model checkpoint contains only weights.
 Use `rtx.flash_attention` for dense layouts, separate Q/K lengths, row-scaled
 Q/K or ordinary BF16. The PyTorch provider leaves training in BF16.
 The [historical FA2 and FA4 comparisons](fa4_5090_survey/mx_followup/panels/README.md)
-exclude input projections. The [sublayer measurements](attention_autotuning/coverage.md) include them.
+exclude input projections. The [saved memory study](saved_glu/README.md#activation-memory-and-step-time)
+includes them.
 
 ## Calling the operator
 

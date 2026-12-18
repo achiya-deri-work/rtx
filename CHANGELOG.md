@@ -5,6 +5,16 @@ project follows semantic versioning while it is in active alpha development.
 
 ## Unreleased
 
+- Add opt-in saved BF16 and MXFP8 activation training for the standalone
+  GLU and gated MLPs. Add `rtx.glu_down` for existing gate/up projections.
+  Tune saved-product preparation separately for each storage policy.
+  [Training and memory results](docs/saved_glu/README.md)
+
+- Offer combined QKV projections and long bidirectional backward schedules
+  in the packed MXFP8 attention tuner. Write dV directly to the combined
+  projection gradient. Support `checkpoint_norm` for caller-owned input
+  LayerNorm and RMSNorm. [Measurements](docs/transformer_stack/direct_qkv.md)
+
 - Add `rtx.flash_attention` for BF16 dense and packed SM120 training with
   optional fixed-zero and differentiable per-query zero-value sinks.
   Recompute centered sink gradients to preserve weak contributions and ties

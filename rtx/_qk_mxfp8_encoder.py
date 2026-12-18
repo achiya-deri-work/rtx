@@ -1,12 +1,16 @@
 """Paired square prologue for packed attention training with fixed RoPE tables."""
 
+import math
+
 import torch
+import torch.nn.functional as F
 import triton
 import triton.language as tl
 from torch.library import triton_op, wrap_triton
 
 from .formats.qk_mxfp8 import make_qk_mxfp8_tensor
 from .kernels.qk_prologue import _backward
+from ._qk_mxfp8_schedule import PANELS, panel_plan
 
 
 # Keep the inverse guard active even with TRITON_DEBUG=0.
@@ -16,16 +20,18 @@ def _pair(DQ, DK, W, GAIN, SIN, COS, Q, QS, QR, K, KS, KR, DXQ, DXK, PARTIAL,
     # _backward indexes partials as [tiles, heads, D]. Adjust the base
     # per tile so Q and K share [tiles, 8 + HK, D] and a single reduction.
     pid = tl.program_id(0)
+    stride: tl.constexpr = 8 + 2 * HK if DXK is None else 0
     if tl.program_id(1) == 0:
         da = PARTIAL + (pid // 8) * HK * D
         _backward(DQ, W, GAIN, SIN, COS, QR, None, Q, QS, DXQ, da, None, None,
                   T, 8 * D, D, 1, 0, 1, 1, D // 2, 1, D // 2, 1, 0, 0, 0,
-                  8, D, ROWS, 1, False, True, True, True, False, False, 0, 0, 0, 0, 0, True)
+                  8, D, ROWS, 1, False, True, True, True, False, False, 0, 0, 0, 0, 0, True, DX_HEADS=stride)
     elif pid < TILES * HK:
         da = PARTIAL + (pid // HK + 1) * 8 * D
-        _backward(DK, W + D, None, SIN, COS, KR, None, K, KS, DXK, da,
+        dst = DXQ + 8 * D if DXK is None else DXK
+        _backward(DK, W + D, None, SIN, COS, KR, None, K, KS, dst, da,
                   None, None, T, HK * D, D, 1, 0, 1, 0, D // 2, 1, D // 2, 1, 0, 0, 0,
-                  HK, D, ROWS, 1, False, True, True, True, False, False, 0, 0, 0, 0, 0, False)
+                  HK, D, ROWS, 1, False, True, True, True, False, False, 0, 0, 0, 0, 0, False, DX_HEADS=stride)
 
 
 @triton.jit
@@ -41,12 +47,11 @@ def _finish(DE, W, LOG_GAIN, DW, DG, HK: tl.constexpr, D: tl.constexpr):
     tl.store(DW + D + d, tl.sum(dk, 0))
 
 
-@triton_op("rtx::qk_mxfp8_encoder_backward", mutates_args={})
-def _pair_backward(
+def _launch(
     dq: torch.Tensor, dk: torch.Tensor, w: torch.Tensor, gain: torch.Tensor,
     sin: torch.Tensor, cos: torch.Tensor, q: torch.Tensor, qs: torch.Tensor, qr: torch.Tensor,
-    k: torch.Tensor, ks: torch.Tensor, kr: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    k: torch.Tensor, ks: torch.Tensor, kr: torch.Tensor, dqkv=None,
+):
     if q.ndim != 3 or k.ndim != 3:
         raise ValueError("expected packed THD state")
     t, h, d = q.shape
@@ -69,7 +74,11 @@ def _pair_backward(
     q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
     rows = 8 if d == 128 and hk == 8 and t <= 8192 else 16
     tiles = triton.cdiv(q.size(0), rows)
-    dxq, dxk = torch.empty_like(q, dtype=torch.bfloat16), torch.empty_like(k, dtype=torch.bfloat16)
+    if dqkv is None:
+        dxq, dxk = torch.empty_like(q, dtype=torch.bfloat16), torch.empty_like(k, dtype=torch.bfloat16)
+    else:
+        dxq = dqkv
+        dxk = None
     dw, dg = torch.empty_like(w), torch.empty_like(gain)
     partial = w.new_empty((tiles, 8 + hk, d))
     with torch.cuda.device(q.device.index):
@@ -81,6 +90,86 @@ def _pair_backward(
     return dxq, dxk, dw, dg
 
 
+@triton_op("rtx::qk_mxfp8_encoder_backward", mutates_args={})
+def _pair_backward(
+    dq: torch.Tensor, dk: torch.Tensor, w: torch.Tensor, gain: torch.Tensor,
+    sin: torch.Tensor, cos: torch.Tensor, q: torch.Tensor, qs: torch.Tensor, qr: torch.Tensor,
+    k: torch.Tensor, ks: torch.Tensor, kr: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    return _launch(dq, dk, w, gain, sin, cos, q, qs, qr, k, ks, kr)
+
+
+@triton_op("rtx::qk_mxfp8_combined_backward", mutates_args={})
+def _group_backward(
+    dy: torch.Tensor, weight: torch.Tensor, out: torch.Tensor, maximum: torch.Tensor, inv: torch.Tensor,
+    cu: torch.Tensor, v: torch.Tensor, vs: torch.Tensor, w: torch.Tensor, gain: torch.Tensor,
+    sin: torch.Tensor, cos: torch.Tensor, q: torch.Tensor, qs: torch.Tensor, qr: torch.Tensor,
+    k: torch.Tensor, ks: torch.Tensor, kr: torch.Tensor, bound: int, causal: bool, plan: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    from ._qk_mxfp8_attention import _launch_packed_backward
+
+    if (v.dtype != torch.uint8 or out.dtype != torch.bfloat16 or out.shape != q.shape
+            or out.device != q.device or not out.is_contiguous()):
+        raise ValueError("expected byte V payload and dense BF16 attention output")
+    dq, dk, dqkv = _launch_packed_backward(
+        q, qs, k, ks, None, None, out, maximum, inv, cu, cu, bound, 1 / math.sqrt(q.size(-1)), bound,
+        mx_dp=True, do_square=True, v_payload=v.view(torch.float8_e4m3fn), v_scales=vs, mx_ds=True, mx_dv=True, qk_square=True,
+        schedule=PANELS, projection_grad=dy, projection_weight=weight, causal=causal, plan=plan, direct_dv=True,
+    )
+    # Attention filled the V slice. The paired prologue writes only Q and K.
+    _, _, dw, dg = _launch(dq, dk, w, gain, sin, cos, q, qs, qr, k, ks, kr, dqkv)
+    return dqkv, dw, dg
+
+
+@_group_backward.register_fake
+def _group_fake(dy, weight, out, maximum, inv, cu, v, vs, w, gain, sin, cos,
+                q, qs, qr, k, ks, kr, bound, causal, plan):
+    return out.new_empty((q.size(0), 8 + 2 * k.size(1), q.size(2))), torch.empty_like(w), torch.empty_like(gain)
+
+
+def _encode(q, k, w, gain, sin, cos, eps, cu, bound):
+    from ._qk_mxfp8_square import square_forward
+    a, sa, ra = square_forward(q, w[0].expand(*q.shape[1:]), sin, cos, eps, gain.flatten(), cu, bound)
+    b, sb, rb = square_forward(k, w[1].expand(*k.shape[1:]), sin, cos, eps, None, cu, bound)
+    return w, gain, sin, cos, a.view(torch.uint8), sa, ra, b.view(torch.uint8), sb, rb
+
+
+class _Combined(torch.autograd.Function):
+    """Own the full dQKV allocation across attention and prologue backward."""
+
+    @staticmethod
+    def forward(ctx, qkv, weight, w, gain, sin, cos, eps, cu, bound, causal, plan):
+        from ._qk_mxfp8_pv import mx_pv_forward, pack_mx_pv_value
+
+        choice = panel_plan(plan, PANELS, cu.numel() - 1)
+        hk = (qkv.size(1) - 8) // 2
+        q, k, v = qkv.split((8, hk, hk), dim=1)
+        state = _encode(q, k, w, gain, sin, cos, eps, cu, bound)
+        a, sa, _, b, sb, _ = state[4:]
+        packed_v = pack_mx_pv_value(v, cu, bound)
+        out, maximum, inv = mx_pv_forward(
+            a, sa, b, sb, v, cu, cu, bound, bound, 1 / math.sqrt(q.size(-1)), packed_v=packed_v,
+            causal=causal, paired=True, rows=choice.rows, stages=choice.stages, long_first=choice.long_first,
+        )
+        ctx.save_for_backward(weight, out, maximum, inv, cu, packed_v[0].view(torch.uint8), packed_v[1], *state)
+        ctx.options = bound, causal, plan
+        return F.linear(out.flatten(1), weight)
+
+    @staticmethod
+    @torch.autograd.function.once_differentiable
+    def backward(ctx, dy):
+        dy = dy.contiguous()
+        saved = ctx.saved_tensors
+        dweight = dy.T @ saved[1].flatten(1) if ctx.needs_input_grad[1] else None
+        dqkv, dw, dg = _group_backward(dy, *saved, *ctx.options)
+        return dqkv, dweight, dw, dg, None, None, None, None, None, None, None
+
+
+@torch.compiler.allow_in_graph
+def combined_attention(*args):
+    return _Combined.apply(*args)
+
+
 @_pair_backward.register_fake
 def _pair_fake(dq, dk, w, gain, sin, cos, q, qs, qr, k, ks, kr):
     return (torch.empty_like(q, dtype=torch.bfloat16), torch.empty_like(k, dtype=torch.bfloat16),
@@ -90,11 +179,11 @@ def _pair_fake(dq, dk, w, gain, sin, cos, q, qs, qr, k, ks, kr):
 class _Encoder(torch.autograd.Function):
     @staticmethod
     def forward(ctx, q, k, w, gain, sin, cos, eps, cu, bound):
-        from ._qk_mxfp8_square import square_forward
-        a, sa, ra = square_forward(q, w[0].expand(*q.shape[1:]), sin, cos, eps, gain.flatten(), cu, bound)
-        b, sb, rb = square_forward(k, w[1].expand(*k.shape[1:]), sin, cos, eps, None, cu, bound)
-        ctx.save_for_backward(w, gain, sin, cos, a.view(torch.uint8), sa, ra, b.view(torch.uint8), sb, rb)
-        return make_qk_mxfp8_tensor(a, sa, torch.float32), make_qk_mxfp8_tensor(b, sb, torch.bfloat16)
+        state = _encode(q, k, w, gain, sin, cos, eps, cu, bound)
+        ctx.save_for_backward(*state)
+        a, sa, _, b, sb, _ = state[4:]
+        return (make_qk_mxfp8_tensor(a.view(torch.float8_e4m3fn), sa, torch.float32),
+                make_qk_mxfp8_tensor(b.view(torch.float8_e4m3fn), sb, torch.bfloat16))
 
     @staticmethod
     @torch.autograd.function.once_differentiable

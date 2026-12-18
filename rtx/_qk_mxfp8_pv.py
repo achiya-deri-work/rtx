@@ -18,13 +18,16 @@ def _value_outputs(v):
 @triton_op("rtx::qk_mxfp8_pack_pv_value", mutates_args={})
 def pack_mx_pv_value(v: Tensor, cu_k: Tensor, max_k: int) -> tuple[Tensor, Tensor]:
     """Encode each sequence-local 32-by-32 V patch once for PV and dP."""
+    if (v.ndim != 3 or v.stride(2) != 1 or v.stride(1) != v.size(2)
+            or v.stride(0) < v.size(1) * v.size(2)):
+        raise ValueError("expected packed THD rows for V")
     data, scales = _value_outputs(v)
     if v.numel():
         _, heads, d = v.shape
         batch = cu_k.numel() - 1
         with torch.cuda.device(v.device.index):
             wrap_triton(pack_square_pv_value)[(triton.cdiv(max_k, 64), heads, batch)](
-                v, data, scales, cu_k, heads, d, 64, num_warps=4,
+                v, data, scales, cu_k, heads, d, 64, v.stride(0), num_warps=4,
             )
     return data, scales
 

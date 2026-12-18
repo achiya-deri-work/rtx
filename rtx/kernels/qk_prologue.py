@@ -297,7 +297,7 @@ def _backward(
     NEED_SIN: tl.constexpr, NEED_COS: tl.constexpr,
     LENGTH: tl.constexpr, DY_BATCH: tl.constexpr, X_BATCH: tl.constexpr,
     SIN_BATCH: tl.constexpr, COS_BATCH: tl.constexpr, ROUND_DY: tl.constexpr = False,
-    RESIDUAL=None,
+    RESIDUAL=None, DX_HEADS: tl.constexpr = 0,
 ):
     tile, group, token, head, row, valid = _tile_coordinates(TOKENS, HEADS, ROWS, HEAD_TILE)
     row = row.reshape(ROWS, HEAD_TILE)
@@ -368,7 +368,7 @@ def _backward(
         mean_dot = tl.sum(dot, axis=2) / DIM
         dx_low = (g_low - norm_low * mean_dot[:, :, None]) * rstd[:, :, None]
         dx_high = (g_high - norm_high * mean_dot[:, :, None]) * rstd[:, :, None]
-        dx_base = DX + row * DIM
+        dx_base = DX + (token[:, None] * DX_HEADS + head[None, :] if DX_HEADS else row) * DIM
         tl.store(dx_base[:, :, None] + pair[None, None, :], dx_low, valid[:, :, None])
         tl.store(dx_base[:, :, None] + high_col[None, None, :], dx_high, valid[:, :, None])
 

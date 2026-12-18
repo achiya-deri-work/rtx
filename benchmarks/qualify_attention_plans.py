@@ -52,7 +52,7 @@ def qualify(group, root, confirm=False):
     plan = next(iter(model._plans.values()))
     args = model._arguments(x, **kw)
     mask = tuple(t is not None and t.requires_grad for t in args[0])
-    choices = candidates(len(x), 16, 2048, d, hk, causal, True)
+    choices = candidates(len(x), 16, 2048, d, hk, causal, True, combined=True)
     report = dict(group=group, device=torch.cuda.get_device_name(), ordinal=os.getenv("CUDA_VISIBLE_DEVICES"),
                   torch=str(torch.__version__), source=_revision(), seed=419, cold_seconds=elapsed,
                   choices={i: PLANS[i].name for i in choices}, selected=plan,

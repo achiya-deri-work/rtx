@@ -24,11 +24,12 @@ class NVFP4SiTUKernel(NVFP4GemmKernel):
         self.x_rows, self.w_rows = x_rows, w_rows
         self.x_regions = (problem.m+x_rows-1)//x_rows
         self.beta, self.linear_beta = beta, linear_beta
-        self.derivative = derivative
-        self.exchange = epilogue=="exchange"
+        self.grad_only = derivative == "grad_only"
+        self.derivative = bool(derivative)
+        self.exchange = epilogue=="exchange" and not self.grad_only
         self.store_vec,self.scratch_swizzle=store_vec,swizzle
         self.outputs=3 if derivative else 1
-        self.packed_hidden=hidden_dtype=='mxfp8'
+        self.packed_hidden=hidden_dtype=='mxfp8' and not self.grad_only
         self.hidden_quant_vec=hidden_quant_vec
         # Values are rounded only after FP32 SiTU/differentiation, exactly at
         # the public BF16 boundary. Exchange BF16, not oversized FP32 tiles.
@@ -57,7 +58,9 @@ class NVFP4SiTUKernel(NVFP4GemmKernel):
     def _bf16_glu_epilogue(self, storage, accumulators, coordinates, out, auxiliary,
                       block_m, block_n, tidx, tma_out, tma_out_tensor, out_layout, work_slot):
         outer = auxiliary
-        if cutlass.const_expr(self.derivative):
+        if cutlass.const_expr(self.grad_only):
+            outer, dh = auxiliary
+        elif cutlass.const_expr(self.derivative):
             outer, dh, hidden = auxiliary
         if cutlass.const_expr(self.exchange):
             layout=cute.make_layout((self.config.tile_m,self.config.tile_n//2*self.outputs),
@@ -90,7 +93,8 @@ class NVFP4SiTUKernel(NVFP4GemmKernel):
                         else:
                             out[row,col] = BFloat16(gradient*dg)
                             out[row,col+self.problem.n//2] = BFloat16(gradient*du)
-                            hidden[row,col] = BFloat16(value)
+                            if cutlass.const_expr(not self.grad_only):
+                                hidden[row,col] = BFloat16(value)
                     else:
                         if cutlass.const_expr(self.exchange):
                             scratch[row-block_m*self.config.tile_m,col-block_n*self.config.tile_n//2]=BFloat16(value)
@@ -256,7 +260,9 @@ def compile_nvfp4_situ(problem, config, x_rows, w_rows, beta, linear_beta, deriv
     count = (problem.m+x_rows-1)//x_rows+(problem.n+w_rows-1)//w_rows
     outer = cute.runtime.make_fake_tensor(Float32,(count,),stride=(1,),assumed_align=4)
     auxiliary = (outer,fake(BFloat16,problem.m,h),fake(BFloat16,problem.m,h)) if derivative else outer
-    if hidden_dtype=='mxfp8':
+    if derivative == "grad_only":
+        auxiliary=(outer, fake(BFloat16,problem.m,h))
+    elif hidden_dtype=='mxfp8':
         scales=fake(Uint8,problem.m,width//32)
         auxiliary=(outer,fake(BFloat16,problem.m,h),fake(Float8E4M3FN,problem.m,width),scales) if derivative else (outer,scales)
     return cute.compile(kernel,operand(problem.m),operand(problem.n),

@@ -1,4 +1,4 @@
-"""Bias-free, recomputed NVFP4 SiTU MLP with MXFP8 backward."""
+"""Bias-free NVFP4 SiTU MLP with MXFP8 backward."""
 from dataclasses import dataclass
 from functools import lru_cache
 import json
@@ -71,7 +71,9 @@ class _Projection:
         _ensure_l2_fetch_granularity(self.l2_fetch_granularity)
         self.quant(x,weight,self.qx,self.qw,self.sx,self.sw,self.outer)
         aux=self.outer if dh is None else (self.outer,dh,hidden)
-        if self.packed_hidden:
+        if dh is not None and hidden is None:
+            aux=(self.outer,dh)
+        elif self.packed_hidden:
             aux=(self.outer,hidden_scales) if dh is None else (self.outer,dh,hidden,hidden_scales)
         self.gemm(self.xp,self.wp,self.sx,self.sw,out,aux)
 
@@ -136,7 +138,7 @@ def _build_mixed_down(x,weight,config):
 
 
 @guard_submission
-def _run_forward(x, gu, down, config, out):
+def _run_forward(x, gu, down, config, out, *, return_hidden=False):
     from .fp4 import NVFP4ForwardConfig, _make_jit_region_dynamic_runner
     from .configs.nvfp4 import NVFP4Problem
     m,k=x.numel()//x.shape[-1],x.shape[-1]
@@ -153,7 +155,7 @@ def _run_forward(x, gu, down, config, out):
             runner=_build_mixed_down(hidden,down,config)
             _RUNNERS[identity]=runner
         runner((hidden,scales.view(torch.float8_e8m0fnu)),down,out.view(m,down.shape[0]))
-        return
+        return (hidden,scales) if return_hidden else None
     hidden=x.new_empty((m,h))
     _projection(x2,gu,config)(x2,gu,hidden)
     c=NVFP4ForwardConfig.from_materialized(config.down)
@@ -163,6 +165,8 @@ def _run_forward(x, gu, down, config, out):
         runner=_make_jit_region_dynamic_runner(NVFP4Problem(m,down.shape[0],h),c,x.device)
         _RUNNERS[identity]=runner
     runner(hidden,down,out.view(m,down.shape[0]))
+    if return_hidden:
+        return hidden,None
 
 
 @lru_cache(maxsize=128)
@@ -184,15 +188,16 @@ def _default_mlp_backward(problem):
 
 
 @guard_submission
-def _run_backward(x, gu, down, dy, key, need_x=True, need_gu=True, need_down=True):
+def _run_backward(x, gu, down, dy, key, need_x=True, need_gu=True, need_down=True, *, saved_hidden=None):
     from .fp8_bwd import _launch_dx_out, _launch_dw_out, _launch_bwd_out
     m,k=x.numel()//x.shape[-1],x.shape[-1]
     h,o=gu.shape[0]//2,down.shape[0]
     c=_parse(key)
     gate_key,down_key=_backward_keys(key,m,k,h,o)
     x2,dy2=x.view(m,k),dy.reshape(m,o).contiguous()
-    hidden=x.new_empty((m,h))
-    if c.hidden_dtype=='mxfp8':
+    hidden=x.new_empty((m,h)) if saved_hidden is None else saved_hidden
+    pack=c.hidden_dtype=='mxfp8' and saved_hidden is None
+    if pack:
         width=(h+31)//32*32
         packed=torch.empty((m,width),device=x.device,dtype=torch.float8_e4m3fn)
         scales=torch.empty((m,width//32),device=x.device,dtype=torch.uint8)
@@ -200,18 +205,20 @@ def _run_backward(x, gu, down, dy, key, need_x=True, need_gu=True, need_down=Tru
     if need_x or need_gu:
         dh=x.new_empty((m,h))
         _launch_dx_out(dy2,hidden,down,down_key,dh)
-        _projection(x2,gu,c,True)(x2,gu,dp,dh,packed if c.hidden_dtype=='mxfp8' else hidden,
-                                 scales if c.hidden_dtype=='mxfp8' else None)
+        if saved_hidden is None:
+            _projection(x2,gu,c,True)(x2,gu,dp,dh,packed if pack else hidden,scales if pack else None)
+        else:
+            _projection(x2,gu,c,"grad_only")(x2,gu,dp,dh)
         del dh
-    elif need_down:
-        if c.hidden_dtype=='mxfp8':
+    elif need_down and saved_hidden is None:
+        if pack:
             _projection(x2,gu,c)(x2,gu,packed,hidden_scales=scales)
         else:
             _projection(x2,gu,c)(x2,gu,hidden)
-    if need_down and c.hidden_dtype=='mxfp8':
+    if need_down and pack:
         from .kernels.mxfp8_mlp import compile_dequant_hidden
         compile_dequant_hidden(m,h)(packed,scales.view(torch.float8_e8m0fnu),hidden)
-    if c.hidden_dtype=='mxfp8':
+    if pack:
         del packed,scales
     dx=x.new_empty((m,k)) if need_x else None
     dg=torch.empty_like(gu) if need_gu else None
@@ -280,34 +287,43 @@ def _backward(ctx,dy):
 torch.library.register_autograd(_mlp_op,_backward,setup_context=_setup)
 
 
-def nvfp4_mlp(x,gate_up_weight,down_weight,*,activation="situ",config=DEFAULT_NVFP4_MLP_CONFIG):
-    """NVFP4 SiTU forward, recomputed first-order MXFP8 backward; BF16 I/O.
+def nvfp4_mlp(x,gate_up_weight,down_weight,*,activation="situ",config=DEFAULT_NVFP4_MLP_CONFIG,
+              backward_state="recompute"):
+    """NVFP4 SiTU forward, first-order MXFP8 backward and BF16 I/O.
 
-    Parameters are packed [gate; up] and down BF16 weights. No hidden activation
-    or packed forward operand is retained by autograd. No bias/dropout/residual
+    Parameters are packed [gate; up] and down BF16 weights. The default recomputes
+    the gated product. Set backward_state to "bf16" or "mxfp8" to save it for
+    the down weight gradient in the selected format. No bias/dropout/residual
     or higher-order differentiation is provided by this operation.
     The default forward connection is packed MXFP8, consumed by an on-chip
     decode/NVFP4 preparation kernel. ``config.hidden_dtype='bf16'`` is explicit.
     """
     if activation!='situ':
         raise ValueError("NVFP4MLP currently supports activation='situ' only")
+    if backward_state != "recompute":
+        from ._saved_mlp import check_state, saved_mlp
+        check_state(backward_state)
+        if torch.is_grad_enabled() and down_weight.requires_grad:
+            _validate(x,gate_up_weight,down_weight,config)
+            return saved_mlp(x,gate_up_weight,down_weight,activation,_key(config),backward_state,False)[0]
     return _mlp_op(x,gate_up_weight,down_weight,_key(config))
 
 
 class NVFP4MLP(torch.nn.Module):
-    """Recomputed SiTU GLU MLP, NVFP4 forward / MXFP8 backward.
+    """SiTU GLU MLP, NVFP4 forward / MXFP8 backward.
 
     ``hidden_features`` is the post-GLU H width, not 2H. SiTU uses the original
     gate for its sigmoid and evaluates both softcaps and product in FP32.
     ``config.beta``/``linear_beta`` default to 4/25. Parameters and I/O are
-    BF16; only X and the two weights are saved. Biases are unsupported.
+    BF16. By default only X and the two weights are saved. Use backward_state
+    'bf16' or 'mxfp8' to save the gated product for down dW. Biases are unsupported.
     The default H connection is MXFP8/E8M0, not BF16; down's NVFP4 preparation
     decodes it in registers. Both GEMMs use NVFP4. ``hidden_dtype='bf16'`` is
     an explicit higher-precision intermediate policy, not an autotuned choice.
     """
     def __init__(self,in_features,hidden_features,out_features=None,*,activation="situ",config=DEFAULT_NVFP4_MLP_CONFIG,
                  device=None,dtype=torch.bfloat16,autotune="off",tuning_policy=None,autotune_cache_dir=None,
-                 training_mix=None,inference_mix=None):
+                 training_mix=None,inference_mix=None,backward_state="recompute"):
         super().__init__()
         out_features=in_features if out_features is None else out_features
         if any(type(v) is not int or v<=0 for v in (in_features,hidden_features,out_features)):
@@ -317,6 +333,9 @@ class NVFP4MLP(torch.nn.Module):
         if activation!='situ':
             raise ValueError("NVFP4MLP currently supports activation='situ' only")
         self.activation=activation
+        from ._saved_mlp import check_state
+        check_state(backward_state)
+        self.backward_state=backward_state
         self.in_features,self.hidden_features,self.out_features=in_features,hidden_features,out_features
         self.config=config
         self._config_key=_key(config)
@@ -333,13 +352,16 @@ class NVFP4MLP(torch.nn.Module):
 
     def forward(self,x):
         selected=self._shape_configs.get(self._shape_key(x))
-        if selected is not None:
-            return _mlp_op(x,self.gate_up_weight,self.down_weight,_key(selected))
-        if self._first_hit_spec is not None:
+        if selected is None and self._first_hit_spec is not None:
             from ._nvfp4_mlp_autotune import selected_mlp
             training=torch.is_grad_enabled() and (x.requires_grad or self.gate_up_weight.requires_grad or self.down_weight.requires_grad)
+            if training and self.backward_state != "recompute" and self.down_weight.requires_grad:
+                from ._saved_mlp import selected_saved_mlp
+                return selected_saved_mlp(x,self.gate_up_weight,self.down_weight,self.activation,
+                                 self._first_hit_spec,self.backward_state,True)[0]
             return selected_mlp(x,self.gate_up_weight,self.down_weight,self._first_hit_spec,training)[0]
-        return _mlp_op(x,self.gate_up_weight,self.down_weight,_key(self.config))
+        return nvfp4_mlp(x,self.gate_up_weight,self.down_weight,config=selected or self.config,
+                         backward_state=self.backward_state)
 
     @staticmethod
     def _shape_key(x):
@@ -437,7 +459,8 @@ class NVFP4MLP(torch.nn.Module):
     def extra_repr(self):
         return (f"in_features={self.in_features}, hidden_features={self.hidden_features}, "
                 f"out_features={self.out_features}, activation='situ', forward=NVFP4, backward=MXFP8, "
-                f"hidden_dtype={self.config.hidden_dtype!r}, beta={self.config.beta}, linear_beta={self.config.linear_beta}")
+                f"hidden_dtype={self.config.hidden_dtype!r}, backward_state={self.backward_state!r}, "
+                f"beta={self.config.beta}, linear_beta={self.config.linear_beta}")
 
 
 def _clear_runtime_caches(*,preserve_compiled=False):

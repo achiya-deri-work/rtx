@@ -156,9 +156,13 @@ def test_architecture_against_fp32(norm, rope, gain):
         probs = scores.masked_fill(torch.ones_like(scores, dtype=torch.bool).triu(1), -torch.inf).softmax(-1)
         parts.append((probs @ c.repeat_interleave(4, 0)).transpose(0, 1))
     ref = F.linear(torch.cat(parts).flatten(1), m.out_proj.weight.float())
-    y, dy = m(x, **kw), torch.randn_like(x)
-    _check([y], [ref], .09)
-    _check(torch.autograd.grad(y, leaves, dy), torch.autograd.grad(ref, leaves, dy.float()), .25)
+    dy = torch.randn_like(x)
+    reference = torch.autograd.grad(ref, leaves, dy.float())
+    for projection in (("auto", "combined") if norm else ("auto",)):
+        m.config = rtx.MXFP8AttentionConfig(qkv_projection=projection)
+        y = m(x, **kw)
+        _check([y], [ref], .09)
+        _check(torch.autograd.grad(y, leaves, dy), reference, .25)
 
 
 @cuda

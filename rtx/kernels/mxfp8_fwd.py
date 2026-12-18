@@ -2838,8 +2838,15 @@ class MXFP8LinearFwdKernel:
                     # Producer/quantizer warps may leave their loops before the
                     # last MMA reads. Join every role before reusing operands.
                     cute.arch.sync_threads()
+                # Standalone training uses the otherwise unused weight-scale
+                # argument for the two preactivation planes.
+                auxiliary = x_tensor_scale
+                if cutlass.const_expr(getattr(self, "pack_gu", False)):
+                    auxiliary = (x_tensor_scale, (weight_tensor_scale, x_amax_out))
+                elif cutlass.const_expr(getattr(self, "save_gu", False)):
+                    auxiliary = (x_tensor_scale, weight_tensor_scale)
                 self._glu_epilogue(
-                    storage, accumulators, t_cc_out, out, x_tensor_scale,
+                    storage, accumulators, t_cc_out, out, auxiliary,
                     block_m, block_n, tidx,
                     tma_atom_out, tma_tensor_out, out_smem_layout, work_slot,
                 )

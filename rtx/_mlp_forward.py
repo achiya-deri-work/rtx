@@ -120,7 +120,7 @@ def _allocate(x, gu, down, c):
     return empty((m, storage_h), torch.float8_e4m3fn), empty((m, storage_h//32), torch.uint8), gate, down_scratch
 
 
-def forward(x, gu, down, activation, key, *, out=None):
+def forward(x, gu, down, activation, key, *, out=None, return_hidden=False):
     from .mlp import _resolved_policy, _validate
     _validate(x, gu, down, activation)
     c = _resolved_policy(key)
@@ -134,7 +134,8 @@ def forward(x, gu, down, activation, key, *, out=None):
     x2 = x.view(m, k)
     hidden, scales, gate_scratch, down_scratch = _allocate(x2, gu, down, c)
     _execute(x2, gu, down, [out2, hidden, scales, *gate_scratch, *down_scratch], activation, key)
-    return out2.view(shape) if out is None else out
+    y = out2.view(shape) if out is None else out
+    return (y, hidden, scales) if return_hidden else y
 
 
 class PreparedMLP(torch.autograd.Function):

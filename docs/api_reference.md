@@ -18,8 +18,8 @@ Packed SM120 self-attention with BF16 projections and square-scaled MXFP8 attent
 ```python
 class MXFP8SelfAttention(nn.Module):
     def __init__(self, embed_dim: int, num_heads: int=8, *, num_kv_heads: int | None=None, head_dim: int | None=None, causal: bool=False, qk_norm: bool=True, rope: bool=True, learnable_scale: bool=True, eps: float=1e-05, precision: Literal['mxfp8']='mxfp8', config: MXFP8AttentionConfig=_DEFAULT, autotune: Literal['off', 'balanced', 'cache']='off', tuning_policy=None, autotune_cache_dir=None, device=None, dtype=torch.bfloat16)
-    def autotune_(self, x: Tensor, *, sin=None, cos=None, cu_seqlens: Tensor, max_seqlen: int, workload_samples=None, tuning_policy=None)
-    def forward(self, x: Tensor, *, sin: Tensor | None=None, cos: Tensor | None=None, cu_seqlens: Tensor, max_seqlen: int)
+    def autotune_(self, x: Tensor, *, sin=None, cos=None, cu_seqlens: Tensor, max_seqlen: int, workload_samples=None, tuning_policy=None, checkpoint_norm=None)
+    def forward(self, x: Tensor, *, sin: Tensor | None=None, cos: Tensor | None=None, cu_seqlens: Tensor, max_seqlen: int, checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None=None)
 ```
 
 ## `rtx.MXFP8AttentionConfig`
@@ -35,6 +35,7 @@ class MXFP8AttentionConfig:
     backward_state: Literal['output', 'input'] = 'output'
     projection_precision: Literal['bf16'] = 'bf16'
     max_extra_scratch_bytes: int = 0
+    qkv_projection: Literal['auto', 'separate', 'combined'] = 'auto'
 ```
 
 ## `rtx.mxfp8_self_attention`
@@ -554,6 +555,18 @@ Apply MXFP8 linear in dynamic or prequantized inference states.
 mxfp8_linear(x: torch.Tensor | MXFP8Tensor, weight: torch.Tensor | MXFP8Tensor, *, forward_config: MXFP8FwdConfig | None=None, config: MXFP8FwdConfig | None=None, autotune: AutotuneMode | bool | None=None, tuning_policy: object | None=None, autotune_cache_dir: Path | str | None=None, backend: MXFP8Backend='auto', dynamic_config: MXFP8PrequantConfig | None=None, prequant_config: MXFP8PrequantConfig | None=None, backward_config: 'MXFP8BwdConfig | None'=None)
 ```
 
+## `rtx.glu_down`
+
+Explicit feature/compatibility export; provider `rtx._glu_saved.glu_down`.
+
+[Source](../rtx/_glu_saved.py)
+
+Apply a GLU to BF16 [..., 2H] projections, followed by a BF16 [O, H] linear.
+
+```python
+glu_down(gate_up: Tensor, down_weight: Tensor, *, activation: str='silu', hidden_dtype: str='bf16', backward_state: str | None=None)
+```
+
 ## `rtx.mxfp8_glu`
 
 Explicit feature/compatibility export; provider `rtx.glu.mxfp8_glu`.
@@ -563,7 +576,7 @@ Explicit feature/compatibility export; provider `rtx.glu.mxfp8_glu`.
 Compute ``act(X @ W_gate.T) * (X @ W_up.T)`` without a 2H output.
 
 ```python
-mxfp8_glu(x: torch.Tensor, weight: torch.Tensor, *, activation: str='silu', output_format: str='bf16', config: MXFP8FwdConfig | MXFP8GLUPrequantConfig=DEFAULT_GLU_CONFIG)
+mxfp8_glu(x: torch.Tensor, weight: torch.Tensor, *, activation: str='silu', output_format: str='bf16', config: MXFP8FwdConfig | MXFP8GLUPrequantConfig=DEFAULT_GLU_CONFIG, backward_state: str | None=None)
 ```
 
 ## `rtx.mxfp8_glu_packed`
@@ -584,11 +597,11 @@ Explicit feature/compatibility export; provider `rtx.glu.MXFP8GLU`.
 
 [Source](../rtx/glu.py)
 
-Experimental bias-free gate/up module; **backward is not implemented**.
+Experimental bias-free gate/up module with opt-in saved-state training.
 
 ```python
 class MXFP8GLU(torch.nn.Module):
-    def __init__(self, in_features, hidden_features, *, activation='silu', output_format='bf16', packed_output=False, config=MXFP8GLUPrequantConfig(), device=None, dtype=torch.bfloat16, autotune='off', tuning_policy=None, autotune_cache_dir=None)
+    def __init__(self, in_features, hidden_features, *, activation='silu', output_format='bf16', packed_output=False, config=MXFP8GLUPrequantConfig(), device=None, dtype=torch.bfloat16, autotune='off', tuning_policy=None, autotune_cache_dir=None, backward_state=None)
     def reset_parameters(self)
     def forward(self, x)
     def autotune_(self, example_x, **kwargs)
@@ -602,13 +615,13 @@ Explicit feature/compatibility export; provider `rtx.mlp.MXFP8MLP`.
 
 [Source](../rtx/mlp.py)
 
-Bias-free GLU MLP with full recomputation and no saved hidden activations.
+Bias-free GLU MLP with recomputation or a saved gated product.
 
 ```python
 class MXFP8MLP(torch.nn.Module):
-    def __init__(self, in_features, hidden_features, out_features=None, *, activation='silu', config=DEFAULT_MLP_CONFIG, precision='mxfp8', device=None, dtype=torch.bfloat16, autotune='off', tuning_policy=None, autotune_cache_dir=None, training_mix=None, inference_mix=None)
+    def __init__(self, in_features, hidden_features, out_features=None, *, activation='silu', config=DEFAULT_MLP_CONFIG, precision='mxfp8', device=None, dtype=torch.bfloat16, autotune='off', tuning_policy=None, autotune_cache_dir=None, training_mix=None, inference_mix=None, backward_state='recompute')
     def reset_parameters(self)
-    def from_linears(cls, gate, up, down, *, activation='silu', config=DEFAULT_MLP_CONFIG, precision='mxfp8')
+    def from_linears(cls, gate, up, down, *, activation='silu', config=DEFAULT_MLP_CONFIG, precision='mxfp8', backward_state='recompute')
     def forward(self, x)
     def configure_shape_(self, example_x, *, config=None, precision=None)
     def policy_for(self, example_x)
@@ -645,6 +658,7 @@ class MXFP8MLPConfig:
     down_backend: str = 'onchip'
     down_quant: MXFP8QuantConfig = field(default_factory=lambda: MXFP8QuantConfig(quant_vec=8, load_bits=128, quant_store_bits=32))
     down_gemm: MXFP8GemmConfig = field(default_factory=lambda: MXFP8GemmConfig(epilogue='direct', store_vec=1))
+    saved_reblock: bool = False
     def to_dict(self)
     def from_dict(cls, values)
     def to_json(self)
@@ -657,11 +671,11 @@ Explicit feature/compatibility export; provider `rtx.fp4_mlp.NVFP4MLP`.
 
 [Source](../rtx/fp4_mlp.py)
 
-Recomputed SiTU GLU MLP, NVFP4 forward / MXFP8 backward.
+SiTU GLU MLP, NVFP4 forward / MXFP8 backward.
 
 ```python
 class NVFP4MLP(torch.nn.Module):
-    def __init__(self, in_features, hidden_features, out_features=None, *, activation='situ', config=DEFAULT_NVFP4_MLP_CONFIG, device=None, dtype=torch.bfloat16, autotune='off', tuning_policy=None, autotune_cache_dir=None, training_mix=None, inference_mix=None)
+    def __init__(self, in_features, hidden_features, out_features=None, *, activation='situ', config=DEFAULT_NVFP4_MLP_CONFIG, device=None, dtype=torch.bfloat16, autotune='off', tuning_policy=None, autotune_cache_dir=None, training_mix=None, inference_mix=None, backward_state='recompute')
     def reset_parameters(self)
     def forward(self, x)
     def configure_shape_(self, example_x, *, config=None)
@@ -708,10 +722,10 @@ Explicit feature/compatibility export; provider `rtx.fp4_mlp.nvfp4_mlp`.
 
 [Source](../rtx/fp4_mlp.py)
 
-NVFP4 SiTU forward, recomputed first-order MXFP8 backward; BF16 I/O.
+NVFP4 SiTU forward, first-order MXFP8 backward and BF16 I/O.
 
 ```python
-nvfp4_mlp(x, gate_up_weight, down_weight, *, activation='situ', config=DEFAULT_NVFP4_MLP_CONFIG)
+nvfp4_mlp(x, gate_up_weight, down_weight, *, activation='situ', config=DEFAULT_NVFP4_MLP_CONFIG, backward_state='recompute')
 ```
 
 ## `rtx.MLPCandidate`
@@ -768,10 +782,10 @@ Explicit feature/compatibility export; provider `rtx.mlp.mxfp8_mlp`.
 
 [Source](../rtx/mlp.py)
 
-BF16 -> MXFP8 GLU -> MXFP8 down -> BF16; recompute-only first-order backward.
+BF16 -> MXFP8 GLU -> MXFP8 down -> BF16 with first-order backward.
 
 ```python
-mxfp8_mlp(x, gate_up_weight, down_weight, *, activation='silu', config=DEFAULT_MLP_CONFIG, precision='mxfp8')
+mxfp8_mlp(x, gate_up_weight, down_weight, *, activation='silu', config=DEFAULT_MLP_CONFIG, precision='mxfp8', backward_state='recompute')
 ```
 
 ## `rtx.MXFP8GLUConfig`

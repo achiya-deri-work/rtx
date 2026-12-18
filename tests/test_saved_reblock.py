@@ -1,0 +1,207 @@
+"""Saved MXFP8 down-weight preparation must preserve both bytes and gradients."""
+from dataclasses import replace
+import pytest
+import torch
+import rtx
+
+cuda = pytest.mark.skipif(not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] != 12,
+                          reason="SM12x required")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def isolate_compiled_mlp_variants():
+    # The storage/precision matrix specializes the same forward as unrelated
+    # MLP suites. Leave their per-code Dynamo specialization budget intact.
+    code = rtx.MXFP8MLP.forward.__code__
+    torch._dynamo.reset_code(code)
+    yield
+    torch._dynamo.reset_code(code)
+
+
+
+@cuda
+@pytest.mark.parametrize("layout", ["mma128", "row_major"])
+def test_reblock_bytes(layout):
+    from rtx._saved_mlp import _pack
+    from rtx.mlp import _dequant_op
+    from rtx.fp8_bwd import _resolve_partial_bwd_runner, _intern_bwd_config, DEFAULT_MXFP8_BWD_CONFIG
+    from rtx.autotune.mlp import materialized_dw_config
+    from rtx.kernels.mxfp8_saved_dw import eligible, reblock
+    torch.manual_seed(48)
+    cfg = DEFAULT_MXFP8_BWD_CONFIG
+    if layout == "row_major":
+        cfg = materialized_dw_config(cfg)
+    m, h, o = 512, 384, 256
+    assert eligible(m, h, o, cfg)
+    x = torch.randn(m, h, device="cuda", dtype=torch.bfloat16)
+    x[:32, :32] = 0
+    x[32:64, 32:64] = 448
+    x[64:96, 64:96] = 450
+    dy = torch.randn(m, o, device="cuda", dtype=x.dtype)
+    w = x.new_empty((o, h))
+    data, scales = _pack(x)
+    hidden = _dequant_op(data, scales, h)
+    runner, *_ = _resolve_partial_bwd_runner(dy, hidden, w, _intern_bwd_config(cfg), "dw")
+    runner.quantize(dy, hidden)
+    values = [t.view(torch.uint8) for t in (runner.quantized_a,runner.quantized_b,
+                                            runner.scales_a,runner.scales_b)]
+    expected = [t.clone() for t in values]
+    for t in values:
+        t.fill_(255)
+    reblock(dy, data.view(torch.uint8), scales, runner)
+    for a, b in zip(values, expected, strict=True):
+        torch.testing.assert_close(a, b, rtol=0, atol=0)
+
+
+@cuda
+@pytest.mark.parametrize("overlap", [False, True])
+def test_reblock_training(overlap):
+    torch.manual_seed(978)
+    cfg = rtx.MXFP8MLPConfig(gate_backend="prequant", down_backend="prequant",
+                             recompute_backend="prequant", backward_overlap=overlap)
+    layer = rtx.MXFP8MLP(128, 256, config=cfg, device="cuda", backward_state="mxfp8")
+    x = torch.randn(2, 256, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    dy = torch.randn_like(x)
+    def run(fn):
+        y = fn(x)
+        return y, *torch.autograd.grad(y, (x, *layer.parameters()), dy)
+    ref = run(layer)
+    layer.config = replace(cfg, saved_reblock=True)
+    for fn in (layer, torch.compile(layer, fullgraph=True, dynamic=False)):
+        torch.testing.assert_close(run(fn), ref, rtol=0, atol=0)
+
+
+def test_training_cache_identity_and_config(tmp_path):
+    from rtx._mlp_autotune import _runtime_variant
+    base = rtx.MXFP8MLPConfig()
+    fused = replace(base, saved_reblock=True)
+    assert "saved_reblock" not in base.to_dict()
+    assert type(base).from_dict(fused.to_dict()) == fused
+    with pytest.raises(TypeError, match="saved_reblock"):
+        replace(base, saved_reblock=1)
+    for training, expected in [(True, 3), (False, 1)]:
+        args = (512, "silu", training, base.to_dict(), False)
+        assert _runtime_variant(*args) == _runtime_variant(*args, backward_state="recompute")
+        assert len({_runtime_variant(*args, backward_state=s)
+                    for s in ("recompute", "bf16", "mxfp8")}) == expected
+    layer = rtx.MXFP8MLP(128, 128, device="cpu", autotune="balanced",
+                         autotune_cache_dir=tmp_path, backward_state="mxfp8")
+    with pytest.raises(ValueError, match="recompute"):
+        layer.export_tuning_spec()
+    assert layer.require_cached_() is layer
+
+
+@pytest.mark.parametrize("m,state,fused", [(16384,"mxfp8",True), (16384,"bf16",False), (129,"mxfp8",False)])
+def test_saved_search_space(monkeypatch, m, state, fused):
+    from rtx.autotune import mlp
+    monkeypatch.setattr(mlp, "_validate", lambda *a: None)
+    monkeypatch.setattr(mlp, "_mlp_hardware", lambda _: {"multiprocessor_count": 170})
+    monkeypatch.setattr(torch.cuda, "Stream", lambda **kw: object())
+    x, gu, down = [torch.empty(*shape, dtype=torch.bfloat16, device="meta")
+                   for shape in ((m, 512), (1536, 512), (512, 768))]
+    adapter = mlp.make_mlp_adapter(x, gu, down, backward_state=state,
+                                    _reference_cache={"values": (x, None)})
+    assert ("saved_reblock" in adapter.axes) == fused
+    assert not {"gradient_quantization_path", "hidden_quantization", "backward_recompute"} & set(adapter.axes)
+    base = adapter.initial_config
+    assert adapter.config_id(base) == adapter.config_id(replace(base, backward_recompute="joint"))
+    seeds = mlp.mlp_structural_seeds(adapter, "mxfp8", "train")
+    assert seeds and all(adapter.rejection(c) is None for c in seeds)
+    assert len({adapter.config_id(c) for c in seeds}) == len(seeds)
+    assert all(c.gate_backend == c.down_backend == c.recompute_backend == "prequant" for c in seeds)
+    if fused:
+        assert [c.gate_backward.dw.split_reduction for c in seeds[:2]] == [4, 8]
+        assert all(c.saved_reblock for c in seeds[:2])
+        assert any(not c.saved_reblock for c in seeds)
+        assert any(not c.backward_overlap and c.saved_reblock for c in seeds)
+        assert adapter.config_id(base) != adapter.config_id(replace(base, saved_reblock=True))
+        assert adapter.deserialize(adapter.serialize(seeds[0])) == seeds[0]
+        challenger = mlp._mlp_bf16_dw_challenger(seeds[0])
+        assert not challenger.saved_reblock
+        assert adapter.rejection(replace(challenger, saved_reblock=True))
+    else:
+        assert not any(c.saved_reblock for c in seeds)
+        assert adapter.rejection(replace(base, saved_reblock=True))
+
+
+@cuda
+def test_selected_saved_cache_isolated_and_reused(tmp_path, monkeypatch):
+    from rtx import _mlp_autotune as selection
+    from rtx.autotune import mlp
+    from rtx.kernels import mxfp8_saved_dw
+    torch.manual_seed(371)
+    policy = rtx.AutotunePolicy(max_trials=3, max_seconds=60, warmup=1, samples=3,
+                               calls_per_sample=1, confirmation_repeats=0, allow_bf16_dw=False)
+    layer = rtx.MXFP8MLP(128, 256, device="cuda", autotune="balanced", tuning_policy=policy,
+                         autotune_cache_dir=tmp_path, backward_state="mxfp8")
+    x = torch.randn(1024,128,device="cuda",dtype=torch.bfloat16,requires_grad=True)
+    dy = torch.randn_like(x)
+    def step():
+        y = layer(x)
+        return y, *torch.autograd.grad(y, (x, *layer.parameters()), dy)
+    called = []
+    original = mxfp8_saved_dw.reblock
+    def observe(*args):
+        called.append(True)
+        return original(*args)
+    monkeypatch.setattr(mxfp8_saved_dw, "reblock", observe)
+    a = step()
+    assert called  # The selected-direct evaluator actually ran the fused recipe.
+    selection.SELECTIONS.clear()
+    monkeypatch.setattr(mlp, "tune_mxfp8_mlp", lambda *a, **kw: pytest.fail("unexpected retune"))
+    layer.require_cached_()
+    torch.testing.assert_close(a, step(), rtol=0, atol=0)
+    for state in ("bf16", "recompute"):
+        layer.backward_state = state
+        with pytest.raises(RuntimeError, match="requires a cached winner"):
+            step()
+
+
+@cuda
+@pytest.mark.parametrize("m,all_grads", [(129,True), (256,False)])
+def test_ineligible_reblock_falls_back(m, all_grads, monkeypatch):
+    from rtx.kernels import mxfp8_saved_dw
+    torch.manual_seed(186)
+    layer = rtx.MXFP8MLP(128, 256, device="cuda", backward_state="mxfp8")
+    x = torch.randn(m, 128, device="cuda", dtype=torch.bfloat16, requires_grad=all_grads)
+    dy = torch.randn_like(x)
+    inputs = (x, *layer.parameters()) if all_grads else tuple(layer.parameters())
+    def run():
+        y = layer(x)
+        return y, *torch.autograd.grad(y, inputs, dy)
+    monkeypatch.setattr(mxfp8_saved_dw, "reblock", lambda *args: pytest.fail("unexpected reblock"))
+    reference = run()
+    layer.config = replace(layer.config, saved_reblock=True)
+    torch.testing.assert_close(run(), reference, rtol=0, atol=0)
+
+
+@cuda
+def test_reblock_multiple_forwards_and_changed_graph_inputs():
+    torch.manual_seed(912)
+    config = rtx.MXFP8MLPConfig(gate_backend="prequant", down_backend="prequant",
+                                recompute_backend="prequant", backward_overlap=True)
+    layer = rtx.MXFP8MLP(128,256,device="cuda",config=config,backward_state="mxfp8")
+    inputs = [torch.randn(512,128,device="cuda",dtype=torch.bfloat16,requires_grad=True) for _ in range(2)]
+    dy = torch.randn_like(inputs[0])
+    def step():
+        y1, y2 = map(layer, inputs)
+        return (y1, y2, *torch.autograd.grad((y2,y1), (*inputs,*layer.parameters()), (dy,-dy)))
+    # Warm both autograd leaf accumulators and stream-local runner scratch
+    # on the capture stream. Retain no default-stream graph across capture.
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        reference = step()
+        layer.config = replace(config, saved_reblock=True)
+        torch.testing.assert_close(step(), reference, rtol=0, atol=0)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=stream):
+            actual = step()
+        with torch.no_grad():
+            inputs[0].neg_()
+            dy.neg_()
+        layer.config = config
+        reference = step()
+        graph.replay()
+        torch.testing.assert_close(actual, reference, rtol=0, atol=0)
+    torch.cuda.current_stream().wait_stream(stream)

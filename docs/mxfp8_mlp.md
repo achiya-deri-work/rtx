@@ -1,4 +1,4 @@
-# Recomputed MXFP8 GLU MLP
+# MXFP8 GLU MLP
 
 The native on-chip configuration implements a two-device-kernel forward.
 Autotuning also explores execution families with separate operand quantization;
@@ -6,6 +6,40 @@ two launches are not a universal contract. **Qualification is in progress;
 this is not yet a production performance recommendation.**
 
 ## Public contract
+
+`backward_state="recompute"` is the default throughout this guide.
+`"mxfp8"` retains the forward product and its scales for the down weight
+gradient. `"bf16"` retains the decoded product. Both still recompute
+gate and up for their derivatives. See the [storage trade-offs and matched
+training study](saved_glu/README.md) for selective precision and tuning limits.
+
+Training tunes the selected storage mode. First-hit and offline searches
+keep recompute, BF16-saved and MXFP8-saved measurements separate. Inference
+uses the existing forward search. The tuner never increases saved activation
+memory by changing storage mode. For graph replay, tune the actual shape
+before compiling the stack.
+
+```python
+layer = rtx.MXFP8MLP(512, 768, device="cuda", backward_state="mxfp8")
+layer.autotune_(x, measurement_mode="outer_capture",
+                tuning_policy=rtx.AutotunePolicy(max_trials=8, allow_bf16_dw=False))
+```
+
+With all three gradients requested, `MXFP8MLPConfig(saved_reblock=True)`
+decodes the saved product in registers, rounds it to BF16 and requantizes
+it in groups of 32 tokens for down dW. Another set of thread blocks prepares
+the transposed upstream gradient in the same launch. The consumer uses its
+ordinary MXFP8 operands and reduction. This needs M, H and O divisible by
+128, a decomposed down dW and matching row-major or MMA128 FP32 quantizers
+with infinity rounding. Other schedules fall back to separate decode.
+The default is off. Automatic saved-product search compares eligible
+schedules with separate decode, split reductions and serial execution.
+
+`autotune="balanced"` measures the runtime-selected path. Its host plan
+handoff stays outside automatic graph capture. A warmed fixed schedule can
+run under manual CUDA graph capture. Preflight export, bound plans and
+private replay require recomputation. See the [paired stack results](transformer_stack/saved_mlp.md)
+for the difference between direct selection and tuning for replay.
 
 See [coverage-first MLP autotuning](mxfp8_mlp_autotuning_coverage.md) for search
 controls, benchmark contracts and how to audit what was actually explored.
@@ -215,7 +249,7 @@ It adds transient packed operands and is not enabled by default. All setup
 costs are included in end-to-end tuning. No eager Torch numerical operations
 are used in these launchers.
 
-Autograd saves **only X, gate_up_weight, and down_weight**, by reference through
+With recomputation, autograd saves **only X, gate_up_weight, and down_weight**, by reference through
 `save_for_backward`. This preserves normal PyTorch version-counter checks.
 The hidden data and scales are not returned as autograd auxiliaries, saved in
 context, or used by backward. Allocator/graph pools may retain storage capacity;

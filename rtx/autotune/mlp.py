@@ -1,4 +1,4 @@
-"""Whole-recomputed-MLP tuning using the shared persistent search portfolio."""
+"""Whole-MLP tuning using the shared persistent search portfolio."""
 from dataclasses import asdict,replace
 from .._managed import tuning_resources
 import json
@@ -70,12 +70,29 @@ def mlp_geometry_features(config,m,k,h,o,profile,precision="mxfp8",phase="train"
     return result
 
 
-def active_schedule(config,precision,phase):
+def _saved_schedule(config):
+    # The product is already available. Only the derivative is recomputed.
+    return replace(config, backward_recompute="two_pass", joint_output_storage="packed",
+                   gradient_quantization="separate", hidden_quantization="separate")
+
+
+def _serialize(config):
+    values = asdict(config)
+    if not config.saved_reblock:
+        values.pop("saved_reblock")
+    return values
+
+
+def active_schedule(config,precision,phase,backward_state="recompute"):
     """Deduplicate schedules differing only in provably inactive fields.
 
     Full configurations remain serialized for reproducibility and switching
     backends. This identity must change whenever execution ownership changes.
     """
+    saved = phase == "train" and backward_state != "recompute" and precision == "mxfp8"
+    if saved:
+        config = _saved_schedule(config)
+    reblock = saved and backward_state == "mxfp8" and config.saved_reblock
     c=config.to_dict()
     if precision=="bf16_gate":
         from .._mlp_precision import prequant_config
@@ -130,12 +147,18 @@ def active_schedule(config,precision,phase):
                 if leg["reduction"]=="full_fp32":
                     for field in ("reduction_threads","reduction_vector","reduction_waves"):
                         leg.pop(field,None)
+            if group == "down_backward" and reblock:
+                result["saved_reblock"] = True
+                for field in ("quant_a", "quant_b", "quant_launches"):
+                    bwd["dw"].pop(field, None)
             result[group]=bwd
     def prune(node):
         if not isinstance(node,dict):
             return
         if node.get("glu_store")=="direct":
             node.pop("glu_store_stages",None)
+        if saved:
+            node.pop("glu_hidden_decode",None)
         if phase=="forward":
             for field in ("glu_grad_load","glu_grad_store","glu_hidden_decode"):
                 node.pop(field,None)
@@ -145,7 +168,7 @@ def active_schedule(config,precision,phase):
     return result
 
 
-def reference(x,gu,down,dy,activation,precision="mxfp8",*,bf16_dw=(False,False)):
+def reference(x,gu,down,dy,activation,precision="mxfp8",*,bf16_dw=(False,False),backward_state="recompute"):
     """Independent FP32 arithmetic, with explicit per-GEMM MXFP8 rounding."""
     def q(t):
         width=t.shape[1]
@@ -162,6 +185,8 @@ def reference(x,gu,down,dy,activation,precision="mxfp8",*,bf16_dw=(False,False))
     h=(a*u).bfloat16() if precision=="bf16_gate" else q(a*u).bfloat16()
     y=((q(h) if precision=="bf16_gate" else h.float())@q(down).T).bfloat16()
     dh=(q(dy)@q(down.T).T).bfloat16().float()
+    if precision=="bf16_gate" and backward_state=="mxfp8":
+        h=q(a*u).bfloat16()
     dd=((dy.float().T@h.float()) if bf16_dw[1] else (q(dy.T)@q(h.T).T)).bfloat16()
     if activation=="silu":
         s=torch.sigmoid(g);d=s*(1+g*(1-s))
@@ -178,7 +203,14 @@ def reference(x,gu,down,dy,activation,precision="mxfp8",*,bf16_dw=(False,False))
 def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_MLP_CONFIG,
                      precision="mxfp8",warmup=3,samples=7,calls_per_sample=3,
                      measurement_mode="outer_capture",_reference_cache=None,execution_mix=None,
-                     _calibrated_timing=None,_bf16_dw_final=False):
+                     _calibrated_timing=None,_bf16_dw_final=False,backward_state="recompute"):
+    from .._saved_mlp import check_state
+    check_state(backward_state)
+    if phase == "forward":
+        backward_state = "recompute"
+    saved = backward_state != "recompute"
+    if saved and measurement_mode == "private_replay":
+        raise ValueError("private replay requires recomputation")
     mix=execution_mix if execution_mix is not None else (MLPExecutionMix() if phase=='train' else MLPExecutionMix(training_pairs=0,inference_forwards=1))
     if not isinstance(mix,MLPExecutionMix):
         raise TypeError('execution_mix must be MLPExecutionMix')
@@ -201,6 +233,12 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
     gp,dp=MXFP8Problem(m,2*h,k),MXFP8Problem(m,o,h)
     initial=replace(initial,gate_backward=initial.gate_backward or _default_bwd_config(gp),
                     down_backward=initial.down_backward or _default_bwd_config(dp))
+    if saved and precision == "mxfp8":
+        from ..kernels.mxfp8_saved_dw import eligible
+        can_reblock = backward_state == "mxfp8" and m % 128 == h % 128 == o % 128 == 0
+        initial = _saved_schedule(initial)
+        if initial.saved_reblock and not (can_reblock and eligible(m,h,o,initial.down_backward)):
+            initial = replace(initial, saved_reblock=False)
     hardware=_mlp_hardware(str(x.device))
     dw_opening=(precision=='mxfp8' and phase=='train' and
         mlp_independent_dw_opening(initial, m, k, h, o, hardware.get('multiprocessor_count')))
@@ -211,7 +249,7 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
         generator=torch.Generator(device=x.device).manual_seed(1729)
         dy=torch.randn((m,o),device=x.device,dtype=torch.bfloat16,generator=generator)*.1
         with torch.no_grad():
-            expected=reference(x,gu,down,dy,activation,precision)
+            expected=reference(x,gu,down,dy,activation,precision,backward_state=backward_state)
         if _reference_cache is not None:
             _reference_cache['values']=(dy,expected)
     mixed_references = {} if _reference_cache is None else _reference_cache.setdefault('mixed_dw', {})
@@ -303,6 +341,14 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
         transpose={'gradient_transpose_path':('none','xor_16b')}
         axes=({**transpose,**axes} if m>=32768 else {**axes,**transpose})
 
+    if saved and precision == "mxfp8":
+        for name in ("backward_recompute", "joint_output_storage", "gradient_quantization",
+                     "gradient_quantization_path", "hidden_quantization", "hidden_quantization_path",
+                     "gradient_transpose_path", "gate_up.glu_hidden_decode", "recompute_gemm.glu_hidden_decode"):
+            axes.pop(name, None)
+        if can_reblock:
+            axes["saved_reblock"] = (False, True)
+
     def update(c,axis,value):
         if axis=='gradient_transpose_path':
             c=update(c,'gradient_quantization_path','recompute_both')
@@ -340,7 +386,7 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                                                                    glu_grad_store='exchange')))
         if axis=="up_quant_launches":
             return replace(c,gate_prequant=replace(c.gate_prequant,quant_launches=value))
-        if axis in ("backward_recompute","joint_output_storage","gradient_quantization","hidden_quantization","backward_overlap","down_backend","recompute_backend","gate_backend","cooperative_ctas_per_sm"):
+        if axis in ("saved_reblock","backward_recompute","joint_output_storage","gradient_quantization","hidden_quantization","backward_overlap","down_backend","recompute_backend","gate_backend","cooperative_ctas_per_sm"):
             return replace(c,**{axis:value})
         group,name=axis.split(".",1)
         if name=="layout_transport":
@@ -428,6 +474,8 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
             if phase=="train":
                 reason=reason or c.gate_backward.implementation_rejection(gp) or c.down_backward.implementation_rejection(dp)
             return None if reason is None else ("implementation_rejected",reason)
+        if saved and c.saved_reblock and not (can_reblock and eligible(m,h,o,c.down_backward)):
+            return ("implementation_rejected","incompatible saved-product down dW quantization")
         reason=(glu_rejection(gp,c.gate_up,"mxfp8")
                 if c.gate_backend=='onchip' or (phase=='train' and c.recompute_backend=='onchip') else None)
         if c.gate_backend=='prequant':
@@ -529,12 +577,15 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
             with torch.cuda.stream(stream):
                 capture_inputs=tuple(t.detach().requires_grad_() for t in (x,gu,down))
             def forward(*values):
-                return mxfp8_mlp(*values,activation=activation,config=c,precision=precision)
-            if measurement_mode=='private_replay' or (measurement_mode=='selected_direct' and not uses_prepared_forward(c)):
+                return mxfp8_mlp(*values,activation=activation,config=c,precision=precision,backward_state=backward_state)
+            if measurement_mode=='private_replay' or (measurement_mode=='selected_direct' and (saved or not uses_prepared_forward(c))):
                 from .._mlp_autotune import selected_mlp
+                from .._saved_mlp import selected_saved_mlp
                 spec=json.dumps(dict(mode='fixed',initial=c.to_dict()),sort_keys=True)
                 def forward(*values):
-                    return selected_mlp(*values,activation,spec,phase=='train')[0]
+                    if saved and torch.is_grad_enabled():
+                        return selected_saved_mlp(*values,activation,spec,backward_state,True)[0]
+                    return selected_mlp(*values,activation,spec,phase=='train' and not saved)[0]
             # Both policies measure the same compiler/capture contract. Retire
             # only this candidate closure, not unrelated model compilations.
             torch._dynamo.reset_code(forward.__code__)
@@ -557,7 +608,7 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                 if bf16_dw not in mixed_references:
                     with torch.no_grad():
                         mixed_references[bf16_dw] = reference(
-                            x,gu,down,dy,activation,precision,bf16_dw=bf16_dw)
+                            x,gu,down,dy,activation,precision,bf16_dw=bf16_dw,backward_state=backward_state)
                 candidate_expected = mixed_references[bf16_dw]
             for name,a,b in zip(('output','dx','dgate_up','ddown'),actual,candidate_expected):
                 difference=a.detach().float()-b.float()
@@ -596,7 +647,8 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
 
     return DiscreteKernelAdapter(
         context=KernelContext("mxfp8_recompute_mlp",MLP_AUTOTUNE_REVISION,{"m":m,"k":k,"h":h,"o":o,"activation":activation,"phase":phase,
-                                                      "precision":precision,"silu_math":initial.gate_up.glu_silu_math},
+                                                      "precision":precision,"silu_math":initial.gate_up.glu_silu_math,
+                                                      **({"backward_state":backward_state,"saved_recipe":1} if saved else {})},
                               device=hardware,
                               tags={"warmup":warmup,"samples":samples,"calls_per_sample":calls_per_sample,
                                     "capture_warmup":"candidate_leaves_evaluator_stream_v3","compile":"fullgraph_static",
@@ -610,7 +662,8 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                                        if dw_opening else {}),
                                     **({'execution_mix':mix.contract()} if execution_mix is not None else {}),
                                     "gradient_probe":"normal_seed1729"}),
-        initial_config=initial,axes=axes,config_id_fn=lambda c:stable_id(active_schedule(c,precision,phase)),serialize_fn=asdict,
+        initial_config=initial,axes=axes,config_id_fn=lambda c:stable_id(active_schedule(c,precision,phase,backward_state)),
+        serialize_fn=_serialize,
         deserialize_fn=lambda v:_parse(json.dumps({"revision":MLP_CONFIG_REVISION,**v},sort_keys=True)),update_fn=update,
         rejection_fn=reject,evaluator=evaluate,
         extra_features_fn=lambda c:mlp_geometry_features(c,m,k,h,o,hardware,precision,phase))
@@ -810,8 +863,51 @@ def mlp_independent_dw_seeds(adapter, anchor):
     return tuple(c for _, c in sorted(moves, key=lambda x:x[0]))
 
 
+def _prepared_split_base(base, w):
+    """Complete preparation and legal transpose tiles for both projections."""
+    return replace(base, gate_backend="prequant", down_backend="prequant", recompute_backend="prequant",
+        gate_backward=_materialized_pair(base.gate_backward,2*w["h"],w["k"]),
+        down_backward=_materialized_pair(base.down_backward,w["o"],w["h"]),
+        recompute=replace(base.recompute,gemm=replace(base.recompute.gemm,
+            tile_m=128,tile_n=64,atom_layout_m=4,atom_layout_n=2,glu_grad_load="prefetch")))
+
+
+def _saved_seeds(adapter):
+    """Compare split reductions, their decode controls and serial execution."""
+    w = adapter.context.workload
+    base = replace(adapter.initial_config, gate_backend="prequant", down_backend="prequant",
+                   recompute_backend="prequant", saved_reblock=False, backward_overlap=True)
+    materialized = _prepared_split_base(base, w)
+    prepared = []
+    for parts in _PREPARED_DW_PARTITIONS:
+        candidate = materialized
+        for group in ("gate_backward","down_backward"):
+            candidate = adapter.update_fn(candidate, f"{group}.dw_split_count", parts)
+        prepared.append(candidate)
+    prepared.extend((base, materialized))
+    # An aligned problem can still have an ineligible quantizer. Keep the
+    # same split opportunities with ordinary decode for those cases.
+    fuse = "saved_reblock" in adapter.axes
+    fast = [replace(c, saved_reblock=fuse) for c in prepared]
+    n = len(_PREPARED_DW_PARTITIONS)
+    candidates = [*fast[:n], *prepared[:n], *(replace(c, backward_overlap=False) for c in fast[:n]),
+                  *fast[n:], *prepared[n:], *(replace(c, backward_overlap=False) for c in fast[n:]),
+                  *(replace(c, backward_overlap=False) for c in prepared)]
+    seen = set()
+    result = []
+    for candidate in candidates:
+        if adapter.rejection(candidate) is None:
+            key = adapter.config_id(candidate)
+            if key not in seen:
+                seen.add(key)
+                result.append(candidate)
+    return result
+
+
 def mlp_structural_seeds(adapter,precision,phase):
     """Cheap complete schedules shared by offline and first-hit portfolios."""
+    if precision == "mxfp8" and getattr(adapter, "context", None) and adapter.context.workload.get("backward_state"):
+        return _saved_seeds(adapter)
     seeds=[]
     opening=[]
     long_preparation=[]
@@ -868,12 +964,7 @@ def mlp_structural_seeds(adapter,precision,phase):
             # are actually transposed rather than silently rejecting half-
             # aligned feature widths such as 576/320 with a fixed 128 tile.
             w=adapter.context.workload
-            complete=replace(recomputed,down_backend='prequant',
-                gate_backward=_materialized_pair(base.gate_backward,2*w['h'],w['k']),
-                down_backward=_materialized_pair(base.down_backward,w['o'],w['h']),
-                recompute=replace(recomputed.recompute,gemm=replace(recomputed.recompute.gemm,
-                    tile_m=128,tile_n=64,atom_layout_m=4,atom_layout_n=2,
-                    glu_grad_load='prefetch')))
+            complete=_prepared_split_base(recomputed,w)
             for index,parts in enumerate(_PREPARED_DW_PARTITIONS):
                 candidate=complete
                 for group in ('gate_backward','down_backward'):
@@ -1040,6 +1131,7 @@ def _mlp_bf16_dw_challenger(config):
     # transposed intermediates emitted by the quantized-only variant.
     return replace(
         config,
+        saved_reblock=False,
         gate_backward=bf16_dw_challenger(config.gate_backward),
         down_backward=bf16_dw_challenger(config.down_backward),
         hidden_quantization="separate",
@@ -1068,7 +1160,8 @@ def make_mlp_tuner(adapter,store,policy,*,progress=None,candidates=(),started_at
             # neighbors before comparing complete packed families and their
             # direct controls. Leave one of eight trials to ordinary UCB.
             protected=[];seen={adapter.config_id(adapter.initial_config)}
-            for c in (*_small_forward_opening(adapter), *candidates):
+            opening = () if adapter.context.workload.get("backward_state") else _small_forward_opening(adapter)
+            for c in (*opening, *candidates):
                 key=adapter.config_id(c)
                 if key not in seen and adapter.rejection(c) is None:
                     protected.append(Proposal(c,'structural'));seen.add(key)
@@ -1094,7 +1187,7 @@ def tune_mxfp8_mlp(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_M
                    coverage_fraction=2/3,warmup=3,samples=7,calls_per_sample=3,confirmation_repeats=2,
                    search="discovery",ranker_path=None,portfolio=(),tuning_policy=None,
                    measurement_mode="outer_capture",qualification_rounds=6,qualification_margin=.01,
-                   execution_mix=None,qualification_incumbent=None):
+                   execution_mix=None,qualification_incumbent=None,backward_state="recompute"):
     """Tune the selected execution surface and persist search and qualification.
 
     Qualification adds two finalist setups and ``2 * qualification_rounds``
@@ -1131,7 +1224,7 @@ def tune_mxfp8_mlp(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_M
         adapter=make_mlp_adapter(x,gu,down,activation=activation,phase=phase,initial=initial,precision=precision,
                                  warmup=warmup,samples=samples,calls_per_sample=calls_per_sample,
                                  measurement_mode=measurement_mode,_reference_cache=reference_cache,
-                                 execution_mix=execution_mix,_bf16_dw_final=bf16_dw_final)
+                                 execution_mix=execution_mix,_bf16_dw_final=bf16_dw_final,backward_state=backward_state)
         if tuning_policy is not None and tuning_policy.search_schedule == 'progressive':
             from .runtime_coordinates import runtime_schedule_adapter
             adapter=runtime_schedule_adapter(adapter)
@@ -1160,7 +1253,8 @@ def tune_mxfp8_mlp(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_M
                 contenders[c]=make_mlp_adapter(x,gu,down,activation=activation,phase=phase,
                     initial=c,precision=precision,warmup=warmup,samples=samples,
                     calls_per_sample=calls_per_sample,measurement_mode=measurement_mode,
-                    _reference_cache=reference_cache,execution_mix=execution_mix,_calibrated_timing=calibrated)
+                    _reference_cache=reference_cache,execution_mix=execution_mix,_calibrated_timing=calibrated,
+                    backward_state=backward_state)
             def evaluate(c):
                 outcome=contenders[c].evaluate(c)
                 if calibrated and outcome.successful and not outcome.timing_eligible:
@@ -1242,7 +1336,7 @@ def tune_mxfp8_mlp(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_M
                         values.setdefault(field,set()).add(json.dumps(value,sort_keys=True))
             for record in records:
                 if record["outcome"]["status"]=="ok":
-                    collect(active_schedule(adapter.deserialize(record["config"]),precision,phase))
+                    collect(active_schedule(adapter.deserialize(record["config"]),precision,phase,backward_state))
             summary={"context_id":adapter.context.identifier,
                      "measured_active_values":{k:sorted(v) for k,v in values.items()},
                      "coverage":[{**p,"outcome":outcomes.get(p["config_id"],"unmeasured")}

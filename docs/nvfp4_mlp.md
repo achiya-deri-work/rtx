@@ -1,4 +1,4 @@
-# NVFP4 SiTU MLP with recomputed MXFP8 backward
+# NVFP4 SiTU MLP with MXFP8 backward
 
 `rtx.NVFP4MLP` and `rtx.nvfp4_mlp` are experimental feature APIs for a bias-free
 GLU feed-forward block. Parameters and input/output are BF16. Both forward
@@ -86,7 +86,8 @@ experimental FP4-backward policies; those remain separate linear features.
 
 ## Recomputation and intermediate storage
 
-Autograd saves only X and the two BF16 weights. It retains no gate/up projection,
+With the default `backward_state="recompute"`, autograd saves only X and
+the two BF16 weights. It retains no gate/up projection,
 hidden activation, packed quantized operand, outer-scale array, or RNG state.
 Runtime selection additionally saves an immutable **CPU metadata token** so
 outstanding forwards cannot be retargeted by winner refinement or eviction.
@@ -98,7 +99,11 @@ two quantization/preparation launches and two GEMM launches. It is **not a claim
 of strict two-CUDA-launch parity** with the on-chip `MXFP8MLP` family: that would
 also require new in-GEMM NVFP4 operand preparation implementations.
 
-Backward computes down dX using MXFP8, recomputes the original NVFP4 gate/up
+Set `backward_state="bf16"` or `"mxfp8"` to retain the gated product for down
+dW. The derivative kernel then emits only gate and up gradients. Forward
+precision still follows `config.hidden_dtype`. See [saved activations](saved_glu/README.md).
+
+Default backward computes down dX using MXFP8, recomputes the original NVFP4 gate/up
 projection and current scales, differentiates SiTU on chip, and jointly emits
 BF16 dGate/dUp and the recreated packed hidden tensor. When down dW is required,
 the hidden is decoded to BF16 in backward before independent leading-axis

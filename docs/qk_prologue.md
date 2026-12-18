@@ -47,6 +47,7 @@ Backward chooses its own token and head tile, independently of the selected forw
 | MXFP8, `backward_state="residual"` | Output state plus four bits per channel | Correct the decoded value before the inverse and the RMSNorm projection. The forward operand stays MXFP8. |
 | MXFP8, `backward_state="input"` | Same packed output and inverse RMS, plus source | Recover the normalized input directly. The RMSNorm projection still uses the packed output. |
 
+See the [eight-seed comparison](qk_residual/README.md) for trained gradients, memory and timing.
 At D64 the three MXFP8 modes retain 70, 102 and 198 bytes per token and head respectively with BF16 inputs.
 The optional residual requires row scaling and an invertible transform. It uses a separate tuning key.
 

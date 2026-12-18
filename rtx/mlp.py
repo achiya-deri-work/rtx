@@ -1,7 +1,7 @@
-"""Recomputed MXFP8 GLU MLP with selectable execution families, no saved hidden state.
+"""MXFP8 GLU MLP with selectable execution families and optional saved products.
 
 Experimental qualification is tracked in docs/mxfp8_mlp.md. This module owns
-first-order autograd; the forward-only GLU API remains unchanged.
+first-order autograd for the complete GLU and down projection.
 """
 from dataclasses import asdict, dataclass, field, fields, replace
 from functools import lru_cache
@@ -53,6 +53,9 @@ class MXFP8MLPConfig:
     and recompute backend; subordinate prequant configurations cannot change it.
     The cooperative forward adds a counter-initialization CUDA memset and is
     experimental. All quantized operands are transient, never cached weights.
+    With MXFP8 saved products, ``saved_reblock=True`` prepares down dW directly
+    from the packed product when both operands use compatible FP32 quantizers.
+    Other schedules and partial gradients retain the ordinary decoder.
     Use ``MXFP8MLP.autotune_`` outside compilation to search legal combinations.
     """
     gate_up: MXFP8GLUConfig = field(default_factory=lambda: normalize_glu_config(
@@ -83,7 +86,12 @@ class MXFP8MLPConfig:
     down_gemm: MXFP8GemmConfig = field(default_factory=lambda: MXFP8GemmConfig(
         epilogue="direct",store_vec=1))
 
+    # With saved native MXFP8 products, fuse decode into the two dW quantizers.
+    saved_reblock: bool = False
+
     def __post_init__(self):
+        if type(self.saved_reblock) is not bool:
+            raise TypeError("saved_reblock must be a bool")
         if not isinstance(self.gate_up,MXFP8GLUConfig) or not isinstance(self.down,MXFP8FwdConfig):
             raise TypeError("gate_up/down must be MXFP8GLUConfig/MXFP8FwdConfig")
         if any(c is not None and not isinstance(c,MXFP8BwdConfig)
@@ -117,6 +125,8 @@ class MXFP8MLPConfig:
     def to_dict(self):
         """Return a revisioned JSON-serializable policy, without tensor state."""
         value=asdict(self)
+        if not self.saved_reblock:
+            value.pop("saved_reblock")
         if self.joint_output_storage=='packed':
             value.pop('joint_output_storage')
         if self.gradient_quantization=='separate':
@@ -172,6 +182,7 @@ def _parse(key):
         gate_up=glu_config_from_dict(v["gate_up"]),down=MXFP8FwdConfig(**v["down"]),
         gate_backward=None if v["gate_backward"] is None else bwd_config_from_dict(v["gate_backward"]),
         down_backward=None if v["down_backward"] is None else bwd_config_from_dict(v["down_backward"]),
+        saved_reblock=v.get("saved_reblock",False),
         down_backend=v.get("down_backend","onchip"),
         backward_overlap=v.get("backward_overlap",False),
         joint_output_storage=v.get('joint_output_storage','packed'),
@@ -224,13 +235,14 @@ def _mlp_op(x:torch.Tensor,gate_up:torch.Tensor,down:torch.Tensor,
     return y
 
 
-def _run_forward(x,gate_up,down,activation,c,y,*,config_key=None):
+def _run_forward(x,gate_up,down,activation,c,y,*,config_key=None,return_hidden=False):
     from ._mlp_forward import forward as prepared_forward, uses_prepared_forward
     if uses_prepared_forward(c):
         # Cold selection/private replay already know the runtime key here.
         # The launch-only contract is identical to the statically bound path.
-        prepared_forward(x,gate_up,down,activation,config_key or _config_key(c),out=y)
-        return
+        result=prepared_forward(x,gate_up,down,activation,config_key or _config_key(c),out=y,
+                                return_hidden=return_hidden)
+        return result[1:] if return_hidden else None
     _validate(x,gate_up,down,activation)
     from .runtime import validate_runtime_environment
     validate_runtime_environment()
@@ -294,6 +306,8 @@ def _run_forward(x,gate_up,down,activation,c,y,*,config_key=None):
             first(x.view(m,k),gate_up,q,s,s,s,s)
             second=compile_mixed_down(MXFP8Problem(m,o,h),c.down)
             second(q,down,y.view(m,o),sf,sf,sf,sf)
+    if return_hidden:
+        return q,s
 
 
 @_mlp_op.register_fake
@@ -619,7 +633,7 @@ def _setup_context(ctx,inputs,output):
     ctx.keys=_backward_keys(key,x.numel()//x.shape[-1],x.shape[-1],gate_up.shape[0]//2,down.shape[0])
 
 
-def _backward(ctx,grad_output,*,independent_outputs=False):
+def _backward(ctx,grad_output,*,independent_outputs=False,saved_hidden=None):
     from .glu import _glu_op
     from .fp8_bwd import _mxfp8_bwd_compiler_visible, _mxfp8_dx_compiler_visible, _mxfp8_dw_compiler_visible
     if independent_outputs:
@@ -638,7 +652,10 @@ def _backward(ctx,grad_output,*,independent_outputs=False):
     dy=grad_output.reshape(m,down.shape[0]).contiguous()
     glu_key,gate_key,down_key=ctx.keys
     joint=ctx.joint and (need_x or need_gate)
-    if joint:
+    parallel_saved = saved_hidden is not None and ctx.overlap and need_x and need_gate and need_down
+    if saved_hidden is not None:
+        hidden=saved_hidden
+    elif joint:
         # dH consumes dY/W only; the existing dX ABI needs a shape tensor.
         # This empty tensor is never read by that GEMM and launches no kernel.
         hidden=torch.empty((m,h),dtype=x.dtype,device=x.device)
@@ -648,7 +665,7 @@ def _backward(ctx,grad_output,*,independent_outputs=False):
         del q,s
     dh=ddown=None
     if need_x or need_gate:
-        if need_down and not joint:
+        if need_down and not joint and not parallel_saved:
             dh,ddown=_mxfp8_bwd_compiler_visible(dy,hidden,down,down_key)
         elif joint and independent_outputs:
             # The private selected backward owns this fresh shape placeholder;
@@ -697,6 +714,9 @@ def _backward(ctx,grad_output,*,independent_outputs=False):
         # The derivative is dH's last consumer. Same-stream allocator ordering
         # protects its queued read; do not retain it through the remaining GEMMs.
         del dh
+        if parallel_saved:
+            dx,dgate,ddown=_parallel_backward_op(dp,x2,gate_up,dy,saved_hidden,down,gate_key,down_key)
+            return dx.view_as(x),dgate,ddown,None,None
         if ctx.joint:
             if not separate:
                 hidden=dp[((2*m+7)//8)*8:]
@@ -720,12 +740,13 @@ torch.library.register_autograd("rtx::mxfp8_mlp",_backward,setup_context=_setup_
 
 
 def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=DEFAULT_MLP_CONFIG,
-              precision="mxfp8"):
-    """BF16 -> MXFP8 GLU -> MXFP8 down -> BF16; recompute-only first-order backward.
+              precision="mxfp8",backward_state="recompute"):
+    """BF16 -> MXFP8 GLU -> MXFP8 down -> BF16 with first-order backward.
 
-    Saves only X and the two BF16 weight tensors. The transient MXFP8 hidden
-    tensor/scales connect the two forward kernels but are not retained by
-    autograd. Quantization uses the linear layers' straight-through convention.
+    By default saves only X and the two BF16 weights. Set backward_state to
+    "mxfp8" or "bf16" to retain the product for down dW in that format.
+    This keeps the forward precision policy unchanged. Quantization uses
+    the linear layers' straight-through convention.
     Bias, dropout, residual addition, and higher-order gradients are not part
     of this operator. Configurations are explicit; no tuning during forward.
 
@@ -738,6 +759,17 @@ def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=DEFAULT_ML
     """
     if precision not in ("mxfp8","bf16_gate","bf16"):
         raise ValueError("precision must be mxfp8, bf16_gate, or bf16")
+    if backward_state != "recompute":
+        from ._saved_mlp import check_state, saved_mlp
+        check_state(backward_state)
+        _validate(x,gate_up_weight,down_weight,activation)
+        if not isinstance(config,MXFP8MLPConfig):
+            raise TypeError("config must be MXFP8MLPConfig")
+        if precision != "mxfp8" and torch.is_grad_enabled():
+            from ._mlp_precision import saved_precision_mlp
+            return saved_precision_mlp(x,gate_up_weight,down_weight,activation,config,precision,backward_state)
+        if torch.is_grad_enabled() and down_weight.requires_grad:
+            return saved_mlp(x,gate_up_weight,down_weight,activation,_config_key(config),backward_state,False)[0]
     if precision != "mxfp8":
         _validate(x,gate_up_weight,down_weight,activation)
         if not isinstance(config,MXFP8MLPConfig):
@@ -793,16 +825,21 @@ def _clear_runtime_caches(*, preserve_compiled=False):
 
 
 class MXFP8MLP(torch.nn.Module):
-    """Bias-free GLU MLP with full recomputation and no saved hidden activations.
+    """Bias-free GLU MLP with recomputation or a saved gated product.
 
     Parameters and input/output are BF16. ``precision='mxfp8'`` uses MXFP8
     projections; ``'bf16_gate'`` protects the forward gate GEMM while keeping
     combined MXFP8 backward; ``'bf16'`` is an explicit compiler-managed fallback.
-    Selective/BF16 paths use reentrant checkpointing: eager training requires
+    Selective/BF16 recomputation uses reentrant checkpointing. Eager training then requires
     ``backward()`` rather than ``autograd.grad()``. Compile with fullgraph=True.
     ``hidden_features`` is the post-GLU width, not the packed 2H weight width.
     ``out_features`` defaults to ``in_features``. ``activation`` accepts silu,
-    exact GELU, or ReLU. Backward is first-order STE with full recomputation.
+    exact GELU, or ReLU. Backward is first-order STE. The default
+    ``backward_state='recompute'`` retains no hidden activation. Select 'bf16'
+    or 'mxfp8' to keep the product for down dW. Training tunes the requested
+    storage mode and caches each mode separately. MXFP8 saved products can
+    use fused decode and token-axis quantization. Private replay and preflight
+    export require recomputation.
     By default ``autotune='off'`` keeps explicit configuration; call
     ``autotune_`` before compilation to install a shape policy. Experimental
     ``autotune='balanced'`` selects on the first real input, using the shared
@@ -816,9 +853,10 @@ class MXFP8MLP(torch.nn.Module):
     without searching. Automatic selection currently supports only mxfp8
     precision. A grad-enabled call tunes full forward/backward, not just
     forward. Configured shape overrides take precedence. Warm forward and
-    backward before CUDA graph capture. The selected plan is saved as CPU
-    metadata, not hidden activations. Paired backward launchers write disjoint
-    outputs. Private CUDA replay stages inputs and copies outputs to preserve
+    backward before CUDA graph capture. Each forward owns its selected plan
+    as CPU metadata. Saved modes also retain their product on the GPU.
+    The following replay details apply to recomputation.
+    Private CUDA replay stages inputs and copies outputs to preserve
     functional ownership. Broad performance qualification is pending; see
     docs/mlp_first_hit_plan_contract.md. Existing explicit execution is unchanged.
     Automatic Inductor CUDA graphs leave host-plan metadata uncaptured but replay
@@ -839,7 +877,7 @@ class MXFP8MLP(torch.nn.Module):
     def __init__(self,in_features,hidden_features,out_features=None,*,activation="silu",
                  config=DEFAULT_MLP_CONFIG,precision="mxfp8",device=None,dtype=torch.bfloat16,
                  autotune="off",tuning_policy=None,autotune_cache_dir=None,
-                 training_mix=None,inference_mix=None):
+                 training_mix=None,inference_mix=None,backward_state="recompute"):
         super().__init__()
         out_features=in_features if out_features is None else out_features
         if any(type(v) is not int or v<=0 for v in (in_features,hidden_features,out_features)):
@@ -855,6 +893,9 @@ class MXFP8MLP(torch.nn.Module):
         self.in_features,self.hidden_features,self.out_features=in_features,hidden_features,out_features
         self.activation,self.config=activation,config
         self.precision=precision
+        from ._saved_mlp import check_state
+        check_state(backward_state)
+        self.backward_state=backward_state
         from ._mlp_autotune import deferred_spec
         self._first_hit_spec=deferred_spec(config,precision,autotune,tuning_policy,autotune_cache_dir,
                                            training_mix=training_mix,inference_mix=inference_mix)
@@ -870,7 +911,7 @@ class MXFP8MLP(torch.nn.Module):
 
     @classmethod
     def from_linears(cls, gate, up, down, *, activation="silu", config=DEFAULT_MLP_CONFIG,
-                     precision="mxfp8"):
+                     precision="mxfp8",backward_state="recompute"):
         """Copy three bias-free BF16 ``nn.Linear`` projections into a fused MLP.
 
         Gate/up must share shape and ``requires_grad`` because they become one
@@ -899,7 +940,7 @@ class MXFP8MLP(torch.nn.Module):
             raise ValueError("gate/up requires_grad must match for the packed parameter")
         # Avoid random initialization and RNG consumption while copying weights.
         result=cls(gate.in_features,gate.out_features,down.out_features,
-                   activation=activation,config=config,precision=precision,device="meta")
+                   activation=activation,config=config,precision=precision,device="meta",backward_state=backward_state)
         result.gate_up_weight=torch.nn.Parameter(
             torch.cat((gate.weight.detach(),up.weight.detach()),dim=0),
             requires_grad=gate.weight.requires_grad)
@@ -908,15 +949,19 @@ class MXFP8MLP(torch.nn.Module):
         return result.train(gate.training)
 
     def forward(self,x):
-        if self._bound_plans and (self._shape_configs or self.precision != 'mxfp8'):
-            raise RuntimeError('manual shape/precision overrides cannot bypass bound MLP plans')
+        if self._bound_plans and (self._shape_configs or self.precision != 'mxfp8' or self.backward_state != "recompute"):
+            raise RuntimeError('manual shape/precision overrides cannot bypass bound MLP plans, which require recomputation')
         if self._first_hit_spec is not None and self._shape_key(x) not in self._shape_configs:
             from ._mlp_autotune import selected_mlp
             training=torch.is_grad_enabled() and (x.requires_grad or self.gate_up_weight.requires_grad or self.down_weight.requires_grad)
+            if training and self.backward_state != "recompute" and self.down_weight.requires_grad:
+                from ._saved_mlp import selected_saved_mlp
+                return selected_saved_mlp(x,self.gate_up_weight,self.down_weight,self.activation,
+                                 self._first_hit_spec,self.backward_state,True)[0]
             return selected_mlp(x,self.gate_up_weight,self.down_weight,self.activation,self._first_hit_spec,training)[0]
         config,precision=self._shape_configs.get(self._shape_key(x),(self.config,self.precision))
         return mxfp8_mlp(x,self.gate_up_weight,self.down_weight,activation=self.activation,
-                         config=config,precision=precision)
+                         config=config,precision=precision,backward_state=self.backward_state)
 
     @staticmethod
     def _shape_key(x):
@@ -986,7 +1031,8 @@ class MXFP8MLP(torch.nn.Module):
         from .autotune.mlp import tune_mxfp8_mlp
         initial,precision=self._shape_configs.get(self._shape_key(example_x),(self.config,self.precision))
         self.tuning_result=tune_mxfp8_mlp(example_x,self.gate_up_weight,self.down_weight,
-                                         activation=self.activation,initial=initial,precision=precision,**kwargs)
+                                         activation=self.activation,initial=initial,precision=precision,
+                                         backward_state=self.backward_state,**kwargs)
         self.configure_shape_(example_x,config=self.tuning_result.config,precision=precision)
         return self
 
@@ -994,23 +1040,30 @@ class MXFP8MLP(torch.nn.Module):
         """Return a detached JSON-compatible exact first-hit specification.
 
         Optionally write it to a NEW file for disposable preflight. Requires
-        an explicit cache directory and automatic MXFP8 tuning configuration.
+        recomputation, an explicit cache directory and automatic MXFP8 tuning configuration.
         Does not initialize CUDA, tune, or claim shape coverage. Shape-specific
         manual overrides cannot be represented and are rejected. Export before
         compilation; callers own file permissions and transport of cache paths.
         """
+        if self.backward_state != "recompute":
+            raise ValueError("MLP preflight requires backward_state='recompute'")
+        spec = self._automatic_spec()
+        if path is not None:
+            import json
+            from pathlib import Path
+            with Path(path).open('x') as stream:
+                json.dump(spec, stream, indent=2, sort_keys=True)
+        return spec
+
+    def _automatic_spec(self):
         if torch.compiler.is_compiling():
-            raise RuntimeError('export_tuning_spec must run outside torch.compile')
+            raise RuntimeError('read the MLP tuning spec outside torch.compile')
         if self._first_hit_spec is None or self._shape_configs:
             raise ValueError('export requires automatic tuning without manual shape overrides')
         import json
-        from pathlib import Path
         spec = json.loads(self._first_hit_spec)
         if not spec.get('cache_dir'):
             raise ValueError('export requires an explicit autotune_cache_dir')
-        if path is not None:
-            with Path(path).open('x') as stream:
-                json.dump(spec, stream, indent=2, sort_keys=True)
         return spec
 
     def require_cached_(self):
@@ -1022,14 +1075,14 @@ class MXFP8MLP(torch.nn.Module):
         remain distinct. Parameters and durable winner files are unchanged.
         """
         import json
-        spec = self.export_tuning_spec()
+        spec = self._automatic_spec()
         spec.update(mode='cache', cache_miss='error')
         self._first_hit_spec = json.dumps(spec, sort_keys=True)
         return self
 
     def extra_repr(self):
         return (f"in_features={self.in_features}, hidden_features={self.hidden_features}, "
-                f"out_features={self.out_features}, activation={self.activation!r}, precision={self.precision!r}, recompute=True, bias=False")
+                f"out_features={self.out_features}, activation={self.activation!r}, precision={self.precision!r}, backward_state={self.backward_state!r}, bias=False")
 
 
 from ._mlp_inductor import register as _register_inductor

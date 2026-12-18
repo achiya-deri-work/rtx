@@ -1,9 +1,9 @@
-"""Experimental forward-only fused MXFP8 gate/up projection.
+"""Experimental fused MXFP8 gate/up projection.
 
 The packed weight is [gate rows; up rows], with no bias. Inputs are BF16;
 both projections, activation and multiplication happen on chip. Quantization
 can be CTA-local or materialized once for reuse, as selected by configuration.
-This is not yet a training replacement: backward is deliberately unsupported.
+Training opts into saved BF16 or MXFP8 gate and up preactivations.
 """
 import json
 
@@ -76,7 +76,8 @@ def _glu_fake(x, weight, activation, output_format, config_key):
 
 
 def mxfp8_glu(x: torch.Tensor, weight: torch.Tensor, *, activation: str = "silu",
-               output_format: str = "bf16", config: MXFP8FwdConfig | MXFP8GLUPrequantConfig = DEFAULT_GLU_CONFIG):
+               output_format: str = "bf16", config: MXFP8FwdConfig | MXFP8GLUPrequantConfig = DEFAULT_GLU_CONFIG,
+               backward_state: str | None = None):
     """Compute ``act(X @ W_gate.T) * (X @ W_up.T)`` without a 2H output.
 
     ``weight`` is contiguous BF16 [2H,K], gate first, up second. Leading X
@@ -86,15 +87,25 @@ def mxfp8_glu(x: torch.Tensor, weight: torch.Tensor, *, activation: str = "silu"
     ``output_format='mxfp8'`` instead returns a TorchAO MXTensor with row-major
     E8M0 scales per 32 output values and zero-filled tail storage.
 
-    Experimental forward only: use no_grad/inference_mode. Pass a configuration
+    For training set backward_state to "bf16" or "mxfp8". The fused kernel
+    also emits gate and up projections for the two activation derivatives.
+    Training with MXFP8 output requires H divisible by 32. Pass a configuration
     selected by ``rtx.autotune.glu.tune_mxfp8_glu``; tuning never runs implicitly
     in a compiled graph. This is a gate/up projection, not a complete FFN.
     MXFP8GLUConfig selects CTA-local quantization; MXFP8GLUPrequantConfig selects
     quantize-once operand reuse. Neither backend caches a quantized weight
-    across invocations. Both keep the GLU intermediate off global memory.
+    across invocations.
     """
+    if backward_state not in (None, "bf16", "mxfp8"):
+        raise ValueError("backward_state must be None, bf16 or mxfp8")
     if torch.is_grad_enabled() and (x.requires_grad or weight.requires_grad):
-        raise RuntimeError("MXFP8 GLU backward is not implemented; use torch.no_grad() for forward evaluation")
+        if backward_state is None:
+            raise RuntimeError("MXFP8 GLU backward requires backward_state='bf16' or 'mxfp8'")
+        _validate(x, weight, activation, output_format)
+        if output_format == "mxfp8" and weight.size(0) % 64:
+            raise ValueError("MXFP8 training output requires hidden_features divisible by 32")
+        from ._glu_saved import saved_glu
+        return saved_glu(x, weight, activation, output_format, _config_key(config), backward_state)
     key = _config_key(config)
     out, scales = _glu_op(x, weight, activation, output_format, key)
     shape = (*x.shape[:-1], weight.shape[0]//2)
@@ -123,7 +134,7 @@ def mxfp8_glu_packed(x: torch.Tensor, weight: torch.Tensor, *,
 
 
 class MXFP8GLU(torch.nn.Module):
-    """Experimental bias-free gate/up module; **backward is not implemented**.
+    """Experimental bias-free gate/up module with opt-in saved-state training.
 
     Owns one BF16 parameter ``weight[2*hidden_features, in_features]`` (gate
     first). Supports SiLU, exact GELU, and ReLU. ``output_format`` is ``bf16``
@@ -147,7 +158,7 @@ class MXFP8GLU(torch.nn.Module):
     def __init__(self, in_features, hidden_features, *, activation="silu",
                  output_format="bf16", packed_output=False,
                  config=MXFP8GLUPrequantConfig(), device=None, dtype=torch.bfloat16,
-                 autotune="off",tuning_policy=None,autotune_cache_dir=None):
+                 autotune="off",tuning_policy=None,autotune_cache_dir=None,backward_state=None):
         super().__init__()
         if type(in_features) is not int or type(hidden_features) is not int or min(in_features,hidden_features)<=0:
             raise ValueError("in_features and hidden_features must be positive integers")
@@ -164,6 +175,11 @@ class MXFP8GLU(torch.nn.Module):
         self.in_features, self.hidden_features = in_features, hidden_features
         self.activation, self.output_format = activation, output_format
         self.packed_output, self.config = packed_output, config
+        if backward_state not in (None, "bf16", "mxfp8"):
+            raise ValueError("backward_state must be None, bf16 or mxfp8")
+        if packed_output and backward_state is not None:
+            raise ValueError("packed_output is forward-only, use the differentiable MXFP8 tensor instead")
+        self.backward_state = backward_state
         from ._glu_autotune import deferred_config
         self._first_hit_config=deferred_config(config,autotune,tuning_policy,autotune_cache_dir)
         self.tuning_result = None
@@ -178,7 +194,7 @@ class MXFP8GLU(torch.nn.Module):
         if self.packed_output:
             return mxfp8_glu_packed(x,self.weight,activation=self.activation,config=config)
         return mxfp8_glu(x,self.weight,activation=self.activation,
-                        output_format=self.output_format,config=config)
+                        output_format=self.output_format,config=config,backward_state=self.backward_state)
 
     @torch.no_grad()
     def autotune_(self, example_x, **kwargs):
@@ -214,7 +230,7 @@ class MXFP8GLU(torch.nn.Module):
     def extra_repr(self):
         return (f"in_features={self.in_features}, hidden_features={self.hidden_features}, "
                 f"activation={self.activation!r}, output_format={self.output_format!r}, "
-                f"packed_output={self.packed_output}, bias=False, forward_only=True")
+                f"packed_output={self.packed_output}, bias=False, forward_only={self.backward_state is None}, backward_state={self.backward_state!r}")
 
 
 from ._glu_inductor import register as _register_inductor

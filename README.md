@@ -27,7 +27,7 @@ These are selected RTX 5090 results. Short prompts and small images can favor BF
 | [MXFP8 attention inference](docs/attention_inference/README.md) | `inference_precision="mxfp8"` | Opt-in QK and PV quantization on frozen models. BF16 input and output. No retraining |
 | [Fused Q/K prologue](docs/qk_prologue.md) | `rtx.RMSNormRoPEScale` | RMSNorm, split-half RoPE and learned gain. Dense or packed MXFP8 Q/K output |
 | [MXFP8](docs/mxfp8_linear.md) and [NVFP4](docs/nvfp4_linear.md) projections | `rtx.MXFP8Linear`, `rtx.NVFP4Linear` | Bias-free layers. Both use MXFP8 backward. Dynamic training or prepacked inference |
-| [Gated activations](docs/mxfp8_glu.md) and feed-forward blocks | `MXFP8GLU`, [`MXFP8MLP`](docs/mxfp8_mlp.md), [`NVFP4MLP`](docs/nvfp4_mlp.md) | Experimental. Standalone GLU is forward-only. MLPs support recomputed backward |
+| [Gated activations](docs/mxfp8_glu.md) and feed-forward blocks | `MXFP8GLU`, `glu_down`, [`MXFP8MLP`](docs/mxfp8_mlp.md), [`NVFP4MLP`](docs/nvfp4_mlp.md) | Experimental. [BF16 or MXFP8 saved activations and training results](docs/saved_glu/README.md). MLPs default to recomputation |
 | [Balanced MoE](docs/balanced_moe.md) | `rtx.BalancedMoE`, `rtx.BalancedRouter` | Experimental shared and routed experts, fixed top-k, balanced expert loads and packed sequences |
 | [Conversion](docs/model_conversion.md) and [PTQ](docs/quantization_policy.md) | `convert_to_mxfp8_training`, `convert_to_nvfp4_training`, `rtx.quantize_` | Select modules, preserve training parameters or pack weights for deployment |
 | [Autotuning](docs/first_hit_autotuning.md) | `rtx.AutotunePolicy`, [`rtx.autotune`](rtx/autotune/README.md) | Bounded first-use search for supported layers, persistent winners, offline campaigns and resumable search |

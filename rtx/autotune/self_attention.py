@@ -1,5 +1,6 @@
 """First-use and multi-pack calibration of FP32-dQ panel plans."""
 
+import copy
 import hashlib
 from collections import Counter
 from functools import lru_cache
@@ -43,7 +44,7 @@ def _profile(samples, tokens, batch, bound):
     return result
 
 
-def _example(args, mask, lengths):
+def _example(args, mask, lengths, checkpoint_norm=None):
     from ..self_attention import _run
 
     tensors, cu, *options = args
@@ -54,29 +55,38 @@ def _example(args, mask, lengths):
     # Keep detached leaves alive through all replays. Only token-indexed inputs
     # change extent, and projection and normalization parameters stay shared.
     inputs = tuple(None if x is None else (x[:t] if i in (0, 7, 8) else x).detach().requires_grad_(grad)
-                   for i, (x, grad) in enumerate(zip(tensors, mask, strict=True)))
-    leaves = tuple(x for x, grad in zip(inputs, mask, strict=True) if grad)
+                   for i, (x, grad) in enumerate(zip(tensors, mask[:len(tensors)], strict=True)))
+    leaves = tuple(x for x in inputs if x is not None and x.requires_grad)
+    if checkpoint_norm is not None:
+        # As with the projection parameters, keep a private set of leaves.
+        checkpoint_norm = copy.deepcopy(checkpoint_norm)
+        for p, grad in zip(checkpoint_norm.parameters(), mask[len(tensors):], strict=True):
+            p.requires_grad_(grad)
+            if grad:
+                leaves += (p,)
     if leaves:
         x = inputs[0]
         gen = torch.Generator(device=x.device).manual_seed(7319)
         dy = torch.randn(x.shape, generator=gen, device=x.device, dtype=x.dtype)
 
     def run(plan):
-        y = _run(inputs, cu, *options, PANELS, plan)
+        y = _run(inputs, cu, *options, PANELS, plan, checkpoint_norm=checkpoint_norm)
         grads = torch.autograd.grad(y, leaves, dy) if leaves else ()
         return (y.detach(), *grads)
 
     return run
 
 
-def _measure(args, mask, profile, choices, policy):
+def _measure(args, mask, profile, choices, policy, checkpoint_norm=None):
     # Repeated packs encode frequency without retaining duplicate graph inputs.
     counts = Counter(tuple(row) for row in profile) if profile else {None: 1}
-    examples = [(weight, _example(args, mask, row)) for row, weight in counts.items()]
+    examples = [(weight, _example(args, mask, row, checkpoint_norm)) for row, weight in counts.items()]
     return attention_plans.measure(examples, choices, policy)
 
 
-def select_plan(args, key, mask, root, policy, samples, cache_only):
+def select_plan(args, key, mask, root, policy, samples, cache_only, *, checkpoint_norm=None):
+    from ..self_attention import _can_combine
+
     tensors, cu, bound, d, causal, _, config = args
     x = tensors[0]
     batch = cu.numel() - 1
@@ -84,10 +94,11 @@ def select_plan(args, key, mask, root, policy, samples, cache_only):
     policy = attention_plans.effort(policy, any(mask))
     profile = _profile(samples, x.size(0), batch, bound)
     choices = candidates(x.size(0), batch, bound, d, tensors[2].size(0) // d, causal,
-                         any(mask), config.max_extra_scratch_bytes)
+                         any(mask), config.max_extra_scratch_bytes,
+                         combined=config.qkv_projection == "auto" and _can_combine(tensors, config))
     with torch.cuda.device(x.device):
         return attention_plans.select(
             "mxfp8_self_attention", (capacity, 8*d, x.size(1)), key[1:], _revision(),
-            choices, policy, root, lambda: _measure(args, mask, profile, choices, policy),
+            choices, policy, root, lambda: _measure(args, mask, profile, choices, policy, checkpoint_norm),
             cache_only=cache_only, profile=profile,
         )

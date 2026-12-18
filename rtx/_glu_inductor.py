@@ -38,12 +38,24 @@ class _Launcher:
         self.runners=BoundedCache(8)
         self.lock=RLock()
 
-    def __call__(self,x,weight,*,out,scales=None):
+    def can_pack_state(self, m, h, k, config):
+        # A BF16 pair uses the same shared memory as one FP32 product.
+        # Check legality against the selected configuration, including the
+        # output-exchange space, once when building the shape's runner.
+        problem = MXFP8Problem(m, 2*h, k)
+        if self.prequant:
+            return config.gemm.tile_n % 64 == 0 and not config.rejection(problem, "mxfp8")
+        from .configs.glu import glu_rejection
+        return (config.tile_n % 64 == 0 and config.glu_quant_epilogue == "exchange"
+                and not glu_rejection(problem, config, "mxfp8"))
+
+    def __call__(self,x,weight,*,out,scales=None,save_gu=None):
         m,k=x.shape
         h=weight.shape[0]//2
         if self.output_format=="bf16":
             scales=out
-        key=(x.device.index,int(torch._C._cuda_getCurrentRawStream(x.device.index)),m,k,h)
+        state = "mxfp8" if isinstance(save_gu, tuple) else "bf16" if save_gu is not None else None
+        key=(x.device.index,int(torch._C._cuda_getCurrentRawStream(x.device.index)),m,k,h,state)
         runner=self.runners.get(key)
         if runner is None:
             with self.lock:
@@ -59,18 +71,44 @@ class _Launcher:
                         if self.autotune_spec is not None:
                             from ._glu_autotune import resolve
                             config=resolve(x,weight,self.activation,self.output_format,self.autotune_spec)
+                        separate = state == "mxfp8" and not self.can_pack_state(m, h, k, config)
+                        save = "bf16" if separate else state
                         if self.prequant:
                             from .kernels.mxfp8_glu_prequant import build_prequant_glu_runner
-                            runner=build_prequant_glu_runner(x,weight,out,scales,config,self.activation,self.output_format,bind_inputs=False)
+                            runner=build_prequant_glu_runner(x,weight,out,scales,config,self.activation,self.output_format,
+                                                            bind_inputs=False,save_gu=save)
                         else:
                             from .kernels.mxfp8_glu import compile_mxfp8_glu
-                            compiled=compile_mxfp8_glu(MXFP8Problem(m,2*h,k),config,self.activation,self.output_format)
+                            compiled=compile_mxfp8_glu(MXFP8Problem(m,2*h,k),config,self.activation,self.output_format,save_gu=save)
                             def runner(x,w,out,scales):
-                                return compiled(x,w,out,scales,scales,scales,scales)
+                                s,gu=scales if save else (scales,scales)
+                                if save == 'mxfp8':
+                                    return compiled(x,w,out,s,gu[0],gu[1],s)
+                                return compiled(x,w,out,s,gu,s,s)
+                        if separate:
+                            runner = _separate_state_pack(runner, m, h)
                     self.runners[key]=runner
-        runner(x,weight,out,scales)
+        runner(x,weight,out,(scales,save_gu) if state else scales)
         if self.output_format=="mxfp8":
             return out,scales
+
+
+def _separate_state_pack(launch, m, h):
+    """Fallback for schedules without space for a warp-wide state exchange."""
+    from functools import wraps
+    from .configs.mxfp8 import MXFP8QuantConfig
+    from .kernels.mxfp8_quant import compile_mxfp8_quant
+
+    pack = compile_mxfp8_quant(2*m, h, MXFP8QuantConfig(), _byte_scales=True)
+
+    @wraps(launch)
+    def run(x, weight, out, auxiliary):
+        scales, (data, codes) = auxiliary
+        gu = x.new_empty((m, 2*h))
+        launch(x, weight, out, (scales, gu))
+        pack(gu.view(2*m, h), data, codes)
+
+    return run
 
 
 class _Registry(dict):

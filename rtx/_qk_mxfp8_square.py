@@ -12,7 +12,7 @@ from .qk_prologue import _apply_branch, _encode_policy
 
 @triton.jit
 def _produce(X, W, SIN, COS, GAIN, CU, OUT, CODES, RSTD, H: tl.constexpr, D: tl.constexpr,
-             EPS: tl.constexpr, WH: tl.constexpr, UNIFORM: tl.constexpr, MAX_Q: tl.constexpr):
+             EPS: tl.constexpr, WH: tl.constexpr, UNIFORM: tl.constexpr, MAX_Q: tl.constexpr, STRIDE: tl.constexpr):
     block, head, b = tl.program_id(0), tl.program_id(1), tl.program_id(2)
     if UNIFORM:
         start, end = b * MAX_Q, (b + 1) * MAX_Q
@@ -24,7 +24,7 @@ def _produce(X, W, SIN, COS, GAIN, CU, OUT, CODES, RSTD, H: tl.constexpr, D: tl.
     row = token * H + head
     d = tl.arange(0, D)
     valid = token < end
-    x = tl.load(X + row[:, None] * D + d[None, :], valid[:, None], 0.).to(tl.float32)
+    x = tl.load(X + token[:, None] * STRIDE + head * D + d[None, :], valid[:, None], 0.).to(tl.float32)
     rstd = tl.rsqrt(tl.sum(x * x, 1) * (1. / D) + EPS)
     tl.store(RSTD + row, rstd, valid)
     weight = tl.load(W + head * WH + d).to(tl.float32)
@@ -52,7 +52,8 @@ def _outputs(x):
 @triton_op("rtx::qk_mxfp8_square_prologue", mutates_args={})
 def square_forward(x: Tensor, affine: Tensor, sin: Tensor, cos: Tensor, eps: float,
                    gain: Tensor | None, cu: Tensor, bound: int) -> tuple[Tensor, Tensor, Tensor]:
-    if (x.ndim != 3 or x.size(-1) not in (32, 64, 128) or not x.is_contiguous()
+    if (x.ndim != 3 or x.size(-1) not in (32, 64, 128) or x.stride(2) != 1
+            or x.stride(1) != x.size(2) or x.stride(0) < x.size(1) * x.size(2)
             or affine.shape != x.shape[1:] or affine.stride(-1) != 1
             or sin.shape != (x.shape[0], x.size(-1) // 2)
             or cos.shape != sin.shape or not sin.is_contiguous() or not cos.is_contiguous()
@@ -61,14 +62,14 @@ def square_forward(x: Tensor, affine: Tensor, sin: Tensor, cos: Tensor, eps: flo
             or cu.numel() < 1 or bound < 0 or x.size(0) > (cu.numel() - 1) * bound
             or (gain is not None and (gain.device != x.device or gain.shape != (x.size(1),)
                                       or not gain.is_contiguous()))):
-        raise ValueError("square QK requires contiguous THD inputs and compact position tables")
+        raise ValueError("square QK requires packed THD rows and compact position tables")
     data, scales, rstd = _outputs(x)
     batch = cu.numel() - 1
     if x.numel():
         with torch.cuda.device(x.device.index):
             wrap_triton(_produce)[(triton.cdiv(bound, 32), x.size(1), batch)](
                 x, affine, sin, cos, gain, cu, data, scales, rstd, x.size(1), x.size(2), eps,
-                affine.stride(0), x.size(0) == batch * bound, bound, num_warps=4,
+                affine.stride(0), x.size(0) == batch * bound, bound, x.stride(0), num_warps=4,
             )
     return data, scales, rstd
 

@@ -45,7 +45,8 @@ _LAZY_EXPORTS = {
         "DEFAULT_NVFP4_WEIGHT_SCALE_REGION_ROWS",
     ),
     "mxfp8_linear": ("fp8", "mxfp8_linear"),
-    # Experimental paired projection (forward only, feature branch).
+    # Experimental gated projections with optional saved activations.
+    "glu_down": ("_glu_saved", "glu_down"),
     "mxfp8_glu": ("glu", "mxfp8_glu"),
     "mxfp8_glu_packed": ("glu", "mxfp8_glu_packed"),
     "MXFP8GLU": ("glu", "MXFP8GLU"),

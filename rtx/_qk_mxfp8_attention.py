@@ -189,6 +189,25 @@ def _packed_backward_op(
     schedule: int = 0, half_dq: bool = False,
     projection_grad: Tensor | None = None, projection_weight: Tensor | None = None, causal: bool = True, plan: int = 0,
 ) -> tuple[Tensor, Tensor, Tensor]:
+    return _launch_packed_backward(
+        q, qs, k, ks, v, dout, out, maximum, inv, cu_q, cu_k, max_k, scale, max_q, mx_dp,
+        inline_v, do_payload, do_scales, do_square, v_payload, v_scales, mx_ds, mx_dv, qk_square,
+        prepared_delta, compact_kv, match_delta, directional_ds, schedule, half_dq, projection_grad,
+        projection_weight, causal, plan,
+    )
+
+
+def _launch_packed_backward(
+    q, qs, k, ks, v, dout, out, maximum, inv, cu_q, cu_k, max_k, scale, max_q, mx_dp=False,
+    inline_v=False, do_payload=None, do_scales=None, do_square=False, v_payload=None, v_scales=None,
+    mx_ds=False, mx_dv=False, qk_square=False, prepared_delta=None, compact_kv=False,
+    match_delta=False, directional_ds=False, schedule=0, half_dq=False, projection_grad=None,
+    projection_weight=None, causal=True, plan=0, *, direct_dv=False,
+):
+    # The wide allocation is private to the combined backward op until Q/K
+    # fill the other slices. No partially initialized buffer crosses dispatch.
+    if direct_dv and schedule != PANELS:
+        raise ValueError("direct dV requires the panel schedule")
     q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
     h, d = q.shape[-2:]
     hk = k.shape[1]
@@ -254,7 +273,8 @@ def _packed_backward_op(
     # and the attention output fixes its dense gradient dtype.
     if v is None and v_payload is None:
         raise ValueError("provide dense or packed V for backward")
-    dk, dv = out.new_empty(k.shape), out.new_empty(k.shape)
+    dk = out.new_empty(k.shape)
+    dv = out.new_empty((q.size(0), h + 2 * hk, d) if direct_dv else k.shape)
     if h == hk:
         partial_k, partial_v = dk, dv
         m, n, warps, stages = 16, 128, 8, 2
@@ -343,6 +363,12 @@ def _packed_backward_op(
             uniform = uniform_panels(q.size(0), batch, max_q) and not choice.offsets
             if uniform and causal and h == hk and d == 128 and max_k <= 512:
                 stages = 3
+        group = choice.group
+        if choice.local_dkv:
+            # A one- or two-sequence group also covers B=1/2 and odd batches.
+            # Equality with the total capacity proves full rows on every replay.
+            group = 2 if batch % 2 == 0 else 1
+            uniform = q.size(0) == batch * max_q and max_q % n == 0
         stagger = encoder and not uniform and not causal and max_k > 2048
         wrap_triton(packed_backward)[grid](
             q, qs, k, ks, v_operand, dout, maximum, inv, delta, dq, partial_k, partial_v, cu_q, cu_k,
@@ -352,13 +378,13 @@ def _packed_backward_op(
             KV_SCORE=kv_score, REUSE_CODES=schedule != 0, HALF_DQ=half_dq,
             CAUSAL=causal, ENCODER=encoder, MAX_K=max_k if encoder else 0,
             STAT_STRIDE=q.size(0) if encoder else None,
-            GROUP_SEQS=choice.group, FLIP_DV=choice.flip_dv, FLIP_ORDER=choice.flip_order,
+            DIRECT_DV=direct_dv and h == hk, LOCAL_DKV=choice.local_dkv, GROUP_SEQS=group, FLIP_DV=choice.flip_dv, FLIP_ORDER=choice.flip_order,
             num_warps=warps, num_stages=stages,
         )
         if h != hk:
             rows = k.shape[0] * hk
             wrap_triton(reduce_kv)[(triton.cdiv(rows, 16),)](
-                partial_k, partial_v, dk, dv, rows, 1 if compact_kv else h // hk, d, 16,
+                partial_k, partial_v, dk, dv, rows, 1 if compact_kv else h // hk, d, 16, direct_dv,
             )
         if half_dq:
             restored = torch.empty_like(out)

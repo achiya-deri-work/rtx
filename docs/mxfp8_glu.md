@@ -1,14 +1,15 @@
 # Experimental fused MXFP8 gate/up projection
 
-Available on `feat/mxfp8-glu`; this is **forward-only**, not yet a training
-module or a complete FFN. No down projection or bias is included.
+This standalone GLU includes the gate and up projections. For a full feed-forward
+block see [MXFP8MLP](mxfp8_mlp.md). For existing projections use
+[`glu_down` and the saved activation guide](saved_glu/README.md).
 
 ## Module and tensor-only APIs
 
 `rtx.MXFP8GLU` owns the packed BF16 parameter, with truncated-normal
-initialization (`std=0.02`, bounds ±0.04). It is an experimental **forward-only**
-module, not a drop-in training FFN. `.eval()` does not disable autograd; use
-`torch.no_grad()` or `torch.inference_mode()` until backward is implemented.
+initialization (`std=0.02`, bounds ±0.04). Set `backward_state="bf16"` or
+`"mxfp8"` to save the gate and up preactivations for first-order training.
+The default requires `torch.no_grad()` or `torch.inference_mode()` for trainable inputs.
 
 ```python
 import torch
@@ -89,15 +90,16 @@ the tuner cannot change it. Likewise, it cannot change the output format.
 3. Compute activation(gate) times up in FP32 on chip, **before BF16 rounding**.
 4. Write only H result columns, or directly quantize the product to MXFP8.
 
-For BF16, the only nonempty output allocation is M*H BF16 values. For MXFP8,
+For BF16 inference, the only nonempty output allocation is M*H BF16 values. For MXFP8,
 output storage is M*ceil(H/32)*32 E4M3 values and M*ceil(H/32) E8M0 scales.
 The wrapper returns TorchAO's MXTensor with RTX logical-width metadata H,
 row-major scales, and zero-filled tail values. TorchAO's native `dequantize()`
 can retain the padded width; slice to H when using it outside RTX. Output quantization is along H, independently of
 input quantization along K. It does not round through BF16 first.
 
-There is no global M*2H projection intermediate, no separate transpose/packing
-pass, and no separate activation kernel. A logical CuTe weight layout pairs
+Inference keeps the projection intermediate on chip. For saved MXFP8 training,
+eligible epilogues emit packed gate and up directly, and the derivative kernel
+decodes them in registers. See [measured memory and timing](saved_glu/README.md#activation-memory-and-step-time). A logical CuTe weight layout pairs
 gate/up rows. The register epilogue combines paired accumulators in registers;
 the exchange epilogue remains a searchable alternative. MXFP8 output uses a
 shared product exchange for its 32-value output scale reductions.
@@ -210,12 +212,12 @@ Changing X or W **values** at their captured addresses is supported and must
 requantize them on every replay. Changing shapes or addresses requires the
 appropriate graph-management layer; warmup alone does not make arbitrary
 workloads graph-safe. Graph storage must remain alive. Do not clear RTX's
-runtime workspaces while a graph references them. This forward-only GLU is
-not yet a graph-qualified training FFN.
+runtime workspaces while a graph references them.
 
 ## Current boundaries
 
-- No backward yet; grad-enabled calls with trainable inputs raise explicitly.
+- The raw packed pair is forward-only. Differentiable MXFP8 output requires H
+  divisible by 32. Compile the GLU and its dequantizing consumer together.
 - No prequantized input/weight mode yet. MXFP8 output is supported.
 - Custom operator + fake implementation and direct Inductor lowering support
   fullgraph inference. Output allocation is owned by Inductor, including the
@@ -223,9 +225,8 @@ not yet a graph-qualified training FFN.
   per shape/device/stream and avoids the custom-op dispatcher and repeated
   config parsing. Native kernel launches still occur on every invocation.
   `rtx.clear_runtime_caches()` releases these workspaces; do not clear them
-  while retaining external CUDA graphs that reference them. A trainable module
-  remains follow-up work. Automatic first-hit forward tuning is available as
-  an opt-in; it does not add autograd support.
+  while retaining external CUDA graphs that reference them. Automatic
+  first-hit tuning measures forward. Training adds a separate saved-state path.
 - Reported speedups are shape/device-specific, not a universal dispatch claim.
 
 Validation command:

@@ -38,11 +38,14 @@ are separate choices.
 
 ## Feature APIs
 
-- [MXFP8GLU](mxfp8_glu.md): paired projection and activation, BF16/MXFP8 output,
-  forward only.
-- [MXFP8MLP](mxfp8_mlp.md): packed hidden connection with recomputed backward.
-- [NVFP4MLP](nvfp4_mlp.md): on-chip FP32 SiTU, NVFP4 forward and recomputed
-  MXFP8 backward; packed MXFP8 hidden storage by default, BF16 optional.
+- [MXFP8GLU](mxfp8_glu.md) supports BF16 or MXFP8 outputs and opt-in saved gate/up training.
+- [MXFP8MLP](mxfp8_mlp.md) and [NVFP4MLP](nvfp4_mlp.md) can recompute
+  or save the gated product for the down weight gradient.
+- [Saved activations](saved_glu/README.md) covers the storage choices, memory and
+  training measurements. See also [matched optimizer steps](activation_state/README.md)
+  and [Q/K residuals](qk_residual/README.md).
+- [Packed transformer profile](transformer_stack/README.md) measures forward, backward,
+  CUDA graphs, saved-state memory and output projection precision.
 - [BalancedRouter](balanced_router.md): experimental fixed-K/equal-capacity
   routing; CuTe saved-state Sinkhorn and detached GPU QB/repair, with bounded
   shared first-hit autotuning.

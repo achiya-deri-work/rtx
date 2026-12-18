@@ -59,20 +59,21 @@ checkpoint loading resets it. `.eval()` and no-grad do not disable delayed
 scaling. Do not assume a resumed delayed run is bitwise identical across the
 history reset. Compare identical warmup and history policies in experiments.
 
-## Recomputed GLU MLP
+## Gated MLP training
 
 `MXFP8MLP` computes `down(activation(gate(X))*up(X))`, quantizing the hidden
-product directly to MXFP8. Its forward uses two compute kernels in the normal
-on-chip path; backward recomputes hidden intermediates. Autograd still retains
-the original input and weight references. There is transient hidden storage
-between forward kernels, but no hidden tensor saved for backward.
+product directly to MXFP8. Its default on-chip path uses two forward compute
+kernels. Autograd retains the input and weight references, and backward
+recomputes hidden intermediates. Both `MXFP8MLP` and `NVFP4MLP` also support
+`backward_state="bf16"` or `"mxfp8"` to retain the gated product for the
+down weight gradient. Gate/up still runs again for the derivative.
 
-It already recomputes; wrapping it in another checkpoint normally adds work.
+Wrapping the default recompute path in another checkpoint normally adds work.
 For a matched benchmark, checkpoint the whole BF16 comparator with
 `use_reentrant=True`, and report ordinary BF16 separately. Standalone
-`MXFP8GLU` is forward-only and must not replace a trainable GLU without a
-backward implementation. Read [the MLP guide](mxfp8_mlp.md), especially its
-known packed singleton failure and explicit numerical-policy options.
+`MXFP8GLU` defaults to forward-only execution. Set `backward_state="bf16"`
+or `"mxfp8"` to save the gate and up preactivations for first-order training.
+See [saved activations](saved_glu/README.md) and [the MLP guide](mxfp8_mlp.md).
 
 ## Reference decoder
 

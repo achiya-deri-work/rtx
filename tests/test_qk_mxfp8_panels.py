@@ -222,3 +222,33 @@ torch.cuda.synchronize()
                           env=dict(os.environ, TRITON_DEBUG="0"), timeout=180)
     assert b"regular backward passed" in proc.stdout, proc.stderr[-2000:]
     assert proc.returncode != 0 and b"device-side assert" in proc.stderr, proc.stderr[-2000:]
+
+
+@cuda
+def test_projected_training_step_with_saved_mlp():
+    layer = rtx.MXFP8SelfAttention(512, device="cuda")
+    x = torch.randn(256, 512, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    cu = torch.tensor([0, 64, 64, 192, 256], dtype=torch.int32, device="cuda")
+    angles = torch.randn(256, 32, device="cuda")
+    sin, cos = angles.sin(), angles.cos()
+    mlp = rtx.MXFP8MLP(512, 768, device="cuda", backward_state="mxfp8",
+                       config=rtx.MXFP8MLPConfig(backward_overlap=True))
+    leaves = (x, *layer.parameters(), *mlp.parameters())
+    optim = torch.optim.SGD(leaves, lr=.01)
+    before = layer.log_gain.detach().clone()
+
+    def forward(x):
+        y = x + layer(x, sin=sin, cos=cos, cu_seqlens=cu, max_seqlen=128)
+        return y + mlp(y)
+
+    compiled = torch.compile(forward, dynamic=False, fullgraph=True)
+    for _ in range(3):
+        optim.zero_grad(set_to_none=True)
+        with torch.autocast("cuda", dtype=torch.float16):
+            out = compiled(x)
+        assert out.dtype == torch.bfloat16
+        loss = out.float().square().mean()
+        loss.backward()
+        assert torch.isfinite(loss) and all(t.grad is not None and t.grad.isfinite().all() for t in leaves)
+        optim.step()
+    assert not torch.equal(layer.log_gain, before)

@@ -137,7 +137,7 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
 
 @triton.jit
 def pack_square_pv_value(V, DATA, SCALES, CUK, HEADS: tl.constexpr, D: tl.constexpr,
-                         BLOCK: tl.constexpr):
+                         BLOCK: tl.constexpr, STRIDE: tl.constexpr):
     tile, head, batch = tl.program_id(0), tl.program_id(1), tl.program_id(2)
     k0 = tl.load(CUK + batch)
     nk = tl.load(CUK + batch + 1) - k0
@@ -147,7 +147,8 @@ def pack_square_pv_value(V, DATA, SCALES, CUK, HEADS: tl.constexpr, D: tl.conste
     d = tl.arange(0, D)
     r = (k0 + k) * HEADS + head
     offset = r[:, None] * D + d[None, :]
-    values = tl.load(V + offset, k[:, None] < nk, 0.).to(tl.float32)
+    source = (k0 + k)[:, None] * STRIDE + head * D + d[None, :]
+    values = tl.load(V + source, k[:, None] < nk, 0.).to(tl.float32)
     groups = values.reshape(BLOCK // 32, 32, D // 32, 32)
     abs_bits = groups.to(tl.uint32, bitcast=True) & 0x7FFFFFFF
     amax_bits = tl.max(tl.max(abs_bits, 3), 1)
@@ -259,7 +260,8 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
                     REUSE_CODES: tl.constexpr = False, HALF_DQ: tl.constexpr = False, KV_SCORE: tl.constexpr = False,
                     CAUSAL: tl.constexpr = True, ENCODER: tl.constexpr = False, MAX_K: tl.constexpr = 0,
                     STAT_STRIDE=None, GROUP_SEQS: tl.constexpr = 0,
-                    FLIP_DV: tl.constexpr = False, FLIP_ORDER: tl.constexpr = False):
+                    FLIP_DV: tl.constexpr = False, FLIP_ORDER: tl.constexpr = False,
+                    LOCAL_DKV: tl.constexpr = False, DIRECT_DV: tl.constexpr = False):
     worker = tl.program_id(0)
     if UNIFORM_LEN:
         # Nearby panels share the same Q, dO and dQ working set in L2.
@@ -447,12 +449,18 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
                     reciprocal, codes = _mxfp8_scale(maxima)
                     codes = tl.where(maxima == 0, 127, codes).to(tl.uint8)
                     ds8 = (groups * reciprocal[:, None]).reshape(N, M).to(tl.float8e4nv)
-                    if early_dv:
+                    if early_dv or LOCAL_DKV:
                         dv = _dv_mx(p, do_dv, do_dv_scales, dv, M, N)
+                    # Retire both local products before constructing the
+                    # transposed dQ fragment for the FP32 atomic update.
+                    if LOCAL_DKV:
+                        dk = tl.dot_scaled(ds8, _square_row_scales(codes[:, None], N, M),
+                                           "e4m3", qm, qms, "e4m3", acc=dk)
                     dq = tl.dot_scaled(tl.trans(ds8), _square_row_scales(codes[None, :], M, N),
                                        "e4m3", km, kms, "e4m3")
-                    dk = tl.dot_scaled(ds8, _square_row_scales(codes[:, None], N, M),
-                                       "e4m3", qm, qms, "e4m3", acc=dk)
+                    if not LOCAL_DKV:
+                        dk = tl.dot_scaled(ds8, _square_row_scales(codes[:, None], N, M),
+                                           "e4m3", qm, qms, "e4m3", acc=dk)
                 else:
                     dq, dk = _score_gradients_mx(tl.trans(ds), qm, qms, km, kms, dk, M, N, DIRECTIONAL)
             else:
@@ -460,7 +468,7 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
                 dk = tl.dot(ds, _wide(q, qs, M, D, UNIFORM_LEN != 0), dk)
             if DO_DV is None:
                 dv = tl.dot(p.to(tl.bfloat16), do, dv)
-            elif not early_dv:
+            elif not early_dv and not LOCAL_DKV:
                 dv = _dv_mx(p, do_dv, do_dv_scales, dv, M, N)
             if not MX_DS:
                 dq = tl.dot(tl.trans(ds), kw)
@@ -477,11 +485,16 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
     else:
         row = (k0 + j) * HEADS + h
         tl.store(DK + row[:, None] * D + d[None, :], dk * SCALE, valid_k[:, None])
+        # GQA still writes FP32 partials. Only the final BF16 store is strided.
+        if DIRECT_DV:
+            tl.static_assert(HEADS == KV_HEADS)
+            row = (k0 + j) * (3 * HEADS) + 2 * HEADS + h
         tl.store(DV + row[:, None] * D + d[None, :], dv, valid_k[:, None])
 
 
 @triton.jit
-def reduce_kv(DK, DV, K, V, rows, GROUP: tl.constexpr, D: tl.constexpr, BLOCK: tl.constexpr):
+def reduce_kv(DK, DV, K, V, rows, GROUP: tl.constexpr, D: tl.constexpr, BLOCK: tl.constexpr,
+              DIRECT_DV: tl.constexpr = False):
     r = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     d = tl.arange(0, D)
     offset = r[:, None] * GROUP * D + d[None, :]
@@ -491,7 +504,12 @@ def reduce_kv(DK, DV, K, V, rows, GROUP: tl.constexpr, D: tl.constexpr, BLOCK: t
         dk += tl.load(DK + offset + h * D, r[:, None] < rows, 0.)
         dv += tl.load(DV + offset + h * D, r[:, None] < rows, 0.)
     tl.store(K + r[:, None] * D + d[None, :], dk, r[:, None] < rows)
-    tl.store(V + r[:, None] * D + d[None, :], dv, r[:, None] < rows)
+    if DIRECT_DV:
+        # The grouped panel contract is 8 Q and 2 KV heads per token.
+        v_row = (r // 2) * 12 + 10 + r % 2
+    else:
+        v_row = r
+    tl.store(V + v_row[:, None] * D + d[None, :], dv, r[:, None] < rows)
 
 
 @triton.jit

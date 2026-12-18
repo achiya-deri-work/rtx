@@ -7,22 +7,33 @@ from typing import Literal
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
+from torch.utils.checkpoint import checkpoint
 
 from ._qk_mxfp8_projected import _projected_qkv
-from ._qk_mxfp8_schedule import PANELS, panel_bucket, supports_panels
+from ._qk_mxfp8_schedule import PANELS, panel_bucket, panel_plan, supports_panels
 
 
 @dataclass(frozen=True)
 class MXFP8AttentionConfig:
-    """Saved Q/K state and projection arithmetic for MXFP8 self-attention."""
+    """Saved Q/K state and projection arithmetic for MXFP8 self-attention.
+
+    With qkv_projection="auto", separate BF16 projections are the seed.
+    The tuner can try a combined linear with a shared input gradient.
+    Choose "separate" or "combined" to pin the projection implementation.
+    Combining requires Q/K normalization, output state and fixed RoPE
+    tables when supplied. The three parameters remain independent.
+    """
 
     backward_state: Literal["output", "input"] = "output"
     projection_precision: Literal["bf16"] = "bf16"
     max_extra_scratch_bytes: int = 0
+    qkv_projection: Literal["auto", "separate", "combined"] = "auto"
 
     def __post_init__(self):
         if type(self.max_extra_scratch_bytes) is not int or self.max_extra_scratch_bytes < 0:
             raise ValueError("max_extra_scratch_bytes must be a nonnegative integer")
+        if self.qkv_projection not in ("auto", "separate", "combined"):
+            raise ValueError("qkv_projection must be auto, separate or combined")
         if self.backward_state not in ("output", "input"):
             raise ValueError("backward_state must be 'output' or 'input'")
         if self.projection_precision != "bf16":
@@ -41,6 +52,11 @@ def _validate_options(head_dim, causal, eps, config):
         raise ValueError("eps must be positive and finite")
     if not isinstance(config, MXFP8AttentionConfig):
         raise TypeError("expected MXFP8AttentionConfig")
+
+
+def _can_combine(tensors, config):
+    return (config.backward_state == "output" and tensors[5] is not None
+            and not any(t is not None and t.requires_grad for t in tensors[7:]))
 
 
 def _validate(tensors, cu, bound, d, causal, eps, config):
@@ -71,23 +87,58 @@ def _validate(tensors, cu, bound, d, causal, eps, config):
     if not x.is_cuda or any(t is not None and (t.device != x.device or not t.is_contiguous())
                             for t in (*tensors, cu)):
         raise ValueError("expected contiguous inputs on the same CUDA device")
+    if config.qkv_projection == "combined" and not _can_combine(tensors, config):
+        raise ValueError("combined QKV requires Q/K normalization, output state and fixed position tables")
     if torch.are_deterministic_algorithms_enabled():
         raise RuntimeError("MXFP8 self-attention uses atomic gradient accumulation")
 
 
-def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0):
+def _norm_key(norm, x):
+    if norm is None:
+        return None
+    if type(norm) not in (nn.LayerNorm, nn.RMSNorm):
+        raise TypeError("checkpoint_norm must be a LayerNorm or RMSNorm")
+    if tuple(norm.normalized_shape) != (x.size(1),):
+        raise ValueError("checkpoint_norm must normalize the embedding dimension")
+    params = tuple(norm.parameters())
+    if any(p.device != x.device or p.dtype not in (torch.bfloat16, torch.float32)
+           or not p.is_contiguous() for p in params):
+        raise ValueError("checkpoint_norm needs contiguous BF16 or FP32 parameters on the input device")
+    if len(params) == 2 and params[0].dtype != params[1].dtype:
+        raise ValueError("checkpoint_norm weight and bias must share a dtype")
+    return (type(norm).__name__, norm.eps, tuple((p.dtype, p.requires_grad) for p in params))
+
+
+def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkpoint_norm=None):
     x, wq, wk, wv, wo, affine, gain, sin, cos = tensors
+    combined = config.qkv_projection == "combined" or panel_plan(plan, schedule, cu.numel() - 1).combined
+
+    def project(value):
+        if checkpoint_norm is not None:
+            value = checkpoint_norm(value).bfloat16()
+        if combined:
+            # Keep three optimizer-visible parameters and contract dX once.
+            return F.linear(value, torch.cat((wq, wk, wv), dim=0))
+        return F.linear(value, wq), F.linear(value, wk), F.linear(value, wv)
+
     with torch.autocast("cuda", enabled=False):
-        # Each GEMM writes the exact contiguous THD layout consumed by packing.
-        q = F.linear(x, wq).view(x.size(0), 8, d)
-        k = F.linear(x, wk).view(x.size(0), -1, d)
-        v = F.linear(x, wv).view(x.size(0), -1, d)
+        # Checkpoint the whole boundary. A checkpoint around just the norm
+        # leaves the normalized activation live for the linear weight gradients.
+        if checkpoint_norm is not None and torch.is_grad_enabled():
+            projected = checkpoint(project, x, use_reentrant=False, preserve_rng_state=False)
+        else:
+            projected = project(x)
         if affine is not None:
             if gain is None:
                 gain = affine.new_zeros((8, 1, 1))
             if sin is None:
                 sin = affine.new_zeros((x.size(0), d // 2))
                 cos = torch.ones_like(sin)
+        if combined:
+            from ._qk_mxfp8_encoder import combined_attention
+            qkv = projected.view(x.size(0), -1, d)
+            return combined_attention(qkv, wo, affine, gain, sin, cos, eps, cu, bound, causal, plan)
+        q, k, v = (value.view(x.size(0), -1, d) for value in projected)
         return _projected_qkv(q, k, v, wo, affine, gain, sin, cos, cu, bound, eps=eps,
                               state=config.backward_state, tuning_policy=False,
                               causal=causal, schedule=schedule, plan=plan)
@@ -195,13 +246,17 @@ class MXFP8SelfAttention(nn.Module):
         _validate(*args)
         return args
 
-    def _plan(self, args, samples=None, policy=None, *, explicit=False):
+    def _plan(self, args, samples=None, policy=None, *, explicit=False, checkpoint_norm=None):
         tensors, cu, bound, d, causal, eps, config = args
         x = tensors[0]
         mask = tuple(t is not None and t.requires_grad and torch.is_grad_enabled() for t in tensors)
+        norm_key = _norm_key(checkpoint_norm, x)
+        if checkpoint_norm is not None:
+            mask += tuple(p.requires_grad and torch.is_grad_enabled() for p in checkpoint_norm.parameters())
         key = (x.device.index, panel_bucket(x.size(0), cu.numel()-1, bound), cu.numel(),
                self.embed_dim, self.num_kv_heads, d, causal, eps, config.backward_state,
-               config.max_extra_scratch_bytes, self.qk_norm, self.rope, self.learnable_scale, mask)
+               config.max_extra_scratch_bytes, self.qk_norm, self.rope, self.learnable_scale,
+               config.qkv_projection, _can_combine(tensors, config), norm_key, mask)
         plan = self._plans.get(key)
         if plan is not None and not explicit:
             return plan
@@ -212,31 +267,43 @@ class MXFP8SelfAttention(nn.Module):
         from .autotune.self_attention import select_plan
         plan = select_plan(args, key, mask, self.autotune_cache_dir,
                            self.tuning_policy if policy is None else policy, samples,
-                           self.autotune == "cache")
+                           self.autotune == "cache", checkpoint_norm=checkpoint_norm)
         if len(self._plans) >= 64 and key not in self._plans:
             self._plans.pop(next(iter(self._plans)))
         self._plans[key] = plan
         return plan
 
     def autotune_(self, x: Tensor, *, sin=None, cos=None, cu_seqlens: Tensor, max_seqlen: int,
-                  workload_samples=None, tuning_policy=None):
+                  workload_samples=None, tuning_policy=None, checkpoint_norm=None):
         """Warm a bucket before compilation. Optional host length lists replace the single example.
 
         Repeat a list to weight that pack more heavily. Each list must fit the
         example input, use the same slots and belong to the same geometry bucket.
         With autotune='cache' only load a compatible winner or use the seed.
+        Pass the same checkpoint_norm and pre-normalization input as in forward.
         """
         if self.autotune == "off":
             raise ValueError("construct with autotune='balanced' or 'cache' to warm attention plans")
         self._plan(self._arguments(x, sin, cos, cu_seqlens, max_seqlen), workload_samples,
-                   tuning_policy, explicit=workload_samples is not None or tuning_policy is not None)
+                   tuning_policy, explicit=workload_samples is not None or tuning_policy is not None,
+                   checkpoint_norm=checkpoint_norm)
         return self
 
     def forward(
         self, x: Tensor, *, sin: Tensor | None = None, cos: Tensor | None = None,
-        cu_seqlens: Tensor, max_seqlen: int,
+        cu_seqlens: Tensor, max_seqlen: int, checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None = None,
     ) -> Tensor:
-        """Return packed BF16 activations. The caller supplies valid sequence boundaries."""
+        """Return packed BF16 activations with caller-supplied sequence boundaries.
+
+        For checkpoint_norm pass the caller's input LayerNorm or RMSNorm and
+        the residual *before* that normalization. RTX checkpoints normalization
+        and QKV projection together in training. Attention itself runs once.
+        The norm and its parameters remain owned by the caller.
+        """
         args = self._arguments(x, sin, cos, cu_seqlens, max_seqlen)
-        plan = self._plan(args) if self.autotune != "off" else 0
-        return _run(*args, PANELS, plan)
+        if self.autotune == "off":
+            _norm_key(checkpoint_norm, x)
+            plan = 0
+        else:
+            plan = self._plan(args, checkpoint_norm=checkpoint_norm)
+        return _run(*args, PANELS, plan, checkpoint_norm=checkpoint_norm)

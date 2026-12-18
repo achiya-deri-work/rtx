@@ -1,6 +1,6 @@
 """Experimental paired MXFP8 projection with an FP32 GLU epilogue.
 
-No [M, 2H] global intermediate is allocated. Projection schedules are shared
+Only standalone saved-state training emits a [M, 2H] intermediate. Projection schedules are shared
 with the fused MXFP8 linear; GLU adds register/exchange epilogues and optional
 buffered TMA stores. Unsupported combinations are rejected explicitly.
 """
@@ -9,7 +9,7 @@ from functools import lru_cache
 import cutlass
 import cutlass.cute as cute
 from cutlass.cute.nvgpu import cpasync
-from cutlass import BFloat16, Float8E4M3FN, Float32, Uint8, Uint16, Int16
+from cutlass import BFloat16, Float8E4M3FN, Float32, Uint8, Uint16, Uint32, Int16
 from cutlass.experimental.primitives import nvvm_wrapper as nvvm
 
 from ..configs.glu import DEFAULT_GLU_CONFIG, glu_rejection
@@ -142,9 +142,51 @@ class MXFP8GLUKernel(MXFP8LinearFwdKernel):
             return cute.arch.fmax(gate, Float32(0), nan=True)
 
     @cute.jit
+    def _pack_state(self, storage, accumulators, coordinates, data, codes, block_m, block_n, tidx):
+        # Emit the same two BF16-rounded planes as the standalone quantizer.
+        # Each warp owns one 32-channel group, including a zero-padded tail.
+        cfg = self.config
+        cols = cfg.tile_n // 2
+        scratch = self._scratch(storage, cols)
+        if tidx < cfg.num_mma_warps * 32:
+            for i in cutlass.range_constexpr(cute.size(accumulators) // 2):
+                row, col = coordinates[2*i][0], coordinates[2*i][1] // 2
+                lo = Uint32(BFloat16(accumulators[2*i]).bitcast(Uint16))
+                hi = Uint32(BFloat16(accumulators[2*i+1]).bitcast(Uint16))
+                scratch[row - block_m*cfg.tile_m, col - block_n*cols] = (lo | (hi << 16)).bitcast(Float32)
+        cute.arch.sync_threads()
+        for i in cutlass.range(cute.ceil_div(cfg.tile_m * cols, cfg.num_threads)):
+            idx = tidx + i * cfg.num_threads
+            row, col = idx // cols, idx % cols
+            gr, gc = block_m * cfg.tile_m + row, block_n * cols + col
+            if row < cfg.tile_m and gr < self.problem.m and gc < cute.size(data, mode=[1]):
+                pair = scratch[row, col].bitcast(Uint32)
+                for plane in cutlass.range_constexpr(2):
+                    value = Float32(0)
+                    if gc < self.problem.n // 2:
+                        value = Float32(Uint16(pair >> (16 * plane)).bitcast(BFloat16))
+                    amax = self._warp_amax(value, 32, cute.arch.lane_idx())
+                    scale, inv = self._scale_from_amax(amax)
+                    data[2*gr+plane, gc] = Float8E4M3FN(value * inv)
+                    if cute.arch.lane_idx() == 0:
+                        codes[2*gr+plane, gc//32] = scale.bitcast(Uint8)
+        cute.arch.sync_threads()
+
+    @cute.jit
     def _glu_epilogue(self, storage, accumulators, coordinates, out, scales,
                       block_m, block_n, tidx, tma_out, tma_out_tensor, out_layout, work_slot):
         cfg = self.config
+        if cutlass.const_expr(getattr(self, "pack_gu", False)):
+            scales, (data, codes) = scales
+            self._pack_state(storage, accumulators, coordinates, data, codes, block_m, block_n, tidx)
+        elif cutlass.const_expr(getattr(self, "save_gu", False)):
+            scales, gu = scales
+            if tidx < cfg.num_mma_warps * 32:
+                for i in cutlass.range_constexpr(cute.size(accumulators) // 2):
+                    row, col = coordinates[2*i][0], coordinates[2*i][1] // 2
+                    if row < self.problem.m and col < self.problem.n // 2:
+                        gu[row, col] = BFloat16(accumulators[2*i])
+                        gu[row, col + self.problem.n // 2] = BFloat16(accumulators[2*i+1])
         if cutlass.const_expr(self.glu_tma_store):
             s_out = storage.out.get_tensor(out_layout.outer,swizzle=out_layout.inner)
             output_stage = work_slot % self.glu_store_stages
@@ -268,8 +310,12 @@ class MXFP8GLUKernel(MXFP8LinearFwdKernel):
 
 @lru_cache(maxsize=128)
 def compile_mxfp8_glu(problem, config=DEFAULT_GLU_CONFIG,
-                      activation="silu", output_format="bf16"):
+                      activation="silu", output_format="bf16", *, save_gu=False):
     kernel = MXFP8GLUKernel(problem, config, activation, output_format)
+    kernel.save_gu = bool(save_gu)
+    kernel.pack_gu = save_gu == "mxfp8"
+    if kernel.pack_gu and not kernel.reuse_glu_scratch:
+        kernel.glu_scratch_elems = max(kernel.glu_scratch_elems, config.tile_m*config.tile_n//2)
     h = problem.n // 2
     width = h if output_format == "bf16" else (h + 31) // 32 * 32
     def fake(dtype, shape):
@@ -281,6 +327,11 @@ def compile_mxfp8_glu(problem, config=DEFAULT_GLU_CONFIG,
     # CuTe layouts cannot represent a zero-size dummy tensor.
     scales = out if output_format == "bf16" else fake(Uint8, (problem.m, (h + 31) // 32))
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(kernel, x, w, out, scales, scales, scales, scales, stream,
+    aux = fake(BFloat16, (problem.m, problem.n)) if save_gu else scales
+    codes = scales
+    if kernel.pack_gu:
+        g = (h + 31) // 32
+        aux, codes = (fake(Float8E4M3FN, (2*problem.m, 32*g)), fake(Uint8, (2*problem.m, g)))
+    return cute.compile(kernel, x, w, out, scales, aux, codes, scales, stream,
                         options="--enable-tvm-ffi --opt-level 3 "
                         f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
