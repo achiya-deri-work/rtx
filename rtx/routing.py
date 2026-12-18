@@ -47,6 +47,9 @@ class RoutingKernelConfig:
     for at most 128 experts; column order statistics retain radix selection.
     Other backends remain available and the default is unchanged. ``qb_threads``
     controls 2/4/8 row-owning warps per CTA for this optional implementation.
+    In flat routing, ``native_warp`` also selects assignments and repair
+    proposals with warp top-k. For 129 to 1,024 experts, ``native`` uses
+    block top-k on wide rows. Both specialize repair before round 16.
 
     ``metadata_backend='cute'`` uses exact stable expert-slot construction and
     an FP32 selected-softmax adjoint for E<=128, K<=32; ``metadata_threads``
@@ -76,6 +79,11 @@ class RoutingKernelConfig:
     keys in an expert-major layout before exact QB radix selection. The
     default row-major path remains available, and the rank, tie, and repair
     policy do not change.
+
+    ``packed_repair_backend='split'`` skips the diversity hash in rounds
+    0 through 15. ``'split_warp'`` also selects assignments and proposals
+    with warp top-k across all packed widths and ranks. ``'mixed'`` keeps
+    a single loop with Torch top-k. All three use the same routing policy.
 
     ``packed_sinkhorn_backend`` optionally keeps a small pool in one CTA for
     all normalization iterations (forward, backward, or both). It retains

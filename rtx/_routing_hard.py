@@ -10,6 +10,7 @@ import torch
 from . import _routing_reference as reference
 from .runtime import BoundedCache,tensor_storage_bytes,runner_cache_limit,runner_cache_byte_limit
 from ._managed import guard_submission
+from ._routing_topk import _repair_targets, _select_row
 
 _quota_stages=BoundedCache(runner_cache_limit('quota',128,namespace='ROUTING'))
 _quantile_stages=BoundedCache(runner_cache_limit('quantile',128,namespace='ROUTING'))
@@ -89,6 +90,11 @@ def warp_quantile(matrix,rank,threads):
     return result
 
 
+def _native_row_selection(backend,e):
+    # Wide flat rows keep the radix QB cutoff and use CTA top-k for assignments.
+    return backend=='native_warp' or (backend=='native' and e>128)
+
+
 def _initialize_native(scores,k,iterations,backend,threads):
     n,e=scores.shape
     if k==e:
@@ -103,7 +109,7 @@ def _initialize_native(scores,k,iterations,backend,threads):
         elif backend=='native':cutoff=quantile(margins,k,threads,False)[:,None]
         else:cutoff=torch.topk(margins,k+1,dim=1).values[:,k:k+1]
         prices=quantile(values-cutoff,capacity,threads,True)
-    ids=torch.topk(values-prices[None,:],k,dim=1).indices
+    _,ids=_select_row(values-prices[None,:],k,_native_row_selection(backend,e))
     return ids,reference.assignment_loads(ids,e)
 
 
@@ -200,7 +206,8 @@ def fake_apply(sources,targets,gains,surplus,deficit,slots,loads,phase,segmented
     return torch.empty(slots.shape,device=slots.device,dtype=torch.int64),torch.empty_like(loads),torch.empty_like(phase)
 
 
-def _repair_step_fused(scores, tie_break, current, loads, phase, token,segmented=True,cache_items=0,threads=128,early_exit=False):
+def _repair_step_fused(scores, tie_break, current, loads, phase, token,segmented=True,cache_items=0,
+                       threads=128,early_exit=False,stage='mixed',native_topk=False):
     """One functional round, matching repair_balanced_assignment verbatim."""
     n, e = scores.shape
     k = current.shape[1]
@@ -210,11 +217,9 @@ def _repair_step_fused(scores, tie_break, current, loads, phase, token,segmented
     deficit = (capacity - loads).clamp_min(0)
     held = torch.zeros_like(scores, dtype=torch.bool).scatter(1, current, True)
     eligible = (deficit[None, :] > 0) & ~held
-    pool_values, pool_targets = torch.topk((scores + tie_break).masked_fill(~eligible, float('-inf')), pool_size, dim=1)
-    proposal_hash = (token * 1103515245 + pool_targets * 12345 + token * pool_targets * 1013904223 + phase * (pool_targets * 2654435761 + 2246822519)) % 104729
-    diverse = torch.topk(proposal_hash.float().masked_fill(~torch.isfinite(pool_values), float('-inf')), k, dim=1).indices
-    targets = torch.where(phase >= 16, pool_targets.gather(1, diverse), pool_targets[:, :k])
-    target_values = torch.where(phase >= 16, pool_values.gather(1, diverse), pool_values[:, :k])
+    proposals=(scores + tie_break).masked_fill(~eligible, float('-inf'))
+    pool_values,pool_targets=_select_row(proposals,pool_size,native_topk)
+    targets,target_values=_repair_targets(pool_values,pool_targets,token.view(-1),phase,k,stage,native_topk)
     source_values, source_slots = torch.sort(scores.gather(1, current).masked_fill(surplus[current] <= 0, float('inf')), dim=1, stable=True)
     sources = current.gather(1, source_slots)
     gains = (target_values - source_values).flatten()
@@ -263,9 +268,13 @@ class HardRoutingPlan:
         if qb_backend not in ('torch','native_column','native','native_warp'):raise ValueError('Invalid QB backend')
         if qb_backend=='native_warp' and self.e>128:raise ValueError('Warp QB row selection supports at most 128 experts')
         packed=segmented and self.n*k>=quota_threshold
-        def body(*arguments):
-            return _repair_step_fused(*arguments,segmented=packed,cache_items=quota_cache_items,
-                                      threads=quota_threads,early_exit=quota_early_exit)
+        native_topk=_native_row_selection(qb_backend,self.e) and k<self.e
+        def compile_stage(stage):
+            def body(*arguments):
+                return _repair_step_fused(*arguments,segmented=packed,cache_items=quota_cache_items,
+                                          threads=quota_threads,early_exit=quota_early_exit,
+                                          stage=stage,native_topk=native_topk)
+            return _compile_body(body,(self.scores,self.tie,self.current,self.loads,self.phase,self.token))
         prepare_quota(self.n*k,self.e,scores.device,k,packed,quota_cache_items,quota_threads,quota_early_exit)
         e=self.e
         def initialize(value):
@@ -273,25 +282,37 @@ class HardRoutingPlan:
             assignments,_=reference.dual_price_assignment(value,top_k=k,iterations=qb_rounds)
             return assignments,reference.assignment_loads(assignments,e)
         self.initialize_op=_compile_body(initialize,(self.scores,))
-        self.body_op=_compile_body(body,(self.scores,self.tie,self.current,self.loads,self.phase,self.token))
+        split=native_topk and rounds>16
+        self.body_op=compile_stage('late' if split else 'early' if native_topk else 'mixed')
+        self.early_op=compile_stage('early') if split else None
         capture=torch.cuda.Stream(device=scores.device);capture.wait_stream(self.stream)
         with torch.no_grad(),torch.cuda.stream(capture):
-            for _ in range(3):self.initialize();self.body()
+            for _ in range(3):
+                self.initialize()
+                self.body()
+                if split:self.body(self.early_op)
             self.initializer_graph=torch.cuda.CUDAGraph(keep_graph=True)
             with torch.cuda.graph(self.initializer_graph,stream=capture):self.initialize()
             self.body_graph=torch.cuda.CUDAGraph(keep_graph=True)
             with torch.cuda.graph(self.body_graph,stream=capture):self.body()
+            if split:
+                early_graph=torch.cuda.CUDAGraph(keep_graph=True)
+                with torch.cuda.graph(early_graph,stream=capture):self.body(self.early_op)
         self.stream.wait_stream(capture);capture.synchronize()
         from ._routing_graph import ConditionalRoutingGraph
+        early=None
+        if split:
+            from .kernels.routing_selection import compile_condition
+            early=(early_graph,compile_condition(self.e,self.n*k//self.e,16))
         self.graph=ConditionalRoutingGraph(self.initializer_graph,self.body_graph,self.loads,self.phase,
-                                           self.e,self.n*k//self.e,rounds,scores.device.index)
+                                           self.e,self.n*k//self.e,rounds,scores.device.index,early=early)
 
     def initialize(self):
         assignments,loads=self.initialize_op(self.scores)
         self.current.copy_(assignments);self.loads.copy_(loads);self.phase.zero_()
 
-    def body(self):
-        current,loads,phase=self.body_op(self.scores,self.tie,self.current,self.loads,self.phase,self.token)
+    def body(self,op=None):
+        current,loads,phase=(self.body_op if op is None else op)(self.scores,self.tie,self.current,self.loads,self.phase,self.token)
         self.current.copy_(current);self.loads.copy_(loads);self.phase.copy_(phase)
 
     def __call__(self,scores):

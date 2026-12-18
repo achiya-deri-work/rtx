@@ -101,9 +101,63 @@ def _derivative_key(key):
                                backward_overlap=False))
 
 
+def gate_quant_eligible(config, m, h):
+    """The two consumers require distinct, completely populated operands."""
+    gate = config.gate_backward
+    tile = config.recompute.gemm
+    if (not config.saved_reblock or config.recompute_backend != "prequant"
+            or tile.glu_grad_store != "exchange" or tile.glu_grad_load == "shared"
+            or m % 32 or h % 32 or gate is None or gate.operand_storage != "separate"
+            or gate.quant_schedule != "per_matmul" or gate.stream_schedule != "dual_stream"):
+        return False
+    for leg in (gate.dx, gate.dw):
+        a = leg.quant_a
+        if (leg.backend != "decomposed" or leg.quant_launches != "separate"
+                or a.scale_layout not in ("mma128", "row_major")
+                or (a.quant_math, a.quant_amax) != ("fp32", "fp32")
+                or a.scale_rounding != tile.scale_rounding):
+            return False
+    # The final CTA owns any zero-fill for the native dW reduction.
+    return (gate.dw.quant_a.scale_layout != "mma128"
+            or (m + tile.tile_m - 1) // tile.tile_m * tile.tile_m >= (m + 127) // 128 * 128)
+
+
+def _prepare_gate(x, gu, dh, activation, config, gate_key):
+    from .fp8_bwd import _bwd_runner_for_shape
+    from .kernels.mxfp8 import MXFP8Problem
+    from .mlp import _run_derivative
+
+    m, h = dh.shape
+    gate = _bwd_runner_for_shape(MXFP8Problem(m, 2*h, x.shape[1]), gate_key, x.device)
+    scales = gate.dx.scales_a
+    if scales.ndim == 2:
+        scales = scales.view(2*m, h//32)
+    # Both destinations belong to the stream-keyed runner. The ordinary
+    # derivative output is unused, so dH supplies the unread ABI argument.
+    _run_derivative(x, gu, dh, activation, config, dh,
+                    gradient_out=(gate.dx.quantized_a.view(2*m, h), scales),
+                    gradient_transpose_out=(gate.dw.quantized_a, gate.dw.scales_a))
+    return gate
+
+
+def _consume_gate(gate, x, gu):
+    dx, dg = torch.empty_like(x), torch.empty_like(gu)
+    gate.dx.quant_b(gu, gate.dx.quantized_b, gate.dx.scales_b)
+    gate.dw.quant_b(x, gate.dw.quantized_b, gate.dw.scales_b)
+    caller = torch.cuda.current_stream(x.device)
+    gate.dw_stream.wait_stream(caller)
+    try:
+        with torch.cuda.stream(gate.dw_stream):
+            gate.dw.matmul(dg)
+        gate.dx.matmul(dx)
+    finally:
+        caller.wait_stream(gate.dw_stream)
+    return dx, dg
+
+
 def _packed_backward(x, gu, down, dy, data, codes, activation, key, keys, overlap):
     from .fp8_bwd import _resolve_partial_bwd_runner
-    from .mlp import _derivative_launch, _overlap_stream
+    from .mlp import _derivative_launch, _overlap_stream, _parse
     from ._mlp_autotune import independent_dx, _independent_bwd_launch
     from .kernels.mxfp8_saved_dw import reblock
 
@@ -112,7 +166,12 @@ def _packed_backward(x, gu, down, dy, data, codes, activation, key, keys, overla
     dy = dy.view(-1, down.size(0))
     # dX uses only dy and weights. Fill its fresh shape buffer in place.
     dh = independent_dx(dy, x.new_empty(data.shape), down, down_key, shape_only=True)
-    dp = _derivative_launch(x2, gu, dh, activation, key)
+    config = _parse(key)
+    if config.saved_gate_quant and gate_quant_eligible(config, *dh.shape):
+        gate = _prepare_gate(x2, gu, dh, activation, config, gate_key)
+    else:
+        gate = None
+        dp = _derivative_launch(x2, gu, dh, activation, key)
     dd = torch.empty_like(down)
     caller = torch.cuda.current_stream(x.device)
     stream = _overlap_stream(x.device.index, int(caller.cuda_stream)) if overlap else caller
@@ -126,7 +185,10 @@ def _packed_backward(x, gu, down, dy, data, codes, activation, key, keys, overla
             reblock(dy, data, codes, runner)
             runner.matmul(dd)
         del dh
-        dx, dg = _independent_bwd_launch(dp, x2, gu, gate_key)
+        if gate is None:
+            dx, dg = _independent_bwd_launch(dp, x2, gu, gate_key)
+        else:
+            dx, dg = _consume_gate(gate, x2, gu)
     finally:
         # Even a failed compile on the other branch must retire stream uses
         # before caller-owned saved tensors and scratch can be recycled.

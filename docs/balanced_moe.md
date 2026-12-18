@@ -235,11 +235,108 @@ compatibility operation returns a CPU configuration token. The recomputed packed
 decoded to BF16 for down-weight gradients, matching the retained two-pass MLP
 recipe. Quantization reduction blocks never cross expert boundaries.
 
+### Saved gated products
+
+Set `backward_state="mxfp8"` at construction to retain the gated product
+for routed and shared experts. The default remains `"recompute"`.
+
+```python
+moe = rtx.BalancedMoE(
+    512, 16, 128, top_k=4, shared_hidden_features=256,
+    backward_state="mxfp8", autotune="quick", device="cuda",
+)
+```
+
+This uses the E4M3 values and E8M0 scales that the down projection already
+consumed. Each group of 32 features needs 33 bytes. For routed experts,
+count the scheduled physical capacity of every expert, including padding.
+The shared expert counts each input token once. The shared MLP skips
+retention when its down weight is frozen. Inference saves no product.
+The first cold routed call can recreate state once during backward. Warm
+the training shape with `moe.autotune_(x, cu_seqlens=cu)` before measuring
+steady state or capturing a graph.
+
+The routed backward uses the product for routing-weight gradients and
+down dW. The latter requires fresh scales along tokens, separately for
+each expert. On complete 32-row groups with FP32 quantization, the kernel
+decodes and rounds to BF16 in registers before changing the scale axis.
+The separate schedule can use an intermediate BF16 decode for tails or
+other quantization math. The joint schedule computes only the gate/up
+derivatives and their two packed orientations. Both schedules recompute
+preactivations for those derivatives. They retain neither a gathered input
+copy nor expert output tensors. The shared experts use the ordinary
+[saved MLP path](mxfp8_mlp.md).
+
+This option requires MXFP8 and model and routed hidden widths divisible
+by 32. Use original expert rows, static capacity, row-major scales and
+packed prepared forward. Joint backward requires FP32 requantization.
+The tuner varies legal schedules within the selected storage policy.
+For a routed-only policy use
+`MXFP8MoEConfig(training_state="saved_product")` with the module or
+`mxfp8_routed_experts`. An explicit config defaults tuning to off.
+See [paired measurements and memory costs](transformer_stack/saved_moe.md).
+
+### Choosing how much to keep
+
+The routed options below are constructor arguments. Every saved mode keeps
+the **same MXFP8 product used in forward**, including its feature scales.
+The extra bytes count one physical expert slot of hidden width H. Multiply
+by the number of experts and the padded capacity per expert.
+
+| `backward_state` | Extra bytes per slot | Gate/up replay | Derivative inputs |
+|---|---:|---|---|
+| `"recompute"` (default) | 0 | Yes | FP32 accumulators |
+| `"mxfp8"` | 33H/32 | Yes | FP32 accumulators |
+| `"gate_up_mxfp8"` | 99H/32 | No | BF16 rounded once, then MXFP8 separately for gate and up |
+| `"gate_up_bf16"` | 161H/32 | No | BF16 |
+
+Use `"mxfp8"` first if preserving the existing gradient recipe matters.
+Saving preactivations changes the gate/up weight and input gradients.
+The forward activation still uses FP32 accumulators. Both preactivation
+modes reuse the original product for down-weight gradients. One backward
+kernel prepares both derivative orientations and reblocks the product
+along tokens within each expert. The tuner never selects rounded
+preactivations without an explicit request.
+
+With any saved mode, `save_expert_output=True` retains the BF16 down
+result before weighting. It costs another 2 × model width bytes per
+physical slot and removes the down projection replay. Route gradients
+still use the dot product with the original upstream gradient. Different
+reduction orders can introduce small roundoff differences. The default
+replays down. This flag is independent of gate/up precision.
+
+`shared_backward_state` controls just the shared MLP. It accepts
+`"recompute"`, `"bf16"` and `"mxfp8"`. The last two save the gated product
+and recompute the shared preactivations. With the module's saved modes,
+the shared default is `"mxfp8"`. A low-level routed-only config leaves
+the shared default at `"recompute"`.
+
+```python
+moe = rtx.BalancedMoE(
+    512, 16, 128, top_k=4, shared_hidden_features=256,
+    backward_state="gate_up_bf16",
+    shared_backward_state="mxfp8",
+    save_expert_output=False,
+    autotune="quick", device="cuda",
+)
+```
+
+For functional calls set `MXFP8MoEConfig(training_state="gate_up_bf16")`
+or `"gate_up_mxfp8"` and optionally `save_expert_output=True`.
+These paths use the legacy packed GLU epilogue, FP32 requantization
+and complete 32-row capacity groups. The module rounds capacity up for
+them. With a fixed functional schedule, set `prepared.capacity_multiple`
+to 32 for unaligned capacity. No saved mode adds model parameters.
+See [paired step timings, storage and gradient differences](transformer_stack/saved_moe.md#gate-and-up-storage).
+
+### Letting the tuner choose routed storage
+
 To let training trade memory for speed, pass
 `tuning_policy=rtx.AutotunePolicy.preset("quick", allow_saved_moe=True)`
 when constructing `rtx.BalancedMoE`. No separate effort argument is needed.
-On supported packed expert configurations the tuner can keep the packed
-gathered input, gate/up weights, hidden, and BF16 expert output until
+With the default module policy the tuner can try product-only retention
+alongside recomputation and a larger plan that also retains the packed
+gathered input, packed gate/up weights and BF16 expert output until
 backward. It still recomputes the activation derivative. With
 `allow_bf16_dw=True` (default), the last eligible trial uses batched cuBLAS
 BF16 for the two **weight gradients only**; dX remains MXFP8. Set it to

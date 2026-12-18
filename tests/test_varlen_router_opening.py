@@ -16,11 +16,11 @@ EFFORT=AutotunePolicy(max_trials=8,max_seconds=20,search_schedule='progressive',
                       candidate_mix='mixed',pool_size=12,structural_proposals=16,confirmation_repeats=0)
 
 
-def _engine(path, *, lengths=UNEVEN, policy=EFFORT, initial=INITIAL, training=True, reject=None, measure=None):
+def _engine(path, *, lengths=UNEVEN, experts=32, top_k=4, policy=EFFORT, initial=INITIAL, training=True, reject=None, measure=None):
     def default_measure(c):
         return TrialOutcome('ok',median_ms=1. if c.packed_column_shards_forward else 2.,timings_ms=[1.])
 
-    adapter=make_adapter(sum(lengths),len(lengths),32,4,5,initial,measure or default_measure,
+    adapter=make_adapter(sum(lengths),len(lengths),experts,top_k,5,initial,measure or default_measure,
                          lengths=lengths,training=training)
     if reject is not None:
         original=adapter.rejection_fn
@@ -59,6 +59,16 @@ def test_opening_actual_prefix_and_progressive_checkpoint(tmp_path):
     one_shot,read=_engine(tmp_path/'one-shot',policy=replace(EFFORT,max_trials=16))
     one_shot.tune()
     assert [r['config_id'] for r in read()]==prefixes[-1]
+
+
+@pytest.mark.parametrize('e,k',[(16,4),(36,6),(128,32)])
+def test_packed_image_repair_trial(tmp_path,e,k):
+    lengths=(256,576,1024,1600,2304,400,784,1248)*2
+    tuner,read=_engine(tmp_path,lengths=lengths,experts=e,top_k=k,initial=RoutingKernelConfig())
+    tuner.tune()
+    rows=read()
+    assert len(rows)==8
+    assert any(r['config'].get('packed_repair_backend')=='split_warp' for r in rows)
 
 
 def test_bounded_detector_search_times_repair_alternative(tmp_path):

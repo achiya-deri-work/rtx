@@ -29,11 +29,23 @@ With all three gradients requested, `MXFP8MLPConfig(saved_reblock=True)`
 decodes the saved product in registers, rounds it to BF16 and requantizes
 it in groups of 32 tokens for down dW. Another set of thread blocks prepares
 the transposed upstream gradient in the same launch. The consumer uses its
-ordinary MXFP8 operands and reduction. This needs M, H and O divisible by
-128, a decomposed down dW and matching row-major or MMA128 FP32 quantizers
-with infinity rounding. Other schedules fall back to separate decode.
-The default is off. Automatic saved-product search compares eligible
-schedules with separate decode, split reductions and serial execution.
+ordinary MXFP8 operands and reduction. This needs M divisible by 32,
+H and O divisible by 128, a decomposed down dW and matching row-major
+or MMA128 FP32 quantizers with infinity rounding. A native split reduction
+can write the final zero groups straight into its padded workspace.
+Other schedules fall back to separate decode.
+
+For saved MXFP8 training the tuner also tries `saved_gate_quant=True`
+with reblocking. The gate/up derivative kernel rounds each value to BF16
+in shared memory and packs it twice with independent scales across features
+and across tokens. The dX and dW consumers keep disjoint buffers and run
+on separate streams. The path needs prequantized recomputation, an exchange
+epilogue, compatible FP32 quantizers and a tile that covers the last native
+scale group. Ineligible cases retain the separate derivative. Both switches
+default to false for fixed plans. The saved MXFP8 tuning cache has a new
+recipe revision. Previously exported fixed plans retain their semantics.
+See the [paired packed ViT measurements](transformer_stack/packed_swiglu.md)
+for timing and memory results.
 
 `autotune="balanced"` measures the runtime-selected path. Its host plan
 handoff stays outside automatic graph capture. A warmed fixed schedule can

@@ -10,7 +10,7 @@ from rtx.moe import DEFAULT_MOE_CONFIG, _config_key
 def test_preexisting_recompute_configs_keep_their_identity():
     from dataclasses import replace
     base = DEFAULT_MOE_CONFIG
-    for state in ("recompute", "saved_mx", "saved_bf16_dw"):
+    for state in ("recompute", "saved_mx", "saved_bf16_dw", "saved_product"):
         value = replace(base, training_state=state)
         fields = value.to_dict()
         assert ("training_state" in fields) == (state != "recompute")
@@ -63,11 +63,14 @@ def test_packed_b16_budget_actually_dispatches_saved_and_vendor(experts,capacity
         backward_measurement_mode="cuda_graph",allow_saved_moe=True,allow_bf16_dw=True)
     def evaluate(config):
         state=config.training_state
-        if state!="recompute":
+        if state=="saved_product":
+            layout(shape,_config_key(config),"product_forward")
+            layout(shape,_config_key(config),"product_backward")
+        elif state!="recompute":
             key=_config_key(config)
             layout(shape,key,"saved_forward")
             layout(shape,key,"saved_backward_mx" if state=="saved_mx" else "saved_backward_blas")
-        return TrialOutcome("ok",median_ms={"recompute":3.,"saved_mx":2.,"saved_bf16_dw":1.}[state])
+        return TrialOutcome("ok",median_ms={"recompute":3.,"saved_product":1.5,"saved_mx":2.,"saved_bf16_dw":1.}[state])
     adapter=make_moe_adapter(shape,evaluate,allow_onchip=True,
         device={"multiprocessor_count":170,"shared_memory_per_block_optin":101376},
         tags={"saved_expert_trial":"mx_and_blas","batch_contract":{
@@ -77,7 +80,7 @@ def test_packed_b16_budget_actually_dispatches_saved_and_vendor(experts,capacity
     records=list(store.records(adapter.context))
     assert len(records)==8
     states=[row["config"].get("training_state","recompute") for row in records[:-1]]
-    assert "saved_mx" in states and "saved_bf16_dw" not in states
+    assert "saved_product" in states and "saved_mx" in states and "saved_bf16_dw" not in states
     assert records[-1]["strategy"]=="final_challenger"
     assert records[-1]["config"]["training_state"]==result.config.training_state=="saved_bf16_dw"
 

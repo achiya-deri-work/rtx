@@ -44,7 +44,8 @@ class SplitWarpJointRecompute(DualOperandJointRecompute):
                     lr, lc = r - bm * cfg.tile_m, c - bn * width
                     derivatives[lr, lc] = BFloat16(grad * up * derivative)
                     derivatives[lr, lc + width] = BFloat16(grad * act)
-                    products[lr, lc] = act * up
+                    if cutlass.const_expr(products is not None):
+                        products[lr, lc] = act * up
 
     @cute.jit
     def _gradient_team(self, derivatives, qp, sp, qpt, spt, bm, bn, tid):
@@ -172,3 +173,35 @@ class SplitWarpJointRecompute(DualOperandJointRecompute):
         else:
             self._hidden_team(products, decoded, qh, sh, qht, sht, bm, bn,
                               warp * 32 + lane - self.gradient_threads)
+
+
+class SavedProductDerivative(DualOperandJointRecompute):
+    """Revisit gate and up for their derivatives only. All warps prepare dP."""
+    _publish_recompute = SplitWarpJointRecompute._publish_recompute
+    _gradient_team = SplitWarpJointRecompute._gradient_team
+
+    @cute.jit
+    def _glu_epilogue(self, storage, acc, coords, out, aux, bm, bn, thread,
+                      tma_out, tma_out_tensor, out_layout, work_slot):
+        cfg = self.config
+        m, n = self.problem.m, self.problem.n
+        expert = cute.arch.block_idx()[2]
+        dh = self._local(aux[0], m, n // 2, expert)
+        qp = self._local(aux[1], 2 * m, n // 2, expert)
+        sp = self._local(aux[2], 2 * m, n // 64, expert)
+        qpt = self._local(aux[3], n, m, expert)
+        spt = self._local(aux[4], n, m // 32, expert)
+        layout = cute.make_layout((cfg.tile_m, cfg.tile_n), stride=(cfg.tile_n, 1))
+        if cutlass.const_expr(cfg.glu_scratch_swizzle == 'xor_16b'):
+            layout = cute.make_composed_layout(
+                cute.make_swizzle(3, 3, cfg.tile_n.bit_length() - 2), 0, layout)
+        if cutlass.const_expr(self.reuse_operand):
+            ptr = storage.b.data_ptr()
+        else:
+            ptr = storage.glu_scratch.data_ptr()
+        derivatives = cute.make_tensor(cute.recast_ptr(ptr, dtype=BFloat16), layout)
+        cute.arch.sync_threads()
+        self._publish_recompute(None, derivatives, dh, acc, coords, bm, bn, thread)
+        cute.arch.sync_threads()
+        self._gradient_team(derivatives, qp, sp, qpt, spt, bm, bn, thread)
+        cute.arch.sync_threads()

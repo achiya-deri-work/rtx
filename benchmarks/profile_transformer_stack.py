@@ -172,7 +172,7 @@ def sample(fn, repeats=24):
     return result
 
 
-def paired(a, b, metadata):
+def paired(a, b, metadata, *, prepare=None):
     # Same order and estimator as the external paired_bench runner used for
     # the study. Keep reproduction independent of local developer tools.
     from .bench_saved_activations import ORDERS
@@ -180,6 +180,8 @@ def paired(a, b, metadata):
     start, end = (torch.cuda.Event(enable_timing=True) for _ in range(2))
 
     def run(arm):
+        if prepare is not None:
+            prepare(arm)
         start.record()
         arms[arm]()
         end.record()

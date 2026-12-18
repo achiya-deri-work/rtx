@@ -4,7 +4,7 @@ The public autograd wrapper owns allocations and logical views. The private
 mutation op owns only CUDA launches. Scratch arenas have one canonical dtype:
 cross-dtype aliases are not safe under Torch 2.13 functionalization.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import json
 import math
@@ -29,9 +29,13 @@ class Buffer:
 
 class Builder:
     def __init__(self, shape, config, phase):
-        self.shape,self.config,self.phase=shape,config,phase
+        self.product = phase in ('product_forward', 'product_backward')
+        self.shape,self.config,self.phase=shape,config,phase.removeprefix('product_')
         self.buffers=[];self.steps=[];self.outputs=[]
         self.active_capacity=None
+        self.saved_gu=()
+        self.gate_up_state=config.gate_up_state if self.product else ''
+        self.save_output=self.product and config.save_expert_output
 
     def tensor(self,shape,dtype=torch.bfloat16,*,output=False):
         ref=len(self.buffers)
@@ -78,8 +82,12 @@ class Builder:
         # operands: (reference, batch_count, source_rows, source_cols,
         #            orientation, interleave, explicit_batch_count)
         e=self.shape[2];p=self.config.prepared
-        specs=[];sources=[];packed=[];scales=[]
+        specs=[];sources=[];packed=[];scales=[];result=[]
         for ref,batches,rows,k,orientation,interleave,explicit in operands:
+            if self.save_output and self.phase=='backward' and ref==-3 and orientation=='row':
+                # Only the route replay needs rowwise down weights.
+                result.append(None)
+                continue
             if orientation=='transpose':rows,k=k,rows
             width=(k+31)//32*32
             spec=(rows,k,orientation,interleave)
@@ -87,10 +95,11 @@ class Builder:
             sources.append(ref)
             packed.append(self.tensor((batches*rows,width),torch.float8_e4m3fn))
             scales.append(self.tensor((batches*rows,width//32),torch.uint8))
+            result.append((packed[-1],scales[-1]))
         self.step('mxfp8_moe_buffers','compile_expert_quant',
                   (e,tuple(specs),p.quant,p.transpose_mode,p.quant_grid,p.transpose_warp_tokens,p.transpose_warp_raster),
                   (sources[0],tuple(sources),tuple(packed),tuple(scales)))
-        return tuple(zip(packed,scales))
+        return tuple(result)
 
     def pair(self,rows,k):
         e=self.shape[2];width=(k+31)//32*32
@@ -139,7 +148,12 @@ class Builder:
             if prefix_parameters:
                 prefix_arguments=(self.active_capacity,)
         parameters=(self.shape[2],MXFP8Problem(m,n,k),getattr(p,stage),kind,transport,split,*prefix_parameters)
-        if stage=='gate_up' and p.forward_glu_engine!='legacy':
+        if stage=='gate_up' and self.gate_up_state:
+            parameters=(*parameters,0,False,'legacy',self.gate_up_state)
+            self.saved_gu=(self.pair(2*m,n//2) if self.gate_up_state=='mxfp8'
+                           else (self.tensor((self.shape[2]*m,n)),))
+            aux=(aux,self.saved_gu if len(self.saved_gu)==2 else self.saved_gu[0])
+        elif stage=='gate_up' and p.forward_glu_engine!='legacy':
             parameters=(self.shape[2],MXFP8Problem(m,n,k),getattr(p,stage),kind,transport,split,
                         *(prefix_parameters or (0,False)),p.forward_glu_engine)
         self.step('mxfp8_moe_buffers','compile_expert_packed_gemm',parameters,
@@ -176,11 +190,23 @@ class Builder:
                   (global_x[0],global_x[1],-1,-4,-6,qx[0],qx[1],gathered if copy_bf16 or emit_index else -1,*extra))
         return qx
 
+    def reblock_product(self, cs, h):
+        # Saved E4M3 data and row scales are inputs 7 and 8 after dY.
+        # Complete blocks stay within one expert even with padded capacity.
+        qht=self.pair(h,cs)
+        self.step('mxfp8_saved_dw','compile_expert_reblock',(self.shape[2],cs,h),(-8,-9,*qht))
+        return qht
+
     def projections(self,qx,qgu,qd,capacity=None):
         n,d,e,c,k,h=self.shape;p=self.config.prepared
         cs=p.physical_capacity(c) if capacity is None else capacity
-        qh=self.pair(cs,h)
-        self.gemm(qx,qgu,qh[0],'gate_up',cs,2*h,(d+31)//32*32,'glu',qh[1])
+        if self.product and self.phase=='backward':
+            qh=(-8,-9)
+        else:
+            qh=self.pair(cs,h)
+            self.gemm(qx,qgu,qh[0],'gate_up',cs,2*h,(d+31)//32*32,'glu',qh[1])
+        if self.phase=='backward' and self.save_output:
+            return -10,qh
         down_scales=qh[1]
         if p.quant.scale_layout=='mma128':
             down_scales=self.tensor((e*cs,((h+31)//32)),torch.uint8)
@@ -218,6 +244,10 @@ class Builder:
 
     def build(self):
         from .configs.moe_backward import token_reduce_rejection
+        if self.product:
+            from ._moe_saved import product_rejection
+            if reason:=product_rejection(self.config,self.shape):
+                raise ValueError(reason)
         if reason:=token_reduce_rejection(self.config,self.shape,self.phase):
             raise ValueError(f'Illegal movement plan: {reason}')
         if self.config.family!='grouped_prepared':
@@ -258,20 +288,34 @@ class Builder:
                     (gathered,-2,out,-3,-3,-3,-3))
             else:
                 _,qx,qgu,qd=self.forward_operands(False)
-                out,_=self.projections(qx,qgu,qd)
+                out,qh=self.projections(qx,qgu,qd)
             result=self.tensor((n,d),torch.float32,output=True)
             self.movement(out,result,'combine')
+            if self.product:
+                # Forward-owned exact tensors never pin temporary arenas.
+                state=(*qh,*self.saved_gu)
+                if self.save_output:state=(*state,out)
+                for ref in state:
+                    self.buffers[ref]=replace(self.buffers[ref],output=True)
+                self.outputs.extend(state)
             return self
+        if self.gate_up_state:
+            from ._moe_saved import gate_up_backward
+            return gate_up_backward(self)
         if p.backward_preparation=='joint':return self.joint_backward()
         gathered,qx,qgu,qd=self.forward_operands(True)
         out,qh=self.projections(qx,qgu,qd)
         slot_dy=self.tensor((e*cs,d));dw_route=self.tensor((e,c),torch.float32,output=True)
         self.movement(-7,slot_dy,'slot_grad',out,dw_route)
-        hidden=self.tensor((e*cs,h))
-        self.step('mxfp8_moe_buffers','compile_dequant_hidden',(e*cs,h),(qh[0],qh[1],hidden))
-        qdy,qdt,qdyt,qht=self.prepare(((slot_dy,e,cs,d,'row',False,False),
-            (-3,e,d,h,'transpose',False,False),(slot_dy,e,cs,d,'transpose',False,False),
-            (hidden,e,cs,h,'transpose',False,False)))
+        operands=((slot_dy,e,cs,d,'row',False,False),(-3,e,d,h,'transpose',False,False),
+                  (slot_dy,e,cs,d,'transpose',False,False))
+        if self.product and cs%32==0 and p.quant.quant_math=='fp32':
+            qdy,qdt,qdyt=self.prepare(operands)
+            qht=self.reblock_product(cs,h)
+        else:
+            hidden=self.tensor((e*cs,h))
+            self.step('mxfp8_moe_buffers','compile_dequant_hidden',(e*cs,h),(qh[0],qh[1],hidden))
+            qdy,qdt,qdyt,qht=self.prepare((*operands,(hidden,e,cs,h,'transpose',False,False)))
         dh=self.tensor((e*cs,h));ddown=self.tensor((e*d,h),output=True)
         self.gemm(qdy,qdt,dh,'down_dx',cs,h,(d+31)//32*32)
         self.gemm(qdyt,qht,ddown,'down_dw',d,h,(cs+31)//32*32)
@@ -343,11 +387,12 @@ class Builder:
         from .kernels.mxfp8 import MXFP8Problem
         n,d,e,c,k,h=self.shape;p=self.config.prepared;cs=p.physical_capacity(c)
         # Keep the selected separate/joint policy independent from input reuse.
+        qxt=None  # Indexed gate dW reads X directly.
         indexed=p.input_preparation=='indexed_transpose'
         gathered=self.tensor((e*cs,1),torch.int32) if indexed else self.tensor((e*cs,d))
         slot_dy=self.tensor((e*cs,d)) if p.dy_preparation=='materialized' else -1
         if p.input_preparation!='gather_bf16':
-            if p.weight_preparation=='dual_orientation':
+            if p.weight_preparation=='dual_orientation' and not self.save_output:
                 global_x,qgu,qd,qdt,qgut=self.prepare_backward_weights()
             else:
                 global_x,qgu,qd,qdt,qgut=self.prepare(((-1,1,n,d,'row',False,True),
@@ -390,10 +435,18 @@ class Builder:
                 (slot_dy,e,cs,d,'transpose',False,False),(-2,e,2*h,d,'transpose',False,False),
                 (gathered,e,cs,d,'transpose',False,False)))
         dh=self.tensor((e*cs,h));self.gemm(qdy,qdt,dh,'down_dx',cs,h,(d+31)//32*32)
-        qh,qht,qp,qpt=self.pair(cs,h),self.pair(h,cs),self.pair(cs,2*h),self.pair(2*h,cs)
-        if self.active_capacity is None:
-            self.joint_recompute(dh,qx,qgu,qh,qht,qp,qpt,p,cs,e,d,h)
+        if self.product:
+            qh=(-8,-9)
+            qp,qpt=self.pair(cs,2*h),self.pair(2*h,cs)
+            self.step('mxfp8_moe_buffers','compile_saved_derivative',
+                (e,MXFP8Problem(cs,2*h,d),p.recompute,p.quant,p.joint_recompute_engine!='legacy'),
+                (qx[0],qgu[0],qx[1],qgu[1],dh,(dh,*qp,*qpt)))
+            qht=self.reblock_product(cs,h)
         else:
+            qh,qht,qp,qpt=self.pair(cs,h),self.pair(h,cs),self.pair(cs,2*h),self.pair(2*h,cs)
+        if not self.product and self.active_capacity is None:
+            self.joint_recompute(dh,qx,qgu,qh,qht,qp,qpt,p,cs,e,d,h)
+        elif self.active_capacity is not None:
             alignment=self.recompute_alignment()
             self.joint_recompute(dh,qx,qgu,qh,qht,qp,qpt,p,cs,e,d,h,self.active_capacity,alignment)
             # Quantizer and MXFP8 MMA reduction tiles have different
@@ -403,8 +456,17 @@ class Builder:
                 self.step('mxfp8_moe_active','compile_initialize_reduction_tail',
                     (e,cs,h,alignment,p.down_dw.tile_k,p.gate_dw.tile_k),
                     (self.active_capacity,*qht,*qpt))
+        return self.finish_backward(qh,qd,qp,qpt,qht,qgut,qxt,qdyt,gathered,indexed)
+
+    def finish_backward(self,qh,qd,qp,qpt,qht,qgut,qxt,qdyt,gathered,indexed):
+        from .kernels.mxfp8 import MXFP8Problem
+        n,d,e,c,k,h=self.shape;p=self.config.prepared;cs=p.physical_capacity(c)
         dw_route=self.tensor((e,c),torch.float32,output=True)
-        if p.route_gradient_epilogue=='fused':
+        if self.save_output:
+            # The expert output is last, after the product and any gate/up planes.
+            out=-10-{'':0,'bf16':1,'mxfp8':2}[self.gate_up_state]
+            self.movement(-7,out,'route_grad',out,dw_route)
+        elif p.route_gradient_epilogue=='fused':
             route_gemm=p.route_gradient_gemm or p.down
             columns=(d+route_gemm.tile_n-1)//route_gemm.tile_n
             partials=self.tensor((e*cs,columns),torch.float32)

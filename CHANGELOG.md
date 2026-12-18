@@ -5,6 +5,14 @@ project follows semantic versioning while it is in active alpha development.
 
 ## Unreleased
 
+- Tune MXFP8 SwiGLU training with both gate gradient layouts produced
+  during recomputation. Support saved products with 32-token alignment.
+  [Packed ViT results and reproduction](docs/transformer_stack/packed_swiglu.md)
+
+- Add [BalancedMoE activation storage options](docs/balanced_moe.md#saved-gated-products)
+  for routed and shared experts. Extend native assignment and repair
+  selection across supported [router shapes](docs/balanced_router.md#assignment-and-repair-selection).
+
 - Add [MXFP8Attention](docs/flash_attention.md#projected-mxfp8-training) for
   self- and cross-attention, prepared inference with reusable KV, and
   experimental MXFP8 projection gradients. BF16 remains the default for

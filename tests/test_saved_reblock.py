@@ -91,7 +91,8 @@ def test_training_cache_identity_and_config(tmp_path):
     assert layer.require_cached_() is layer
 
 
-@pytest.mark.parametrize("m,state,fused", [(16384,"mxfp8",True), (16384,"bf16",False), (129,"mxfp8",False)])
+@pytest.mark.parametrize("m,state,fused", [(16384,"mxfp8",True), (14176,"mxfp8",True),
+                                          (8224,"mxfp8",True), (16384,"bf16",False), (129,"mxfp8",False)])
 def test_saved_search_space(monkeypatch, m, state, fused):
     from rtx.autotune import mlp
     monkeypatch.setattr(mlp, "_validate", lambda *a: None)
@@ -102,6 +103,7 @@ def test_saved_search_space(monkeypatch, m, state, fused):
     adapter = mlp.make_mlp_adapter(x, gu, down, backward_state=state,
                                     _reference_cache={"values": (x, None)})
     assert ("saved_reblock" in adapter.axes) == fused
+    assert ("saved_gate_quant" in adapter.axes) == fused
     assert not {"gradient_quantization_path", "hidden_quantization", "backward_recompute"} & set(adapter.axes)
     base = adapter.initial_config
     assert adapter.config_id(base) == adapter.config_id(replace(base, backward_recompute="joint"))
@@ -112,16 +114,73 @@ def test_saved_search_space(monkeypatch, m, state, fused):
     if fused:
         assert [c.gate_backward.dw.split_reduction for c in seeds[:2]] == [4, 8]
         assert all(c.saved_reblock for c in seeds[:2])
+        assert all(c.saved_gate_quant for c in seeds[:2])
+        assert adapter.rejection(adapter.update_fn(base, "saved_gate_quant", True)) is None
+        assert all(c.gate_backward.dw.gemm.scale_layout == "mma128" for c in seeds[:2])
+        assert seeds[0].gate_backward.dx.gemm.scale_layout == ("row_major" if m % 128 else "mma128")
+        assert adapter.config_id(seeds[0]) != adapter.config_id(replace(seeds[0], saved_gate_quant=False))
+        assert adapter.rejection(replace(seeds[0], saved_reblock=False))
+        assert not any(c.saved_gate_quant and not c.saved_reblock for c in seeds)
         assert any(not c.saved_reblock for c in seeds)
         assert any(not c.backward_overlap and c.saved_reblock for c in seeds)
         assert adapter.config_id(base) != adapter.config_id(replace(base, saved_reblock=True))
         assert adapter.deserialize(adapter.serialize(seeds[0])) == seeds[0]
         challenger = mlp._mlp_bf16_dw_challenger(seeds[0])
         assert not challenger.saved_reblock
+        assert not challenger.saved_gate_quant
         assert adapter.rejection(replace(challenger, saved_reblock=True))
     else:
         assert not any(c.saved_reblock for c in seeds)
         assert adapter.rejection(replace(base, saved_reblock=True))
+
+
+@cuda
+@pytest.mark.parametrize("m", [2048, 2080, 2112, 2144])
+def test_saved_gate_exchange_replay(m, monkeypatch):
+    """Cover zero through three padded scale groups on a changed graph input."""
+    from rtx import _saved_mlp
+    from rtx.autotune.mlp import make_mlp_adapter, mlp_structural_seeds
+
+    torch.manual_seed(100 + m)
+    layer = rtx.MXFP8MLP(128, 256, device="cuda", backward_state="mxfp8")
+    x = torch.randn(m, 128, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    dy = torch.randn_like(x)
+    adapter = make_mlp_adapter(x, *layer.parameters(), backward_state="mxfp8")
+    cfg = mlp_structural_seeds(adapter, "mxfp8", "train")[0]
+    assert cfg.saved_gate_quant
+    calls = []
+    original = _saved_mlp._prepare_gate
+
+    def observe(*args):
+        calls.append(True)
+        return original(*args)
+
+    monkeypatch.setattr(_saved_mlp, "_prepare_gate", observe)
+
+    def step():
+        y = layer(x)
+        return y, *torch.autograd.grad(y, (x, *layer.parameters()), dy)
+
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        layer.config = cfg
+        step()
+        assert calls
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=stream):
+            actual = step()
+        layer.config = replace(cfg, saved_gate_quant=False, saved_reblock=False)
+        for i in range(2):
+            with torch.no_grad():
+                x.normal_()
+                dy.normal_()
+                if i == 0:
+                    x[-32:].zero_()
+            expected = step()
+            graph.replay()
+            torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    torch.cuda.current_stream().wait_stream(stream)
 
 
 @cuda

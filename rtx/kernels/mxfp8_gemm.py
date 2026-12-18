@@ -875,9 +875,23 @@ class MXFP8GemmKernel:
             out=cute.make_tensor(out.iterator+expert*self.batch_output_shape[0]*self.batch_output_shape[1],
                 cute.make_layout(self.batch_output_shape,stride=(self.batch_output_shape[1],1)))
             if cutlass.const_expr(self.batch_extra_shape is not None):
+                if cutlass.const_expr(getattr(self,'save_gu',False)):
+                    output_scale, saved = output_scale
+                    m, h = self.problem.m, self.problem.n // 2
+                    if cutlass.const_expr(self.pack_gu):
+                        data, codes = saved
+                        saved = (cute.make_tensor(data.iterator + expert*2*m*h,
+                                                  cute.make_layout((2*m,h),stride=(h,1))),
+                                 cute.make_tensor(codes.iterator + expert*2*m*(h//32),
+                                                  cute.make_layout((2*m,h//32),stride=(h//32,1))))
+                    else:
+                        saved = cute.make_tensor(saved.iterator + expert*m*2*h,
+                                                 cute.make_layout((m,2*h),stride=(2*h,1)))
                 output_scale=cute.make_tensor(output_scale.iterator+
                     expert*self.batch_extra_shape[0]*self.batch_extra_shape[1],
                     cute.make_layout(self.batch_extra_shape,stride=(self.batch_extra_shape[1],1)))
+                if cutlass.const_expr(getattr(self,'save_gu',False)):
+                    output_scale = (output_scale, saved)
         if cutlass.const_expr(self.cooperative_quant):
             self._cooperative_quantize(qx,qw,sx,sw,output_scale)
             output_scale=output_scale[0]

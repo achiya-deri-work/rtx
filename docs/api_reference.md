@@ -193,7 +193,7 @@ Experimental balanced MXFP8 SwiGLU experts plus ordinary shared SwiGLU.
 
 ```python
 class BalancedMoE(nn.Module):
-    def __init__(self, d_model, num_experts, expert_hidden_features, *, top_k, shared_hidden_features, num_shared_experts=1, router_dim=64, config=None, backend='mxfp8', autotune=None, shared_config=None, tuning_policy=None, autotune_cache_dir=None, router_options=None, device=None, dtype=torch.bfloat16)
+    def __init__(self, d_model, num_experts, expert_hidden_features, *, top_k, shared_hidden_features, num_shared_experts=1, router_dim=64, config=None, backend='mxfp8', autotune=None, shared_config=None, backward_state='recompute', shared_backward_state=None, save_expert_output=None, tuning_policy=None, autotune_cache_dir=None, router_options=None, device=None, dtype=torch.bfloat16)
     def reset_expert_parameters(self)
     def reset_parameters(self)
     def extra_repr(self)
@@ -244,6 +244,9 @@ class MXFP8MoEConfig:
     onchip_pipeline: str = 'serial'
     prepared: MXFP8PreparedMoEConfig = field(default_factory=MXFP8PreparedMoEConfig)
     training_state: str = 'recompute'
+    save_expert_output: bool = False
+    def saves_product(self)
+    def gate_up_state(self)
     def to_dict(self)
     def from_dict(cls, values)
 ```
@@ -716,6 +719,7 @@ class MXFP8MLPConfig:
     down_quant: MXFP8QuantConfig = field(default_factory=lambda: MXFP8QuantConfig(quant_vec=8, load_bits=128, quant_store_bits=32))
     down_gemm: MXFP8GemmConfig = field(default_factory=lambda: MXFP8GemmConfig(epilogue='direct', store_vec=1))
     saved_reblock: bool = False
+    saved_gate_quant: bool = False
     def to_dict(self)
     def from_dict(cls, values)
     def to_json(self)

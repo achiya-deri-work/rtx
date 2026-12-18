@@ -32,7 +32,7 @@ _LOG=logging.getLogger('rtx.moe.autotune')
 @lru_cache(maxsize=1)
 def source_revision():
     root=Path(__file__).resolve().parents[1]
-    names=('moe.py','_moe_reference.py','_moe_saved.py','_cublas_dw.py','autotune/moe.py','kernels/mxfp8_moe.py',
+    names=('kernels/mxfp8_moe_saved.py','kernels/mxfp8_saved_dw.py','moe.py','_moe_reference.py','_moe_saved.py','_cublas_dw.py','autotune/moe.py','kernels/mxfp8_moe.py',
            'kernels/mxfp8_fwd.py','kernels/mxfp8_glu.py','kernels/mxfp8_mlp.py',
            'kernels/mxfp8.py','kernels/mxfp8_moe_onchip.py','configs/glu.py',
            '_execution_plan_token.py','_moe_prepared.py','_moe_execution.py','_moe_selection.py','_moe_shared.py','configs/moe.py','configs/mxfp8.py',
@@ -112,7 +112,11 @@ def prepared_row_store_features(config,shape,phase):
 
 def rejection(config,shape,phase='train'):
     from ..configs.moe_backward import token_reduce_rejection
-    if config.training_state!='recompute':
+    if config.saves_product:
+        from .._moe_saved import product_rejection
+        if phase!='train':return 'Saved products are training only'
+        if reason:=product_rejection(config,shape):return reason
+    elif config.training_state!='recompute':
         p=config.prepared
         if (phase!='train' or config.family!='grouped_prepared' or p.forward_engine!='packed'
                 or p.forward_row_layout!='original' or p.active_prefix or p.quant.scale_layout!='row_major'
@@ -165,6 +169,9 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
                      allow_onchip=True):
     if phase not in ('forward','train'):raise ValueError('phase must be forward/train')
     n,d,e,c,k,h=shape
+    pinned_storage=phase=='train' and initial.saves_product
+    if phase=='forward' and initial.saves_product:
+        initial=replace(initial,training_state='recompute',save_expert_output=False)
     shape_problems=problems(shape)
     stages=('gate_up','down') if phase=='forward' else tuple(shape_problems)
     def changed(value,**fields):
@@ -242,6 +249,18 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
             if phase=='forward':
                 p=changed(p,gate_dw_engine='packed',down_dw_engine='packed',
                     route_gradient_loader='accumulator',route_gradient_gemm=None,weight_preparation='separate')
+            if config.save_expert_output:
+                p=changed(p,route_gradient_epilogue='separate',weight_preparation='separate')
+            if config.gate_up_state:
+                # These schedules are replaced by fused saved-state preparation.
+                changes['recompute']=changed(DEFAULT_PREPARED_MOE_CONFIG.recompute,
+                    glu_grad_store='exchange' if p.backward_preparation=='joint' else 'direct')
+                p=changed(p,weight_preparation='separate',dy_preparation='materialized',
+                          joint_recompute_engine='legacy',forward_glu_engine='legacy')
+            if config.training_state=='saved_product' and p.backward_preparation=='joint':
+                # Derivative-only CTAs have one team and need just the retired B plane.
+                if p.joint_recompute_engine!='legacy':p=changed(p,joint_recompute_engine='operand_reuse')
+                changes['recompute']=changed(changes['recompute'],glu_quant_vec=1,glu_grad_load='interleaved')
             if p.joint_recompute_engine!='split_warp':p=changed(p,joint_recompute_gradient_warps=3)
             if p.forward_engine=='onchip':p=changed(p,forward_glu_engine='legacy')
             if p.weight_preparation=='separate':
@@ -601,9 +620,12 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
     def identifier(config):
         return stable_id(serialize(config))
     def legal(c):
-        if c.training_state!='recompute':
+        if pinned_storage:
+            if (c.training_state,c.save_expert_output)!=(initial.training_state,initial.save_expert_output):
+                return ('implementation_rejected','Training requires the requested saved product')
+        elif c.training_state!='recompute':
             state=(tags or {}).get('saved_expert_trial')
-            if not state or (c.training_state=='saved_bf16_dw' and state!='mx_and_blas'):
+            if c.gate_up_state or c.save_expert_output or not state or (c.training_state=='saved_bf16_dw' and state!='mx_and_blas'):
                 return ('implementation_rejected','Saved state or BF16 dW not enabled for this tuning context')
         why=rejection(c,shape,phase)
         return ('implementation_rejected',why) if why else None
@@ -619,7 +641,12 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
                       dx_token_reduction=phase=='train' and c.dx_reduce_engine=='token',
                       combine_metadata_reuse=(c.combine_vector_width if c.combine_reduce_engine=='token' else 1),
                       dx_metadata_reuse=(c.dx_vector_width if phase=='train' and c.dx_reduce_engine=='token' else 1),
-                      hidden_payload_bytes=e*shape[3]*((h+31)//32*32),saved_hidden_bytes=0,
+                      hidden_payload_bytes=e*shape[3]*((h+31)//32*32),
+                      saved_gate_up_bytes=e*c.prepared.physical_capacity(shape[3])*h*
+                          {'':0,'bf16':128,'mxfp8':66}[c.gate_up_state]//32,
+                      saved_output_bytes=e*c.prepared.physical_capacity(shape[3])*d*2*int(c.save_expert_output),
+                      saved_hidden_bytes=(0 if c.training_state=='recompute' else
+                          e*c.prepared.physical_capacity(shape[3])*h*33//32),
                       assignment_reuse=k,per_expert_reduction=c.prepared.physical_capacity(shape[3]),
                       weight_bf16_read_bytes_model=(0 if phase=='forward' else
                           (6 if c.prepared.weight_preparation=='dual_orientation' else 12)*e*d*h),
@@ -643,14 +670,16 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
 
 
 class MoEEvaluator:
-    def __init__(self,operands,phase,policy):
+    def __init__(self,operands,phase,policy,*,gate_up_state=''):
         import torch
         from .._moe_reference import operational_reference
         self.operands=tuple(t.detach() for t in operands)
         self.phase,self.policy=phase,policy
         self.gradient=torch.randn(operands[0].shape,device=operands[0].device,dtype=torch.float32,
                                  generator=torch.Generator(device=operands[0].device).manual_seed(policy.seed))
-        self.expected=operational_reference(*self.operands,self.gradient if phase=='train' else None)
+        self.gate_up_state=gate_up_state
+        self.expected=operational_reference(*self.operands,self.gradient if phase=='train' else None,
+                                            gate_up_state=gate_up_state)
 
     def call(self,config):
         from ..moe import _run_forward,_run_backward
@@ -666,6 +695,8 @@ class MoEEvaluator:
         started=time.monotonic();stage='compile';graph=None
         try:
             expected_outputs=self.expected
+            if config.gate_up_state!=self.gate_up_state:
+                raise ValueError("Candidate changed the requested gate/up precision")
             if config.training_state=='saved_bf16_dw':
                 from .._moe_reference import operational_reference
                 if not hasattr(self,'bf16_weight_grads'):
@@ -1616,19 +1647,24 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
         tuner.checkpoint_key=stable_id(dict(shared=tuner.checkpoint_key,expert_portfolio_revision=28,
                                            portfolio=[adapter.config_id(c) for c in portfolio],**opening_revision))
     state=adapter.context.tags.get('saved_expert_trial')
-    if state and policy.allow_saved_moe and adapter.context.workload['phase']=='train':
+    if (state and policy.allow_saved_moe and adapter.context.workload['phase']=='train'
+            and not adapter.initial_config.saves_product):
         def saved_proposal(anchor,kind):
             for config in (anchor,indexed,base):
                 candidate=replace(config,training_state=kind)
                 if adapter.rejection(candidate) is None:return Proposal(candidate,'saved_expert')
             return None
+        coverage=list(tuner.coverage_proposals)
         saved=saved_proposal(indexed,'saved_mx')
         if saved is not None:
-            coverage=list(tuner.coverage_proposals)
             coverage.insert(2,saved)
-            tuner.coverage_proposals=coverage[:6]
             if state=='mx_and_blas' and policy.allow_bf16_dw:
                 tuner.final_proposal=lambda incumbent:saved_proposal(incumbent,'saved_bf16_dw')
+        # Pair a measured recompute schedule with the same expert layout.
+        anchor=coverage[0].config if coverage else indexed
+        product=saved_proposal(anchor,'saved_product')
+        if product is not None:coverage.insert(1,product)
+        tuner.coverage_proposals=coverage[:6]
     return tuner
 
 
@@ -1652,7 +1688,10 @@ def legal_tuning_initial(shape,requested,phase='train'):
         direct={name:replace(getattr(p,name),epilogue='direct',store_vec=1,epilogue_stages=1)
                 for name in STAGES}
         candidates.append(replace(initial,prepared=replace(p,**direct)))
-    candidates.extend((replace(DEFAULT_MOE_CONFIG,family='grouped_prepared'),DEFAULT_MOE_CONFIG))
+    candidates.append(replace(DEFAULT_MOE_CONFIG,training_state=initial.training_state,
+                              save_expert_output=initial.save_expert_output,
+                              prepared=replace(DEFAULT_MOE_CONFIG.prepared,capacity_multiple=32))
+                      if initial.saves_product else DEFAULT_MOE_CONFIG)
     for candidate in candidates:
         candidate=normalized(candidate)
         if rejection(candidate,shape,phase) is None:return candidate,reason
@@ -1664,11 +1703,11 @@ def tune_moe(operands,spec,*,training=True,progress=None):
     from .winners import save_runtime_winner
     cold_started=time.monotonic()
     shape,key,root,policy=_contract(operands,spec,training)
-    reference_started=time.monotonic()
-    evaluator=MoEEvaluator(operands,'train' if training else 'forward',policy)
-    reference_seconds=time.monotonic()-reference_started
     phase='train' if training else 'forward'
     initial,initial_rejection=legal_tuning_initial(shape,MXFP8MoEConfig.from_dict(spec['initial']),phase)
+    reference_started=time.monotonic()
+    evaluator=MoEEvaluator(operands,phase,policy,gate_up_state=initial.gate_up_state)
+    reference_seconds=time.monotonic()-reference_started
     if initial_rejection and progress:
         progress(f'SEED inherited configuration rejected ({initial_rejection}); validating a legal replacement')
     tags=dict(source=source_revision(),initial=spec['initial'],measurement=MEASUREMENT_CONTRACT,effort=policy.evidence_contract())

@@ -99,10 +99,10 @@ def compile_expert_quant(experts,specs,config,transpose_mode='staged',grid_mode=
 
 @lru_cache(maxsize=128)
 def compile_expert_packed_gemm(experts,problem,config,kind='linear',transport='tma',split=1,
-                              active_m_alignment=0,active_k=False,glu_engine='legacy'):
+                              active_m_alignment=0,active_k=False,glu_engine='legacy',save_gu=''):
     from .mxfp8_moe_prepared import compile_expert_packed_gemm as original
     return original(experts,problem,config,kind,transport,_byte_scales=True,split=split,
-                    active_m_alignment=active_m_alignment,active_k=active_k,glu_engine=glu_engine)
+                    active_m_alignment=active_m_alignment,active_k=active_k,glu_engine=glu_engine,save_gu=save_gu)
 
 
 @lru_cache(maxsize=128)
@@ -146,3 +146,43 @@ def compile_packed_input_gather(n,d,e,c,k,storage_c,threads=128,scale_layout='ro
     from .mxfp8_moe_input import compile_packed_input_gather as original
     return original(n,d,e,c,k,storage_c,threads,scale_layout,copy_bf16,emit_index,
                     active_m_alignment,row_tile_m,map_tile_ks,full_map,_byte_scales=True)
+
+
+class ByteSavedDerivative:
+    def __init__(self, inner):
+        self.inner = inner
+
+    @cute.jit
+    def __call__(self, qx, qw, sx, sw, dh, aux, stream):
+        typed = (aux[0], aux[1], _e8(aux[2]), aux[3], _e8(aux[4]))
+        self.inner(qx, qw, _e8(sx), _e8(sw), dh, typed, stream)
+
+
+@lru_cache(maxsize=128)
+def compile_saved_derivative(experts, problem, config, quant, reuse):
+    from ..configs.moe import joint_recompute_rejection
+    from .mxfp8_moe_recompute_split import SavedProductDerivative
+    why = joint_recompute_rejection(problem, config, 'operand_reuse' if reuse else 'legacy')
+    if why:
+        raise ValueError(why)
+    kernel = SavedProductDerivative(problem, config, 'silu', 'bf16')
+    kernel.reuse_operand = reuse
+    kernel.single_stage_recompute_handoff = True
+    kernel.gradient_threads = config.num_threads
+    kernel.gradient_quant_policy = (quant.quant_math, quant.quant_amax)
+    kernel.gradient_transpose_quant_policy = kernel.gradient_quant_policy
+    kernel.glu_scratch_elems = 0 if reuse else config.tile_m * config.tile_n // 2
+    kernel.batch_count = experts
+    m, n, k = problem.m, problem.n, problem.k
+    kernel.batch_output_shape = (m, n // 2)
+    qx = _fake(Float8E4M3FN, experts * m, k)
+    qw = _fake(Float8E4M3FN, experts * n, k)
+    sx = _fake(Uint8, experts * m, k // 32)
+    sw = _fake(Uint8, experts * n, k // 32)
+    dh = _fake(BFloat16, experts * m, n // 2)
+    aux = (dh, _fake(Float8E4M3FN, experts*m, n), _fake(Uint8, experts*m, n//32),
+           _fake(Float8E4M3FN, experts*n, m), _fake(Uint8, experts*n, m//32))
+    stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
+    return cute.compile(ByteSavedDerivative(kernel), qx, qw, sx, sw, dh, aux, stream,
+        options='--enable-tvm-ffi --opt-level 3 '
+        f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")

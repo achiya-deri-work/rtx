@@ -24,7 +24,7 @@ CONTRACT=dict(revision=7,independent_pools=True,expert_segment_alignment=32,
 @lru_cache(maxsize=1)
 def source_revision():
     root=Path(__file__).resolve().parents[1]
-    files=('routing.py','_routing_varlen.py','_routing_varlen_autotune.py','_routing_graph.py',
+    files=('routing.py','_routing_varlen.py','_routing_hard.py','_routing_varlen_autotune.py','_routing_graph.py','_routing_topk.py',
            '_routing_autotune.py','_routing_reference.py','_moe_selection.py',
            'kernels/routing_varlen.py','kernels/routing_selection.py','kernels/routing_quota_cached.py',
            'kernels/routing_topk.py',

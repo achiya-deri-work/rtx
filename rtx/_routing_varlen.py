@@ -13,6 +13,7 @@ import torch
 
 from .runtime import BoundedCache,tensor_storage_bytes,runner_cache_limit,runner_cache_byte_limit
 from ._managed import guard_submission
+from ._routing_topk import _packed_row_topk, _repair_targets, _select_row
 
 
 _COMPILED=BoundedCache(128)
@@ -356,51 +357,9 @@ def _tie(local,e,magnitude):
     return value.float()*(magnitude/mod)
 
 
-@torch.library.custom_op('rtx_routing::packed_row_topk',mutates_args=('values','ids'),device_types='cuda')
-def _packed_row_topk(src:torch.Tensor,values:torch.Tensor,ids:torch.Tensor,n:int,e:int,k:int)->None:
-    from .runtime import load_kernel_symbol
-    if (e not in (16,24,32) or k not in (4,16) or not 0<n*e<2**31
-            or src.shape!=(n*e,) or values.shape!=(n*k,) or ids.shape!=values.shape
-            or src.dtype!=torch.float32 or values.dtype!=src.dtype or ids.dtype!=torch.int64
-            or any(t.device!=src.device or not t.is_contiguous() for t in (src,values,ids))):
-        raise ValueError('Expected contiguous packed FP32 rows and FP32/int64 top-k outputs')
-    with torch.cuda.device(src.device):
-        fn=load_kernel_symbol('routing_topk','compile_select')(n,e,k)
-        fn(src,values,ids)
-
-
-@_packed_row_topk.register_fake
-def _packed_row_topk_fake(src,values,ids,n,e,k):pass
-
-
-def _select_row(matrix,k,warp=False):
-    # The fast path is qualified only for these specific ATen CUDA shapes;
-    # preserve stock routing for unsupported widths and ranks.
-    n,e=matrix.shape
-    if not warp or e not in (16,24,32) or k not in (4,16):
-        return matrix.topk(k,dim=1)
-    values=matrix.new_empty((n,k))
-    ids=torch.empty((n,k),dtype=torch.int64,device=matrix.device)
-    _packed_row_topk(matrix.contiguous().view(-1),values.view(-1),ids.view(-1),n,e,k)
-    return values,ids
-
-
 def packed_warp_repair_supported(n,e,k):
-    # Only large batches of short rows: smaller launches can dispatch a
-    # different ATen algorithm with different equal-key ordering.
-    return 4096<=n<=65535 and e in (24,32) and k==4
-
-
-def _repair_targets(pv,pt,pos,phase,k,stage,warp=False):
-    # Keep the original top-k and its ordering even at the phase boundary:
-    # recomputing a narrower top-k is not equivalent when scores tie.
-    if stage=='early':return pt[:,:k],pv[:,:k]
-    ph=(pos[:,None]*1103515245+pt*12345+pos[:,None]*pt*1013904223+
-        phase*(pt*2654435761+2246822519))%104729
-    _,diverse=_select_row(ph.float().masked_fill(~pv.isfinite(),float('-inf')),k,warp)
-    ids,values=pt.gather(1,diverse),pv.gather(1,diverse)
-    if stage=='late':return ids,values
-    return torch.where(phase>=16,ids,pt[:,:k]),torch.where(phase>=16,values,pv[:,:k])
+    # Full packed contract. K == E has no selection or repair work.
+    return 0<n and 1<=k<=32 and k<e<=128 and n*e<2**31
 
 
 @dataclass(init=False)

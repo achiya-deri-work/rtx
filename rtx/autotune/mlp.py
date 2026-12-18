@@ -80,6 +80,8 @@ def _serialize(config):
     values = asdict(config)
     if not config.saved_reblock:
         values.pop("saved_reblock")
+    if not config.saved_gate_quant:
+        values.pop("saved_gate_quant")
     return values
 
 
@@ -147,6 +149,16 @@ def active_schedule(config,precision,phase,backward_state="recompute"):
                 if leg["reduction"]=="full_fp32":
                     for field in ("reduction_threads","reduction_vector","reduction_waves"):
                         leg.pop(field,None)
+            if group == "gate_backward" and reblock and config.saved_gate_quant and all(
+                    "quant_a" in bwd[name] for name in ("dx", "dw")):
+                result["saved_gate_quant"] = True
+                for name in ("dx", "dw"):
+                    leg = bwd[name]
+                    # B remains separately quantized. A's layout and rounding
+                    # are fixed by its consumer and derivative respectively.
+                    leg["quant_b"] = leg["quant_b"] or leg["quant_a"]
+                    leg.pop("quant_a")
+                    leg.pop("quant_launches")
             if group == "down_backward" and reblock:
                 result["saved_reblock"] = True
                 for field in ("quant_a", "quant_b", "quant_launches"):
@@ -235,10 +247,13 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                     down_backward=initial.down_backward or _default_bwd_config(dp))
     if saved and precision == "mxfp8":
         from ..kernels.mxfp8_saved_dw import eligible
-        can_reblock = backward_state == "mxfp8" and m % 128 == h % 128 == o % 128 == 0
+        can_reblock = backward_state == "mxfp8" and m % 32 == h % 128 == o % 128 == 0
         initial = _saved_schedule(initial)
         if initial.saved_reblock and not (can_reblock and eligible(m,h,o,initial.down_backward)):
             initial = replace(initial, saved_reblock=False)
+        from .._saved_mlp import gate_quant_eligible
+        if initial.saved_gate_quant and not gate_quant_eligible(initial, m, h):
+            initial = replace(initial, saved_gate_quant=False)
     hardware=_mlp_hardware(str(x.device))
     dw_opening=(precision=='mxfp8' and phase=='train' and
         mlp_independent_dw_opening(initial, m, k, h, o, hardware.get('multiprocessor_count')))
@@ -348,6 +363,7 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
             axes.pop(name, None)
         if can_reblock:
             axes["saved_reblock"] = (False, True)
+            axes["saved_gate_quant"] = (False, True)
 
     def update(c,axis,value):
         if axis=='gradient_transpose_path':
@@ -386,6 +402,14 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                                                                    glu_grad_store='exchange')))
         if axis=="up_quant_launches":
             return replace(c,gate_prequant=replace(c.gate_prequant,quant_launches=value))
+        if axis == "saved_gate_quant":
+            if not value:
+                return replace(c, saved_gate_quant=False)
+            candidate = _prepared_split_base(c, dict(h=h, k=k, o=o))
+            for group in ("gate_backward", "down_backward"):
+                if getattr(candidate, group).dw.split_reduction == 1:
+                    candidate = update(candidate, f"{group}.dw_split_count", 4)
+            return _saved_gate_candidate(candidate, m)
         if axis in ("saved_reblock","backward_recompute","joint_output_storage","gradient_quantization","hidden_quantization","backward_overlap","down_backend","recompute_backend","gate_backend","cooperative_ctas_per_sm"):
             return replace(c,**{axis:value})
         group,name=axis.split(".",1)
@@ -474,6 +498,8 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
             if phase=="train":
                 reason=reason or c.gate_backward.implementation_rejection(gp) or c.down_backward.implementation_rejection(dp)
             return None if reason is None else ("implementation_rejected",reason)
+        if saved and c.saved_gate_quant and not gate_quant_eligible(c, m, h):
+            return ("implementation_rejected","incompatible saved gate derivative quantization")
         if saved and c.saved_reblock and not (can_reblock and eligible(m,h,o,c.down_backward)):
             return ("implementation_rejected","incompatible saved-product down dW quantization")
         reason=(glu_rejection(gp,c.gate_up,"mxfp8")
@@ -648,7 +674,7 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
     return DiscreteKernelAdapter(
         context=KernelContext("mxfp8_recompute_mlp",MLP_AUTOTUNE_REVISION,{"m":m,"k":k,"h":h,"o":o,"activation":activation,"phase":phase,
                                                       "precision":precision,"silu_math":initial.gate_up.glu_silu_math,
-                                                      **({"backward_state":backward_state,"saved_recipe":1} if saved else {})},
+                                                      **({"backward_state":backward_state,"saved_recipe":2 if backward_state == "mxfp8" else 1} if saved else {})},
                               device=hardware,
                               tags={"warmup":warmup,"samples":samples,"calls_per_sample":calls_per_sample,
                                     "capture_warmup":"candidate_leaves_evaluator_stream_v3","compile":"fullgraph_static",
@@ -872,11 +898,46 @@ def _prepared_split_base(base, w):
             tile_m=128,tile_n=64,atom_layout_m=4,atom_layout_n=2,glu_grad_load="prefetch")))
 
 
+def _saved_gate_candidate(config, m):
+    """Propose a complete derivative exchange, keeping both quantizer policies."""
+    def leg(l, native):
+        layout = "mma128" if native else "row_major"
+        gemm = replace(l.gemm, tile_m=128, tile_n=128, atom_layout_m=4,
+                       atom_layout_n=2, stages=2, scale_layout=layout,
+                       scale_role="tma" if native else "consumers")
+        def quant(q):
+            return replace(q, scale_layout=layout, native_scale_store="scalar")
+        return replace(l, gemm=gemm, quant_launches="separate", quant_a=quant(l.quant_a),
+                       quant_b=quant(l.resolved_quant_b())).normalized()
+
+    gate, down = config.gate_backward, config.down_backward
+    forward = replace(config.gate_prequant.gemm, tile_m=64, tile_n=64, atom_layout_m=2,
+                      atom_layout_n=2, stages=2, persistent_waves=0)
+    aligned = m % 128 == 0
+    gate = replace(gate, operand_storage="separate", stream_schedule="dual_stream",
+                   dx=leg(gate.dx, aligned), dw=leg(gate.dw, True))
+    down = replace(down, dw=leg(down.dw, True))
+    down_gemm = replace(config.down_gemm, tile_m=128, tile_n=128 if aligned else 64,
+                        atom_layout_m=4, atom_layout_n=2)
+    if not aligned:
+        dx = replace(down.dx, gemm=replace(down.dx.gemm, tile_m=64, tile_n=128,
+                                          atom_layout_m=2, atom_layout_n=2, stages=3))
+        down = replace(down, dx=dx)
+    # A partial native dW group must be zeroed by the final derivative CTA.
+    rows = 128 if 0 < m % 128 <= 64 else 64
+    tile = replace(config.recompute.gemm, tile_m=rows, tile_n=64, atom_layout_m=rows//32,
+                   atom_layout_n=2, stages=2, glu_grad_load="prefetch",
+                   glu_grad_store="exchange", glu_scratch_swizzle="xor_16b")
+    return replace(config, saved_reblock=True, saved_gate_quant=True, gate_backward=gate,
+                   gate_prequant=replace(config.gate_prequant, gemm=forward),
+                   down_backward=down, down_gemm=down_gemm, recompute=replace(config.recompute, gemm=tile))
+
+
 def _saved_seeds(adapter):
     """Compare split reductions, their decode controls and serial execution."""
     w = adapter.context.workload
     base = replace(adapter.initial_config, gate_backend="prequant", down_backend="prequant",
-                   recompute_backend="prequant", saved_reblock=False, backward_overlap=True)
+                   recompute_backend="prequant", saved_reblock=False, saved_gate_quant=False, backward_overlap=True)
     materialized = _prepared_split_base(base, w)
     prepared = []
     for parts in _PREPARED_DW_PARTITIONS:
@@ -890,7 +951,10 @@ def _saved_seeds(adapter):
     fuse = "saved_reblock" in adapter.axes
     fast = [replace(c, saved_reblock=fuse) for c in prepared]
     n = len(_PREPARED_DW_PARTITIONS)
-    candidates = [*fast[:n], *prepared[:n], *(replace(c, backward_overlap=False) for c in fast[:n]),
+    paired = [_saved_gate_candidate(c, w["m"]) for c in fast[:n]] if fuse else []
+    if paired:
+        paired.append(replace(paired[0], gate_prequant=fast[0].gate_prequant))
+    candidates = [*paired, *fast[:n], *prepared[:n], *(replace(c, backward_overlap=False) for c in fast[:n]),
                   *fast[n:], *prepared[n:], *(replace(c, backward_overlap=False) for c in fast[n:]),
                   *(replace(c, backward_overlap=False) for c in prepared)]
     seen = set()
@@ -1131,7 +1195,7 @@ def _mlp_bf16_dw_challenger(config):
     # transposed intermediates emitted by the quantized-only variant.
     return replace(
         config,
-        saved_reblock=False,
+        saved_reblock=False, saved_gate_quant=False,
         gate_backward=bf16_dw_challenger(config.gate_backward),
         down_backward=bf16_dw_challenger(config.down_backward),
         hidden_quantization="separate",

@@ -6,6 +6,27 @@ import torch
 from ._moe_execution import Builder, allocate, execute, layout
 
 
+def product_rejection(config, shape):
+    p=config.prepared
+    if (config.family!='grouped_prepared' or p.forward_engine!='packed'
+            or p.forward_row_layout!='original' or p.active_prefix or p.quant.scale_layout!='row_major'
+            or shape[1]%32 or shape[5]%32 or p.quant.scale_rounding!='infinity'):
+        return "Saved products require original static packed expert rows and block32 row-major MXFP8"
+    if config.gate_up_state and p.physical_capacity(shape[3])//32>65535:
+        return "Saved gate/up requires at most 65535 block32 groups per expert"
+    if config.gate_up_state and (p.physical_capacity(shape[3])%32 or p.forward_glu_engine!='legacy'
+                                 or p.quant.quant_math!='fp32'):
+        return "Saved gate/up requires aligned capacity, legacy GLU and FP32 block quantization"
+    if p.backward_preparation=='joint' and p.quant.quant_math!='fp32':
+        return "Saved joint products require FP32 requantization"
+
+
+def _phases(product, vendor):
+    if product:
+        return 'product_forward','product_backward'
+    return 'saved_forward','saved_backward_blas' if vendor else 'saved_backward_mx'
+
+
 class SavedBuilder(Builder):
     def build(self):
         n,d,e,c,k,h = self.shape
@@ -65,17 +86,20 @@ class SavedExperts(torch.autograd.Function):
     @staticmethod
     def forward(ctx,x,gu,down,ids,weights,inverse,config_key,bf16_dw):
         shape=(x.shape[0],x.shape[1],gu.shape[0],ids.shape[1],inverse.shape[1],down.shape[2])
-        key,dtypes,sizes,views,outputs=layout(shape,config_key,'saved_forward')
+        from .moe import _parse
+        product = _parse(config_key).training_state in ('saved_product','gate_up_bf16','gate_up_mxfp8')
+        phase,ctx.backward_phase=_phases(product,bf16_dw)
+        key,dtypes,sizes,views,outputs=layout(shape,config_key,phase)
         buffers=allocate(x,dtypes,sizes,views)
         execute([x,gu.flatten(0,1),down.flatten(0,1),ids,weights,inverse],buffers,key)
         ctx.save_for_backward(x,gu,down,ids,weights,inverse,*(buffers[i] for i in outputs[1:]))
-        ctx.shape,ctx.config_key,ctx.vendor=shape,config_key,bf16_dw
+        ctx.shape,ctx.config_key=shape,config_key
         return buffers[outputs[0]]
 
     @staticmethod
     def backward(ctx,dy):
         x,gu,down,ids,weights,inverse,*saved=ctx.saved_tensors
-        phase='saved_backward_blas' if ctx.vendor else 'saved_backward_mx'
+        phase=ctx.backward_phase
         key,dtypes,sizes,views,outputs=layout(ctx.shape,ctx.config_key,phase)
         buffers=allocate(x,dtypes,sizes,views)
         execute([x,gu.flatten(0,1),down.flatten(0,1),ids,weights,inverse,dy.contiguous(),*saved],buffers,key)
@@ -90,14 +114,37 @@ def saved_train_call(operands,dy,config):
     shape=(x.shape[0],x.shape[1],gu.shape[0],ids.shape[1],inverse.shape[1],down.shape[2])
     inputs=[x,gu.flatten(0,1),down.flatten(0,1),ids,weights,inverse]
     cfg=_config_key(config)
-    key,types,sizes,views,outputs=layout(shape,cfg,'saved_forward')
+    forward,phase=_phases(config.saves_product,config.training_state=='saved_bf16_dw')
+    key,types,sizes,views,outputs=layout(shape,cfg,forward)
     buffers=allocate(x,types,sizes,views)
     execute(inputs,buffers,key)
     y,*saved=(buffers[i] for i in outputs)
     del buffers
-    phase='saved_backward_blas' if config.training_state=='saved_bf16_dw' else 'saved_backward_mx'
     key,types,sizes,views,outputs=layout(shape,cfg,phase)
     buffers=allocate(x,types,sizes,views)
     execute([*inputs,dy.contiguous(),*saved],buffers,key)
     dx,dgu,dd,dr=(buffers[i] for i in outputs)
     return y,dx,dgu.view_as(gu),dd.view_as(down),dr
+
+
+def gate_up_backward(builder):
+    """No gate/up GEMM or rowwise X/weight packing for its replay."""
+    n,d,e,c,k,h=builder.shape
+    p=builder.config.prepared
+    cs=p.physical_capacity(c)
+    operands=((-3,e,d,h,'transpose',False,False),(-2,e,2*h,d,'transpose',False,False))
+    qdt,qgut,qd=builder.prepare((*operands,(-3,e,d,h,'row',False,False)))
+    indexed=p.gate_dw_engine=='indexed'
+    index=builder.tensor((e*cs,1),torch.int32)
+    qdy,qdyt=builder.pair(cs,d),builder.pair(d,cs)
+    qxt=qdyt if indexed else builder.pair(d,cs)
+    builder.step('mxfp8_moe_saved','compile_prepare',(n,d,e,c,k,cs,indexed),
+                 (-1,-7,-4,-6,-5,index,*qdy,*qdyt,*qxt))
+    dh=builder.tensor((e*cs,h))
+    builder.gemm(qdy,qdt,dh,'down_dx',cs,h,d)
+    packed=builder.gate_up_state=='mxfp8'
+    qh=(-8,-9)
+    qp,qpt,qht=builder.pair(cs,2*h),builder.pair(2*h,cs),builder.pair(h,cs)
+    builder.step('mxfp8_moe_saved','compile_derivative',(e,cs,h,packed),
+                 (dh,-10,-11 if packed else -9,*qh,*qp,*qpt,*qht))
+    return builder.finish_backward(qh,qd,qp,qpt,qht,qgut,qxt,qdyt,index,True)

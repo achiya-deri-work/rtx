@@ -31,7 +31,7 @@ def _product(a,b):
 
 
 @torch.no_grad()
-def operational_reference(x,gu,down,ids,weights,inverse,dy=None,*,bf16_dw=False):
+def operational_reference(x,gu,down,ids,weights,inverse,dy=None,*,bf16_dw=False,gate_up_state=''):
     n,d=x.shape
     e,c=ids.shape
     h=down.shape[2]
@@ -50,6 +50,15 @@ def operational_reference(x,gu,down,ids,weights,inverse,dy=None,*,bf16_dw=False)
     slot_dy=(dy[ids]*weights[...,None]*valid[...,None]).bfloat16()
     dweights=(dy[ids]*outputs.float()*valid[...,None]).sum(-1)
     dh=_product(quantize_decode(slot_dy),quantize_decode(down.transpose(1,2))).bfloat16()
+    if gate_up_state:
+        if gate_up_state not in ('bf16','mxfp8'):
+            raise ValueError('Unknown gate/up precision')
+        saved=projections.bfloat16().float()
+        if gate_up_state=='mxfp8':
+            saved=quantize_decode(saved)
+        gate,up=saved.chunk(2,dim=-1)
+        sigmoid=1/(1+torch.exp(-gate))
+        activation=gate/(1+torch.exp(-gate))
     dp=torch.cat((dh.float()*up*sigmoid*(1+gate*(1-sigmoid)),
                   dh.float()*activation),-1).bfloat16()
     operand=(lambda a:a) if bf16_dw else quantize_decode

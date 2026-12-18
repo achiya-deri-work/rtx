@@ -507,17 +507,17 @@ def test_cuda_warp_rows_preserve_transport_and_all_score_gradients(e,k,lengths,g
 
 
 @cuda
-@pytest.mark.parametrize('shards',[0,16])
-def test_cuda_compiled_graph_accepts_mutable_boundaries_without_recompile(shards):
+@pytest.mark.parametrize('shards,e,k,repair',[(0,8,2,'mixed'),(16,8,2,'mixed'),(16,36,6,'split_warp')])
+def test_cuda_compiled_graph_accepts_mutable_boundaries_without_recompile(shards,e,k,repair):
     from torch._dynamo.testing import CompileCounterWithBackend
     torch.manual_seed(5121)
-    model=router('cuda');x=torch.randn(19,16,device='cuda',requires_grad=True)
+    model=router('cuda',e=e,k=k);x=torch.randn(19,16,device='cuda',requires_grad=True)
     model.config=replace(model.config,packed_column_shards_forward=shards,packed_column_shards_backward=shards,
-        packed_qb_column_backend='expert_keys' if shards else 'row_major')
+        packed_qb_column_backend='expert_keys' if shards else 'row_major',packed_repair_backend=repair)
     model._refresh_selection_spec()
     cu=torch.tensor([0,5,5,16,19],device='cuda',dtype=torch.int32)
     from rtx._routing_varlen import workspace_bounds
-    dy=torch.randn(8,workspace_bounds(19,4,8,2)[1],device='cuda')
+    dy=torch.randn(e,workspace_bounds(19,4,e,k)[1],device='cuda')
     counter=CompileCounterWithBackend('inductor')
     fn=torch.compile(model,backend=counter,fullgraph=True,dynamic=False)
     def step():

@@ -84,6 +84,12 @@ not padding BF16 activations to the longest example. Very short sequences can
 still have substantial slot overhead. Native support is E<=128, K<=32 on
 SM120/SM121. `auto`/`cute` use CUDA; `torch` is the CPU packed reference.
 
+For example, the offsets `[0, 700, 1000, 1000, 1000]` describe two real
+sequences of lengths 700 and 300 plus two empty slots. The repeated offsets
+add no tokens. The compiled MoE must still reserve space for a later replay
+with four nonempty sequences, each with its own 32-row alignment. See the
+[measured cost of extra slots](transformer_stack/saved_moe.md#routing-and-empty-sequence-slots).
+
 Packed first-hit tuning uses the same shared UCB orchestration and effort
 levels, caller plus sigmoid-normal calibration, an independent segmented FP64
 normalization/gradient oracle, residual journals under `varlen_routing_effort`,
@@ -166,10 +172,9 @@ does not build CUDA C++, use our CUB implementation, or require NVCC/CCCL.**
 The optional historical CUB baseline lives under
 `benchmarks/routing_reference`, outside the installed runtime package.
 
-QB margin arithmetic and final/proposal top-k indexing retain
-the original policy as compiler-visible Torch/Inductor operations. Metadata
-can use that reference composition or exact stable CuTe construction. They have
-not all been replaced with handwritten CuTe code. GPU conditional graphs stop
+QB margin arithmetic remains visible to Torch/Inductor. Final assignments,
+repair proposals and metadata can use Torch or exact CuTe selection.
+GPU conditional graphs stop
 repair when balanced or the unchanged budget is exhausted. Hot replay has no
 Python per-round loop or host load predicate. Active quota proposals are packed;
 this is not a claim that all proposal construction is variable-length/fused.
@@ -397,6 +402,35 @@ or assignment policy. All variants write only the selected statistic, not a
 sorted value matrix. `qb_threads` is 64/128/256; for the warp family this means
 2/4/8 independent rows per CTA. The default remains unchanged and the
 autotuner decides whether the new family is worthwhile.
+
+### Assignment and repair selection
+
+Packed `packed_repair_backend='mixed'` uses Torch top-k and one conditional
+loop. `split` specializes rounds 0–15 so they skip computing the diversity
+hash. From round 16 the second loop applies the original hashed policy.
+Both loops share the phase counter and stop on balance. `split_warp` also
+uses CuTe top-k for final assignments, the full proposal pool and the
+late hash selection. This is independent of the QB cutoff backend.
+
+The tuner can try `split_warp` for every legal packed size with K < E,
+including 36 experts and top-6. K = E needs no repair. The selector uses
+one warp per row through E = 128 and handles proposal pools up to 64
+even when the requested route count is 32. The row count and exact E and
+K are launch arguments. The compiled code depends on register bank counts.
+
+Flat routing uses the same split with `native_warp` through 128 experts.
+For 129–1,024 experts, `native` retains the radix QB cutoff and uses one
+CTA per wide selection row. Short lists merge the best 32 entries from
+each pair of warps. Narrow proposal rows still use the warp kernel.
+Torch selection remains available. The autotuner checks assignments
+against the reference before timing.
+
+For finite scores and masked proposals, equal values must select the same
+IDs in the same order as CUDA Torch top-k. Short outputs reproduce the
+radix gather followed by the 32-slot sorting network. Longer outputs
+preserve gather order for ties, including signed zeros. The solver keeps
+the full proposal pool even when an early round uses only its first K.
+Selecting K directly can reorder tied proposals.
 
 `segmented_quotas=True` selects packed CuTe radix thresholds when proposal count
 N*K reaches `quota_threshold`; otherwise it uses CuTe direct ranking. False

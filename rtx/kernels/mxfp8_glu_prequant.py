@@ -77,7 +77,8 @@ def build_prequant_glu_runner(x,weight,out,scales,config,activation,output_forma
                              derivative=False,emit_hidden=False,separate_hidden=False,save_gu=False,
                              emit_gradient_quant=False,emit_hidden_quant=False,
                              gradient_quant_policy=('fp32','fp32'),hidden_quant_policy=('fp32','fp32'),
-                             emit_gradient_transpose_quant=False,gradient_transpose_quant_policy=('fp32','fp32')):
+                             emit_gradient_transpose_quant=False,gradient_transpose_quant_policy=('fp32','fp32'),
+                             native_dx=False,native_dw=False):
     if (emit_gradient_quant or emit_hidden_quant or emit_gradient_transpose_quant) and not derivative:
         raise ValueError('output quantization requires derivative recomputation')
     if separate_hidden and not (derivative and emit_hidden):
@@ -108,7 +109,7 @@ def build_prequant_glu_runner(x,weight,out,scales,config,activation,output_forma
         from .mxfp8_mlp import compile_prequant_glu_derivative
         gemm = compile_prequant_glu_derivative(MXFP8Problem(m,n,storage_k),config.gemm,activation,emit_hidden,separate_hidden,emit_gradient_quant,emit_hidden_quant,
                                              gradient_quant_policy,hidden_quant_policy,
-                                             emit_gradient_transpose_quant,gradient_transpose_quant_policy)
+                                             emit_gradient_transpose_quant,gradient_transpose_quant_policy,native_dx,native_dw)
     else:
         gemm = compile_prequant_glu(MXFP8Problem(m,n,storage_k),config.gemm,activation,output_format,save_gu=save_gu)
     def run(runtime_x,runtime_weight,runtime_out,runtime_scales):

@@ -55,6 +55,8 @@ class MXFP8MLPConfig:
     experimental. All quantized operands are transient, never cached weights.
     With MXFP8 saved products, ``saved_reblock=True`` prepares down dW directly
     from the packed product when both operands use compatible FP32 quantizers.
+    ``saved_gate_quant=True`` additionally packs the two orientations of the
+    BF16-rounded derivative in shared memory for compatible split schedules.
     Other schedules and partial gradients retain the ordinary decoder.
     Use ``MXFP8MLP.autotune_`` outside compilation to search legal combinations.
     """
@@ -88,10 +90,13 @@ class MXFP8MLPConfig:
 
     # With saved native MXFP8 products, fuse decode into the two dW quantizers.
     saved_reblock: bool = False
+    saved_gate_quant: bool = False
 
     def __post_init__(self):
         if type(self.saved_reblock) is not bool:
             raise TypeError("saved_reblock must be a bool")
+        if type(self.saved_gate_quant) is not bool:
+            raise TypeError("saved_gate_quant must be a bool")
         if not isinstance(self.gate_up,MXFP8GLUConfig) or not isinstance(self.down,MXFP8FwdConfig):
             raise TypeError("gate_up/down must be MXFP8GLUConfig/MXFP8FwdConfig")
         if any(c is not None and not isinstance(c,MXFP8BwdConfig)
@@ -127,6 +132,8 @@ class MXFP8MLPConfig:
         value=asdict(self)
         if not self.saved_reblock:
             value.pop("saved_reblock")
+        if not self.saved_gate_quant:
+            value.pop("saved_gate_quant")
         if self.joint_output_storage=='packed':
             value.pop('joint_output_storage')
         if self.gradient_quantization=='separate':
@@ -183,6 +190,7 @@ def _parse(key):
         gate_backward=None if v["gate_backward"] is None else bwd_config_from_dict(v["gate_backward"]),
         down_backward=None if v["down_backward"] is None else bwd_config_from_dict(v["down_backward"]),
         saved_reblock=v.get("saved_reblock",False),
+        saved_gate_quant=v.get("saved_gate_quant",False),
         down_backend=v.get("down_backend","onchip"),
         backward_overlap=v.get("backward_overlap",False),
         joint_output_storage=v.get('joint_output_storage','packed'),
@@ -384,7 +392,9 @@ def _run_derivative(x,weight,grad_h,activation,policy,out,hidden_out=None,gradie
                         emit_hidden_quant=hidden_quant_out is not None,
                         gradient_quant_policy=gradient_policy,hidden_quant_policy=hidden_policy,
                         emit_gradient_transpose_quant=gradient_transpose_out is not None,
-                        gradient_transpose_quant_policy=gradient_transpose_policy)
+                        gradient_transpose_quant_policy=gradient_transpose_policy,
+                        native_dx=gradient_out is not None and gradient_out[1].ndim == 3,
+                        native_dw=gradient_transpose_out is not None and gradient_transpose_out[1].ndim == 3)
             runner(x,weight,out,aux)
         else:
             from .kernels.mxfp8_mlp import compile_glu_derivative

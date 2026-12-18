@@ -99,13 +99,14 @@ def test_warp_quantile_has_compiler_visible_output_and_schema_fake_contract():
 
 
 @cuda
-def test_warp_qb_full_router_matches_radix_assignments_and_all_gradients():
+@pytest.mark.parametrize('e,k',[(24,6),(36,6),(64,17),(96,35),(129,6),(192,40),(1024,8)])
+def test_native_qb_full_router_matches_assignments_and_all_gradients(e,k):
     from rtx.routing import BalancedRouter,RoutingKernelConfig
     torch.manual_seed(1298)
-    a=BalancedRouter(32,24,top_k=6,router_dim=16,device='cuda',
-                     config=RoutingKernelConfig(qb_backend='native_warp'))
-    b=BalancedRouter(32,24,top_k=6,router_dim=16,device='cuda',
-                     config=RoutingKernelConfig(qb_backend='native'))
+    a=BalancedRouter(32,e,top_k=k,router_dim=16,device='cuda',
+                     config=RoutingKernelConfig(qb_backend='native_warp' if e<=128 else 'native'))
+    b=BalancedRouter(32,e,top_k=k,router_dim=16,device='cuda',
+                     config=RoutingKernelConfig(qb_backend='native' if e<=128 else 'native_column'))
     with torch.no_grad():a.projection_weight.normal_(std=.05)
     b.load_state_dict(a.state_dict())
     x=torch.randn(65,32,device='cuda',dtype=torch.bfloat16,requires_grad=True)

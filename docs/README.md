@@ -50,7 +50,7 @@ are separate choices.
   routing; CuTe saved-state Sinkhorn and detached GPU QB/repair, with bounded
   shared first-hit autotuning.
 - [BalancedMoE](balanced_moe.md): experimental MXFP8 routed/shared SwiGLU,
-  prepared/staged/on-chip expert families and recomputed backward; performance work remains.
+  prepared, staged and on-chip expert families and [activation storage tradeoffs](transformer_stack/saved_moe.md#gate-and-up-storage).
 
 The GLU/MLP APIs default to tuning off, with opt-in first-hit selection. Feature APIs remain explicit
 imports, outside the stable wildcard surface. The optional packed-down MLP

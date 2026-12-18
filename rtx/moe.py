@@ -5,7 +5,7 @@ but its forward hidden connection is MXFP8 and backward recomputes by default.
 Optional prepared training plans retain typed forward tensors for backward.
 Shared addition remains compiler-visible.
 """
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 import json
 
@@ -50,9 +50,20 @@ class MXFP8MoEConfig:
     onchip_pipeline: str = 'serial'
     prepared: MXFP8PreparedMoEConfig = field(default_factory=MXFP8PreparedMoEConfig)
     training_state: str = 'recompute'
+    save_expert_output: bool = False
+
+    @property
+    def saves_product(self):
+        return self.training_state in ('saved_product','gate_up_bf16','gate_up_mxfp8')
+
+    @property
+    def gate_up_state(self):
+        return self.training_state.removeprefix('gate_up_') if self.training_state.startswith('gate_up_') else ''
 
     def __post_init__(self):
-        if self.training_state not in ('recompute','saved_mx','saved_bf16_dw'):
+        if type(self.save_expert_output) is not bool or (self.save_expert_output and not self.saves_product):
+            raise ValueError('save_expert_output requires saved products or gate/up state')
+        if not self.saves_product and self.training_state not in ('recompute','saved_mx','saved_bf16_dw'):
             raise ValueError('Unknown MoE training state')
         if self.family not in ('grouped_staged','grouped_onchip','grouped_prepared'):
             raise ValueError('Expert family must be grouped_staged/grouped_onchip/grouped_prepared')
@@ -84,6 +95,8 @@ class MXFP8MoEConfig:
         # Runtime winners are separately scoped by kernel source revision.
         if self.training_state == "recompute":
             values.pop("training_state")
+        if not self.save_expert_output:
+            values.pop("save_expert_output")
         return values
 
     @classmethod
@@ -374,9 +387,12 @@ def mxfp8_routed_experts(x,gate_up_weight,down_weight,route,*,config=DEFAULT_MOE
     X/parameters are BF16; metadata must satisfy BalancedRouter's contract.
     Hidden is MXFP8, activations/combine FP32, parameter/input gradients BF16.
     Default backward saves only X, weights, route metadata and immutable plan
-    data. The optional saved-state plans also retain packed operands and BF16
-    expert outputs; the cuBLAS variant changes only the two weight gradients
-    to BF16 GEMMs. Shared FFNs are not included. Autograd is first order.
+    data. With training_state="saved_product", forward also retains the gated
+    MXFP8 product and row scales. "gate_up_bf16" and "gate_up_mxfp8" also
+    retain rounded preactivations for the derivative. save_expert_output
+    retains the BF16 down result for route gradients. The older saved_mx
+    and saved_bf16_dw plans keep packed inputs and gate/up weights instead
+    of preactivations. Autograd is first order.
     """
     if not x.is_cuda:
         raise ValueError('MXFP8 routed execution requires an RTX CUDA device; use torch_routed_experts for a baseline')
@@ -423,6 +439,14 @@ class BalancedMoE(nn.Module):
     trials per component with soft deadlines. No tuning objects are needed.
     ``off`` pins schedules and ``cache`` reuses winners without searching.
     ``tuning_policy`` and schedule/router configs are optional expert controls.
+    Use ``backward_state="mxfp8"`` to retain just the gated products and
+    their scales in routed and shared experts. Gate/up derivatives still
+    recompute their preactivations. "gate_up_bf16" and "gate_up_mxfp8" add
+    routed preactivations in the named precision and change dX and gate/up
+    gradients. Set save_expert_output=True with any saved mode to skip the
+    routed down replay. The shared state defaults to MXFP8 products for
+    saved modes and recomputation otherwise. Override shared_backward_state
+    with "recompute", "bf16" or "mxfp8". Tuning respects explicit saves.
     Set ``tuning_policy=rtx.AutotunePolicy.preset("quick", allow_saved_moe=True)``
     to compare saved and recomputed routed training plans. This never forces a
     save. Set ``allow_bf16_dw=False`` on that policy to keep weight gradients MXFP8.
@@ -435,7 +459,8 @@ class BalancedMoE(nn.Module):
     """
     def __init__(self,d_model,num_experts,expert_hidden_features,*,top_k,
                  shared_hidden_features,num_shared_experts=1,router_dim=64,
-                 config=None,backend='mxfp8',autotune=None,shared_config=None,
+                 config=None,backend='mxfp8',autotune=None,shared_config=None,backward_state='recompute',
+                 shared_backward_state=None,save_expert_output=None,
                  tuning_policy=None,autotune_cache_dir=None,router_options=None,
                  device=None,dtype=torch.bfloat16):
         super().__init__()
@@ -456,6 +481,28 @@ class BalancedMoE(nn.Module):
             raise ValueError('top_k must be an integer in [1,num_experts]')
         if dtype!=torch.bfloat16 or backend not in ('mxfp8','torch'):
             raise ValueError('BalancedMoE uses BF16 parameters and mxfp8/torch backends')
+        if backward_state not in ('recompute','mxfp8','gate_up_mxfp8','gate_up_bf16'):
+            raise ValueError("Unknown routed backward_state")
+        if backward_state!='recompute':
+            state='saved_product' if backward_state=='mxfp8' else backward_state
+            if backend!='mxfp8' or config.training_state not in ('recompute',state):
+                raise ValueError("MXFP8 saved products require the MXFP8 backend without another saved-state plan")
+            if d_model%32 or expert_hidden_features%32:
+                raise ValueError("MXFP8 saved products require block32 model and routed expert widths")
+            config=replace(config,training_state=state)
+        if save_expert_output is not None:
+            config=replace(config,save_expert_output=save_expert_output)
+        if config.gate_up_state and config.prepared.capacity_multiple==1:
+            config=replace(config,prepared=replace(config.prepared,capacity_multiple=32))
+        if shared_backward_state is None:
+            shared_backward_state='recompute' if backward_state=='recompute' else 'mxfp8'
+        if shared_backward_state not in ('recompute','bf16','mxfp8'):
+            raise ValueError('shared_backward_state must be recompute, bf16 or mxfp8')
+        if backend=='torch' and (config.saves_product or shared_backward_state!='recompute'):
+            raise ValueError('Saved expert states require the MXFP8 backend')
+        self.shared_backward_state=shared_backward_state
+        self.save_expert_output=config.save_expert_output
+        self.backward_state=backward_state
         self.d_model,self.num_experts,self.expert_hidden_features=d_model,num_experts,expert_hidden_features
         self.shared_hidden_features,self.num_shared_experts=shared_hidden_features,num_shared_experts
         self.top_k,self.config,self.backend=top_k,config,backend
@@ -504,7 +551,8 @@ class BalancedMoE(nn.Module):
                 f'expert_hidden_features={self.expert_hidden_features}, '
                 f'shared_hidden_features={self.shared_hidden_features}, '
                 f'num_shared_experts={self.num_shared_experts}, backend={self.backend!r}, '
-                f'autotune={self.autotune!r}, max_trials={trials}')
+                f'backward_state={self.backward_state!r}, shared_backward_state={self.shared_backward_state!r}, '
+                f'save_expert_output={self.save_expert_output}, autotune={self.autotune!r}, max_trials={trials}')
 
     def __repr__(self):
         # Hundreds of logical optimizer projections are an implementation
@@ -551,11 +599,13 @@ class BalancedMoE(nn.Module):
             else:
                 if self._shared_spec is None:
                     from .mlp import mxfp8_mlp
-                    shared=mxfp8_mlp(x,gate.weight,down.weight,activation='silu',config=self.shared_config)
+                    shared=mxfp8_mlp(x,gate.weight,down.weight,activation='silu',config=self.shared_config,
+                                      backward_state=self.shared_backward_state)
                 else:
                     from ._moe_shared import selected_shared
                     shared=selected_shared(x,gate.weight,down.weight,'silu',self._shared_spec,
-                        torch.is_grad_enabled() and (x.requires_grad or gate.weight.requires_grad or down.weight.requires_grad))
+                        torch.is_grad_enabled() and (x.requires_grad or gate.weight.requires_grad or down.weight.requires_grad),
+                        backward_state=self.shared_backward_state)
             output=output+shared.float()
         return output.to(torch.bfloat16).view(original_shape)
 

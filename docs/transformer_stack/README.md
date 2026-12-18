@@ -8,6 +8,11 @@ matched BF16 and MXFP8 training, and cached inference.
 [Projected cross-attention](cross_attention.md) compares self-attention and
 cross-attention with matched tuning and tests unequal encoder and decoder lengths.
 
+[BalancedMoE activation storage](saved_moe.md#gate-and-up-storage) compares saved products, gate/up precision, expert outputs and packed router repair.
+
+[Packed ViT SwiGLU](packed_swiglu.md) compares compiled MXFP8 and BF16
+training with the same weights, including full classifier updates.
+
 **Follow-up** · [MLP tuning and saved-product fusion](saved_mlp.md)
 compares independently tuned schedules and reports when separate decode wins.
 The [attention and QKV study](attention.md) measures long backward scheduling,

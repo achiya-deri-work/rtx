@@ -199,7 +199,7 @@ class TypedExpertScaleAux:
 
 @lru_cache(maxsize=128)
 def compile_expert_packed_gemm(experts,problem,config,kind='linear',transport='tma',typed_aux_scales=False,
-                              _byte_scales=False,split=1,active_m_alignment=0,active_k=False,glu_engine='legacy'):
+                              _byte_scales=False,split=1,active_m_alignment=0,active_k=False,glu_engine='legacy',save_gu=''):
     if config.scale_layout not in ('row_major','mma128'):
         raise ValueError('Batched packed GEMM requires row-major/native128 scales')
     if typed_aux_scales and kind!='glu':raise ValueError('Typed scale auxiliaries are only used by GLU')
@@ -261,6 +261,15 @@ def compile_expert_packed_gemm(experts,problem,config,kind='linear',transport='t
     aux_dtype=(Float8E8M0FNU if typed_aux_scales else Uint8) if kind=='glu' else BFloat16
     aux=out if aux_shape is None else _fake(aux_dtype,
                                           experts*aux_shape[0],aux_shape[1])
+    if save_gu:
+        if kind!='glu' or glu_engine!='legacy' or active or not _byte_scales or h%32:
+            raise ValueError('Saving gate/up requires static aligned byte-scale GLU')
+        kernel.save_gu=True
+        kernel.pack_gu=save_gu=='mxfp8'
+        if kernel.pack_gu:
+            aux=(aux,(_fake(Float8E4M3FN,experts*2*problem.m,h),_fake(Uint8,experts*2*problem.m,h//32)))
+        else:
+            aux=(aux,_fake(BFloat16,experts*problem.m,2*h))
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
     if typed_aux_scales:kernel=TypedExpertScaleAux(kernel)
     if _byte_scales:

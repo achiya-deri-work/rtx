@@ -30,7 +30,7 @@ MEASUREMENT_CONTRACT=dict(revision=2,timing='cuda_graph',calibration='caller_and
 def _source_revision():
     root=Path(__file__).resolve().parents[1]
     files=['routing.py','_routing_autotune.py','_routing_hard.py','kernels/routing_sinkhorn.py',
-           'kernels/routing_selection.py','_routing_graph.py','autotune/routing.py',
+           'kernels/routing_selection.py','kernels/routing_topk.py','_routing_graph.py','_routing_topk.py','autotune/routing.py',
            '_routing_execution.py','_routing_reference.py','_moe_selection.py','_routing_metadata.py',
            'kernels/routing_metadata.py','kernels/routing_quota_cached.py',
            'kernels/routing_varlen.py','kernels/routing_flat.py']
@@ -218,7 +218,7 @@ def flat_geometry_opening(adapter):
                    ('backward',replace(initial,backward=backward))):
         result.append(Proposal(c,'region_coverage',metadata=dict(opening_role='geometry',
             opening_family='flat_column_ownership',contrast=name,revision=FLAT_BACKWARD_OPENING_REVISION)))
-    for backend in ('torch','native_warp'):
+    for backend in ('torch','native_warp' if experts<=128 else 'native'):
         result.append(Proposal(replace(joint,qb_backend=backend),'region_coverage',
             metadata=dict(opening_role='fallback',opening_family='flat_hard_family',
                           contrast=backend,revision=FLAT_BACKWARD_OPENING_REVISION)))

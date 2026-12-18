@@ -97,6 +97,8 @@ class GLURecomputeDerivative(MXFP8GLUKernel):
         cfg=self.config
         width=cfg.tile_n//2
         storage_m=((self.problem.m+31)//32)*32
+        if cutlass.const_expr(getattr(self, "native_dw", False)):
+            storage_m=((self.problem.m+127)//128)*128
         for group in cutlass.range(cute.ceil_div(cfg.tile_m*cfg.tile_n,4*cfg.num_threads),unroll=1):
             idx=(tidx+group*cfg.num_threads)*4
             col,row=idx//cfg.tile_m,idx%cfg.tile_m
@@ -127,7 +129,11 @@ class GLURecomputeDerivative(MXFP8GLUKernel):
                 ptr=cute.recast_ptr(quantized.iterator+output_row*storage_m+gm,dtype=Uint32)
                 ptr[0]=word
                 if cute.arch.lane_idx()%8==0:
-                    scales[output_row,gm//32]=scale
+                    if cutlass.const_expr(getattr(self, "native_dw", False)):
+                        scales[output_row//128,gm//128,
+                               (output_row%32)*16+(output_row//32%4)*4+gm//32%4]=scale
+                    else:
+                        scales[output_row,gm//32]=scale
 
     @cute.jit
     def _hidden_quant_epilogue(self,scratch,quantized,scales,block_m,block_n,tidx):
@@ -240,7 +246,7 @@ class GLURecomputeDerivative(MXFP8GLUKernel):
                     out.iterator+((2*self.problem.m+7)//8)*8*(self.problem.n//2),
                     cute.make_layout((self.problem.m,self.problem.n//2),
                                      stride=(self.problem.n//2,1)))
-        if cutlass.const_expr(self.emit_hidden and not self.warp_quant):
+        if cutlass.const_expr((self.emit_hidden or self.emit_gradient_transpose_quant) and not self.warp_quant):
             scratch=self._scratch(storage,self.config.tile_n//2)
             if cutlass.const_expr(self.config.glu_grad_load == "shared"):
                 # A coalesced cooperative load before accumulator-order reads.
@@ -259,7 +265,7 @@ class GLURecomputeDerivative(MXFP8GLUKernel):
         if cutlass.const_expr(self.emit_hidden and (self.warp_quant or self.config.glu_grad_store=="exchange")):
             products=cute.make_rmem_tensor((cute.size(accumulators)//2,),Float32)
             products.fill(Float32(0))
-        if cutlass.const_expr(self.emit_hidden and not self.warp_quant and self.config.glu_grad_store=="exchange"):
+        if cutlass.const_expr((self.emit_hidden or self.emit_gradient_transpose_quant) and not self.warp_quant and self.config.glu_grad_store=="exchange"):
             # Same bytes as H's FP32 scratch; the lifetimes are separated by
             # CTA barriers. Use a flat BF16 view for a coalesced dP writeout.
             gradient_layout=cute.make_layout((self.config.tile_m,self.config.tile_n),stride=(self.config.tile_n,1))
@@ -303,7 +309,7 @@ class GLURecomputeDerivative(MXFP8GLUKernel):
                         grad = scratch[row-block_m*self.config.tile_m,col-block_n*self.config.tile_n//2]
                     else:
                         grad = Float32(grad_h[row,col])
-                    if cutlass.const_expr(self.emit_hidden and not self.warp_quant and self.config.glu_grad_store=="exchange"):
+                    if cutlass.const_expr((self.emit_hidden or self.emit_gradient_transpose_quant) and not self.warp_quant and self.config.glu_grad_store=="exchange"):
                         lr,lc=row-block_m*self.config.tile_m,col-block_n*self.config.tile_n//2
                         grad_scratch[lr,lc]=BFloat16(grad*up*derivative)
                         grad_scratch[lr,lc+self.config.tile_n//2]=BFloat16(grad*act)
@@ -320,7 +326,7 @@ class GLURecomputeDerivative(MXFP8GLUKernel):
                     products[i]=value
                 elif cutlass.const_expr(self.emit_hidden):
                     scratch[row-block_m*self.config.tile_m,col-block_n*(self.config.tile_n//2)] = act*up
-        if cutlass.const_expr(self.emit_hidden and not self.warp_quant and self.config.glu_grad_store=="exchange"):
+        if cutlass.const_expr((self.emit_hidden or self.emit_gradient_transpose_quant) and not self.warp_quant and self.config.glu_grad_store=="exchange"):
             cute.arch.sync_threads()
             cfg=self.config
             for group in cutlass.range(cute.ceil_div(cfg.tile_m*cfg.tile_n,2*cfg.num_threads),unroll=1):
@@ -374,15 +380,21 @@ class GLURecomputeDerivative(MXFP8GLUKernel):
                         ptr=cute.recast_ptr(gradient_quant.iterator+out_row*(self.problem.n//2)+gc,dtype=Uint32)
                         ptr[0]=word
                         if cute.arch.lane_idx()%8==0:
-                            gradient_scales[out_row,gc//32]=scale
+                            if cutlass.const_expr(getattr(self, "native_dx", False)):
+                                col=gc+(out_row%2)*(self.problem.n//2)
+                                gradient_scales[gr//128,col//128,
+                                                (gr%32)*16+(gr//32%4)*4+col//32%4]=scale
+                            else:
+                                gradient_scales[out_row,gc//32]=scale
             if cutlass.const_expr(self.emit_gradient_transpose_quant):
                 self._gradient_transpose_quant_epilogue(grad_scratch,gradient_transpose_quant,
                     gradient_transpose_scales,block_m,block_n,tidx)
             cute.arch.sync_threads()
-            if tidx<cfg.num_mma_warps*32:
-                for i in cutlass.range_constexpr(cute.size(products)):
-                    row,col=coordinates[2*i][0],coordinates[2*i][1]//2
-                    scratch[row-block_m*cfg.tile_m,col-block_n*cfg.tile_n//2]=products[i]
+            if cutlass.const_expr(self.emit_hidden):
+                if tidx<cfg.num_mma_warps*32:
+                    for i in cutlass.range_constexpr(cute.size(products)):
+                        row,col=coordinates[2*i][0],coordinates[2*i][1]//2
+                        scratch[row-block_m*cfg.tile_m,col-block_n*cfg.tile_n//2]=products[i]
         if cutlass.const_expr(self.emit_hidden and self.warp_quant):
             quantized,decoded_scales=self._quantize_registers(products,coordinates,storage,tidx,block_m,block_n)
             if tidx < self.config.num_mma_warps*32:
@@ -489,17 +501,26 @@ class PrequantGLURecomputeDerivative(MXFP8PrequantGLUKernel):
 def compile_prequant_glu_derivative(problem,config,activation,emit_hidden=False,separate_hidden=False,
                                    emit_gradient_quant=False,emit_hidden_quant=False,
                                    gradient_quant_policy=('fp32','fp32'),hidden_quant_policy=('fp32','fp32'),
-                                   emit_gradient_transpose_quant=False,gradient_transpose_quant_policy=('fp32','fp32')):
+                                   emit_gradient_transpose_quant=False,gradient_transpose_quant_policy=('fp32','fp32'),
+                                   native_dx=False,native_dw=False):
     for policy in (gradient_quant_policy,hidden_quant_policy,gradient_transpose_quant_policy):
         if len(policy)!=2 or policy[0] not in ('fp32','bf16x2') or policy[1] not in ('fp32','bf16_bits'):
             raise ValueError('unsupported backward quantization policy')
     if emit_hidden_quant and (not emit_hidden or not separate_hidden or config.tile_m%32 or config.tile_n%64
                               or config.glu_hidden_decode not in ('fp32','fp32_packed')):
         raise ValueError('hidden quantization requires separate joint recomputation, 32-aligned row/branch tiles and FP32 hidden decode')
-    if emit_gradient_quant and (not emit_hidden or config.glu_grad_store!='exchange'
+    saved_pair = emit_gradient_transpose_quant and not emit_hidden
+    if saved_pair and config.glu_grad_load == "shared":
+        raise ValueError("saved derivative requires direct or prefetched dH")
+    if native_dx and (not saved_pair or problem.m % 128 or problem.n % 128):
+        raise ValueError("native gate dX requires aligned saved operands")
+    if native_dw and (not saved_pair or problem.n % 128 or
+                      (problem.m + config.tile_m - 1)//config.tile_m * config.tile_m < (problem.m + 127)//128 * 128):
+        raise ValueError("native gate dW needs a complete final 128-token tile")
+    if emit_gradient_quant and (not (emit_hidden or saved_pair) or config.glu_grad_store!='exchange'
                                 or problem.n%64 or config.tile_n%64):
         raise ValueError('gradient quantization requires joint exchange recompute and complete 32-value branch blocks')
-    if emit_gradient_transpose_quant and (not emit_gradient_quant or not emit_hidden_quant
+    if emit_gradient_transpose_quant and (not emit_gradient_quant or not (emit_hidden_quant or saved_pair)
                                           or problem.m%32 or config.tile_m%32):
         raise ValueError('both-orientation gradient quantization requires aligned joint gradient/hidden quantization')
     if separate_hidden and not emit_hidden:
@@ -514,6 +535,8 @@ def compile_prequant_glu_derivative(problem,config,activation,emit_hidden=False,
         raise ValueError("prequant derivative currently requires row-major scales")
     kernel=PrequantGLURecomputeDerivative(problem,config,activation,"bf16")
     kernel.single_stage_recompute_handoff=True
+    kernel.native_dx=native_dx
+    kernel.native_dw=native_dw
     kernel.emit_hidden=emit_hidden
     kernel.emit_gradient_quant=emit_gradient_quant
     kernel.emit_hidden_quant=emit_hidden_quant
@@ -523,7 +546,7 @@ def compile_prequant_glu_derivative(problem,config,activation,emit_hidden=False,
     kernel.gradient_quant_policy=gradient_quant_policy
     kernel.hidden_quant_policy=hidden_quant_policy
     kernel.separate_hidden=separate_hidden
-    kernel.glu_scratch_elems=config.tile_m*config.tile_n//2 if emit_hidden else 0
+    kernel.glu_scratch_elems=config.tile_m*config.tile_n//2 if emit_hidden or saved_pair else 0
     def fake(dtype,rows,cols):
         return cute.runtime.make_fake_tensor(dtype,(rows,cols),stride=(cols,1),assumed_align=16)
     x=fake(Float8E4M3FN,problem.m,problem.k)
@@ -536,14 +559,25 @@ def compile_prequant_glu_derivative(problem,config,activation,emit_hidden=False,
     if separate_hidden:
         out=fake(BFloat16,problem.m if emit_gradient_transpose_quant else 2*problem.m,h)
         dh=(dh,fake(BFloat16,problem.m,h))
+    if saved_pair:
+        # The ABI still has an output argument. dH supplies its unread shape.
+        out=dh
+    def scales(rows,cols,native):
+        if not native:
+            return fake(Float8E8M0FNU,rows,cols//32)
+        return cute.runtime.make_fake_tensor(Float8E8M0FNU,(rows//128,cols//128,512),
+                    stride=(cols//128*512,512,1),assumed_align=16)
     if emit_gradient_quant:
-        dh=(dh,fake(Float8E4M3FN,2*problem.m,h),fake(Float8E8M0FNU,2*problem.m,h//32))
+        sx_grad=scales(problem.m,problem.n,True) if native_dx else scales(2*problem.m,h,False)
+        dh=(dh,fake(Float8E4M3FN,2*problem.m,h),sx_grad)
     if emit_hidden_quant:
         storage_m=(problem.m+31)//32*32
         dh=(dh,fake(Float8E4M3FN,h,storage_m),fake(Float8E8M0FNU,h,storage_m//32))
     if emit_gradient_transpose_quant:
         storage_m=(problem.m+31)//32*32
-        dh=(dh,fake(Float8E4M3FN,problem.n,storage_m),fake(Float8E8M0FNU,problem.n,storage_m//32))
+        if native_dw:
+            storage_m=(problem.m+127)//128*128
+        dh=(dh,fake(Float8E4M3FN,problem.n,storage_m),scales(problem.n,storage_m,native_dw))
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
     return cute.compile(kernel,x,w,sx,sw,out,dh,stream,
                         options="--enable-tvm-ffi --opt-level 3 "
