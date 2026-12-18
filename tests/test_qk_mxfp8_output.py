@@ -253,7 +253,7 @@ def test_restore_budget_covers_entire_bucket():
 
     args = (1001, 4, 512, 64, 8, False, True)
     budget = 1024 * 512 * 2
-    plans = {i for i, p in enumerate(PLANS) if p.restore_o}
+    plans = {i for i, p in enumerate(PLANS) if p.restore_o and not p.local_dkv}
     assert len(plans) == 2
     assert plans <= set(candidates(*args, budget, combined=True, native_dw=True))
     assert not plans.intersection(candidates(*args, budget - 1, combined=True, native_dw=True))

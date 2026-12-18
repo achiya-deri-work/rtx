@@ -20,7 +20,7 @@ from rtx._qk_mxfp8_schedule import PANELS, PLANS
 from rtx.self_attention import _run
 
 PLAN_IDS = {plan.name: i for i, plan in enumerate(PLANS)
-            if plan.name in ("default", "combined_qkv", "local_dkv", "restore_o", "combined_restore_o")}
+            if plan.name in ("default", "combined_qkv") or plan.local_dkv or plan.restore_o}
 
 OUTPUT_MODES = {"output": "mxfp8_residual", "native": "mxfp8"}
 
@@ -28,6 +28,7 @@ PACKS = {
     "small": [256] * 16,
     "images": [256, 576, 1024, 1600, 2304, 400, 784, 1248] * 2,
     "flat": [1024] * 16,
+    "mid": [2048] * 8,
     "long": [4096] * 4,
     "outlier": [8192] * 2,
     "text": [512, 1024, 1536, 2048, 3072, 4096, 2816, 1280],
@@ -63,7 +64,7 @@ class Stack(nn.Module):
             return nn.LayerNorm(width, device="cuda", dtype=torch.bfloat16)
 
         for _ in range(args.depth):
-            if args.attention_plan in ("local_dkv", "restore_o", "combined_restore_o"):
+            if args.attention_plan not in ("default", "combined_qkv"):
                 attn = _FixedAttention(width, num_kv_heads=args.kv, causal=args.causal, device="cuda")
                 attn.plan = PLAN_IDS[args.attention_plan]
             else:
@@ -251,7 +252,8 @@ def attention_only(args):
     torch.manual_seed(513)
     lengths = PACKS[args.pack]
     x = torch.randn(sum(lengths), 8 * args.d, device="cuda", dtype=torch.bfloat16, requires_grad=True)
-    layer = rtx.MXFP8SelfAttention(8 * args.d, num_kv_heads=args.kv, causal=args.causal, device="cuda")
+    layer = rtx.MXFP8SelfAttention(8 * args.d, num_kv_heads=args.kv, causal=args.causal, device="cuda",
+                                    config=rtx.MXFP8AttentionConfig(output_storage=args.output_storage))
     tables = positions(lengths, args.d)
     inputs = layer._arguments(x, *tables)
     run = _example(inputs, tuple(t is not None and t.requires_grad for t in inputs[0]), None)
@@ -526,23 +528,22 @@ if __name__ == "__main__":
         if args.compare == "mx-backward" and (args.output_storage not in ("mxfp8", "mxfp8_square")
                                               or args.output_backward != "bf16"):
             parser.error("--compare mx-backward requires MXFP8 output and BF16 output backward")
-        if args.output_storage != "bf16" and (args.compare not in (None, "mx-backward") or args.audit or args.attention_only):
-            parser.error("explicit output storage is for standalone stack profiling")
+        if args.output_storage != "bf16" and (args.compare not in (None, "mx-backward", "attention") or args.audit):
+            parser.error("explicit output storage requires standalone profiling or a matched attention comparison")
         if args.fuse_residual and args.attention_only:
             parser.error("--fuse-residual requires the transformer stack")
         if args.attention_only and args.compare not in ("attention", *OUTPUT_MODES):
             parser.error("--attention-only requires --compare attention, output or native")
         if args.checkpoint_projection or args.compare == "checkpoint":
-            if args.compare == "attention":
-                parser.error("use a fixed attention plan when comparing checkpointing")
             if args.checkpoint_projection and args.compare == "checkpoint":
                 parser.error("--compare checkpoint starts without projection checkpointing")
         if args.compare == "attention" and not args.candidate_plan:
             parser.error("--compare attention requires --candidate-plan")
-        if args.attention_plan in ("restore_o", "combined_restore_o") and args.output_storage != "mxfp8":
-            parser.error("restore plans require native MXFP8 O on the candidate")
-        if args.candidate_plan in ("restore_o", "combined_restore_o") and args.compare != "native":
-            parser.error("restore plans require --compare native")
+        for name, storage in ((args.attention_plan, args.output_storage),
+                              (args.candidate_plan, OUTPUT_MODES.get(args.compare, args.output_storage))):
+            if name and PLANS[PLAN_IDS[name]].restore_o and (
+                    storage not in ("mxfp8", "mxfp8_square") or args.output_backward != "bf16"):
+                parser.error("restore plans require native MXFP8 O and BF16 projection gradients")
         if args.candidate_plan and args.compare not in ("attention", "checkpoint", "native"):
             parser.error("--candidate-plan requires --compare attention, checkpoint or native")
         if args.mlp_config and (args.compare == "prequant" or args.prequant or args.reblock or args.serial):

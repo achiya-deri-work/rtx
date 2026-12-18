@@ -57,6 +57,9 @@ PLANS = (
     PanelPlan("mx_short", projection_tile=2),
     PanelPlan("combined_mx_wide", combined=True, projection_tile=1),
     PanelPlan("combined_mx_short", combined=True, projection_tile=2),
+    PanelPlan("combined_local_dkv", combined=True, local_dkv=True),
+    PanelPlan("restore_local_dkv", restore_o=True, local_dkv=True),
+    PanelPlan("combined_restore_local_dkv", combined=True, restore_o=True, local_dkv=True),
 )
 
 
@@ -91,24 +94,31 @@ def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, 
     # Eligibility for a persistent plan must hold for the largest T in its bucket.
     capacity = panel_bucket(tokens, batch, bound)[0]
     partial_bytes = 2 * 4 * panel_bucket(tk, batch, max_k)[0] * (8 - hk) * d
+    # One composed trial alongside the existing independent alternatives.
+    # Retain the full-bucket scratch check even for a short calibration pack.
+    restore = backward and native_dw and 2 * capacity * 8 * d <= extra_bytes
+    local_dkv = backward and not causal and d == 64 and max_k >= 2048
     result = [0]
     for index, plan in enumerate(PLANS[1:], 1):
         if plan.projection_tile:
             if backward and mx_backward and (combined or not plan.combined):
                 result.insert(3, index)
             continue
+        if plan.local_dkv:
+            if not local_dkv:
+                continue
+            if not plan.combined and not plan.restore_o:
+                result.insert(1, index)
+            elif plan.combined == combined and plan.restore_o == restore:
+                result.insert(1, index)
+            continue
         if plan.restore_o:
-            if (backward and native_dw and (not plan.combined or combined)
-                    and 2 * capacity * 8 * d <= extra_bytes):
+            if restore and (not plan.combined or combined):
                 result.insert(1, index)
             continue
         if plan.combined:
             if combined:
                 result.insert(2, index)
-            continue
-        if plan.local_dkv:
-            if backward and not causal and d == 64 and max_k > 2048:
-                result.insert(1, index)
             continue
         if plan.long_first:
             if causal:

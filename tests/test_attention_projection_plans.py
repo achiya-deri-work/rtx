@@ -25,16 +25,34 @@ def isolate_projection_specializations():
 def test_admission():
     for bound, d, causal, backward, local in [
         (4096, 64, False, True, True), (8192, 64, False, True, True),
-        (2048, 64, False, True, False), (4096, 128, False, True, False),
+        (2048, 64, False, True, True), (2047, 64, False, True, False), (4096, 128, False, True, False),
         (4096, 64, True, True, False), (4096, 64, False, False, False),
     ]:
         args = (bound * 2, 2, bound, d, 8, causal, backward)
         plans = candidates(*args, combined=True)
-        assert plans[0] == 0 and COMBINED in plans[:3]
+        assert plans[0] == 0 and COMBINED in plans[:4]
         assert (LOCAL in plans) == local
         assert COMBINED not in candidates(*args)
     with pytest.raises(ValueError, match="qkv_projection"):
         rtx.MXFP8AttentionConfig(qkv_projection="invalid")
+
+
+def test_long_backward_composes_only_eligible_options():
+    args = (8191, 4, 2048, 64, 8, False, True)
+    budget = 8192 * 8 * 64 * 2
+    for combined in (False, True):
+        for native in (False, True):
+            for limit in (budget - 1, budget):
+                plans = candidates(*args, limit, combined=combined, native_dw=native)
+                extra = [PLANS[i] for i in plans if PLANS[i].local_dkv and i != LOCAL]
+                restore = native and limit == budget
+                assert len(extra) == int(combined or restore)
+                if extra:
+                    assert extra[0] == PLANS[plans[1]]
+                    assert (extra[0].combined, extra[0].restore_o) == (combined, restore)
+    for args in [(8192, 4, 2048, 64, 8, True, True), (8192, 4, 2048, 64, 8, False, False),
+                 (8192, 4, 2048, 128, 8, False, True)]:
+        assert not any(PLANS[i].local_dkv for i in candidates(*args, 2 * budget, combined=True, native_dw=True))
 
 
 @cuda
@@ -90,6 +108,13 @@ def test_local_dkv_uniform_and_loose(hk, batch, bound):
         y = _run(*args, PANELS, plan)
         return y, *torch.autograd.grad(y, (x, *layer.parameters()), dy)
     _check(run(LOCAL), run(0), .005)
+    layer.config = replace(layer.config, output_storage="mxfp8")
+    args = layer._arguments(x, pos.sin(), pos.cos(), cu, bound)
+    by_name = {p.name: i for i, p in enumerate(PLANS)}
+    for trial, baseline in (("combined_local_dkv", "combined_qkv"),
+                            ("restore_local_dkv", "restore_o"),
+                            ("combined_restore_local_dkv", "combined_restore_o")):
+        _check(run(by_name[trial]), run(by_name[baseline]), .005)
 
 
 @cuda
