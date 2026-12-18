@@ -287,10 +287,11 @@ def _launch_packed_backward(
     # and its dense gradients remain BF16 even with packed O.
     if v is None and v_payload is None:
         raise ValueError("provide dense or packed V for backward")
-    dk = out.new_empty(k.shape, dtype=torch.bfloat16)
-    # V is the last slice of either a [K,V] or a [Q,K,V] token row.
+    # Combined projections reserve the last two groups for K and V. Keep
+    # post-RoPE dK in the K slice until the paired prologue consumes it.
+    dk = None if direct_dv else out.new_empty(k.shape, dtype=torch.bfloat16)
     dv_heads = (2 * hk if combined_kv else h + 2 * hk) if direct_dv else 0
-    dv = dk.new_empty((k.size(0), dv_heads, d) if direct_dv else k.shape)
+    dv = out.new_empty((k.size(0), dv_heads, d) if direct_dv else k.shape, dtype=torch.bfloat16)
     if h == hk:
         partial_k, partial_v = dk, dv
         m, n, warps, stages = 16, 128, 8, 2

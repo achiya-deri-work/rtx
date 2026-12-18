@@ -2,7 +2,10 @@
 
 Run as a module. Optional --reference-root points to another RTX source tree.
 Both workers stay warm. Each sample replays a fixed graph without optimizer
-updates. No profiling hooks are installed during memory or timing measurements.
+updates. Use "attention" for compiled projected attention and "packed"
+for compiled transformer blocks with the same projections. Both use
+--pack images, text or long and a fixed 16,384 tokens.
+No profiling hooks are installed during memory or timing measurements.
 """
 import argparse
 import gc
@@ -91,9 +94,51 @@ def workload(kind, state, tokens, overlap):
     return forward, tuple(params), torch.randn_like(x)
 
 
-def prepare(kind, state, tokens, overlap):
+def packed_workload(pack, depth, attention_only):
+    """Profile the same compiled training stack in two checkouts."""
     import torch
-    forward, params, dy = workload(kind, state, tokens, overlap)
+    from benchmarks.profile_transformer_stack import PACKS, Stack, positions
+
+    torch.manual_seed(913)
+    text = pack == "text"
+    d = 128 if text else 64
+    options = argparse.Namespace(
+        depth=depth, d=d, causal=text, kv=2 if text else 8,
+        checkpoint_projection=True, fuse_residual=True, prequant=True,
+        save="mxfp8", mlp_config=None, serial=False, reblock=False,
+        attention_plan="combined_restore_o", output_storage="mxfp8")
+    if attention_only:
+        from benchmarks.profile_transformer_stack import _FixedAttention, PLAN_IDS
+
+        class AttentionStack(torch.nn.ModuleList):
+            def forward(self, x, sin, cos, offsets, bound):
+                for layer in self:
+                    x = layer(x, sin=sin, cos=cos, cu_seqlens=offsets, max_seqlen=bound, residual=x)
+                return x
+
+        import rtx
+        config = rtx.MXFP8AttentionConfig(output_storage="mxfp8")
+        model = AttentionStack()
+        for _ in range(depth):
+            layer = _FixedAttention(8*d, num_kv_heads=options.kv, causal=text, config=config, device="cuda")
+            layer.plan = PLAN_IDS[options.attention_plan]
+            model.append(layer)
+    else:
+        model = Stack(options)
+    lengths = PACKS[pack]
+    x = torch.randn(sum(lengths), d * 8, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    dy = torch.randn_like(x)
+    inputs = x, *positions(lengths, d)
+    compiled = torch.compile(model, fullgraph=True, dynamic=False, options={"triton.cudagraphs": False})
+    return lambda: compiled(*inputs), (x, *model.parameters()), dy
+
+
+def prepare(kind, state, tokens, overlap, depth=1):
+    import torch
+    if kind in ("packed", "attention"):
+        forward, params, dy = packed_workload(state, depth, kind == "attention")
+    else:
+        forward, params, dy = workload(kind, state, tokens, overlap)
 
     def step():
         out = forward()
@@ -116,12 +161,16 @@ def prepare(kind, state, tokens, overlap):
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
         outputs = step()
+    graph_bytes = torch.cuda.memory_allocated() - start
     for _ in range(5):
         graph.replay()
     torch.cuda.synchronize()
     # CUDA graphs store addresses. Keep parameters, inputs, tables, offsets
     # and the upstream gradient alive even when a second graph is prepared.
-    return graph, outputs, step, dict(live_bytes=live, forward_peak_bytes=fwd_peak, peak_bytes=peak)
+    stats = dict(live_bytes=live, forward_peak_bytes=fwd_peak, peak_bytes=peak,
+                 graph_live_bytes=graph_bytes,
+                 replay_growth_bytes=torch.cuda.memory_allocated() - start - graph_bytes)
+    return graph, outputs, step, stats
 
 
 def worker(pipe, root, args, arm):
@@ -133,7 +182,7 @@ def worker(pipe, root, args, arm):
             raise RuntimeError("wrong RTX checkout")
         with torch.cuda.stream(torch.cuda.Stream()):
             state = args.reference_state if arm == "A" else args.state
-            graph, outputs, keepalive, stats = prepare(args.kind, state, args.tokens, arm == "B" and args.overlap)
+            graph, outputs, keepalive, stats = prepare(args.kind, state, args.tokens, arm == "B" and args.overlap, args.depth)
             stats.update(state=state, torch=str(torch.__version__), gpu=torch.cuda.get_device_name())
             reference = [t.detach().float().cpu().numpy() for t in outputs]
             pipe.send((stats, reference))
@@ -187,7 +236,13 @@ def compare(args):
             if a.shape != b.shape or not (np.isfinite(a).all() and np.isfinite(b).all()):
                 raise ValueError("mismatched or nonfinite outputs")
             errors.append(float(np.linalg.norm(a-b) / max(float(np.linalg.norm(a)), 1e-12)))
-        if args.reference_state == args.state and max(errors) > .001:
+        if args.kind in ("packed", "attention"):
+            # Same full-stack screen as profile_transformer_stack.
+            if args.kind == "attention" and args.depth == 1 and max(errors) > .005:
+                raise ValueError(f"attention gradient regression {errors}")
+            if errors[0] > .01 or not all(0 <= e < .1 for e in errors):
+                raise ValueError(f"packed stack gradient regression {errors}")
+        elif args.reference_state == args.state and max(errors) > .001:
             raise ValueError(f"same-policy gradient regression {errors}")
         for i, order in enumerate(ORDERS):
             if i:
@@ -211,7 +266,8 @@ def compare(args):
             pipes[arm].close()
     median = statistics.median
     ratios = [median(g["A"]) / median(g["B"]) for g in groups]
-    return dict(kind=args.kind, tokens=args.tokens, overlap=args.overlap, gap_s=args.gap,
+    return dict(kind=args.kind, tokens=args.tokens, depth=4 if args.kind == "stack" else args.depth,
+                overlap=args.overlap, gap_s=args.gap,
                 repeats=args.repeats, arms=reports, relative_l2=errors, groups=groups,
                 median_ms={k: median(v for g in groups for v in g[k]) for k in "AB"},
                 speedups=ratios, speedup=median(ratios))
@@ -219,17 +275,29 @@ def compare(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("glu", "mlp", "encoder", "gqa", "stack"))
+    parser.add_argument("kind", choices=("glu", "mlp", "encoder", "gqa", "stack", "packed", "attention"))
+    parser.add_argument("--depth", type=int, default=1, help="Depth of packed or attention stacks")
+    parser.add_argument("--pack", choices=("images", "text", "long"))
     parser.add_argument("--reference-root", type=Path)
     parser.add_argument("--reference-state")
     parser.add_argument("--state")
     parser.add_argument("--overlap", action="store_true", help="Enable candidate MLP backward overlap")
-    parser.add_argument("--tokens", type=int, default=8192)
+    parser.add_argument("--tokens", type=int)
     parser.add_argument("--repeats", type=int, default=8)
     parser.add_argument("--gap", type=float, default=4.)
     args = parser.parse_args()
-    if args.repeats < 1 or args.tokens < 1 or args.gap < 0 or (args.overlap and args.kind not in ("mlp", "stack")):
+    if (args.repeats < 1 or (args.tokens is not None and args.tokens < 1) or args.gap < 0
+            or (args.overlap and args.kind not in ("mlp", "stack"))):
         parser.error("Check tokens, repeats, gap and MLP overlap")
+    if args.kind in ("packed", "attention"):
+        if args.depth < 1 or args.state or args.reference_state or args.tokens is not None:
+            parser.error("packed and attention use --pack and a positive --depth with fixed token count and precision")
+        args.tokens = 16384
+        args.state = args.reference_state = args.pack or "images"
+    elif args.depth != 1 or args.pack:
+        parser.error("--depth and --pack require packed or attention")
+    else:
+        args.tokens = 8192 if args.tokens is None else args.tokens
     attention = args.kind in ("encoder", "gqa")
     args.state = args.state or ("output" if attention else "mxfp8")
     if (attention or args.kind == "stack") and 3*args.tokens//32 > 8192:

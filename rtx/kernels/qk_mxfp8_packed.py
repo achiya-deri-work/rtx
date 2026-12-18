@@ -498,12 +498,18 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
         tl.atomic_add(DV + offset, dv, valid_k[:, None], sem="relaxed")
     else:
         row = (k0 + j) * HEADS + h
-        tl.store(DK + row[:, None] * D + d[None, :], dk * SCALE, valid_k[:, None])
         # GQA still writes FP32 partials. Only the final BF16 store is strided.
         if DV_HEADS:
             tl.static_assert(HEADS == KV_HEADS)
-            row = (k0 + j) * DV_HEADS + (DV_HEADS - HEADS) + h
-        tl.store(DV + row[:, None] * D + d[None, :], dv, valid_k[:, None])
+            v_row = (k0 + j) * DV_HEADS + (DV_HEADS - HEADS) + h
+        else:
+            v_row = row
+        if DK is None:
+            tl.static_assert(DV_HEADS >= 2 * HEADS)
+            tl.store(DV + (v_row - HEADS)[:, None] * D + d[None, :], dk * SCALE, valid_k[:, None])
+        else:
+            tl.store(DK + row[:, None] * D + d[None, :], dk * SCALE, valid_k[:, None])
+        tl.store(DV + v_row[:, None] * D + d[None, :], dv, valid_k[:, None])
 
 
 @triton.jit
@@ -517,12 +523,16 @@ def reduce_kv(DK, DV, K, V, rows, GROUP: tl.constexpr, D: tl.constexpr, BLOCK: t
     for h in tl.static_range(GROUP):
         dk += tl.load(DK + offset + h * D, r[:, None] < rows, 0.)
         dv += tl.load(DV + offset + h * D, r[:, None] < rows, 0.)
-    tl.store(K + r[:, None] * D + d[None, :], dk, r[:, None] < rows)
     if DV_HEADS:
         # The grouped panel contract is 8 Q and 2 KV heads per token.
         v_row = (r // 2) * DV_HEADS + (DV_HEADS - 2) + r % 2
     else:
         v_row = r
+    if K is None:
+        tl.static_assert(DV_HEADS >= 4)
+        tl.store(V + (v_row - 2)[:, None] * D + d[None, :], dk, r[:, None] < rows)
+    else:
+        tl.store(K + r[:, None] * D + d[None, :], dk, r[:, None] < rows)
     tl.store(V + v_row[:, None] * D + d[None, :], dv, r[:, None] < rows)
 
 

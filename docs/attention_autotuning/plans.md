@@ -4,6 +4,10 @@ Start with ordinary dispatch. For repeated training on the same GPU, calibrate o
 
 ## Packed MXFP8 training
 
+When only the sequence count varies, [reuse a fixed offset buffer](../transformer_stack/attention_scratch.md).
+With fixed token count and maximum length, trailing empty slots let a single
+CUDA graph serve several packs. Profile the tradeoff on the intended model.
+
 Use length lists already available in the CPU packer. This example has 16 slots, 16,384 tokens, a 2,048 upper bound and three distinct samples. Supply BF16 `x` of shape `[16384, 512]`, FP32 `sin` and `cos` of shape `[16384, 32]` and CUDA int32 prefix sums `cu`. Match the gradient requirements of the training step.
 
 ```python

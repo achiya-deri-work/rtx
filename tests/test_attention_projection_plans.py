@@ -282,3 +282,49 @@ def test_compiled_checkpoint_optimizer_step(norm_cls, affine):
         opt.step()
     with torch.no_grad():
         assert torch.equal(layer(x, checkpoint_norm=norm, **kw), layer(norm(x).bfloat16(), **kw))
+
+
+@cuda
+@pytest.mark.parametrize("hk,causal", [(8, False), (2, True)])
+def test_combined_graph_reuses_slots_and_private_key_storage(hk, causal, monkeypatch):
+    from rtx import _qk_mxfp8_attention as attention
+    from rtx.autotune.attention_plans import _capture
+
+    layer, x, kw = _case(hk, 64, causal)
+    layer.config = replace(layer.config, qkv_projection="combined", output_storage="mxfp8")
+    leaves = (x, *layer.parameters())
+    dy = torch.randn_like(x)
+    storage = []
+    launch = attention._launch_packed_backward
+
+    def observe(*args, **options):
+        dq, dk, dqkv = launch(*args, **options)
+        if options.get("direct_dv"):
+            storage.append((dk is None, dq.dtype, tuple(dqkv.shape)))
+        return dq, dk, dqkv
+
+    monkeypatch.setattr(attention, "_launch_packed_backward", observe)
+
+    def step(offsets):
+        y = layer(x, **dict(kw, cu_seqlens=offsets))
+        return y.detach(), *torch.autograd.grad(y, leaves, dy)
+
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        cu = kw["cu_seqlens"]
+        graph, result = _capture(step, cu, 1)
+        try:
+            for row in ([0, 128, 256], [0, 63, 128, 256], [0, 0, 31, 128, 256], [0, 128, 256]):
+                exact = cu[:len(row)]
+                exact.copy_(torch.tensor(row, dtype=torch.int32, device=x.device))
+                cu[len(row):].fill_(len(x))
+                graph.replay()
+                ref = step(exact)
+                assert torch.equal(result[0], ref[0])
+                _check(result, ref)
+        finally:
+            stream.synchronize()
+            graph.reset()
+    torch.cuda.current_stream().wait_stream(stream)
+    assert set(storage) == {(True, torch.float32, (256, 8 + 2 * hk, 64))}

@@ -37,9 +37,14 @@ def _pair(DQ, DK, W, GAIN, SIN, COS, Q, QS, QR, K, KS, KR, DXQ, DXK, PARTIAL,
             return
         da = PARTIAL + (pid // HK + 1) * 8 * D if PARTIAL_K is None else PARTIAL_K
         dst = DXQ + 8 * D if DXK is None else DXK
-        _backward(DK, W + D, None, SIN_K, COS_K, KR, None, K, KS, dst, da,
-                  None, None, TK, HK * D, D, 1, 0, 1, 0, D // 2, 1, D // 2, 1, 0, 0, 0,
-                  HK, D, ROWS, 1, False, True, True, True, False, False, 0, 0, 0, 0, 0, False, DX_HEADS=2 * HK if KV else stride)
+        # One program owns each (token tile, K head). Both halves of dK
+        # feed the row reduction before this program overwrites its own row.
+        out_heads: tl.constexpr = 2 * HK if KV else stride
+        src = dst if DK is None else DK
+        in_heads: tl.constexpr = out_heads if DK is None else HK
+        _backward(src, W + D, None, SIN_K, COS_K, KR, None, K, KS, dst, da,
+                  None, None, TK, in_heads * D, D, 1, 0, 1, 0, D // 2, 1, D // 2, 1, 0, 0, 0,
+                  HK, D, ROWS, 1, False, True, True, True, False, False, 0, 0, 0, 0, 0, False, DX_HEADS=out_heads)
 
 
 @triton.jit
@@ -57,7 +62,7 @@ def _finish(DE, W, LOG_GAIN, DW, DG, HK: tl.constexpr, D: tl.constexpr, DE_K=Non
 
 
 def _launch(
-    dq: torch.Tensor, dk: torch.Tensor, w: torch.Tensor, gain: torch.Tensor,
+    dq: torch.Tensor, dk: torch.Tensor | None, w: torch.Tensor, gain: torch.Tensor,
     sin: torch.Tensor, cos: torch.Tensor, q: torch.Tensor, qs: torch.Tensor, qr: torch.Tensor,
     k: torch.Tensor, ks: torch.Tensor, kr: torch.Tensor, dqkv=None, *, sin_k=None, cos_k=None, dkv=None,
 ):
@@ -65,12 +70,21 @@ def _launch(
         raise ValueError("expected packed THD state")
     t, h, d = q.shape
     tk, hk = k.shape[:2]
+    if dk is None:
+        if (dqkv is None) == (dkv is None):
+            raise ValueError("in-place dK requires a single combined gradient buffer")
+        buf = dkv if dqkv is None else dqkv
+        if (buf.shape != (tk, (0 if dqkv is None else h) + 2 * hk, d)
+                or buf.device != q.device or buf.dtype != torch.bfloat16 or not buf.is_contiguous()):
+            raise ValueError("invalid combined gradient buffer")
+    elif dk.shape != k.shape or dk.dtype != torch.bfloat16 or dk.device != q.device:
+        raise ValueError("invalid key gradient")
     if sin_k is None and cos_k is None:
         if tk != t:
             raise ValueError("shared tables require equal token counts")
         sin_k, cos_k = sin, cos
     if (not t or not tk or sin_k is None or cos_k is None or h != 8 or hk not in (2, 8) or d not in (64, 128)
-            or k.shape != (tk, hk, d) or dq.shape != q.shape or dk.shape != k.shape
+            or k.shape != (tk, hk, d) or dq.shape != q.shape
             or qs.shape != (t, h, d // 32) or ks.shape != (tk, hk, d // 32)
             or qr.shape != q.shape[:2] or kr.shape != k.shape[:2]
             or w.shape != (2, 1, d) or gain.shape != (8, 1, 1)
@@ -78,10 +92,10 @@ def _launch(
             or sin_k.shape != (tk, d // 2) or cos_k.shape != sin_k.shape
             or any(x.device != q.device or not x.is_contiguous()
                    for x in (w, gain, sin, cos, sin_k, cos_k, q, qs, qr, k, ks, kr))
-            or not q.is_cuda or dq.device != q.device or dk.device != q.device
+            or not q.is_cuda or dq.device != q.device
             or q.dtype != torch.uint8 or k.dtype != q.dtype
             or qs.dtype != torch.uint8 or ks.dtype != qs.dtype
-            or dq.dtype != torch.float32 or dk.dtype != torch.bfloat16
+            or dq.dtype != torch.float32
             or any(x.dtype != torch.float32 for x in (w, gain, sin, cos, sin_k, cos_k, qr, kr))):
         raise ValueError("expected contiguous packed square attention state")
     # Byte views preserve E4M3 storage across the operator boundary.
@@ -102,7 +116,7 @@ def _launch(
     partial = w.new_empty((tiles, 8 + hk if partial_k is None else 8, d))
     with torch.cuda.device(q.device.index):
         wrap_triton(_pair)[(max(tiles * 8, k_tiles * hk), 2)](
-            dq.contiguous(), dk.contiguous(), w, gain, sin, cos, q, qs, qr, k, ks, kr,
+            dq.contiguous(), dk.contiguous() if dk is not None else None, w, gain, sin, cos, q, qs, qr, k, ks, kr,
             dxq, dxk, partial, q.size(0), tiles, rows, hk, d,
             sin_k, cos_k, tk, k_tiles, partial_k, dkv is not None, num_warps=4, enable_fp_fusion=False,
         )
@@ -143,7 +157,7 @@ def _group_backward(
         schedule=PANELS, projection_grad=dy, projection_weight=weight, causal=causal, plan=plan, direct_dv=True,
         out_scales=out_scales, out_corr=out_corr,
     )
-    # Attention filled the V slice. The paired prologue writes only Q and K.
+    # V is final. The paired prologue finishes the K slice and writes Q.
     _, _, dw, dg = _launch(dq, dk, w, gain, sin, cos, q, qs, qr, k, ks, kr, dqkv)
     return dqkv, dw, dg
 
