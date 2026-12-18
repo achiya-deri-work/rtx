@@ -165,7 +165,7 @@ def _sink_forward_kernel(
     tl.store(lptr, row_max + tl.log(divisor), rows < nq)
 
 
-def forward_with_sink(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink):
+def forward_with_sink(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink, tile=0):
     """Accept an optional per-query logit in query-row order. None means zero."""
     packed = cu_q is not None
     batch = cu_q.shape[0] - 1 if packed else q.shape[0]
@@ -180,6 +180,11 @@ def forward_with_sink(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink):
     long = q_len >= 1024 and min(max_q or q_len, max_k or k_len) >= 256
     block_m, block_n = (64, 32) if long and d == 64 else (32, 64)
     stages = 2 if long and d == 128 else 3
+    if tile:
+        if tile not in (1, 2, 3):
+            raise ValueError("invalid sink tile")
+        block_m, block_n = {1: (32, 32), 2: (64, 32), 3: (32, 64)}[tile]
+        stages = 2
     tiles_per_seq = max(1, triton.cdiv(max_q if packed and max_q is not None else q_len, block_m))
     tiles = batch * tiles_per_seq
     # With loose packed bounds, the sum of lengths limits the useful grid more tightly.
@@ -386,7 +391,7 @@ def _tiles(length, bound, batch, block, packed):
     return (upper if compact else tiles), per_seq, compact
 
 
-def backward_with_sink(q, k, v, dout, cu_q, cu_k, max_q, max_k, causal, scale, sink, dlse=None):
+def backward_with_sink(q, k, v, dout, cu_q, cu_k, max_q, max_k, causal, scale, sink, dlse=None, backward_tile=0):
     """Differentiate sink attention with centered logits and centered rowwise dP."""
     packed = cu_q is not None
     batch = cu_q.shape[0] - 1 if packed else q.shape[0]
@@ -399,7 +404,9 @@ def backward_with_sink(q, k, v, dout, cu_q, cu_k, max_q, max_k, causal, scale, s
     bound = min(max_q or nq, max_k or nk)
     long = nq >= 1024 and bound >= 256
     fused = nq >= 4096 and bound >= 512 and not torch.are_deterministic_algorithms_enabled()
-    qblock = 64 if long else 32
+    if backward_tile not in (0, 1):
+        raise ValueError("invalid sink backward tile")
+    qblock = 64 if long != bool(backward_tile) else 32
     kblock = 64 if fused and d == 128 else 32
     qtiles, q_per, qcompact = _tiles(nq, max_q, batch, qblock, packed)
     ktiles, k_per, kcompact = _tiles(nk, max_k, batch, kblock, packed)

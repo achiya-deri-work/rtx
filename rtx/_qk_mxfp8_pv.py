@@ -44,7 +44,8 @@ def _forward_outputs(q, head_major):
 @custom_op("rtx::qk_mxfp8_pv_forward_stats", mutates_args=(), device_types="cuda")
 def _mx_pv_forward_packed(
     q: Tensor, qs: Tensor, k: Tensor, ks: Tensor, v: Tensor, vs: Tensor,
-    cu_q: Tensor, cu_k: Tensor, max_q: int, scale: float, causal: bool = True, paired: bool = False,
+    cu_q: Tensor, cu_k: Tensor, max_q: int, scale: float, causal: bool = True, paired: bool = False, rows: int = 0, stages: int = 0,
+    long_first: bool = False,
 ) -> tuple[Tensor, Tensor, Tensor]:
     _check_arch(q.device)
     q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
@@ -65,27 +66,34 @@ def _mx_pv_forward_packed(
             m, warps = 128, 4
         else:
             m, warps = (128, 8) if wide_query else (64, 2 if paired and d == 64 else 4)
-        grid = (triton.cdiv(max_q, m), heads, batch)
+        if rows:
+            if not paired or rows not in (64, 128):
+                raise ValueError("invalid paired forward query tile")
+            m, warps = rows, 2 if rows == d == 64 else 4
+        if stages and (not paired or stages != 3 or d != 64 or m != 64):
+            raise ValueError("three stages require a paired D64 M64 query tile")
+        tiles = triton.cdiv(max_q, m)
+        grid = (heads, batch, tiles) if long_first else (tiles, heads, batch)
         with torch.cuda.device(q.device.index):
             packed_forward[grid](
                 q, qs, k, ks, None, out, maximum, inv, cu_q, cu_k, k_desc, None,
                 heads, kv_heads, d, scale, m, 64, v, vs, v_desc, CAUSAL=causal,
-                SQUARE_CODES=paired and d == 128,
+                SQUARE_CODES=paired and d == 128, LONG_FIRST=long_first,
                 STAT_STRIDE=q.size(0) if paired else None,
-                num_warps=warps, num_stages=2 if k_desc is not None else 1,
+                num_warps=warps, num_stages=(stages or 2) if k_desc is not None else 1,
             )
     return out, maximum, inv
 
 
 @_mx_pv_forward_packed.register_fake
-def _mx_pv_forward_packed_fake(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal=True, paired=False):
+def _mx_pv_forward_packed_fake(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal=True, paired=False, rows=0, stages=0, long_first=False):
     return _forward_outputs(q, paired)
 
 
-def mx_pv_forward(q, qs, k, ks, v, cu_q, cu_k, max_q, max_k, scale, *, packed_v=None, causal=True, paired=False):
+def mx_pv_forward(q, qs, k, ks, v, cu_q, cu_k, max_q, max_k, scale, *, packed_v=None, causal=True, paired=False, rows=0, stages=0, long_first=False):
     """Run packed attention with FP32 stats and an MXFP8 value product."""
     if packed_v is None:
         packed_v = pack_mx_pv_value(v, cu_k, max_k)
     data, scales = packed_v
     # Use the same byte-view dispatcher contract for all three MX payloads.
-    return _mx_pv_forward_packed(q, qs, k, ks, data.view(torch.uint8), scales, cu_q, cu_k, max_q, scale, causal, paired)
+    return _mx_pv_forward_packed(q, qs, k, ks, data.view(torch.uint8), scales, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first)

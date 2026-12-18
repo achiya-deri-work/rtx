@@ -7,6 +7,7 @@ import math
 import torch
 import triton
 import triton.language as tl
+from triton.language.extra.cuda import libdevice
 
 
 @triton.jit
@@ -28,8 +29,29 @@ def _mxfp8_scale(amax_bits):
 
 
 @triton.jit
+def _residual_exponent(p):
+    # E4M3 spacing is constant below its first normal binade.
+    return tl.maximum((p.to(tl.int32, bitcast=True) >> 23) & 255, 121)
+
+
+@triton.jit
+def _residual_code(y):
+    p = y.to(tl.float8e4nv).to(tl.float32)
+    # Symmetric nearest rounding in units of 1/16 of the local E4M3 step.
+    inv = ((261 - _residual_exponent(p)) << 23).to(tl.float32, bitcast=True)
+    code = libdevice.rint((y - p) * inv).to(tl.int32)
+    return tl.maximum(-7, tl.minimum(7, code)) + 8
+
+
+@triton.jit
+def _refine(p, code):
+    unit = ((_residual_exponent(p) - 7) << 23).to(tl.float32, bitcast=True)
+    return p + (code.to(tl.int32) - 8) * unit
+
+
+@triton.jit
 def _store_forward(OUT, SCALES, row, valid, rotated_low, rotated_high,
-                   DIM: tl.constexpr, ROWS: tl.constexpr, MX: tl.constexpr):
+                   DIM: tl.constexpr, ROWS: tl.constexpr, MX: tl.constexpr, RESIDUAL=None):
     if MX:
         blocks_per_half: tl.constexpr = max(1, DIM // 64)
         block_width: tl.constexpr = min(32, DIM // 2)
@@ -54,6 +76,10 @@ def _store_forward(OUT, SCALES, row, valid, rotated_low, rotated_high,
         rotated_low = (blocks_low * reciprocal_low[:, :, None]).reshape(ROWS, DIM // 2)
         rotated_high = (blocks_high * reciprocal_high[:, :, None]).reshape(ROWS, DIM // 2)
 
+    if RESIDUAL is not None:
+        bits = _residual_code(rotated_low) | (_residual_code(rotated_high) << 4)
+        addr = RESIDUAL + row.to(tl.int64) * (DIM // 2)
+        tl.store(addr[:, None] + tl.arange(0, DIM // 2)[None, :], bits, valid[:, None])
     if OUT is not None:
         pair = tl.arange(0, DIM // 2)
         out_base = OUT + row.to(tl.int64) * DIM
@@ -79,6 +105,7 @@ def _forward(
     HEADS: tl.constexpr, DIM: tl.constexpr, ROWS: tl.constexpr, MX: tl.constexpr,
     LENGTH: tl.constexpr = 0, X_BATCH: tl.constexpr = 0,
     SIN_BATCH: tl.constexpr = 0, COS_BATCH: tl.constexpr = 0,
+    RESIDUAL=None,
 ):
     # A row is one token/head pair. Keep adjacent physical rows in the same CTA.
     row = tl.program_id(0) * ROWS + tl.arange(0, ROWS)
@@ -105,7 +132,7 @@ def _forward(
     sin = tl.load(SIN + _token_offset(token, LENGTH, SIN_BATCH, SIN_TOKEN)[:, None] + pair[None, :] * SIN_COL, valid[:, None], 0)
     cos = tl.load(COS + _token_offset(token, LENGTH, COS_BATCH, COS_TOKEN)[:, None] + pair[None, :] * COS_COL, valid[:, None], 0)
     _store_forward(OUT, SCALES, row, valid, low * cos - high * sin,
-                   high * cos + low * sin, DIM, ROWS, MX)
+                   high * cos + low * sin, DIM, ROWS, MX, RESIDUAL)
 
 
 @triton.jit
@@ -141,6 +168,7 @@ def _forward_grouped(
     HEADS: tl.constexpr, DIM: tl.constexpr, ROWS: tl.constexpr,
     HEAD_TILE: tl.constexpr, MX: tl.constexpr, FOLD: tl.constexpr,
     LENGTH: tl.constexpr, X_BATCH: tl.constexpr, SIN_BATCH: tl.constexpr, COS_BATCH: tl.constexpr,
+    RESIDUAL=None,
 ):
     _, _, token, head, row, valid = _tile_coordinates(TOKENS, HEADS, ROWS, HEAD_TILE)
     lanes: tl.constexpr = ROWS * HEAD_TILE
@@ -173,10 +201,11 @@ def _forward_grouped(
         p, q, u, v = cos, sin, sin, cos
     rotated_low = (low * p[:, None, :] - high * q[:, None, :]).reshape(lanes, DIM // 2)
     rotated_high = (low * u[:, None, :] + high * v[:, None, :]).reshape(lanes, DIM // 2)
-    _store_forward(OUT, SCALES, row, valid, rotated_low, rotated_high, DIM, lanes, MX)
+    _store_forward(OUT, SCALES, row, valid, rotated_low, rotated_high, DIM, lanes, MX, RESIDUAL)
 
 
-def forward(x, affine, sin, cos, eps, mx, rows, warps, *, log_gain=None, form="baseline", head_tile=1, out=None):
+def forward(x, affine, sin, cos, eps, mx, rows, warps, *, log_gain=None, form="baseline", head_tile=1, out=None,
+            refined=False):
     """Return contiguous payload, E8M0 scale bytes, and FP32 inverse RMS.
 
     ``x`` has shape [T, H, D] or [B, S, H, D]. ``affine`` is FP32 [H, D], and ``sin`` and
@@ -202,14 +231,21 @@ def forward(x, affine, sin, cos, eps, mx, rows, warps, *, log_gain=None, form="b
         raise ValueError(f"head_tile must be a positive power of two, got {head_tile}")
     if form != "baseline" and heads > 1 and affine.stride(0) != 0:
         raise ValueError("direct and folded forward require shared affine weights")
+    if refined and not mx:
+        raise ValueError("a Q/K residual requires MXFP8")
+    residual = None
     if out is None:
         payload_dtype = torch.float8_e4m3fn if mx else x.dtype
         payload = torch.empty(x.shape, dtype=payload_dtype, device=x.device)
         scale_shape = (*x.shape[:-1], dim // 32) if mx else (0,)
         scales = torch.empty(scale_shape, dtype=torch.uint8, device=x.device)
         rstd = torch.empty(x.shape[:-1], dtype=torch.float32, device=x.device)
+        if refined:
+            residual = x.new_empty((*x.shape[:-1], dim // 2), dtype=torch.uint8)
     else:
-        payload, scales, rstd = out
+        payload, scales, rstd = out[:3]
+        if refined:
+            residual = out[3]
     if tokens and heads:
         batch_strides = (x.shape[1], x.stride(0), sin.stride(0), cos.stride(0)) if x.ndim == 4 else (0, 0, 0, 0)
         with torch.cuda.device_of(x):
@@ -222,7 +258,7 @@ def forward(x, affine, sin, cos, eps, mx, rows, warps, *, log_gain=None, form="b
                 _forward[(triton.cdiv(tokens * heads, rows),)](
                     x, affine, sin, cos, payload, scales, rstd,
                     tokens, eps, *x.stride()[-3:], *affine.stride(), *sin.stride()[-2:], *cos.stride()[-2:],
-                    heads, dim, rows, mx, *batch_strides, num_warps=warps, enable_fp_fusion=False,
+                    heads, dim, rows, mx, *batch_strides, RESIDUAL=residual, num_warps=warps, enable_fp_fusion=False,
                 )
             else:
                 grid = (triton.cdiv(tokens, rows) * triton.cdiv(heads, head_tile),)
@@ -231,9 +267,11 @@ def forward(x, affine, sin, cos, eps, mx, rows, warps, *, log_gain=None, form="b
                     tokens, eps, *x.stride()[-3:], affine.stride(1),
                     log_gain.stride(0) if log_gain is not None else 0,
                     *sin.stride()[-2:], *cos.stride()[-2:], heads, dim, rows, head_tile, mx, form == "fold",
-                    *batch_strides,
+                    *batch_strides, RESIDUAL=residual,
                     num_warps=warps, enable_fp_fusion=False,
                 )
+    if refined:
+        return payload, scales, rstd, residual
     return payload, scales, rstd
 
 
@@ -246,7 +284,7 @@ def _decode_e8m0(codes):
 
 @triton.jit
 def _backward(
-    DY, AFFINE, LOG_GAIN, SIN, COS, RSTD, X, PAYLOAD, SCALES, DX, DA, DS, DC, INVERTIBLE,
+    DY, AFFINE, LOG_GAIN, SIN, COS, RSTD, X, PAYLOAD, SCALES, DX, DA, DS, DC,
     TOKENS,
     DY_TOKEN: tl.constexpr, DY_HEAD: tl.constexpr, DY_COL: tl.constexpr,
     AFFINE_HEAD: tl.constexpr, AFFINE_COL: tl.constexpr, GAIN_HEAD: tl.constexpr,
@@ -259,6 +297,7 @@ def _backward(
     NEED_SIN: tl.constexpr, NEED_COS: tl.constexpr,
     LENGTH: tl.constexpr, DY_BATCH: tl.constexpr, X_BATCH: tl.constexpr,
     SIN_BATCH: tl.constexpr, COS_BATCH: tl.constexpr, ROUND_DY: tl.constexpr = False,
+    RESIDUAL=None,
 ):
     tile, group, token, head, row, valid = _tile_coordinates(TOKENS, HEADS, ROWS, HEAD_TILE)
     row = row.reshape(ROWS, HEAD_TILE)
@@ -290,6 +329,11 @@ def _backward(
         y_base = PAYLOAD + row * DIM
         y_low = tl.load(y_base[:, :, None] + pair[None, None, :], valid[:, :, None], 0.0).to(tl.float32)
         y_high = tl.load(y_base[:, :, None] + high_col[None, None, :], valid[:, :, None], 0.0).to(tl.float32)
+        if RESIDUAL is not None:
+            bits = tl.load(RESIDUAL + row[:, :, None] * (DIM // 2) + pair[None, None, :],
+                           valid[:, :, None], 136)
+            y_low = _refine(y_low, bits & 15)
+            y_high = _refine(y_high, bits >> 4)
         scale_base = SCALES + row * (DIM // 32)
         scale_low = tl.load(scale_base[:, :, None] + pair[None, None, :] // 32, valid[:, :, None], 0)
         scale_high = tl.load(scale_base[:, :, None] + high_col[None, None, :] // 32, valid[:, :, None], 0)
@@ -307,7 +351,8 @@ def _backward(
         positive_det = tl.min(tl.min((determinant > 0).to(tl.int32), axis=1), axis=0)
         nonzero_affine = (affine_low != 0) & (affine_high != 0)
         nonzero_affine = tl.min(tl.min(nonzero_affine.to(tl.int32), axis=1), axis=0)
-        tl.store(INVERTIBLE + tl.program_id(0), (positive_det & nonzero_affine) != 0)
+        ok = (positive_det & nonzero_affine) != 0
+        tl.device_assert(ok, "MXFP8 backward needs invertible RoPE and affine; use backward_state='input'")
         a_low = tl.div_rn(y_low * cos[:, None, :] + y_high * sin[:, None, :], determinant[:, None, :])
         a_high = tl.div_rn(y_high * cos[:, None, :] - y_low * sin[:, None, :], determinant[:, None, :])
         norm_low = tl.div_rn(a_low, affine_low[None, :, :])
@@ -352,6 +397,7 @@ def backward(
     dy, affine, sin, cos, rstd, x=None, payload=None, scales=None, *,
     need_dx=True, need_affine=True, need_sin=False, need_cos=False,
     input_dtype=None, rows=32, warps=4, log_gain=None, head_tile=1, form="baseline", out=None, round_dy=False,
+    residual=None,
 ):
     """Return gradients for source, affine, sine, and cosine in that order.
 
@@ -362,6 +408,12 @@ def backward(
     Unrequested gradients are None. All reductions accumulate in FP32.
     """
     heads, dim = dy.shape[-2:]
+    if residual is not None and (
+        x is not None or payload is None or scales is None or residual.device != dy.device
+        or residual.dtype != torch.uint8 or not residual.is_contiguous()
+        or residual.shape != (*dy.shape[:-1], dim // 2)
+    ):
+        raise ValueError("expected packed Q/K correction bytes with one byte per RoPE pair")
     tokens = math.prod(dy.shape[:-2])
     if (form, head_tile == 1) not in (("baseline", True), ("grouped", False)):
         raise ValueError("backward requires baseline at head_tile=1 or grouped at head_tile>1")
@@ -382,20 +434,20 @@ def backward(
         batch_strides = (dy.shape[1], dy.stride(0), x.stride(0) if x is not None else 0,
                          sin.stride(0), cos.stride(0)) if dy.ndim == 4 else (0, 0, 0, 0, 0)
         with torch.cuda.device_of(dy):
-            invertible = dy.new_empty((tiles * head_groups,), dtype=torch.bool) if x is None else None
+            # Force the device check for inverse paths even with TRITON_DEBUG=0.
+            # Each block validates its own pairs, avoiding a flag reduction and
+            # a separate asynchronous assertion launch for each Q and K branch.
             _backward[(tiles * head_groups,)](
                 dy, affine, log_gain, sin, cos, rstd, x, payload, scales,
-                dx, partial_affine, partial_sin, partial_cos, invertible,
+                dx, partial_affine, partial_sin, partial_cos,
                 tokens, *dy.stride()[-3:], *affine.stride(), log_gain.stride(0) if log_gain is not None else 0,
                 *sin.stride()[-2:], *cos.stride()[-2:],
                 *(x.stride()[-3:] if x is not None else (0, 0, 0)),
                 heads, dim, rows, head_tile, x is not None, payload is not None,
                 need_dx, need_affine, need_sin, need_cos,
-                *batch_strides, ROUND_DY=round_dy, num_warps=warps, enable_fp_fusion=False,
+                *batch_strides, ROUND_DY=round_dy, RESIDUAL=residual, num_warps=warps,
+                enable_fp_fusion=False, debug=x is None,
             )
-            if invertible is not None:
-                torch._assert_async(invertible.all(),
-                                    "MXFP8 backward needs invertible RoPE and affine; use backward_state='input'")
     if out is not None:
         if need_affine:
             torch.sum(partial_affine, dim=0, out=out[1])

@@ -17,22 +17,25 @@ class _PrologueOutputs(ir.ExternKernelAlloc):
         wrapper.generate_extern_kernel_multi_out(self)
 
 
-def _forward(x, affine, sin, cos, *gain, eps, mx, policy, payload=None, scales=None, rstd=None):
+def _forward(x, affine, sin, cos, *gain, eps, mx, policy, payload=None, scales=None, rstd=None,
+             refined=False, residual=None):
     from .qk_prologue import _cuda_forward
 
     return _cuda_forward(x, affine, sin, cos, eps, mx, policy, gain[0] if gain else None,
-                         out=(payload, scales, rstd))
+                         out=(payload, scales, rstd, residual), refined=refined)
 
 
 def _backward(dy, affine, sin, cos, rstd, *optional, present, mask, policy, round_dy=False, dx=None, dw=None, ds=None, dc=None):
     from .qk_prologue import _cuda_backward
 
     tensors = iter(optional)
-    x, payload, scales, gain = (next(tensors) if enabled else None for enabled in present)
+    # Older compiled launchers have four optional inputs.
+    x, payload, scales, gain = (next(tensors) if enabled else None for enabled in present[:4])
+    residual = next(tensors, None)
     outputs = (dx, dw, ds, dc)
     mask &= sum(1 << i for i, result in enumerate(outputs) if result is not None)
     return _cuda_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy, gain,
-                          out=outputs, round_dy=round_dy)
+                          out=outputs, round_dy=round_dy, residual=residual)
 
 
 def _outputs(name, tensors, kwargs, specs):
@@ -57,6 +60,7 @@ def register():
     torch._rtx_qk_prologue_forward = _forward
     torch._rtx_qk_prologue_backward = _backward
     fallback_forward = fallback_handler(ops.qk_prologue_forward.default)
+    fallback_refined = fallback_handler(ops.qk_prologue_refined.default)
     fallback_backward = fallback_handler(ops.qk_prologue_backward.default)
 
     @register_lowering(ops.qk_prologue_forward.default, type_promotion_kind=None)
@@ -74,16 +78,34 @@ def register():
             ("rstd", torch.float32, shape[:-1]),
         ))
 
+    @register_lowering(ops.qk_prologue_refined.default, type_promotion_kind=None)
+    def refined(x, affine, sin, cos, eps, policy_key, log_gain=None):
+        if x.get_device().type != "cuda" or V.graph.cpp_wrapper:
+            return fallback_refined(x, affine, sin, cos, eps, policy_key, log_gain)
+        shape = x.get_size()
+        tensors = [x, affine, sin, cos]
+        if log_gain is not None:
+            tensors.append(log_gain)
+        return _outputs("torch._rtx_qk_prologue_forward", tensors,
+                        dict(eps=eps, mx=True, policy=policy_key, refined=True), (
+            ("payload", torch.float8_e4m3fn, shape),
+            ("scales", torch.uint8, [*shape[:-1], shape[-1] // 32]),
+            ("rstd", torch.float32, shape[:-1]),
+            ("residual", torch.uint8, [*shape[:-1], shape[-1] // 2]),
+        ))
+
     @register_lowering(ops.qk_prologue_backward.default, type_promotion_kind=None)
-    def backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain=None, round_dy=False):
+    def backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain=None, round_dy=False,
+                 residual=None):
         if V.graph.cpp_wrapper:
-            return fallback_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain, round_dy)
-        # These three saved buffers use the contiguous producer ABI. Caller
+            return fallback_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key,
+                                     log_gain, round_dy, residual)
+        # The saved buffers use the contiguous producer ABI. Caller
         # activations, cotangents, tables, and parameters accept arbitrary strides.
         def saved(t):
             return ir.ExternKernel.require_contiguous(ir.ExternKernel.realize_input(t)) if t is not None else None
 
-        optional = (x, saved(payload), saved(scales), log_gain)
+        optional = (x, saved(payload), saved(scales), log_gain, saved(residual))
         tensors = [dy, affine, sin, cos, saved(rstd), *(t for t in optional if t is not None)]
         specs = [(name, torch.bfloat16 if round_dy and i == 0 else t.get_dtype(), t.get_size()) if mask & (1 << i)
                  else (name, dy.get_dtype(), [0])

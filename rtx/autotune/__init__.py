@@ -158,6 +158,9 @@ from .strategies import (
 
 
 def __getattr__(name: str):
+    if name == "tune_flash_attention":
+        from .flash_attention import tune_flash_attention
+        return tune_flash_attention
     if name in {
         "export_bundle",
         "normalized_rows",
@@ -188,6 +191,7 @@ def __getattr__(name: str):
 
 
 __all__ = [
+    "tune_flash_attention",
     "MSEdenModelSchedule",
     "make_ms_eden_model_adapter",
     "AccuracySelectionResult",

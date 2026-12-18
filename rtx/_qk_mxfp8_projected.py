@@ -1,10 +1,10 @@
-"""Experimental bias-free output projection with packed attention on SM120."""
+"""Packed MXFP8 self-attention with a bias-free output projection on SM120."""
 import math
 
 import torch
 import torch.nn.functional as F
 
-from ._qk_mxfp8_schedule import ENCODER, FUSED_ZERO, PAIRED, PANELS, SCHEDULES, WIDE_DQ
+from ._qk_mxfp8_schedule import ENCODER, FUSED_ZERO, PAIRED, PANELS, SCHEDULES, WIDE_DQ, panel_plan
 from . import _qk_mxfp8_attention as mx
 from .kernels.qk_mxfp8_projection import output_projection_dgrad, packed_output_projection_dgrad
 
@@ -13,7 +13,7 @@ class _ProjectedAttention(torch.autograd.Function):
     """Private experimental composition allows both dO representations to cross the GEMM boundary."""
 
     @staticmethod
-    def forward(ctx, q, k, v, weight, cu_q, cu_k, max_q, max_k, mx_dp, inline_v, producer, mx_pv, mx_dv, mx_ds, qk_square, compact_kv=False, directional_ds=False, schedule=0, half_dq=False, causal=True):
+    def forward(ctx, q, k, v, weight, cu_q, cu_k, max_q, max_k, mx_dp, inline_v, producer, mx_pv, mx_dv, mx_ds, qk_square, compact_kv=False, directional_ds=False, schedule=0, half_dq=False, causal=True, plan=0):
         if (q.ndim != 3 or k.shape != v.shape or k.ndim != 3 or q.shape[-1] != k.shape[-1]
                 or q.dtype != (torch.float32 if schedule in WIDE_DQ else torch.bfloat16)
                 or any(t.dtype != torch.bfloat16 or t.device != q.device for t in (k, v))):
@@ -37,6 +37,7 @@ class _ProjectedAttention(torch.autograd.Function):
                         and all(t.is_contiguous() for t in (*packed, v)))
         decoded = mx_pv and mx_dv and mx_ds and qk_square and producer == "decoded"
         supported = mx.projected_layout(q, k, batch, max_q, max_k)
+        choice = panel_plan(plan, schedule, batch)
         if schedule == PANELS and (not decoded or directional_ds or not supported):
             raise ValueError("panel schedule requires the packed decoded square recipe")
         if not causal or (decoded and supported):
@@ -52,13 +53,17 @@ class _ProjectedAttention(torch.autograd.Function):
             v_payload, v_scales = pack_mx_pv_value(v, cu_k, max_k)
             out, maximum, inv = mx_pv_forward(
                 *packed, v, cu_q, cu_k, max_q, max_k, scale, packed_v=(v_payload, v_scales),
-                causal=causal, paired=schedule in PAIRED,
+                causal=causal, paired=schedule in PAIRED, rows=choice.rows, stages=choice.stages,
+                long_first=choice.long_first,
             )
         elif long_uniform:
             out, maximum, inv = mx._tma_forward(*packed, v, cu_q, cu_k, max_q, scale, True)
         else:
             out, maximum, inv = mx._forward_op(*packed, v, cu_q, cu_k, max_q, max_k, True, scale, True)
-        ctx.save_for_backward(*packed, v, weight, out, maximum, inv, cu_q, cu_k, v_payload, v_scales)
+        # Retaining a BF16 V view can pin the entire input QKV allocation.
+        ctx.save_for_backward(*packed, v if v_payload is None else None, weight, out, maximum, inv,
+                              cu_q, cu_k, v_payload, v_scales)
+        ctx.plan = plan
         ctx.causal = causal
         ctx.options = max_q, max_k, scale, mx_dp, inline_v, producer, mx_dv, mx_ds, qk_square, compact_kv, directional_ds, schedule, half_dq
         return F.linear(out.flatten(1), weight)
@@ -98,7 +103,7 @@ class _ProjectedAttention(torch.autograd.Function):
             mx_dp=mx_dp, inline_v=inline_v and v_payload is None, do_payload=payload, do_scales=scales,
             v_payload=v_payload, v_scales=v_scales, do_square=mx_dv, mx_dv=mx_dv, mx_ds=mx_ds, qk_square=qk_square,
             prepared_delta=delta, compact_kv=compact_kv, match_delta=producer == "matched",
-            directional_ds=directional_ds, schedule=schedule, half_dq=half_dq, causal=ctx.causal,
+            directional_ds=directional_ds, schedule=schedule, half_dq=half_dq, causal=ctx.causal, plan=ctx.plan,
             projection_grad=dy if schedule in FUSED_ZERO else None,
             projection_weight=weight if schedule in FUSED_ZERO else None,
         )
@@ -107,7 +112,7 @@ class _ProjectedAttention(torch.autograd.Function):
 
 @torch.compiler.allow_in_graph
 def projected_attention(q, k, v, weight, cu_q, cu_k, max_q, max_k, *, mx_pv=False, mx_dv=False, mx_ds=False, qk_square=False, fused_delta=False, compact_kv=False,
-                        correction="saved", directional_ds=False, schedule=0, half_dq=False, causal=True):
+                        correction="saved", directional_ds=False, schedule=0, half_dq=False, causal=True, plan=0):
     """Return projected output for the experimental packed THD training schedules.
 
     Q/K come from the MXFP8 prologue. V and the linear weight are BF16.
@@ -140,10 +145,10 @@ def projected_attention(q, k, v, weight, cu_q, cu_k, max_q, max_k, *, mx_pv=Fals
         raise ValueError("directional encoding needs MX dS")
     producer = ("delta" if correction == "saved" else correction) if fused_delta else "packed"
     return _ProjectedAttention.apply(q, k, v, weight, cu_q, cu_k, max_q, max_k, True, True, producer,
-                                     mx_pv, mx_dv, mx_ds, qk_square, compact_kv, directional_ds, schedule, half_dq, causal)
+                                     mx_pv, mx_dv, mx_ds, qk_square, compact_kv, directional_ds, schedule, half_dq, causal, plan)
 
 
-def packed_projected_attention(layer, q, k, v, weight, sin, cos, cu, bound, *, causal, schedule=PANELS):
+def packed_projected_attention(layer, q, k, v, weight, sin, cos, cu, bound, *, causal=False, schedule=PANELS):
     """Run packed self-attention from BF16 inputs through the output projection.
 
     The RMSNormRoPEScale layer owns affine and log gain. Use initial_scale=1
@@ -152,14 +157,36 @@ def packed_projected_attention(layer, q, k, v, weight, sin, cos, cu, bound, *, c
     allowed. The bound must cover every sequence on every graph replay.
     The caller owns metadata validity, as in rtx.flash_attention.
     """
-    from ._qk_mxfp8_square import square_prologue
+    if layer.output_format != "mxfp8":
+        raise ValueError("expected an MXFP8 prologue")
+    if layer.backward_state not in ("input", "output"):
+        raise ValueError("square MXFP8 attention requires backward_state='input' or 'output'")
+    if type(causal) is not bool or type(bound) is not int:
+        raise TypeError("causal and bound must be host bool and int values")
+    if (cu.ndim != 1 or cu.dtype != torch.int32 or not cu.is_contiguous()
+            or not mx.projected_layout(q, k, cu.numel() - 1, bound, bound)):
+        raise ValueError("invalid packed attention shape, offsets or sequence bound")
+    if (weight.ndim != 2 or not weight.size(0) or weight.size(1) != 8 * q.size(2)
+            or sin.shape != (q.size(0), q.size(2) // 2) or cos.shape != sin.shape):
+        raise ValueError("expected weight [O,8*D] and compact sin/cos [T,D/2]")
+    if any(t.device != q.device or not t.is_contiguous() for t in
+           (cu, sin, cos, layer.rmsnorm_weight, layer.scales)):
+        raise ValueError("expected contiguous offsets, RoPE and parameters on the query device")
+    if torch.are_deterministic_algorithms_enabled():
+        raise RuntimeError("projected MXFP8 attention uses atomic gradient accumulation")
+    with torch.autocast("cuda", enabled=False):
+        return _projected_qkv(q, k, v, weight, layer.rmsnorm_weight, layer.scales, sin, cos,
+                              cu, bound, eps=layer.eps, state=layer.backward_state,
+                              tuning_policy=layer.tuning_policy, causal=causal, schedule=schedule)
+
+
+def _projected_qkv(q, k, v, weight, affine, log_gain, sin, cos, cu, bound, *,
+                   eps, state, tuning_policy, causal, schedule, plan=0):
+    from ._qk_mxfp8_square import square_qk
 
     if type(schedule) is not int or schedule not in range(len(SCHEDULES)):
         raise ValueError("unknown projected attention schedule")
-    if type(causal) is not bool or type(bound) is not int:
-        raise TypeError("causal and bound must be host bool and int values")
-    if (layer.output_format != "mxfp8" or not mx.projected_layout(q, k, cu.numel() - 1, bound, bound)
-            or layer.scales.shape != (8, 1, 1) or layer.rmsnorm_weight.shape != (2, 1, q.size(2))):
+    if affine is not None and (log_gain.shape != (8, 1, 1) or affine.shape != (2, 1, q.size(2))):
         raise ValueError("expected an eight-head MXFP8 layer and matching packed self-attention")
     if schedule == ENCODER and (causal or k.shape != q.shape or q.size(-1) != 64):
         raise ValueError("encoder schedule requires bidirectional MHA64")
@@ -169,12 +196,17 @@ def packed_projected_attention(layer, q, k, v, weight, sin, cos, cu, bound, *, c
             t.device != q.device or t.dtype != torch.bfloat16 or not t.is_contiguous()
             for t in (q, k, v, weight))):
         raise ValueError("expected contiguous colocated CUDA BF16 inputs and weight")
-    if any(t.dtype != torch.float32 for t in (sin, cos, layer.rmsnorm_weight, layer.scales)):
+    if any(t is not None and t.dtype != torch.float32 for t in (sin, cos, affine, log_gain)):
         raise ValueError("expected FP32 position tables, affine and gain")
 
-    qm, km = square_prologue(layer, q, k, sin, cos, cu, bound, schedule=schedule)
+    if affine is None:
+        from ._qk_mxfp8_square import unnormalized_qk
+        qm, km = unnormalized_qk(q, k, log_gain, sin, cos, cu, bound, state)
+    else:
+        qm, km = square_qk(q, k, affine, log_gain, sin, cos, cu, bound, eps=eps,
+                           state=state, tuning_policy=tuning_policy, schedule=schedule)
     return projected_attention(
-        qm, km, v, weight, cu, cu, bound, bound, causal=causal, schedule=schedule,
+        qm, km, v, weight, cu, cu, bound, bound, causal=causal, schedule=schedule, plan=plan,
         mx_pv=True, mx_dv=True, mx_ds=True, qk_square=True, fused_delta=True,
         correction="decoded", compact_kv=k.size(1) == 2 and q.size(2) == 64,
     )

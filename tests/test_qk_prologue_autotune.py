@@ -152,7 +152,8 @@ def test_qk_prologue_evaluator_validates_gain_in_each_form(monkeypatch):
     rstd = torch.full(x.shape[:2], (1. + eps)**-0.5)
     forms = []
 
-    def forward(source, weights, s, c, epsilon, mx, rows, warps, *, log_gain, form, head_tile):
+    def forward(source, weights, s, c, epsilon, mx, rows, warps, *, log_gain, form, head_tile, refined=False):
+        assert not refined
         assert source is x and weights is affine and log_gain is gain
         forms.append(form)
         output = x * rstd.unsqueeze(-1) * torch.exp(gain[None, :, None])

@@ -35,7 +35,13 @@ def _decode_policy(key):
     return AutotunePolicy(**values)
 
 
-def _cpu_forward(x, affine, sin, cos, eps, mx):
+def _residual_unit(p):
+    # One sixteenth of the E4M3 spacing, including subnormals.
+    exponent = torch.frexp(p.abs().clamp_min(2.**-6)).exponent
+    return torch.ldexp(torch.ones_like(p), exponent - 8)
+
+
+def _cpu_forward(x, affine, sin, cos, eps, mx, refined=False):
     x32 = x.float()
     rstd = torch.rsqrt(x32.square().mean(-1) + eps)
     low, high = (x32 * rstd.unsqueeze(-1) * affine).chunk(2, -1)
@@ -54,6 +60,11 @@ def _cpu_forward(x, affine, sin, cos, eps, mx):
     raw = torch.where(maximum.isnan(), 255, raw).to(torch.uint8)
     block_scale = raw.view(torch.float8_e8m0fnu).float().unsqueeze(-1)
     data = (blocks / block_scale).clamp(-448, 448).to(torch.float8_e4m3fn)
+    if refined:
+        p = data.float()
+        delta = ((blocks / block_scale - p) / _residual_unit(p)).round().clamp(-7, 7)
+        low, high = (delta + 8).to(torch.uint8).reshape_as(x).chunk(2, -1)
+        return data.reshape_as(x), raw, rstd, low | (high << 4)
     return data.reshape_as(x), raw, rstd
 
 
@@ -69,13 +80,29 @@ def _forward(x: Tensor, affine: Tensor, sin: Tensor, cos: Tensor, eps: float,
     return _cuda_forward(x, affine, sin, cos, eps, mx, policy_key, log_gain)
 
 
-def _cuda_forward(x, affine, sin, cos, eps, mx, policy_key, log_gain, out=None):
+@torch.library.custom_op("rtx::qk_prologue_refined", mutates_args=(), tags=(torch.Tag.flexible_layout,))
+def _refined_forward(x: Tensor, affine: Tensor, sin: Tensor, cos: Tensor, eps: float,
+                     policy_key: str, log_gain: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    if x.device.type == "cpu":
+        if log_gain is not None:
+            affine = affine * log_gain.exp().unsqueeze(-1)
+        return _cpu_forward(x, affine, sin, cos, eps, True, refined=True)
+    return _cuda_forward(x, affine, sin, cos, eps, True, policy_key, log_gain, refined=True)
+
+
+@_refined_forward.register_fake
+def _refined_fake(x, affine, sin, cos, eps, policy_key, log_gain=None):
+    residual = x.new_empty((*x.shape[:-1], x.shape[-1] // 2), dtype=torch.uint8)
+    return (*_forward_fake(x, affine, sin, cos, eps, True, policy_key, log_gain), residual)
+
+
+def _cuda_forward(x, affine, sin, cos, eps, mx, policy_key, log_gain, out=None, *, refined=False):
     from .autotune.qk_prologue import select_config
     from .kernels.qk_prologue import forward
 
-    cfg = select_config(x, affine, sin, cos, eps, mx, _decode_policy(policy_key), log_gain=log_gain)
+    cfg = select_config(x, affine, sin, cos, eps, mx, _decode_policy(policy_key), log_gain=log_gain, refined=refined)
     return forward(x, affine, sin, cos, eps, mx, cfg.rows, cfg.warps, log_gain=log_gain,
-                   form=cfg.form, head_tile=cfg.head_tile, out=out)
+                   form=cfg.form, head_tile=cfg.head_tile, out=out, refined=refined)
 
 
 @_forward.register_fake
@@ -91,25 +118,25 @@ def _forward_fake(x, affine, sin, cos, eps, mx, policy_key, log_gain=None):
 def _backward_cuda(dy: Tensor, affine: Tensor, sin: Tensor, cos: Tensor, rstd: Tensor,
                    x: Tensor | None, payload: Tensor | None, scales: Tensor | None,
                    mask: int, policy_key: str, log_gain: Tensor | None = None,
-                   round_dy: bool = False) -> tuple[Tensor, Tensor, Tensor, Tensor]:
-    results = _cuda_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain, round_dy=round_dy)
+                   round_dy: bool = False, residual: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    results = _cuda_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain, round_dy=round_dy, residual=residual)
     return tuple(result if result is not None else dy.new_empty(0) for result in results)
 
 
-def _cuda_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain, out=None, *, round_dy=False):
+def _cuda_backward(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain, out=None, *, round_dy=False, residual=None):
     from .autotune.qk_prologue import select_backward_config
     from .kernels.qk_prologue import backward
     dtype = torch.bfloat16 if round_dy else dy.dtype
     cfg = select_backward_config(dy, x, affine, sin, cos, rstd, payload, scales,
-                                 mask, _decode_policy(policy_key), input_dtype=dtype, log_gain=log_gain, round_dy=round_dy)
+                                 mask, _decode_policy(policy_key), input_dtype=dtype, log_gain=log_gain, round_dy=round_dy, residual=residual)
     return backward(dy, affine, sin, cos, rstd, x, payload, scales,
                     need_dx=bool(mask & 1), need_affine=bool(mask & 2),
                     need_sin=bool(mask & 4), need_cos=bool(mask & 8), rows=cfg.rows, warps=cfg.warps,
-                    input_dtype=dtype, round_dy=round_dy, head_tile=cfg.head_tile, form=cfg.form, log_gain=log_gain, out=out)
+                    input_dtype=dtype, round_dy=round_dy, head_tile=cfg.head_tile, form=cfg.form, log_gain=log_gain, out=out, residual=residual)
 
 
 @_backward_cuda.register_fake
-def _backward_fake(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain=None, round_dy=False):
+def _backward_fake(dy, affine, sin, cos, rstd, x, payload, scales, mask, policy_key, log_gain=None, round_dy=False, residual=None):
     return tuple(t.new_empty(t.shape, dtype=torch.bfloat16 if round_dy and i == 0 else t.dtype) if mask & (1 << i) else dy.new_empty(0)
                  for i, t in enumerate((dy, affine, sin, cos)))
 
@@ -135,14 +162,19 @@ def _swap_head_sequence(t, layout):
 class _Branch(torch.autograd.Function):
     @staticmethod
     def forward(ctx, x, affine, sin, cos, eps, mx, state, policy_key, layout, log_gain, cu=None, bound=0, wide_dq=False):
-        if cu is None:
+        residual = None
+        if mx and state == "residual":
+            if cu is not None:
+                raise ValueError("the residual state requires row-scaled Q/K")
+            payload, scales, rstd, residual = _refined_forward(x, affine, sin, cos, eps, policy_key, log_gain)
+        elif cu is None:
             payload, scales, rstd = _forward(x, affine, sin, cos, eps, mx, policy_key, log_gain)
         else:
             from ._qk_mxfp8_square import square_forward
             payload, scales, rstd = square_forward(x, affine, sin, cos, eps, log_gain, cu, bound)
         keep_input = not mx or state == "input"
         ctx.save_for_backward(x if keep_input else None, affine, sin, cos, rstd,
-                              payload if mx else None, scales if mx else None, log_gain)
+                              payload if mx else None, scales if mx else None, log_gain, residual)
         ctx.wide_dq = wide_dq
         ctx.layout = layout
         ctx.input_dtype = x.dtype
@@ -155,7 +187,7 @@ class _Branch(torch.autograd.Function):
     @staticmethod
     @torch.autograd.function.once_differentiable
     def backward(ctx, grad):
-        x, weight, sin, cos, rstd, payload, scales, log_gain = ctx.saved_tensors
+        x, weight, sin, cos, rstd, payload, scales, log_gain, residual = ctx.saved_tensors
         dy = _swap_head_sequence(grad, ctx.layout).to(torch.float32 if ctx.wide_dq else ctx.input_dtype)
         need_x, need_weight, need_sin, need_cos = ctx.needs_input_grad[:4]
         need_gain = ctx.needs_input_grad[9]
@@ -164,7 +196,7 @@ class _Branch(torch.autograd.Function):
         if dy.device.type == "cuda":
             mask = sum(1 << i for i, needed in enumerate(needs) if needed)
             outputs = _backward_cuda(dy, weight, sin, cos, rstd, x, payload, scales,
-                                     mask, ctx.policy_key, log_gain, ctx.wide_dq)
+                                     mask, ctx.policy_key, log_gain, ctx.wide_dq, residual)
             dx, dw, ds, dc = (value if needed else None for value, needed in zip(outputs, needs))
         else:
             effective = weight
@@ -174,7 +206,7 @@ class _Branch(torch.autograd.Function):
                 torch._assert_async(((sin.square() + cos.square()) > 0).all() & (effective != 0).all(),
                                     "MXFP8 backward needs invertible RoPE and affine; use backward_state='input'")
             dx, dw, ds, dc = _cpu_backward(dy, effective, sin, cos, rstd, x, payload, scales,
-                                           needs, ctx.input_dtype)
+                                           needs, ctx.input_dtype, residual)
 
         dlog = None
         if log_gain is not None and dw is not None:
@@ -188,7 +220,7 @@ class _Branch(torch.autograd.Function):
                 None, dlog if need_gain else None) + (None,) * (len(ctx.needs_input_grad) - 10)
 
 
-def _cpu_backward(dy, affine, sin, cos, rstd, x, payload, scales, needs_grad, input_dtype):
+def _cpu_backward(dy, affine, sin, cos, rstd, x, payload, scales, needs_grad, input_dtype, residual=None):
     dy = dy.float()
     gy0, gy1 = dy.chunk(2, -1)
     c, s = cos.unsqueeze(-2), sin.unsqueeze(-2)
@@ -196,7 +228,11 @@ def _cpu_backward(dy, affine, sin, cos, rstd, x, payload, scales, needs_grad, in
     y = None
     if payload is not None:
         scale = scales.view(torch.float8_e8m0fnu).float().unsqueeze(-1)
-        y = (payload.float().unflatten(-1, (-1, 32)) * scale).flatten(-2)
+        p = payload.float()
+        if residual is not None:
+            codes = torch.cat((residual & 15, residual >> 4), -1)
+            p = p + (codes.float() - 8) * _residual_unit(p)
+        y = (p.unflatten(-1, (-1, 32)) * scale).flatten(-2)
     if x is None:
         # Output-only VJP. Inverting scaled RoPE requires a nonsingular
         # rotation and affine. Use the input-saving mode for zero gains.
@@ -254,8 +290,10 @@ def _table(t, layout, batch, length, half):
 def _validate_options(eps, output_format, backward_state, dense_layout):
     if dense_layout not in ("BHSD", "BSHD"):
         raise ValueError("dense_layout must be BHSD or BSHD")
-    if output_format not in ("dense", "mxfp8") or backward_state not in ("output", "input"):
+    if output_format not in ("dense", "mxfp8") or backward_state not in ("output", "input", "residual"):
         raise ValueError("invalid output_format or backward_state")
+    if backward_state == "residual" and output_format != "mxfp8":
+        raise ValueError("residual backward requires MXFP8 output")
     if not 0.0 < eps < math.inf:
         raise ValueError("eps must be positive and finite")
 
@@ -263,7 +301,7 @@ def _validate_options(eps, output_format, backward_state, dense_layout):
 def qknorm_rope_scale(
     q: Tensor, k: Tensor, rmsnorm_weight: Tensor, scales: Tensor, sin: Tensor, cos: Tensor,
     eps: float = 1e-5, *, k_sin: Tensor | None = None, k_cos: Tensor | None = None,
-    output_format: Literal["dense", "mxfp8"] = "dense", backward_state: Literal["output", "input"] = "output",
+    output_format: Literal["dense", "mxfp8"] = "dense", backward_state: Literal["output", "input", "residual"] = "output",
     tuning_policy: AutotunePolicy | Literal[False] | None = None, dense_layout: Literal["BHSD", "BSHD"] = "BHSD",
 ) -> tuple[Tensor, Tensor]:
     """Apply shared channel weights [2,1,D], split-half RoPE and exp(query log-scales).
@@ -274,7 +312,8 @@ def qknorm_rope_scale(
     output_format="mxfp8" writes one E8M0 scale per 32 adjacent head channels.
     Output-only MX backward requires well-conditioned, nonzero affine and RoPE.
     backward_state="input" also saves the source for singular or ill-conditioned
-    transforms. Both MX modes use the packed output in the input gradient.
+    transforms. "residual" saves four correction bits per value for the inverse
+    and RMS projection. Attention receives ordinary MXFP8 in all three modes.
     """
     if q.ndim not in (3, 4) or k.ndim != q.ndim or k.shape[-1] != q.shape[-1]:
         raise ValueError("Q and K must both be packed or dense with equal head width")
@@ -306,6 +345,9 @@ def qknorm_rope_scale(
     policy_key = _encode_policy(tuning_policy)
     batch = 1 if layout == "THD" else q.shape[0]
 
+    if backward_state == "residual" and not torch.is_grad_enabled():
+        backward_state = "output"
+
     def branch(x, affine, s, c, log_gain=None):
         length = x.shape[si]
         return _apply_branch(_swap_head_sequence(x, layout), affine,
@@ -328,7 +370,7 @@ class RMSNormRoPEScale(nn.Module):
 
     def __init__(
         self, num_heads: int, head_dim: int, eps: float = 1e-5, *, initial_scale: float | None = None,
-        output_format: Literal["dense", "mxfp8"] = "dense", backward_state: Literal["output", "input"] = "output",
+        output_format: Literal["dense", "mxfp8"] = "dense", backward_state: Literal["output", "input", "residual"] = "output",
         tuning_policy: AutotunePolicy | Literal[False] | None = None, dense_layout: Literal["BHSD", "BSHD"] = "BHSD",
         device: torch.device | str | None = None,
     ):

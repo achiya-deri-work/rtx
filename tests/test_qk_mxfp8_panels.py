@@ -151,3 +151,74 @@ def test_long_uniform_dv_once(length, hk, d, causal):
     for value, ref in zip(evaluate(8), evaluate(6), strict=True):
         assert value.isfinite().all() and ref.isfinite().all()
         assert (value.float() - ref.float()).norm() <= .001 * ref.float().norm()
+
+
+def test_projected_contract_before_launch():
+    layer = rtx.RMSNormRoPEScale(8, 64, initial_scale=1., output_format="mxfp8", device="meta")
+    q = torch.empty(67, 8, 64, device="meta", dtype=torch.bfloat16)
+    w = q.new_empty((512, 512))
+    pos = q.new_empty((67, 32), dtype=torch.float32)
+    cu = q.new_empty((4,), dtype=torch.int32)
+    args = (layer, q, q, q, w, pos, pos, cu, 33)
+    fn = packed_projected_attention
+    with pytest.raises(TypeError, match="host"):
+        fn(*args, causal=1)
+    for bound in (0, 22, 8193):
+        with pytest.raises(ValueError, match="bound"):
+            fn(*args[:-1], bound)
+    for index, bad in ((1, q[:, :4]), (2, q[:, :1]), (4, w[:, :-1]), (5, q[:, 0]),
+                       (7, cu.long()), (7, cu.view(2, 2))):
+        with pytest.raises(ValueError):
+            fn(*args[:index], bad, *args[index+1:])
+    layer.backward_state = "residual"
+    with pytest.raises(ValueError, match="backward_state"):
+        fn(*args)
+
+
+@cuda
+@pytest.mark.parametrize("state", ["input", "output"])
+def test_projected_saved_state_and_partial_gradients(state):
+    layer, args, cu = _data((0, 1, 31, 35), 2, 64)
+    layer.backward_state = state
+    layer.tuning_policy = False
+    q, k, v, w, sin, cos = args
+    saved = []
+    def record(x):
+        saved.append(x.untyped_storage().data_ptr())
+        return x.detach()
+    with torch.autograd.graph.saved_tensors_hooks(record, lambda t: t):
+        y = packed_projected_attention(layer, q, k, v, w[:129].detach(), sin, cos, cu, 35)
+    assert y.shape == (67, 129) and y.dtype == torch.bfloat16
+    assert v.data_ptr() not in saved
+    assert (q.data_ptr() in saved) == (state == "input")
+    # Keep two pending forwards alive and consume them independently.
+    z = packed_projected_attention(layer, q, k, v, w, sin, cos, cu, 35, causal=True)
+    for out in (z, y):
+        grads = torch.autograd.grad(out.sum(), (q, k, v, *layer.parameters()))
+        assert all(g.isfinite().all() for g in grads)
+
+
+@cuda
+@pytest.mark.parametrize("compiled", [False, True])
+def test_projected_paired_inverse_guard(compiled):
+    import os
+    import subprocess
+    import sys
+
+    code = """
+from tests.test_qk_mxfp8_panels import _data, _step
+import sys, torch
+if sys.argv[1] == "True":
+    _step = torch.compile(_step, fullgraph=True)
+layer, args, cu = _data((13, 21), 2, 64)
+_step(layer, args, cu, 21, False, 8).sum().backward()
+torch.cuda.synchronize()
+print("regular backward passed", flush=True)
+args[-1][-1, -1] = args[-2][-1, -1] = 0
+_step(layer, args, cu, 21, False, 8).sum().backward()
+torch.cuda.synchronize()
+"""
+    proc = subprocess.run([sys.executable, "-c", code, str(compiled)], capture_output=True,
+                          env=dict(os.environ, TRITON_DEBUG="0"), timeout=180)
+    assert b"regular backward passed" in proc.stdout, proc.stderr[-2000:]
+    assert proc.returncode != 0 and b"device-side assert" in proc.stderr, proc.stderr[-2000:]

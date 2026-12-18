@@ -1,6 +1,7 @@
 """SM120 FlashAttention with BF16 operands or native MXFP8 Q/K."""
 
 import math
+from typing import NamedTuple
 
 import torch
 from torch import Tensor
@@ -30,7 +31,7 @@ def _fa4_operand(t):
 @torch.library.custom_op("rtx::flash_attention_forward", mutates_args=(), device_types="cuda")
 def _flash_forward(
     q: Tensor, k: Tensor, v: Tensor, cu_q: Tensor | None, cu_k: Tensor | None,
-    max_q: int, max_k: int, causal: bool, scale: float,
+    max_q: int, max_k: int, causal: bool, scale: float, tile: int = 0, backward_tile: int = 0,
 ) -> tuple[Tensor, Tensor]:
     _check_arch(q.device)
     if q.numel() == 0 or k.numel() == 0:
@@ -38,11 +39,11 @@ def _flash_forward(
     from . import _fa4_backend
 
     return _fa4_backend.forward(_fa4_operand(q), _fa4_operand(k), _fa4_operand(v),
-                                cu_q, cu_k, max_q, max_k, causal, scale)
+                                cu_q, cu_k, max_q, max_k, causal, scale, tile)
 
 
 @_flash_forward.register_fake
-def _forward_fake(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale):
+def _forward_fake(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, tile=0, backward_tile=0):
     return q.new_empty(q.shape), q.new_empty(_lse_shape(q), dtype=torch.float32)
 
 
@@ -50,6 +51,7 @@ def _forward_fake(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale):
 def _flash_sink_forward(
     q: Tensor, k: Tensor, v: Tensor, cu_q: Tensor | None, cu_k: Tensor | None,
     max_q: int, max_k: int, causal: bool, scale: float, sink: Tensor | None,
+    tile: int = 0, backward_tile: int = 0,
 ) -> tuple[Tensor, Tensor]:
     _check_arch(q.device)
     if q.numel() == 0 or k.numel() == 0:
@@ -60,11 +62,11 @@ def _flash_sink_forward(
         return q.new_zeros(q.shape), lse
     from . import _fa4_backend
 
-    return _fa4_backend.forward_with_sink(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink)
+    return _fa4_backend.forward_with_sink(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink, tile)
 
 
 @_flash_sink_forward.register_fake
-def _sink_forward_fake(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink):
+def _sink_forward_fake(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink, tile=0, backward_tile=0):
     return _forward_fake(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale)
 
 
@@ -72,7 +74,7 @@ def _sink_forward_fake(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink):
 def _flash_backward(
     q: Tensor, k: Tensor, v: Tensor, out: Tensor, dout: Tensor, lse: Tensor,
     cu_q: Tensor | None, cu_k: Tensor | None, max_q: int, max_k: int,
-    causal: bool, scale: float, dlse: Tensor | None,
+    causal: bool, scale: float, dlse: Tensor | None, backward_tile: int = 0,
 ) -> tuple[Tensor, Tensor, Tensor]:
     _check_arch(q.device)
     if q.numel() == 0 or k.numel() == 0:
@@ -81,18 +83,18 @@ def _flash_backward(
 
     return _fa4_backend.backward(_fa4_operand(q), _fa4_operand(k), _fa4_operand(v),
                                  out, _fa4_operand(dout), lse, cu_q, cu_k,
-                                 max_q, max_k, causal, scale, dlse)
+                                 max_q, max_k, causal, scale, dlse, backward_tile)
 
 
 @_flash_backward.register_fake
-def _backward_fake(q, k, v, out, dout, lse, cu_q, cu_k, max_q, max_k, causal, scale, dlse):
+def _backward_fake(q, k, v, out, dout, lse, cu_q, cu_k, max_q, max_k, causal, scale, dlse, backward_tile=0):
     return q.new_empty(q.shape), k.new_empty(k.shape), v.new_empty(v.shape)
 
 
 @torch.library.custom_op("rtx::flash_attention_sink_backward", mutates_args=(), device_types="cuda")
 def _flash_sink_backward(
     q: Tensor, k: Tensor, v: Tensor, dout: Tensor, cu_q: Tensor | None, cu_k: Tensor | None,
-    max_q: int, max_k: int, causal: bool, scale: float, sink: Tensor | None, dlse: Tensor | None,
+    max_q: int, max_k: int, causal: bool, scale: float, sink: Tensor | None, dlse: Tensor | None, backward_tile: int = 0,
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     _check_arch(q.device)
     if q.numel() == 0 or k.numel() == 0:
@@ -103,17 +105,18 @@ def _flash_sink_backward(
     from . import _fa4_backend
 
     return _fa4_backend.backward_with_sink(q, k, v, dout, cu_q, cu_k,
-                                           max_q, max_k, causal, scale, sink, dlse)
+                                           max_q, max_k, causal, scale, sink, dlse, backward_tile)
 
 
 @_flash_sink_backward.register_fake
-def _sink_backward_fake(q, k, v, dout, cu_q, cu_k, max_q, max_k, causal, scale, sink, dlse):
+def _sink_backward_fake(q, k, v, dout, cu_q, cu_k, max_q, max_k, causal, scale, sink, dlse, backward_tile=0):
     return (q.new_empty(q.shape), k.new_empty(k.shape), v.new_empty(v.shape),
             q.new_empty(q.shape[:-1], dtype=torch.float32))
 
 
 def _save_attention(ctx, inputs, output):
-    q, k, v, cu_q, cu_k, max_q, max_k, causal, scale = inputs
+    q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, *tiles = inputs
+    ctx.backward_tile = tiles[1] if len(tiles) > 1 else 0
     out, lse = output
     ctx.save_for_backward(q, k, v, out, lse, cu_q, cu_k)
     ctx.options = (max_q, max_k, causal, scale)
@@ -124,12 +127,13 @@ def _attention_grad(ctx, dout, dlse):
     q, k, v, out, lse, cu_q, cu_k = ctx.saved_tensors
     do = torch.zeros_like(out) if dout is None else dout.contiguous()
     grads = _flash_backward(q, k, v, out, do, lse, cu_q, cu_k,
-                            *ctx.options, dlse.contiguous() if dlse is not None else None)
-    return (*grads, None, None, None, None, None, None)
+                            *ctx.options, dlse.contiguous() if dlse is not None else None, ctx.backward_tile)
+    return (*grads, *([None] * (len(ctx.needs_input_grad) - 3)))
 
 
 def _save_sink_attention(ctx, inputs, output):
-    q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink = inputs
+    q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink, *tiles = inputs
+    ctx.backward_tile = tiles[1] if len(tiles) > 1 else 0
     # Strong real-key mass can round O to V in BF16, and an absolute FP32 LSE
     # can lose log(2) at large offsets. Recompute centered quantities in backward.
     ctx.save_for_backward(q, k, v, cu_q, cu_k, sink)
@@ -141,8 +145,9 @@ def _sink_attention_grad(ctx, dout, dlse):
     q, k, v, cu_q, cu_k, sink = ctx.saved_tensors
     do = torch.zeros_like(q, memory_format=torch.contiguous_format) if dout is None else dout.contiguous()
     dq, dk, dv, dsink = _flash_sink_backward(q, k, v, do, cu_q, cu_k, *ctx.options, sink,
-                                              dlse.contiguous() if dlse is not None else None)
-    return dq, dk, dv, None, None, None, None, None, None, dsink if ctx.needs_input_grad[9] else None
+                                              dlse.contiguous() if dlse is not None else None, ctx.backward_tile)
+    grads = (dq, dk, dv, None, None, None, None, None, None, dsink if ctx.needs_input_grad[9] else None)
+    return (*grads, *([None] * (len(ctx.needs_input_grad) - len(grads))))
 
 
 _flash_forward.register_autograd(_attention_grad, setup_context=_save_attention)
@@ -159,38 +164,7 @@ def _max_length(bound, extent, batch, packed, name):
     return min(bound, extent)
 
 
-def flash_attention(
-    q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None = None,
-    cu_seqlens_k: Tensor | None = None, max_seqlen_q: int | None = None,
-    max_seqlen_k: int | None = None, causal: bool = False, scale: float | None = None,
-    sink_logit: Tensor | float | None = None, inference_precision: str | None = None,
-) -> Tensor:
-    """Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 tensors.
-
-    Set inference_precision="mxfp8" under no_grad for MXFP8 QK and PV
-    from ordinary BF16 inputs. The default preserves existing behavior.
-    This opt-in path does not accept sinks or prequantized operands.
-
-    Q and K may also be BF16-logical MXFP8 tensors produced by the RTX Q/K
-    prologue. This path consumes the packed values directly, supports ordinary
-    softmax, and returns dense BF16 first-order gradients to the prologue.
-
-    The query head count must be a positive multiple of the KV head count. All
-    head widths are 64 or 128 and equal. Causal masking aligns the bottom-right
-    corners of each Q/K pair. An entirely masked row returns zero.
-
-    Packed inputs use two same-device int32 prefix sums of shape [B+1], starting
-    at zero, nondecreasing and ending at the respective token counts. Optional
-    host length bounds must cover the longest sequence on each side. Omitting
-    a bound uses the total packed token count. Offset values and individual
-    sequence lengths are caller contracts, so the call can run in a CUDA graph.
-
-    Scores are scaled by ``scale`` (default ``1/sqrt(D)``). Passing ``sink_logit=0``
-    adds a single zero-logit, zero-value entry to each softmax. A floating tensor
-    of shape ``q.shape[:-1]`` supplies a differentiable finite logit per query
-    and head, or -inf to disable that sink. Sink arithmetic uses FP32 and the
-    returned activation has the shape and BF16 dtype of the query.
-    """
+def _normalize(q, k, v, cu_seqlens_q, cu_seqlens_k, max_seqlen_q, max_seqlen_k, causal, scale):
     mx = False
     if any(type(t) is not Tensor for t in (q, k, v)):
         from .formats.qk_mxfp8 import QKMXFP8Tensor
@@ -238,6 +212,78 @@ def flash_attention(
         scale = 1.0 / math.sqrt(q.shape[-1])
     elif not isinstance(scale, (int, float)) or isinstance(scale, bool) or not math.isfinite(scale):
         raise ValueError("scale must be a finite host scalar")
+    return mx, cu_seqlens_q, cu_seqlens_k, batch, max_q, max_k, float(scale)
+
+
+class FlashAttentionPlan(NamedTuple):
+    """Immutable result of rtx.autotune.tune_flash_attention."""
+
+    signature: tuple
+    tile: int
+    backward_tile: int = 0
+
+
+def _plan_signature(q, k, v, batch, max_q, max_k, causal, scale, inference_precision,
+                    sink_logit=None, mx=False):
+    if isinstance(sink_logit, Tensor):
+        sink = (sink_logit.dtype, tuple(sink_logit.stride()), sink_logit.requires_grad and torch.is_grad_enabled())
+    else:
+        sink = sink_logit
+    return (q.device.index, tuple(q.shape), tuple(k.shape), tuple(q.stride()), tuple(k.stride()),
+            tuple(v.stride()), batch, max_q, max_k, causal, scale, inference_precision,
+            tuple(t.requires_grad and torch.is_grad_enabled() for t in (q, k, v)),
+            torch.are_deterministic_algorithms_enabled(), sink, mx)
+
+
+def flash_attention(
+    q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None = None,
+    cu_seqlens_k: Tensor | None = None, max_seqlen_q: int | None = None,
+    max_seqlen_k: int | None = None, causal: bool = False, scale: float | None = None,
+    sink_logit: Tensor | float | None = None, inference_precision: str | None = None,
+    plan: FlashAttentionPlan | None = None,
+) -> Tensor:
+    """Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 tensors.
+
+    Use rtx.autotune.tune_flash_attention outside compilation to prepare an optional plan.
+    Set inference_precision="mxfp8" under no_grad for MXFP8 QK and PV
+    from ordinary BF16 inputs. The default preserves existing behavior.
+    This opt-in path does not accept sinks or prequantized operands.
+
+    Q and K may also be BF16-logical MXFP8 tensors produced by the RTX Q/K
+    prologue. This path consumes the packed values directly, supports ordinary
+    softmax, and returns dense BF16 first-order gradients to the prologue.
+
+    The query head count must be a positive multiple of the KV head count. All
+    head widths are 64 or 128 and equal. Causal masking aligns the bottom-right
+    corners of each Q/K pair. An entirely masked row returns zero.
+
+    Packed inputs use two same-device int32 prefix sums of shape [B+1], starting
+    at zero, nondecreasing and ending at the respective token counts. Optional
+    host length bounds must cover the longest sequence on each side. Omitting
+    a bound uses the total packed token count. Offset values and individual
+    sequence lengths are caller contracts, so the call can run in a CUDA graph.
+
+    Scores are scaled by ``scale`` (default ``1/sqrt(D)``). Passing ``sink_logit=0``
+    adds a single zero-logit, zero-value entry to each softmax. A floating tensor
+    of shape ``q.shape[:-1]`` supplies a differentiable finite logit per query
+    and head, or -inf to disable that sink. Sink arithmetic uses FP32 and the
+    returned activation has the shape and BF16 dtype of the query.
+    """
+    mx, cu_seqlens_q, cu_seqlens_k, batch, max_q, max_k, scale = _normalize(
+        q, k, v, cu_seqlens_q, cu_seqlens_k, max_seqlen_q, max_seqlen_k, causal, scale)
+    tile = backward_tile = 0
+    if plan is not None:
+        if (not isinstance(plan, FlashAttentionPlan) or
+                plan.signature != _plan_signature(q, k, v, batch, max_q, max_k, causal, float(scale),
+                                                  inference_precision, sink_logit, mx)):
+            raise ValueError("incompatible FlashAttention plan")
+        tile, backward_tile = plan.tile, plan.backward_tile
+        if type(tile) is not int or type(backward_tile) is not int:
+            raise ValueError("attention tiles must be integer IDs")
+        if backward_tile not in (0, 1, 2) or not 0 <= tile <= (4 if inference_precision else 3):
+            raise ValueError("invalid attention tile")
+        if inference_precision is not None and backward_tile:
+            raise ValueError("inference has no backward tile")
     if inference_precision is not None:
         if inference_precision != "mxfp8":
             raise ValueError('inference_precision must be None or "mxfp8"')
@@ -247,7 +293,7 @@ def flash_attention(
             raise RuntimeError("MXFP8 inference is forward-only. Use no_grad or inference_mode")
         from ._attention_inference import forward
 
-        return forward(q, k, v, cu_seqlens_q, cu_seqlens_k, max_q, max_k, causal, float(scale))
+        return forward(q, k, v, cu_seqlens_q, cu_seqlens_k, max_q, max_k, causal, float(scale), tile)
 
     # FA4 applies its mask before scaling. Keep masked -inf entries intact
     # also for zero and negative scales; BF16 sign changes are exact.
@@ -270,8 +316,8 @@ def flash_attention(
             raise NotImplementedError("MXFP8 QK attention currently supports ordinary softmax only")
         from ._qk_mxfp8_attention import packed_attention
 
-        return packed_attention(*args)
+        return packed_attention(*args, tile, backward_tile)
     if sink_logit is None:
-        return _flash_forward(*args)[0]
+        return _flash_forward(*args, tile, backward_tile)[0]
     sink = sink_logit.float() if isinstance(sink_logit, Tensor) else None
-    return _flash_sink_forward(*args, sink)[0]
+    return _flash_sink_forward(*args, sink, tile, backward_tile)[0]

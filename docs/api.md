@@ -17,6 +17,7 @@ linear input or constructor combination.
 | API | Purpose |
 |---|---|
 | `flash_attention` | Dense and packed BF16 attention with sinks, native MXFP8 Q/K training and [MXFP8 inference](attention_inference/README.md) on SM120. [Guide](flash_attention.md) |
+| `MXFP8SelfAttention`, `mxfp8_self_attention`, `MXFP8AttentionConfig` | Complete packed SM120 sublayer with BF16 projections and square-scaled MXFP8 attention. [Guide](flash_attention.md#projected-mxfp8-training) |
 | `RMSNormRoPEScale`, `qknorm_rope_scale` | Fused Q/K prologue at head widths 32, 64 and 128. Select dense or MXFP8 output at construction. [Guide](qk_prologue.md) |
 | `MXFP8Linear`, `mxfp8_linear` | Dynamic/AOT-weight/fully packed MXFP8; [guide](mxfp8_linear.md) |
 | `VirtualLayer` | Separate logical 2D Parameters over one zero-copy packed weight; [guide](virtual_layers.md) |
@@ -29,6 +30,7 @@ linear input or constructor combination.
 | `quantize_` | In-place selected-module PTQ; always use returned root |
 | `NVFP4CalibrationConfig`, `NVFP4CalibrationCollector` | Offline weight calibration and bounded activation moments |
 | `calibrate_nvfp4_weight`, `NVFP4SecondMomentCollector` | Lower-level native packed calibration and streaming statistics |
+| `rtx.autotune.tune_flash_attention` | [Prepare an attention plan](attention_autotuning/plans.md) for BF16, sinks, MXFP8 Q/K or MXFP8 inference before compilation |
 | `rtx.autotune.select_accuracy_policy` | Offline full-model policy search with an independent guard |
 | `mxfp8_linear_backward` | Advanced explicit dX/dW API; ordinary users use autograd |
 
@@ -54,6 +56,7 @@ training precision policy or run inside compiled forwards.
 |---|---|---|
 | `MXFP8Linear`, `NVFP4Linear` | Environment override, otherwise balanced | Forward/backward and operand states have separate contexts |
 | `MXFP8GLU` | Off | Opt-in balanced; forward only, configured backend |
+| `MXFP8SelfAttention` | Off | Balanced times complete plans on first eager use or across representative packs. Cache mode only reuses winners. [Calibration](attention_autotuning/plans.md) |
 | `MXFP8MLP` | Off | Opt-in balanced; automatic selection requires MXFP8 precision |
 | `BalancedRouter` | Balanced unless a config is explicit | Training/inference routing contexts; joint forward/backward execution search |
 | `BalancedMoE` | Balanced unless an expert config is explicit | Separate whole-routed-expert, router and shared contexts; MXFP8 only |

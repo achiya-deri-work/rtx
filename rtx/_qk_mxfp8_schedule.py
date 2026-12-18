@@ -1,5 +1,7 @@
 """Schedule IDs shared by the projected kernels, autograd and offline tuner."""
 
+from typing import NamedTuple
+
 SCHEDULES = ("baseline", "reuse", "reuse_three_stages", "reuse_alternate",
              "kv_scores", "wide_dq", "wide_dq_zero", "encoder_mha64", "square_panels")
 
@@ -14,3 +16,99 @@ def supports_panels(heads, kv_heads, width, batch, bound, tokens):
     """Only scalar metadata. Offsets stay on device and may change on replay."""
     return (heads == 8 and kv_heads in (2, 8) and width in (64, 128)
             and 1 <= batch <= 64 and 1 <= bound <= 8192 and 0 < tokens <= batch * bound)
+
+
+# Only the integer index crosses autograd and the dispatcher. Entries change
+# scheduling within PANELS, never its FP32 dQ or square-scale contract.
+class PanelPlan(NamedTuple):
+    name: str
+    offsets: bool = False
+    group: int = 0
+    flip_dv: bool = False
+    flip_order: bool = False
+    rows: int = 0
+    stages: int = 0
+    partial_kv: bool = False
+    long_first: bool = False
+
+
+PLANS = (
+    PanelPlan("default"),
+    PanelPlan("offsets", offsets=True),
+    PanelPlan("single", group=1),
+    PanelPlan("pair", group=2),
+    PanelPlan("dv_order", flip_dv=True),
+    PanelPlan("traversal", flip_order=True),
+    PanelPlan("small_query", rows=64),
+    PanelPlan("large_query", rows=128),
+    PanelPlan("three_stages", stages=3),
+    PanelPlan("partial_kv", partial_kv=True),
+    PanelPlan("quad", group=4),
+    PanelPlan("long_first", long_first=True),
+)
+
+
+def panel_plan(index, schedule, batch):
+    if type(index) is not int or not 0 <= index < len(PLANS):
+        raise ValueError("invalid panel plan")
+    plan = PLANS[index]
+    if index and schedule != PANELS:
+        raise ValueError("panel alternatives require schedule 8")
+    if plan.group and batch % plan.group:
+        raise ValueError("panel group must divide the batch")
+    return plan
+
+
+def uniform_panels(tokens, batch, bound):
+    # This is a proof for every legal replay, independent of sampled offsets.
+    return batch % 4 == 0 and tokens == batch * bound and bound % 64 == 0
+
+
+def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0):
+    """Distinct, legal panel alternatives in search order, including the seed."""
+    uniform = uniform_panels(tokens, batch, bound)
+    wide = d == 128 and bound >= 1024
+    if uniform:
+        # Only MHA sets ALTERNATE at 8K. GQA64 still groups four sequences.
+        local = (d == 128 and (not causal or bound > 512)) or (hk == 8 and bound == 8192)
+        group = 1 if local else 4
+    else:
+        group = 2 if batch % 2 == 0 and bound <= 2048 else 1
+    # Eligibility for a persistent plan must hold for the largest T in its bucket.
+    capacity = panel_bucket(tokens, batch, bound)[0]
+    partial_bytes = 2 * 4 * capacity * (8 - hk) * d
+    result = [0]
+    for index, plan in enumerate(PLANS[1:], 1):
+        if plan.long_first:
+            if causal:
+                result.insert(1, index)
+            continue
+        if plan.rows:
+            if plan.rows == (128 if wide else 64):
+                continue
+        elif plan.stages:
+            if d != 64:
+                continue
+        elif not backward:
+            continue
+        elif plan.offsets and not uniform:
+            continue
+        elif plan.group and (plan.group == group or batch % plan.group):
+            continue
+        elif plan.partial_kv and (hk == 8 or partial_bytes > extra_bytes):
+            continue
+        result.append(index)
+    return tuple(result)
+
+
+def panel_bucket(tokens, batch, bound):
+    """Coarsen search identity only. Keep launch shapes and uniform proofs exact."""
+    if uniform_panels(tokens, batch, bound):
+        return (tokens, bound, True)
+    # Respect the D128 forward and backward traversal decision boundaries.
+    quantum = 256 if tokens < 4096 else 1024
+    capacity = (tokens + quantum - 1) // quantum * quantum
+    ceiling = (bound + 255) // 256 * 256
+    if bound < 1024:
+        ceiling = min(ceiling, 1023)
+    return (capacity, ceiling, False)

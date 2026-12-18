@@ -9,7 +9,7 @@ from ._fa4.sm120.head_groups import (
 )
 
 
-def forward(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale):
+def forward(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, tile=0):
     """Return contiguous BF16 output and head-major natural-log FP32 LSE."""
     from ._fa4.interface import _flash_attn_fwd
 
@@ -36,6 +36,10 @@ def forward(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale):
         tile_mn = (64, 64)
     elif use_packed_mha128_groups(q, k, v, cu_q, cu_k, max_q, max_k, causal):
         tile_mn = (64, 64)
+    if tile:
+        if tile not in (1, 2, 3) or (tile == 3 and q.size(-1) != 64):
+            raise ValueError("invalid BF16 attention tile")
+        tile_mn = {1: (64, 64), 2: (128, 64), 3: (64, 128)}[tile]
     with torch.cuda.device(q.device):
         out, lse, _, _, _ = _flash_attn_fwd(
             q, k, v,
@@ -51,14 +55,14 @@ def forward(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale):
     return out, lse
 
 
-def backward(q, k, v, out, dout, lse, cu_q, cu_k, max_q, max_k, causal, scale, dlse=None):
+def backward(q, k, v, out, dout, lse, cu_q, cu_k, max_q, max_k, causal, scale, dlse=None, backward_tile=0):
     """Differentiate both attention outputs and preserve the RTX gradient layout."""
     from ._fa4.interface import _flash_attn_bwd
 
     deterministic = torch.are_deterministic_algorithms_enabled()
     with torch.cuda.device(q.device):
         if (
-            not deterministic and dlse is None
+            not backward_tile and not deterministic and dlse is None
             and use_packed_mha128_groups(q, k, v, cu_q, cu_k, max_q, max_k, causal)
             and use_packed_mha128_grad_layout(q, out, dout, lse)
         ):
@@ -75,20 +79,21 @@ def backward(q, k, v, out, dout, lse, cu_q, cu_k, max_q, max_k, causal, scale, d
             softmax_scale=scale,
             dlse=dlse,
             deterministic=deterministic,
+            sm120_backward_tile=backward_tile,
             dq=torch.empty_like(q, memory_format=torch.contiguous_format),
             dk=torch.empty_like(k, memory_format=torch.contiguous_format),
             dv=torch.empty_like(v, memory_format=torch.contiguous_format),
         )
 
 
-def forward_with_sink(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink):
+def forward_with_sink(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink, tile=0):
     """Launch the sink-inclusive online softmax and return its natural-log LSE."""
     from ._fa4_sink import forward_with_sink as launch
 
-    return launch(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink)
+    return launch(q, k, v, cu_q, cu_k, max_q, max_k, causal, scale, sink, tile)
 
 
-def backward_with_sink(q, k, v, dout, cu_q, cu_k, max_q, max_k, causal, scale, sink, dlse=None):
+def backward_with_sink(q, k, v, dout, cu_q, cu_k, max_q, max_k, causal, scale, sink, dlse=None, backward_tile=0):
     from ._fa4_sink import backward_with_sink as launch
 
-    return launch(q, k, v, dout, cu_q, cu_k, max_q, max_k, causal, scale, sink, dlse)
+    return launch(q, k, v, dout, cu_q, cu_k, max_q, max_k, causal, scale, sink, dlse, backward_tile)

@@ -9,21 +9,22 @@ from .formats.qk_mxfp8 import make_qk_mxfp8_tensor
 from .kernels.qk_prologue import _backward
 
 
-@triton.jit
-def _pair(DQ, DK, W, GAIN, SIN, COS, Q, QS, QR, K, KS, KR, DXQ, DXK, PARTIAL, FLAGS,
+# Keep the inverse guard active even with TRITON_DEBUG=0.
+@triton.jit(debug=True)
+def _pair(DQ, DK, W, GAIN, SIN, COS, Q, QS, QR, K, KS, KR, DXQ, DXK, PARTIAL,
           T, TILES, ROWS: tl.constexpr, HK: tl.constexpr, D: tl.constexpr):
     # _backward indexes partials as [tiles, heads, D]. Adjust the base
     # per tile so Q and K share [tiles, 8 + HK, D] and a single reduction.
     pid = tl.program_id(0)
     if tl.program_id(1) == 0:
         da = PARTIAL + (pid // 8) * HK * D
-        _backward(DQ, W, GAIN, SIN, COS, QR, None, Q, QS, DXQ, da, None, None, FLAGS,
+        _backward(DQ, W, GAIN, SIN, COS, QR, None, Q, QS, DXQ, da, None, None,
                   T, 8 * D, D, 1, 0, 1, 1, D // 2, 1, D // 2, 1, 0, 0, 0,
                   8, D, ROWS, 1, False, True, True, True, False, False, 0, 0, 0, 0, 0, True)
     elif pid < TILES * HK:
         da = PARTIAL + (pid // HK + 1) * 8 * D
         _backward(DK, W + D, None, SIN, COS, KR, None, K, KS, DXK, da,
-                  None, None, FLAGS + TILES * 8, T, HK * D, D, 1, 0, 1, 0, D // 2, 1, D // 2, 1, 0, 0, 0,
+                  None, None, T, HK * D, D, 1, 0, 1, 0, D // 2, 1, D // 2, 1, 0, 0, 0,
                   HK, D, ROWS, 1, False, True, True, True, False, False, 0, 0, 0, 0, 0, False)
 
 
@@ -71,13 +72,11 @@ def _pair_backward(
     dxq, dxk = torch.empty_like(q, dtype=torch.bfloat16), torch.empty_like(k, dtype=torch.bfloat16)
     dw, dg = torch.empty_like(w), torch.empty_like(gain)
     partial = w.new_empty((tiles, 8 + hk, d))
-    flags = w.new_empty((tiles, 8 + hk), dtype=torch.bool)
     with torch.cuda.device(q.device.index):
         wrap_triton(_pair)[(tiles * 8, 2)](
             dq.contiguous(), dk.contiguous(), w, gain, sin, cos, q, qs, qr, k, ks, kr,
-            dxq, dxk, partial, flags, q.size(0), tiles, rows, hk, d, num_warps=4, enable_fp_fusion=False,
+            dxq, dxk, partial, q.size(0), tiles, rows, hk, d, num_warps=4, enable_fp_fusion=False,
         )
-        torch._assert_async(flags.all(), "MXFP8 backward requires invertible RoPE and affine")
         wrap_triton(_finish)[(1,)](partial.sum(0), w, gain, dw, dg, hk, d, num_warps=4, enable_fp_fusion=False)
     return dxq, dxk, dw, dg
 

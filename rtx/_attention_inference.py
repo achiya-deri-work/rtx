@@ -21,7 +21,13 @@ def _strides(x):
     return (x.stride(0) if x.ndim == 4 else 0, x.stride(-3), x.stride(-2))
 
 
-def _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None):
+def default_tile(nq, h, batch, d, causal):
+    # Wider tiles reuse KV across queries. Small causal grids need more blocks.
+    narrow = nq < 128 or (causal and (nq * h * batch <= 32768 if d == 64 else nq < 4096))
+    return (3 if d == 64 and causal else 1) if narrow else 2
+
+
+def _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None, tile=0):
     batch = q.shape[0] if cu_q is None else cu_q.numel() - 1
     h, d = q.shape[-2:]
     g = k.shape[-2]
@@ -36,16 +42,20 @@ def _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None):
     k_desc = TensorDescriptor.from_tensor(kd.flatten(1), [64, d])
     v_desc = TensorDescriptor.from_tensor(vd.flatten(1), [64, d])
     qb, qt, qh = _strides(q)
-    # Wider tiles reuse KV for twice as many queries. For small causal grids
-    # keep more independent blocks and reduce work on the diagonal.
-    narrow = nq < 128 or (causal and (nq * h * batch <= 32768 if d == 64 else nq < 4096))
-    m = 64 if narrow else 128
+    long_first = tile == 4 and causal and triton.cdiv(nq, 64) <= 65535
+    if not tile or long_first:
+        tile = default_tile(nq, h, batch, d, causal)
+    if tile not in (1, 2, 3) or (tile == 3 and d != 64):
+        raise ValueError("invalid MXFP8 inference tile")
+    m = 128 if tile == 2 else 64
     warps = m * d // 2048
-    stages = 3 if narrow and d == 64 and causal else 2
-    packed_forward[(triton.cdiv(nq, m), h, batch)](
+    stages = 3 if tile == 3 else 2
+    tiles = triton.cdiv(nq, m)
+    grid = (h, batch, tiles) if long_first else (tiles, h, batch)
+    packed_forward[grid](
         q, None, kd, ks, None, out, None, None, cu_q, cu_k, k_desc, None,
         h, g, d, scale, m, 64, vd, vs, v_desc, CAUSAL=causal,
-        LSE=lse, STAT_STRIDE=q.shape[0] if lse is not None and cu_q is not None else None,
+        LSE=lse, LONG_FIRST=long_first, STAT_STRIDE=q.shape[0] if lse is not None and cu_q is not None else None,
         DENSE_Q=nq, DENSE_K=nk, QB=qb, QT=qt, QH=qh, num_warps=warps, num_stages=stages,
     )
     return out
@@ -55,7 +65,7 @@ def _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None):
 # in a fake tensor implementation or reconstructed from tensor metadata alone.
 @torch.library.custom_op("rtx::flash_attention_mxfp8_inference", mutates_args=(), device_types="cuda")
 def forward(q: Tensor, k: Tensor, v: Tensor, cu_q: Tensor | None, cu_k: Tensor | None,
-            nq: int, nk: int, causal: bool, scale: float) -> Tensor:
+            nq: int, nk: int, causal: bool, scale: float, tile: int = 0) -> Tensor:
     _check_arch(q.device)
     if not q.numel() or not k.numel():
         return q.new_zeros(q.shape)
@@ -63,9 +73,9 @@ def forward(q: Tensor, k: Tensor, v: Tensor, cu_q: Tensor | None, cu_k: Tensor |
         raise ValueError("MXFP8 attention needs fewer than 2**31 elements per operand")
     with torch.cuda.device(q.device):
         q, k, v = (x if x.stride(-1) == 1 else x.contiguous() for x in (q, k, v))
-        return _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale)
+        return _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, tile=tile)
 
 
 @forward.register_fake
-def _fake(q, k, v, cu_q, cu_k, nq, nk, causal, scale):
+def _fake(q, k, v, cu_q, cu_k, nq, nk, causal, scale, tile=0):
     return q.new_empty(q.shape)

@@ -80,6 +80,12 @@ def _square_fake(x, affine, sin, cos, eps, gain, cu, bound):
 
 def square_prologue(layer, q, k, sin, cos, cu, bound, *, schedule=0):
     """Packed self-attention adapter for the private training experiment."""
+    return square_qk(q, k, layer.rmsnorm_weight, layer.scales, sin, cos, cu, bound,
+                     eps=layer.eps, state=layer.backward_state,
+                     tuning_policy=layer.tuning_policy, schedule=schedule)
+
+
+def square_qk(q, k, affine, log_gain, sin, cos, cu, bound, *, eps, state, tuning_policy, schedule):
     if (q.ndim != 3 or k.ndim != 3 or q.device != k.device or q.dtype != k.dtype
             or q.shape[0] != k.shape[0] or q.shape[-1] != k.shape[-1] or cu.ndim != 1
             or not cu.is_contiguous() or cu.dtype != torch.int32 or cu.device != q.device
@@ -90,18 +96,74 @@ def square_prologue(layer, q, k, sin, cos, cu, bound, *, schedule=0):
     wide_dq = schedule in WIDE_DQ
     if wide_dq and q.dtype != torch.bfloat16:
         raise ValueError("wide dQ requires a BF16 source")
-    if (schedule in PAIRED and layer.backward_state == "output" and (layer.tuning_policy is None or layer.tuning_policy is False)
+    if (schedule in PAIRED and state == "output" and (tuning_policy is None or tuning_policy is False)
             and not sin.requires_grad and not cos.requires_grad and k.size(1) in (2, 8)
             and q.size(1) == 8 and q.size(2) in (64, 128) and k.dtype == torch.bfloat16 and q.size(0) > 0
-            and layer.rmsnorm_weight.shape == (2, 1, q.size(2)) and layer.scales.shape == (8, 1, 1)
-            and layer.rmsnorm_weight.is_contiguous() and layer.scales.is_contiguous()):
+            and affine.shape == (2, 1, q.size(2)) and log_gain.shape == (8, 1, 1)
+            and affine.is_contiguous() and log_gain.is_contiguous()):
         from ._qk_mxfp8_encoder import paired_prologue
-        return paired_prologue(q, k, layer.rmsnorm_weight, layer.scales, sin, cos, layer.eps, cu, bound)
-    policy = _encode_policy(layer.tuning_policy)
+        return paired_prologue(q, k, affine, log_gain, sin, cos, eps, cu, bound)
+    policy = _encode_policy(tuning_policy)
 
     def branch(x, weight, gain):
-        return _apply_branch(x, weight.expand(x.size(1), -1), sin, cos, layer.eps, True,
-                             layer.backward_state, policy, "THD", gain, cu, bound, wide_dq and gain is not None)
+        return _apply_branch(x, weight.expand(x.size(1), -1), sin, cos, eps, True,
+                             state, policy, "THD", gain, cu, bound, wide_dq and gain is not None)
 
-    return (branch(q, layer.rmsnorm_weight[0], layer.scales[:, 0, 0]),
-            branch(k, layer.rmsnorm_weight[1], None))
+    return (branch(q, affine[0], log_gain[:, 0, 0]),
+            branch(k, affine[1], None))
+
+
+class _PackUnnormalized(torch.autograd.Function):
+    """Pass through the rotation VJP and save only the selected gain operand."""
+
+    @staticmethod
+    def forward(ctx, x, log_gain, cu, bound, state, query):
+        from ._qk_mxfp8_pv import pack_mx_pv_value
+        from .formats.qk_mxfp8 import make_qk_mxfp8_tensor
+
+        gain = None if log_gain is None else log_gain.flatten()[None, :, None].exp()
+        value = x if gain is None else x.float() * gain
+        payload, scales = pack_mx_pv_value(value.contiguous(), cu, bound)
+        ctx.input_dtype = x.dtype
+        ctx.save_for_backward(gain)
+        if ctx.needs_input_grad[1]:
+            if state == "input":
+                ctx.save_for_backward(gain, x)
+            else:
+                ctx.save_for_backward(gain, payload.view(torch.uint8), scales)
+        dtype = torch.float32 if query else torch.bfloat16
+        return make_qk_mxfp8_tensor(payload, scales, dtype)
+
+    @staticmethod
+    @torch.autograd.function.once_differentiable
+    def backward(ctx, dy):
+        gain, *saved = ctx.saved_tensors
+        grad = dy.bfloat16().float()
+        dlog = None
+        if saved:
+            if len(saved) == 1:
+                value = saved[0].float() * gain
+            else:
+                data, codes = saved
+                blocks = data.view(torch.float8_e4m3fn).float().unflatten(-1, (-1, 32))
+                value = (blocks * codes.view(torch.float8_e8m0fnu).float()[..., None]).flatten(-2)
+            dlog = (grad * value).sum((0, 2)).view(-1, 1, 1)
+        dx = grad if gain is None else grad * gain
+        return dx.to(ctx.input_dtype), dlog, None, None, None, None
+
+
+@torch.compiler.allow_in_graph
+def _pack_unnormalized(*args):
+    return _PackUnnormalized.apply(*args)
+
+
+def unnormalized_qk(q, k, log_gain, sin, cos, cu, bound, state):
+    def rotate(x):
+        if sin is None:
+            return x
+        lo, hi = x.float().chunk(2, dim=-1)
+        c, s = cos[:, None], sin[:, None]
+        return torch.cat((lo * c - hi * s, hi * c + lo * s), -1)
+
+    return (_pack_unnormalized(rotate(q), log_gain, cu, bound, state, True),
+            _pack_unnormalized(rotate(k), None, cu, bound, state, False))

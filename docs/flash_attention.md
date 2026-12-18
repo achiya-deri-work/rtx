@@ -41,20 +41,112 @@ Pass the BF16-logical outputs of `RMSNormRoPEScale(output_format="mxfp8")` direc
 
 The initial kernel supports ordinary softmax, dense BSHD and packed THD, causal and bidirectional masks, MHA and GQA, and widths 64 and 128. Applications that need a sink can call the existing BF16 path with differentiable `q.dequantize()` and `k.dequantize()`. Packed causal B16 on the RTX 5090 has an optimized path for 8-head MHA D128 and 8:2 GQA D64 at medium lengths. Uniform causal 8-head MHA D128 with exactly 1,024 tokens per sequence also has a grouped backward for B16 and B32 on the 5090. These schedules use native MX score replay once per backward tile. The general path uses 32×32 tiles and handles deterministic backward.
 
-### Projected MXFP8 self-attention experiment
+## Projected MXFP8 training
 
-For packed training, the private [projected attention helper](../rtx/_qk_mxfp8_projected.py) runs Q/K normalization, split-half RoPE, gain, square MXFP8 attention and a BF16 output projection in one call. It accepts eight query heads, two or eight KV heads, and D64 or D128. This is a separate numerical recipe from the public Q/K-only path. [Training results and precision limits](fa4_5090_survey/mx_followup/panels/README.md)
+Use `rtx.MXFP8SelfAttention` for a complete packed self-attention sublayer
+on SM120. Pass BF16 model activations. The module owns four bias-free BF16
+projections, Q/K RMSNorm weights and a learned gain per query head.
+The caller owns sequence packing, position generation, residuals and the
+normalization around the sublayer.
 
 ```python
+import torch
 import rtx
-from rtx._qk_mxfp8_projected import packed_projected_attention
 
-# Construct once. The attention kernel already applies 1/sqrt(D).
-prologue = rtx.RMSNormRoPEScale(8, 64, initial_scale=1., output_format="mxfp8", device=q.device)
-y = packed_projected_attention(prologue, q, k, v, weight, sin, cos, cu, bound, causal=False)
+attn = rtx.MXFP8SelfAttention(512, num_heads=8, head_dim=64, device="cuda")
+x = torch.randn(1536, 512, dtype=torch.bfloat16, device="cuda", requires_grad=True)
+cu = torch.tensor([0, 512, 1536], dtype=torch.int32, device="cuda")
+positions = torch.cat([torch.arange(n, device="cuda") for n in (512, 1024)])
+freq = 10000.0 ** (-torch.arange(32, device="cuda") / 32)
+angles = positions[:, None] * freq
+batch = dict(sin=angles.sin(), cos=angles.cos(), cu_seqlens=cu, max_seqlen=1024)
+
+compiled = torch.compile(attn, fullgraph=True, dynamic=False)
+y = x + compiled(x, **batch)
+y.float().square().mean().backward()
 ```
 
-Use contiguous BF16 THD inputs, BF16 weight shaped [output width, 8 × D], FP32 tables shaped [T, D/2] and contiguous CUDA int32 offsets. Supply 1–64 segments with a positive total length and a shared upper bound at most 8,192. Offsets begin at zero, end at T and may repeat. The caller guarantees those values on every replay. The helper uses FP32 gradient accumulation, first-order autograd and nondeterministic atomics. The default is schedule 8. Pass a validated offline winner via `schedule=` to override it.
+For causal GQA, construct the module with `num_kv_heads=2, causal=True`.
+The default is bidirectional MHA. Set `qk_norm=False`, `rope=False` or
+`learnable_scale=False` independently to disable each transformation.
+Omit both position tables when RoPE is disabled. With Q/K normalization
+enabled, the current kernel uses identity tables for that case.
+With normalization disabled, rotation uses ordinary FP32 operations before
+square packing. These variants can have different memory and runtime costs.
+
+| Input | Contract |
+|---|---|
+| Activations and result | BF16 `[T, embed_dim]`. T is positive |
+| Head layout | 8 query heads and 2 or 8 KV heads. D is 64 or 128. It defaults to `embed_dim / 8` |
+| Sin and cos | Compact split-half FP32 `[T,D/2]`. Reset positions per sequence as appropriate |
+| `cu_seqlens` | CUDA int32 vector of 2–65 entries, nondecreasing from 0 to T. Repeated entries represent empty sequences |
+| `max_seqlen` | Host integer from 1 to 8,192 covering each segment on every replay |
+
+All tensors must be contiguous and colocated. The caller guarantees offset
+values and bounds. No host read of offsets is needed. Square groups restart
+at sequence boundaries. The attention kernel applies `1/sqrt(D)` once.
+FP32 `qk_weight` starts at one, with separate Q and K channel vectors shared
+across heads. The multiplier `exp(log_gain)` starts at one. Both parameters
+stay FP32 under `.bfloat16()`.
+
+### Functional call
+
+Pass ordinary tensors to reuse existing weights or tie projections.
+Omit `qk_weight` to skip normalization, `log_gain` for unit gain, and
+both tables to skip rotation. Projection weights use PyTorch linear layout.
+
+```python
+y = rtx.mxfp8_self_attention(
+    x, attn.q_proj.weight, attn.k_proj.weight, attn.v_proj.weight,
+    attn.out_proj.weight, head_dim=attn.head_dim, qk_weight=attn.qk_weight,
+    log_gain=attn.log_gain, causal=attn.causal, eps=attn.eps,
+    config=attn.config, **batch,
+)
+```
+
+The module and function share the same implementation. Q/K/V projections
+and view operations stay visible to Inductor. Attention backward coordinates
+with the output projection to pack its input gradient. Both score and value
+products use MXFP8. Backward uses MXFP8 operands for dP, dV, dQ and dK,
+FP32 dQ accumulation and decoded dO correction. It is first-order and uses
+nondeterministic atomics. Deterministic mode raises an error. This recipe
+supports ordinary softmax without dropout or sinks.
+
+### Saved state and tuning
+
+The default `rtx.MXFP8AttentionConfig(backward_state="output")` reconstructs
+normalized Q/K from saved square-scaled values and FP32 inverse RMS. Use
+`backward_state="input"` for singular or ill-conditioned affine or rotation
+parameters. Without normalization this choice controls the operand saved
+for the query gain gradient. V is retained only as packed data and scales.
+The supported projection policy is `projection_precision="bf16"`.
+
+The function and default module use the panel schedule. Set
+`autotune="balanced"` on the module to compare eligible FP32-dQ panel plans for
+the entire sublayer on first eager use. A grad-enabled call with trainable
+inputs includes backward. Use representative offsets for the first batch.
+Tuning checks outputs and requested gradients before comparing warmed
+CUDA graph replays. It can temporarily use more memory than a normal step.
+It preserves existing gradients and the caller's RNG state.
+
+```python
+attn = rtx.MXFP8SelfAttention(512, autotune="balanced", device="cuda")
+attn.autotune_(x, **batch)
+compiled = torch.compile(attn, fullgraph=True, dynamic=False)
+```
+
+Warm each balanced bucket outside compilation and CUDA graph capture, using
+the same gradient requirements as the actual call. Pass host length lists as
+`workload_samples=[lengths_a, lengths_b, ...]` to calibrate across packs.
+The selector groups nearby token totals and bounds, keeping the slot count
+and gradient mask fixed. Use `autotune="cache"` for reuse with default fallback.
+See [plan selection](attention_autotuning/plans.md) and [causal and bidirectional measurements](attention_autotuning/coverage.md). Use `autotune_cache_dir` to override
+the persistent winner location. The model checkpoint contains only weights.
+
+Use `rtx.flash_attention` for dense layouts, separate Q/K lengths, row-scaled
+Q/K or ordinary BF16. The PyTorch provider leaves training in BF16.
+The [historical FA2 and FA4 comparisons](fa4_5090_survey/mx_followup/panels/README.md)
+exclude input projections. The [sublayer measurements](attention_autotuning/coverage.md) include them.
 
 ## Calling the operator
 
@@ -101,7 +193,7 @@ If the visible real keys contribute mass Z, the sink changes the denominator to 
 
 On the 36-SM RTX 5070 Laptop, long packed bidirectional MHA64 training can use losslessly compressed FP32 gradient scratch. The first eligible eager call builds a small host library using a C++ compiler and CUDA driver headers. Subsequent processes reuse the compiled library. Each captured graph owns its scratch, and the BF16 output and gradient layout stay the same. A cold capture, unsupported allocator or unavailable build dependency uses the ordinary FP32 scratch path. [Qualification and workload bounds](fa4_ordinary_training_goal.md)
 
-Ordinary attention runs the pinned FA4 CuTe kernels. The short packed backward covers causal BF16 D128 with 8 query heads, 2 KV heads, 1–8 sequences and at most 1,024 total tokens independently on each side. On the 36-SM RTX 5070 Laptop, batches of at most two sequences can also use it with host length bounds up to 1,024 per sequence. Small bidirectional D64 MHA grids on this GPU have a four-warp backward schedule and a two-warp dense forward schedule for the qualified shape ranges. For B16 causal GQA on the 36-SM GPU, backward can schedule longer sequences first. It applies to 8 query heads and 2 KV heads, D64 or D128, Q bounds of 1,024–2,048, K bounds of 512–2,048, and 8,192–20,480 total tokens on each side. A device kernel orders sixteen batch IDs from the current Q offsets on every replay. The Q/K/V storage stays in physical batch order. D64 causal B16 with the same length bounds uses a 32-query, 128-key TMA backward tile for both MHA and GQA (8 query heads, 8 or 2 KV heads). [Ordinary training progress, shape coverage and profiler results](fa4_ordinary_training_goal.md) This release uses fixed dispatch. The first call can JIT compile kernels and performs no timing search. Warm the forward and backward for a layout before CUDA graph capture. During replay, the values in packed offset buffers can change within the captured shapes and bounds. [Prior two-laptop dispatch study](fa4_sm120_packed_query_split.md)
+Ordinary attention runs the pinned FA4 CuTe kernels. The short packed backward covers causal BF16 D128 with 8 query heads, 2 KV heads, 1–8 sequences and at most 1,024 total tokens independently on each side. On the 36-SM RTX 5070 Laptop, batches of at most two sequences can also use it with host length bounds up to 1,024 per sequence. Small bidirectional D64 MHA grids on this GPU have a four-warp backward schedule and a two-warp dense forward schedule for the qualified shape ranges. For B16 causal GQA on the 36-SM GPU, backward can schedule longer sequences first. It applies to 8 query heads and 2 KV heads, D64 or D128, Q bounds of 1,024–2,048, K bounds of 512–2,048, and 8,192–20,480 total tokens on each side. A device kernel orders sixteen batch IDs from the current Q offsets on every replay. The Q/K/V storage stays in physical batch order. D64 causal B16 with the same length bounds uses a 32-query, 128-key TMA backward tile for both MHA and GQA (8 query heads, 8 or 2 KV heads). [Ordinary training progress, shape coverage and profiler results](fa4_ordinary_training_goal.md) By default the operator uses fixed dispatch. An optional [preflight tuner](attention_autotuning/plans.md) prepares forward and eligible backward choices for BF16, sinks, MXFP8 Q/K or forward-only MXFP8 inference via `rtx.autotune.tune_flash_attention`. Pass the result as `plan=` to `rtx.flash_attention`. The first call can JIT compile kernels and performs no timing search. Warm the forward and backward for a layout before CUDA graph capture. During replay, the values in packed offset buffers can change within the captured shapes and bounds. [Prior two-laptop dispatch study](fa4_sm120_packed_query_split.md)
 
 On the 36-SM GPU, medium B16 D128 forward uses a 64-row tile for causal 8:2 GQA when both length bounds are 1,536–2,048, and for bidirectional 8:2 GQA or 8:8 MHA when both bounds are 1,280–2,048. Each side must have 16,384–22,528 tokens. For ordinary causal D128 backward in the medium range above, both 8:8 MHA and 8:2 GQA can skip a warp’s QK, dP, dK and dV products when every one of its sixteen keys is masked. For 8:8 MHA, the last contributing KV panel can convert each 256-row dQ stripe directly from FP32 to BF16. The counters are private to the backward invocation and use current device offsets at every replay. [Qualification and two-stream replay evidence](fa4_ordinary_training_goal.md#current-release-score)
 

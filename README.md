@@ -23,6 +23,7 @@ These are selected RTX 5090 results. Short prompts and small images can favor BF
 | Workload | PyTorch entry point | Scope |
 |---|---|---|
 | [FlashAttention](docs/flash_attention.md) | `rtx.flash_attention` | BF16 forward and backward, dense or packed, causal or bidirectional, MHA/GQA, optional zero-value sinks |
+| [MXFP8 attention training](docs/flash_attention.md#projected-mxfp8-training) | `rtx.MXFP8SelfAttention` | Packed BF16 activations in and out. Owns Q/K/V and output projections, optional Q/K RMSNorm, RoPE and query gain, and square-scaled MXFP8 attention |
 | [MXFP8 attention inference](docs/attention_inference/README.md) | `inference_precision="mxfp8"` | Opt-in QK and PV quantization on frozen models. BF16 input and output. No retraining |
 | [Fused Q/K prologue](docs/qk_prologue.md) | `rtx.RMSNormRoPEScale` | RMSNorm, split-half RoPE and learned gain. Dense or packed MXFP8 Q/K output |
 | [MXFP8](docs/mxfp8_linear.md) and [NVFP4](docs/nvfp4_linear.md) projections | `rtx.MXFP8Linear`, `rtx.NVFP4Linear` | Bias-free layers. Both use MXFP8 backward. Dynamic training or prepacked inference |
@@ -95,20 +96,20 @@ project(x).float().square().mean().backward()
 
 Linear layers look for a cached winner on first use. A miss under the default balanced policy admits up to 16 trials with a soft 30-second search budget. Use `"quick"` for eight trials, `"cache"` to reuse existing results without searching, or `"off"` to use portable settings. Compilation can still happen on first use. Warm the shapes you need before CUDA graph capture.
 
-GLU and MLP tuning is opt-in. MoE has its own search policy. Attention currently uses shape-based schedules. [Budgets and cache compatibility](docs/autotune_effort.md) · [Runtime resources](docs/execution_resources.md) · [Offline tuning](docs/autotuning.md)
+GLU and MLP tuning is opt-in. MoE has its own search policy. Attention defaults to shape-based schedules and supports [optional calibration on representative packs](docs/attention_autotuning/plans.md). [Budgets and cache compatibility](docs/autotune_effort.md) · [Runtime resources](docs/execution_resources.md) · [Offline tuning](docs/autotuning.md)
 
 ## Measurements
 
 | Question | Evidence |
 |---|---|
 | How fast is attention on a frozen model? | [Forward-only benchmarks and pretrained model quality](docs/attention_inference/README.md) |
-| How fast is the experimental projected MXFP8 training path? | [1.282× the faster of FA2 and FA4](docs/fa4_5090_survey/mx_followup/panels/README.md) across 22 synthetic packed workloads by geometric mean on RTX 5090. Includes backward. Excludes input projection, the rest of the model and optimizer |
+| How fast was projected MXFP8 training in the original comparison? | [1.282× the faster of FA2 and FA4](docs/fa4_5090_survey/mx_followup/panels/README.md) across 22 synthetic packed workloads by geometric mean on RTX 5090. Includes backward. Excludes input projection, the rest of the model and optimizer |
 | Does training with MXFP8 change loss? | [152M-parameter FineWeb-Edu study](docs/byte_attention/fineweb/README.md). After 1.007B input positions, the causal pair scored 1.17143 BF16 and 1.17190 MXFP8 bits per target on fresh text |
 | Do other architectures behave similarly? | [TinyStories masked encoders and causal MHA/GQA decoders](docs/byte_attention/long/README.md) across two seeds and two model sizes |
 | What happens if I change precision after training? | [TinyLlama 1.1B](docs/tinyllama_attention/README.md) with frozen weights, including cached decoding and a Q/K ablation |
 | Where do the linear, MLP and MoE paths win or lose? | [Workload-level BF16 comparisons](docs/mxfp8_bf16_broad_20261120.md) |
 
-The projected MXFP8 training schedule is a research path. The public BF16 training default, MXFP8 Q/K prologue and opt-in MXFP8 inference path have different numerical contracts.
+Projected MXFP8 training is an explicit opt-in. Its square scales and backward arithmetic differ from the row-scaled Q/K path. [Choose the attention contract](docs/flash_attention.md#projected-mxfp8-training).
 
 ## Limits and development
 

@@ -18,6 +18,8 @@ the [generated reference](api_reference.md) owns exact signatures and defaults.
 | Experiment with MS-EDEN backward and structural tuning | [Consolidated research](nvfp4_research.md) · [Search architecture](ms_eden_composable_search.md) |
 | Choose dynamic, packed-weight or fully packed inference | [Inference](inference.md) |
 | Understand precision | [Training](training.md) · [Formats](formats.md) |
+| Build a packed attention block | [MXFP8SelfAttention and its functional API](flash_attention.md#projected-mxfp8-training) |
+| Tune variable-length attention | [Calibration and cache](attention_autotuning/plans.md) · [Causal and bidirectional measurements](attention_autotuning/coverage.md) · [Original review](attention_autotuning/README.md) |
 | Configure effort and cache reuse/refinement | [First-hit autotuning](first_hit_autotuning.md) |
 | Compile and use graphs, streams and caches | [Execution](execution.md) |
 | Retire warmup scratch and share reduction workspaces safely | [Execution resources](execution_resources.md) |

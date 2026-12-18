@@ -96,12 +96,13 @@ def test_forward_and_ste(packed, causal, d, group, scale):
 
 
 @requires_sm120
-def test_compiled_prologue_training():
+@pytest.mark.parametrize("state", ["output", "residual"])
+def test_compiled_prologue_training(state):
     from rtx.qk_prologue import RMSNormRoPEScale
 
     torch.manual_seed(303)
     layer = RMSNormRoPEScale(4, 64, initial_scale=1., output_format="mxfp8", dense_layout="BSHD",
-                             tuning_policy=False, device="cuda")
+                             backward_state=state, tuning_policy=False, device="cuda")
     q, k, v = (torch.randn((2, 65, h, 64), device="cuda", dtype=torch.bfloat16, requires_grad=True)
                for h in (4, 2, 2))
     angles = torch.randn((65, 32), device="cuda", requires_grad=True)

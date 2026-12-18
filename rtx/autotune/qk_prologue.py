@@ -182,7 +182,7 @@ def _close(actual, expected, error, rtol, atol):
 
 
 def _check_outputs(outputs, indices, rotated, expected_rstd, magnitude, mx):
-    payload, scales, rstd = outputs
+    payload, scales, rstd = outputs[:3]
     at = _token_indices(indices, payload.shape[1] if payload.ndim == 4 else None)
     actual_rstd = rstd[at]
     torch.testing.assert_close(actual_rstd, expected_rstd, rtol=2e-5, atol=2e-6, equal_nan=True)
@@ -224,10 +224,21 @@ def _check_outputs(outputs, indices, rotated, expected_rstd, magnitude, mx):
     allowed = (nearest - scaled).abs() + rounding_slack + 2e-6
     if bool((finite.unsqueeze(-1) & ~(error <= allowed)).any()):
         raise AssertionError("E4M3 payload differs from the reference rounding")
+    if len(outputs) == 4:
+        from ..qk_prologue import _residual_unit
+        bits = outputs[3][at]
+        delta = torch.cat((bits & 15, bits >> 4), -1).reshape_as(actual).float() - 8
+        unit = _residual_unit(actual)
+        best = ((scaled - actual) / unit).round().clamp(-7, 7)
+        if bool((finite.unsqueeze(-1) & (
+            (delta.abs() > 7) | ((actual + delta * unit - scaled).abs()
+                               > (actual + best * unit - scaled).abs() + 2 * rounding_slack + 2e-6)
+        )).any()):
+            raise AssertionError("Q/K residual does not match the FP32 reference")
     return float(torch.where(finite.unsqueeze(-1), (actual - nearest).abs(), 0.).amax())
 
 
-def _make_evaluator(x, affine, sin, cos, eps, mx, policy, *, log_gain=None):
+def _make_evaluator(x, affine, sin, cos, eps, mx, policy, *, log_gain=None, refined=False):
     from ..kernels.qk_prologue import forward
 
     indices, rotated, rstd, magnitude = _reference(x, _effective_affine(affine, log_gain), sin, cos, eps)
@@ -236,7 +247,7 @@ def _make_evaluator(x, affine, sin, cos, eps, mx, policy, *, log_gain=None):
 
     def run(config):
         return forward(x, affine, sin, cos, eps, mx, config.rows, config.warps,
-                       log_gain=log_gain, form=config.form, head_tile=config.head_tile)
+                       log_gain=log_gain, form=config.form, head_tile=config.head_tile, refined=refined)
 
     def check(outputs):
         return _check_outputs(outputs, indices, rotated, rstd, magnitude, mx)
@@ -244,7 +255,7 @@ def _make_evaluator(x, affine, sin, cos, eps, mx, policy, *, log_gain=None):
     return _evaluator(run, check, x.device, policy)
 
 
-def _backward_reference(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype):
+def _backward_reference(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype, residual=None):
     tokens, heads, dim = _problem_shape(dy)
     length = dy.shape[1] if dy.ndim == 4 else None
     device = dy.device
@@ -267,6 +278,11 @@ def _backward_reference(dy, x, affine, sin, cos, rstd, payload, scales, grad_mas
         if payload is not None and (x is None or need_projection):
             packed = payload.view(torch.uint8)[(*ti, hi, columns)].view(payload.dtype).float()
             scale = scales[(*ti, hi, columns // 32)].view(torch.float8_e8m0fnu).float()
+            if residual is not None:
+                from ..qk_prologue import _residual_unit
+                codes = residual[(*ti, hi, pairs)]
+                delta = torch.cat((codes & 15, codes >> 4), -1).float() - 8
+                packed = packed + delta * _residual_unit(packed)
             y = packed * scale
         if x is None:
             y0, y1 = y.chunk(2, dim=-1)
@@ -347,18 +363,18 @@ def _check_backward_outputs(outputs, reference):
 
 
 def _make_backward_evaluator(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype,
-                             policy, *, log_gain=None, round_dy=False):
+                             policy, *, log_gain=None, round_dy=False, residual=None):
     from ..kernels.qk_prologue import backward
 
     reference_dy = dy.bfloat16() if round_dy else dy
     reference = _backward_reference(reference_dy, x, _effective_affine(affine, log_gain), sin, cos,
-                                    rstd, payload, scales, grad_mask, input_dtype)
+                                    rstd, payload, scales, grad_mask, input_dtype, residual)
     if not any(bool(grad.isfinite().any()) for grad in reference[0] if grad is not None):
         return None
 
     def run(config):
         return backward(
-            dy, affine, sin, cos, rstd, x, payload, scales, input_dtype=input_dtype, log_gain=log_gain, round_dy=round_dy,
+            dy, affine, sin, cos, rstd, x, payload, scales, input_dtype=input_dtype, log_gain=log_gain, round_dy=round_dy, residual=residual,
             rows=config.rows, warps=config.warps, form=config.form, head_tile=config.head_tile,
             need_dx=bool(grad_mask & 1), need_affine=bool(grad_mask & 2),
             need_sin=bool(grad_mask & 4), need_cos=bool(grad_mask & 8),
@@ -490,32 +506,36 @@ def _select(tensors, workload, family, candidates, make_evaluator, policy, cache
         return chosen
 
 
-def select_config(x, affine, sin, cos, eps, mx, policy=None, *, log_gain=None, cache_dir=None):
+def select_config(x, affine, sin, cos, eps, mx, policy=None, *, log_gain=None, cache_dir=None, refined=False):
     """Return the warmed or persistently installed forward schedule."""
     if policy is False or x.numel() == 0:
         return DEFAULT_CONFIG
     shared_affine = x.shape[-2] == 1 or affine.stride(0) == 0
     return _select(
-        (x, affine, sin, cos, log_gain), {"eps": eps, "mxfp8": mx}, _FAMILY,
+        (x, affine, sin, cos, log_gain), {"eps": eps, "mxfp8": mx, **({"residual": 4} if refined else {})}, _FAMILY,
         _forward_candidates(*_problem_shape(x), shared_affine),
-        lambda effort: _make_evaluator(x, affine, sin, cos, eps, mx, effort, log_gain=log_gain), policy, cache_dir,
+        lambda effort: _make_evaluator(x, affine, sin, cos, eps, mx, effort, log_gain=log_gain, refined=refined), policy, cache_dir,
     )
 
 
 def select_backward_config(dy, x, affine, sin, cos, rstd, payload, scales, grad_mask,
-                           policy=None, *, input_dtype=None, log_gain=None, cache_dir=None, round_dy=False):
+                           policy=None, *, input_dtype=None, log_gain=None, cache_dir=None, round_dy=False, residual=None):
     """Return the backward schedule for the requested gradients and saved state."""
     if policy is False or not grad_mask or dy.numel() == 0:
         return DEFAULT_BACKWARD_CONFIG
     if input_dtype is None:
         input_dtype = dy.dtype if x is None else x.dtype
     state = "dense" if payload is None else ("mxfp8_output" if x is None else "mxfp8_input")
+    args = (dy, x, affine, sin, cos, rstd, payload, scales, log_gain)
+    if residual is not None:
+        state = "mxfp8_residual4"
+        args = (*args, residual)
     return _select(
-        (dy, x, affine, sin, cos, rstd, payload, scales, log_gain),
+        args,
         {"grad_mask": grad_mask, "state": state, "input_dtype": str(input_dtype), "round_dy": round_dy},
         _BACKWARD_FAMILY, _backward_candidates(*_problem_shape(dy)),
         lambda effort: _make_backward_evaluator(
-            dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype, effort, log_gain=log_gain, round_dy=round_dy,
+            dy, x, affine, sin, cos, rstd, payload, scales, grad_mask, input_dtype, effort, log_gain=log_gain, round_dy=round_dy, residual=residual,
         ),
         policy, cache_dir,
     )

@@ -7,6 +7,48 @@ Configuration listings show locally declared fields; inherited fields follow the
 `rtx.__version__` is the package version. Stable below means wildcard-export membership,
 not a declaration that this development checkout is a released 1.0 build.
 
+## `rtx.MXFP8SelfAttention`
+
+Stable runtime export; provider `rtx.self_attention.MXFP8SelfAttention`.
+
+[Source](../rtx/self_attention.py)
+
+Packed SM120 self-attention with BF16 projections and square-scaled MXFP8 attention.
+
+```python
+class MXFP8SelfAttention(nn.Module):
+    def __init__(self, embed_dim: int, num_heads: int=8, *, num_kv_heads: int | None=None, head_dim: int | None=None, causal: bool=False, qk_norm: bool=True, rope: bool=True, learnable_scale: bool=True, eps: float=1e-05, precision: Literal['mxfp8']='mxfp8', config: MXFP8AttentionConfig=_DEFAULT, autotune: Literal['off', 'balanced', 'cache']='off', tuning_policy=None, autotune_cache_dir=None, device=None, dtype=torch.bfloat16)
+    def autotune_(self, x: Tensor, *, sin=None, cos=None, cu_seqlens: Tensor, max_seqlen: int, workload_samples=None, tuning_policy=None)
+    def forward(self, x: Tensor, *, sin: Tensor | None=None, cos: Tensor | None=None, cu_seqlens: Tensor, max_seqlen: int)
+```
+
+## `rtx.MXFP8AttentionConfig`
+
+Stable runtime export; provider `rtx.self_attention.MXFP8AttentionConfig`.
+
+[Source](../rtx/self_attention.py)
+
+Saved Q/K state and projection arithmetic for MXFP8 self-attention.
+
+```python
+class MXFP8AttentionConfig:
+    backward_state: Literal['output', 'input'] = 'output'
+    projection_precision: Literal['bf16'] = 'bf16'
+    max_extra_scratch_bytes: int = 0
+```
+
+## `rtx.mxfp8_self_attention`
+
+Stable runtime export; provider `rtx.self_attention.mxfp8_self_attention`.
+
+[Source](../rtx/self_attention.py)
+
+Packed SM120 self-attention with explicit weights and BF16 input and output.
+
+```python
+mxfp8_self_attention(x: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *, head_dim: int, cu_seqlens: Tensor, max_seqlen: int, qk_weight: Tensor | None=None, log_gain: Tensor | None=None, sin: Tensor | None=None, cos: Tensor | None=None, causal: bool=False, eps: float=1e-05, config: MXFP8AttentionConfig=_DEFAULT)
+```
+
 ## `rtx.flash_attention`
 
 Stable runtime export; provider `rtx.attention.flash_attention`.
@@ -16,7 +58,7 @@ Stable runtime export; provider `rtx.attention.flash_attention`.
 Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 tensors.
 
 ```python
-flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_q: int | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, sink_logit: Tensor | float | None=None, inference_precision: str | None=None)
+flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_q: int | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, sink_logit: Tensor | float | None=None, inference_precision: str | None=None, plan: FlashAttentionPlan | None=None)
 ```
 
 ## `rtx.qknorm_rope_scale`
@@ -28,7 +70,7 @@ Stable runtime export; provider `rtx.qk_prologue.qknorm_rope_scale`.
 Apply shared channel weights [2,1,D], split-half RoPE and exp(query log-scales).
 
 ```python
-qknorm_rope_scale(q: Tensor, k: Tensor, rmsnorm_weight: Tensor, scales: Tensor, sin: Tensor, cos: Tensor, eps: float=1e-05, *, k_sin: Tensor | None=None, k_cos: Tensor | None=None, output_format: Literal['dense', 'mxfp8']='dense', backward_state: Literal['output', 'input']='output', tuning_policy: AutotunePolicy | Literal[False] | None=None, dense_layout: Literal['BHSD', 'BSHD']='BHSD')
+qknorm_rope_scale(q: Tensor, k: Tensor, rmsnorm_weight: Tensor, scales: Tensor, sin: Tensor, cos: Tensor, eps: float=1e-05, *, k_sin: Tensor | None=None, k_cos: Tensor | None=None, output_format: Literal['dense', 'mxfp8']='dense', backward_state: Literal['output', 'input', 'residual']='output', tuning_policy: AutotunePolicy | Literal[False] | None=None, dense_layout: Literal['BHSD', 'BSHD']='BHSD')
 ```
 
 ## `rtx.RMSNormRoPEScale`
@@ -41,7 +83,7 @@ Apply per-head RMSNorm, split-half RoPE, and a learned query gain to Q and K.
 
 ```python
 class RMSNormRoPEScale(nn.Module):
-    def __init__(self, num_heads: int, head_dim: int, eps: float=1e-05, *, initial_scale: float | None=None, output_format: Literal['dense', 'mxfp8']='dense', backward_state: Literal['output', 'input']='output', tuning_policy: AutotunePolicy | Literal[False] | None=None, dense_layout: Literal['BHSD', 'BSHD']='BHSD', device: torch.device | str | None=None)
+    def __init__(self, num_heads: int, head_dim: int, eps: float=1e-05, *, initial_scale: float | None=None, output_format: Literal['dense', 'mxfp8']='dense', backward_state: Literal['output', 'input', 'residual']='output', tuning_policy: AutotunePolicy | Literal[False] | None=None, dense_layout: Literal['BHSD', 'BSHD']='BHSD', device: torch.device | str | None=None)
     def reset_parameters(self)
     def forward(self, q: Tensor, k: Tensor, sin: Tensor, cos: Tensor, *, k_sin: Tensor | None=None, k_cos: Tensor | None=None)
 ```

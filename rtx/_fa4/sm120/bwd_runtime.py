@@ -592,6 +592,7 @@ def flash_attn_bwd(
     aux_scalars=None,
     fake_mode: bool,
     compile_cache: dict,
+    backward_tile: int = 0,
 ):
     # Lazy: interface imports this module.
     from rtx._fa4 import utils
@@ -683,6 +684,18 @@ def flash_attn_bwd(
         tile_m, tile_n = 32, 64
         warps = kv_warps_sdp = kv_warps_dkv = 4
         stages_q = stages_do = 2 if short_mha or bounded_batch or packed_bound >= 192 else 1
+    # Keep scratch geometry, reduction and the compile key derived from the
+    # same tile. The four-warp variant has no dedicated TMA producer.
+    if backward_tile:
+        if not ordinary or head_dim != head_dim_v or head_dim not in (64, 128):
+            raise ValueError("backward tiles require ordinary nondeterministic D64/128")
+        if backward_tile == 1:
+            tile_m, tile_n, stages_q, stages_do = 32, 64, 2, 2
+            warps = kv_warps_sdp = kv_warps_dkv = 4
+        elif backward_tile == 2 and head_dim == 64 and not short_mha:
+            tile_m = 32
+        else:
+            raise ValueError("unsupported SM120 backward tile")
     accum_multiple = HDIM_MULTIPLE_OF
     accum_hdims = (_round_up(head_dim, accum_multiple), _round_up(head_dim_v, accum_multiple))
     if bounded_batch:
@@ -728,7 +741,7 @@ def flash_attn_bwd(
     split_slots = deterministic and head_split > 1
     seq_tensors = (cu_seqlens_q, cu_seqlens_k, seqused_q, seqused_k)
     # Fused d64 / d96 / d128: a TMA producer warpgroup feeds two out-of-phase consumer groups.
-    tma_ws = _tma_producer_eligible(fused, head_dim, head_dim_v) and not (short_packed or short_mha)
+    tma_ws = _tma_producer_eligible(fused, head_dim, head_dim_v) and not (short_packed or short_mha or backward_tile == 1)
     # Dense calls whose keys fit one KV tile: the kernel stores complete dQ tiles, so there is
     # no fp32 dQ accumulator (zero fill, reductions, postprocess). Non-causal, non-local calls
     # over two KV tiles take the same route with one CTA sweeping both for its Q range

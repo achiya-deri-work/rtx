@@ -2027,6 +2027,7 @@ def _flash_attn_bwd(
     learnable_sink: Optional[torch.Tensor] = None,
     *,
     config: BwdConfig | None = None,
+    sm120_backward_tile: int = 0,
 ) -> Tuple[torch.Tensor, ...]:
     """Attention backward. ``config`` replaces the selected BwdConfig and is validated.
 
@@ -2291,6 +2292,7 @@ def _flash_attn_bwd(
             aux_scalars=aux_scalars,
             fake_mode=fake_mode,
             compile_cache=_flash_attn_bwd.compile_cache,
+            backward_tile=sm120_backward_tile,
         )
 
     # Keep accumulator allocation, zeroing, and readback aligned with SM90's swapped MMA.

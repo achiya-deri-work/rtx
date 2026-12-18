@@ -14,8 +14,14 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
                    SCALE: tl.constexpr, M: tl.constexpr, N: tl.constexpr,
                    V_MX=None, V_S=None, VM_DESC=None, CAUSAL: tl.constexpr = True, SQUARE_CODES: tl.constexpr = False,
                    STAT_STRIDE=None, DENSE_Q=None, DENSE_K=None, QB=None, QT=None, QH=None,
-                   LSE=None):
-    tile, head, batch = tl.program_id(0), tl.program_id(1), tl.program_id(2)
+                   LSE=None, LONG_FIRST: tl.constexpr = False):
+    if LONG_FIRST:
+        # Start the most expensive causal query tiles across all heads and
+        # sequences first. Inactive tiles still return before touching Q/K/V.
+        head, batch = tl.program_id(0), tl.program_id(1)
+        tile = tl.num_programs(2) - 1 - tl.program_id(2)
+    else:
+        tile, head, batch = tl.program_id(0), tl.program_id(1), tl.program_id(2)
     if CUQ is None:
         nq, nk = DENSE_Q, DENSE_K
         q0, k0 = batch * nq, batch * nk
@@ -252,7 +258,8 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
                     DIRECTIONAL: tl.constexpr = False, ALTERNATE: tl.constexpr = False,
                     REUSE_CODES: tl.constexpr = False, HALF_DQ: tl.constexpr = False, KV_SCORE: tl.constexpr = False,
                     CAUSAL: tl.constexpr = True, ENCODER: tl.constexpr = False, MAX_K: tl.constexpr = 0,
-                    STAT_STRIDE=None):
+                    STAT_STRIDE=None, GROUP_SEQS: tl.constexpr = 0,
+                    FLIP_DV: tl.constexpr = False, FLIP_ORDER: tl.constexpr = False):
     worker = tl.program_id(0)
     if UNIFORM_LEN:
         # Nearby panels share the same Q, dO and dQ working set in L2.
@@ -263,7 +270,7 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
         # The small causal working set fits four sequences at once. For
         # wider, longer inputs keep a single sequence's partial dQ hot.
         local_wide: tl.constexpr = ENCODER and D == 128 and (not CAUSAL or UNIFORM_LEN > 512)
-        group_heads: tl.constexpr = HEADS if local_8k or local_wide else 4 * HEADS
+        group_heads: tl.constexpr = (GROUP_SEQS if GROUP_SEQS else (1 if local_8k or local_wide else 4)) * HEADS
         tl.static_assert((BATCH * HEADS) % group_heads == 0)
         tiles: tl.constexpr = UNIFORM_LEN // N
         tile = (worker // group_heads) % tiles
@@ -275,7 +282,8 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
         if ENCODER:
             # Concentrate long panels on one sequence. Odd batches must
             # also use one so the final group cannot read beyond CUQ/CUK.
-            group_heads: tl.constexpr = (2 if BATCH % 2 == 0 and MAX_K <= 2048 else 1) * HEADS
+            group_heads: tl.constexpr = (GROUP_SEQS if GROUP_SEQS else (2 if BATCH % 2 == 0 and MAX_K <= 2048 else 1)) * HEADS
+            tl.static_assert((BATCH * HEADS) % group_heads == 0)
             tiles: tl.constexpr = tl.cdiv(MAX_K, N)
             tile = (worker // group_heads) % tiles
             bh = (worker // (group_heads * tiles)) * group_heads + worker % group_heads
@@ -328,11 +336,11 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
     last = tl.cdiv(nq, M)
     ragged_encoder: tl.constexpr = ENCODER and UNIFORM_LEN == 0
     # Release probability fragments before dQ/dK on ragged, causal D64 and long D128 panels.
-    early_dv: tl.constexpr = ENCODER and (UNIFORM_LEN == 0 or (D == 64 and CAUSAL)
-                                          or (D == 128 and UNIFORM_LEN >= 2048))
+    early_dv: tl.constexpr = FLIP_DV != (ENCODER and (UNIFORM_LEN == 0 or (D == 64 and CAUSAL)
+                                          or (D == 128 and UNIFORM_LEN >= 2048)))
     stagger: tl.constexpr = ENCODER and D == 128 and UNIFORM_LEN >= 4096
     for it in range(first, last):
-        if ALTERNATE or stagger or (UNIFORM_LEN == 8192 and MX_DS and QK_SQUARE):
+        if FLIP_ORDER != (ALTERNATE or stagger or (UNIFORM_LEN == 8192 and MX_DS and QK_SQUARE)):
             # Neighboring KV panels visit opposite ends of the shared dQ buffer first.
             block = tl.where(tile % 2 == 0, it, last - 1 + first - it)
         else:

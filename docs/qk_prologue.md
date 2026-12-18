@@ -44,7 +44,11 @@ Backward chooses its own token and head tile, independently of the selected forw
 |---|---|---|
 | Dense | Source and FP32 inverse RMS | Evaluate the RMSNorm and RoPE derivatives at the original input. |
 | MXFP8, default `backward_state="output"` | Output payload, scale bytes, FP32 inverse RMS | Decode the actual output, reverse RoPE and affine to estimate the normalized input, and use the decoded output in the RMSNorm projection. |
+| MXFP8, `backward_state="residual"` | Output state plus four bits per channel | Correct the decoded value before the inverse and the RMSNorm projection. The forward operand stays MXFP8. |
 | MXFP8, `backward_state="input"` | Same packed output and inverse RMS, plus source | Recover the normalized input directly. The RMSNorm projection still uses the packed output. |
+
+At D64 the three MXFP8 modes retain 70, 102 and 198 bytes per token and head respectively with BF16 inputs.
+The optional residual requires row scaling and an invertible transform. It uses a separate tuning key.
 
 For MX output-only training, storage for these row values is `D + D/32 + 4` bytes per token/head. Weights, RoPE tables and downstream consumer saves are additional. Inverse backward assumes well-conditioned weights and rotation pairs. Zero weights or an all-zero sine/cosine pair erase information. Use input-saving mode when the model permits zero or very small gains, noninvertible tables, or large gain differences between paired channels. The guard detects exact singularities in eager backward. Relative error in a gradient that sums nearly cancelling terms can be larger than the relative output error.
 
