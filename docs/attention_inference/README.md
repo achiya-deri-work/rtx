@@ -1,5 +1,7 @@
 # MXFP8 attention for frozen models on SM120
 
+For models using `rtx.MXFP8Attention`, see [frozen projections, reusable encoder memory and incremental decode](../flash_attention.md#projected-inference-with-cached-kv).
+
 Use the existing projections, positional encoding, normalization and output projection. At the attention call, supply post-RoPE BF16 tensors and request MXFP8 explicitly. No weight conversion, fine-tuning, or calibration is required for the operation.
 
 ```python

@@ -43,7 +43,7 @@ The initial kernel supports ordinary softmax, dense BSHD and packed THD, causal 
 
 ## Projected MXFP8 training
 
-Use `rtx.MXFP8SelfAttention` for a complete packed self-attention sublayer
+Use `rtx.MXFP8Attention` for a complete packed self- or cross-attention sublayer
 on SM120. Pass BF16 model activations. The module owns four bias-free BF16
 projections, Q/K RMSNorm weights and a learned gain per query head.
 The caller owns sequence packing, position generation, residuals and the
@@ -53,7 +53,7 @@ normalization around the sublayer.
 import torch
 import rtx
 
-attn = rtx.MXFP8SelfAttention(512, num_heads=8, head_dim=64, device="cuda")
+attn = rtx.MXFP8Attention(512, num_heads=8, head_dim=64, device="cuda")
 x = torch.randn(1536, 512, dtype=torch.bfloat16, device="cuda", requires_grad=True)
 cu = torch.tensor([0, 512, 1536], dtype=torch.int32, device="cuda")
 positions = torch.cat([torch.arange(n, device="cuda") for n in (512, 1024)])
@@ -89,6 +89,94 @@ FP32 `qk_weight` starts at one, with separate Q and K channel vectors shared
 across heads. The multiplier `exp(log_gain)` starts at one. Both parameters
 stay FP32 under `.bfloat16()`.
 
+### Projected cross-attention
+
+Pass `attn(x, memory, **inputs)` when query and memory come from different
+streams. Omit memory for self-attention. The same module can do both
+when their input widths match. The query tensor and returned tensor have shape `[Tq, embed_dim]`.
+Memory has shape `[Tk, kv_dim]`, with `kv_dim` defaulting to `embed_dim`.
+The packed input contract above applies independently to each side. Match
+the number and order of slots. Either side of an individual slot can be
+empty. Both total token counts must be positive.
+
+This example reuses the query tensor, positions and frequencies above.
+Each query sequence reads a different length of encoder memory.
+
+```python
+cross = rtx.MXFP8Attention(512, kv_dim=384, device="cuda", autotune="balanced")
+memory = torch.randn(896, 384, device="cuda", dtype=x.dtype, requires_grad=True)
+cu_k = torch.tensor([0, 768, 896], device="cuda", dtype=torch.int32)
+kpos = torch.cat([torch.arange(n, device="cuda") for n in (768, 128)])
+kangles = kpos[:, None] * freq
+inputs = dict(cu_seqlens=cu, max_seqlen=1024, cu_seqlens_k=cu_k, max_seqlen_k=768,
+              sin=angles.sin(), cos=angles.cos(), sin_k=kangles.sin(), cos_k=kangles.cos())
+cross.autotune_(x, memory, **inputs)
+y = cross(x, memory, **inputs)
+y.float().square().mean().backward()
+```
+
+For `causal=True`, query row i can see key j when
+`j <= i + length_k - length_q` within the slot. A row without visible keys
+has zero output before the optional query residual. Each side has its own
+compact rotation tables and square-scale groups. Use `rope=False` to omit
+all four tables. The functional `rtx.mxfp8_attention(x, q_weight, k_weight, v_weight, out_weight, memory=memory, ...)` also allows omitting
+the rotation on just one side.
+
+Both paths use `MXFP8AttentionConfig`. In cross-attention,
+`qkv_projection="combined"` combines K and V only. The backward kernels
+write directly to the two slices of the KV projection gradient. Query
+gradients still accumulate in FP32. Use `checkpoint_norm` and
+`checkpoint_norm_kv` to checkpoint either input norm with its projections.
+The earlier `MXFP8SelfAttention` and `MXFP8CrossAttention` classes and
+their functional counterparts remain compatible. Only the old cross API
+uses the `_q` suffix for query arguments. State dictionaries are unchanged.
+See the [RTX 5090 measurements](transformer_stack/cross_attention.md)
+for matched training and inference, unequal packs and numerical limits.
+
+### Projected inference with cached K/V
+
+Call `prepare_inference()` on an eval layer after loading its weights and
+moving it to the target GPU. The result owns a frozen snapshot. Rebuild it
+after any parameter or device change. No training gradients propagate
+through it. BF16 input projections use combined weights unless explicitly
+set to separate. With native MXFP8 O, output weights are prepacked once.
+The snapshot uses fixed forward scheduling independent of training plans.
+
+```python
+# Reuse the packed example above. The snapshot also owns the KV offsets.
+frozen = cross.eval().prepare_inference()
+kv = frozen.prepare_memory(memory, cu_seqlens=cu_k, max_seqlen=768,
+                           sin=kangles.sin(), cos=kangles.cos())
+y = frozen(x, kv, **batch)
+z = frozen(x, kv, residual=x, **batch)
+```
+
+Reuse KV only for unchanged encoder memory, positions and packing.
+Prepare it separately for each snapshot. Omit KV for packed self-attention
+when the widths match. Inputs are already normalized if the model uses an
+outer norm. The snapshot applies the layer's configured Q/K norm and gain.
+
+For causal self-attention use a dense batch with equal prefix lengths.
+Pass absolute-position tables for each new token. This example assumes
+`prompt` has shape `[B,L,E]` and `token` has shape `[B,E]`.
+
+```python
+decoder = rtx.MXFP8Attention(1024, num_kv_heads=2, head_dim=128,
+                            causal=True, device="cuda").eval().prepare_inference()
+y, cache = decoder.prefill(prompt, capacity=4096, sin=prefix_sin, cos=prefix_cos)
+next_y = decoder.decode(token, cache, sin=token_sin, cos=token_cos)
+```
+
+Use compact FP32 position tables `[B,L,D/2]` and `[B,D/2]`. Omit both when
+RoPE is disabled. Prefill requires 1–64 sequences and
+`1 <= L <= capacity <= 8192`. Use one cache per request on the same CUDA
+stream. Each eager decode call appends one token to every sequence and
+advances `cache.length`. The Python cursor precludes graph capture and
+compilation of decode. Previously packed rows stay fixed. The new row has
+independent scales and decode uses FP32 softmax and weighted sums. Full
+prefix evaluation can round differently. See the [measurements and
+accuracy limits](transformer_stack/unified.md) before deployment.
+
 ### Functional call
 
 Pass ordinary tensors to reuse existing weights or tie projections.
@@ -96,7 +184,7 @@ Omit `qk_weight` to skip normalization, `log_gain` for unit gain, and
 both tables to skip rotation. Projection weights use PyTorch linear layout.
 
 ```python
-y = rtx.mxfp8_self_attention(
+y = rtx.mxfp8_attention(
     x, attn.q_proj.weight, attn.k_proj.weight, attn.v_proj.weight,
     attn.out_proj.weight, head_dim=attn.head_dim, qk_weight=attn.qk_weight,
     log_gain=attn.log_gain, causal=attn.causal, eps=attn.eps,
@@ -119,7 +207,55 @@ normalized Q/K from saved square-scaled values and FP32 inverse RMS. Use
 `backward_state="input"` for singular or ill-conditioned affine or rotation
 parameters. Without normalization this choice controls the operand saved
 for the query gain gradient. V is retained only as packed data and scales.
-The supported projection policy is `projection_precision="bf16"`.
+Keep `projection_precision="bf16"` for the input projections and the
+model-facing projection weights. The internal attention result O defaults
+to BF16. The output policy explicitly selects how O is stored and consumed.
+
+| `output_storage` | Bytes per 32 values | Output projection |
+|---|---:|---|
+| `"bf16"` | 64 | BF16 with the original weight |
+| `"mxfp8"` | 33 | Native MXFP8 with dynamically row-packed weight |
+| `"mxfp8_square"` | 33 | Native MXFP8 with one O scale per sequence-local 32 × 32 square |
+| `"mxfp8_residual"` | 49 | BF16 from corrected O, for numerical comparisons |
+
+The [native path](transformer_stack/native_output.md) stores O straight
+from the attention accumulator and keeps only its E4M3 payload and E8M0
+row scales. By default projection backward computes dO with the original BF16 weight.
+The softmax correction and projection dW read the same rounded O. The
+[correction reference](transformer_stack/output.md) uses four additional
+bits per channel. The model output remains BF16 in all modes.
+
+```python
+config = rtx.MXFP8AttentionConfig(
+    output_storage="mxfp8",
+    max_extra_scratch_bytes=16 * 1024**2,
+)
+attn = rtx.MXFP8Attention(512, device="cuda", config=config, autotune="balanced")
+```
+
+By default dW decodes one tile at a time. With the above allowance, the
+tuner may try one temporary BF16 decode during backward for up to 16,384
+tokens at eight 64-wide heads. This temporary is shared by dW and delta
+and is never retained from forward. The bound covers the whole bucket.
+
+For experimental MXFP8 projection gradients, set `output_backward="mxfp8"`
+and use an embedding width divisible by 128. With `output_storage="mxfp8"`,
+the dO epilogue rescales decoded O across tokens for dW. With
+`output_storage="mxfp8_square"`, dW reuses the forward bytes and scales.
+Both modes pack the incoming gradient in two orientations and dynamically
+pack the weight. The dO product accumulates in FP32, rounds through BF16
+in registers and writes square MXFP8. dW uses FP32 partials and reduction.
+This policy needs additional temporary storage for the packed operands and
+partial sums, independently of the optional restore budget. The tuner varies
+tiles within the requested arithmetic. The default remains BF16 backward.
+See [the full-block study](transformer_stack/unified.md) for the gradient
+screen failures and training comparison.
+
+For a residual block, pass the skip tensor as `residual` to either API.
+This adds the skip to the FP32 projection accumulator before BF16 rounding.
+It must match the input shape, device, dtype and contiguous layout. Omit
+the external addition when using this option. Pass the same residual to
+`autotune_` during warmup. Tuning keeps storage modes and skip paths separate.
 
 `qkv_projection="auto"` starts from three separate projections. The module
 tuner can compare a combined BF16 linear with a shared input gradient.
@@ -161,7 +297,7 @@ CUDA graph replays. It can temporarily use more memory than a normal step.
 It preserves existing gradients and the caller's RNG state.
 
 ```python
-attn = rtx.MXFP8SelfAttention(512, autotune="balanced", device="cuda")
+attn = rtx.MXFP8Attention(512, autotune="balanced", device="cuda")
 attn.autotune_(x, **batch)
 compiled = torch.compile(attn, fullgraph=True, dynamic=False)
 ```

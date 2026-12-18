@@ -86,9 +86,9 @@ def square_prologue(layer, q, k, sin, cos, cu, bound, *, schedule=0):
                      tuning_policy=layer.tuning_policy, schedule=schedule)
 
 
-def square_qk(q, k, affine, log_gain, sin, cos, cu, bound, *, eps, state, tuning_policy, schedule):
+def square_qk(q, k, affine, log_gain, sin, cos, cu, bound, *, eps, state, tuning_policy, schedule, kv=None):
     if (q.ndim != 3 or k.ndim != 3 or q.device != k.device or q.dtype != k.dtype
-            or q.shape[0] != k.shape[0] or q.shape[-1] != k.shape[-1] or cu.ndim != 1
+            or (kv is None and q.shape[0] != k.shape[0]) or q.shape[-1] != k.shape[-1] or cu.ndim != 1
             or not cu.is_contiguous() or cu.dtype != torch.int32 or cu.device != q.device
             or (cu.numel() - 1) * bound < q.shape[0]):
         raise ValueError("expected packed Q/K and matching self-attention offsets")
@@ -98,20 +98,21 @@ def square_qk(q, k, affine, log_gain, sin, cos, cu, bound, *, eps, state, tuning
     if wide_dq and q.dtype != torch.bfloat16:
         raise ValueError("wide dQ requires a BF16 source")
     if (schedule in PAIRED and state == "output" and (tuning_policy is None or tuning_policy is False)
+            and (kv is None or not (kv[0].requires_grad or kv[1].requires_grad))
             and not sin.requires_grad and not cos.requires_grad and k.size(1) in (2, 8)
             and q.size(1) == 8 and q.size(2) in (64, 128) and k.dtype == torch.bfloat16 and q.size(0) > 0
             and affine.shape == (2, 1, q.size(2)) and log_gain.shape == (8, 1, 1)
             and affine.is_contiguous() and log_gain.is_contiguous()):
         from ._qk_mxfp8_encoder import paired_prologue
-        return paired_prologue(q, k, affine, log_gain, sin, cos, eps, cu, bound)
+        return paired_prologue(q, k, affine, log_gain, sin, cos, eps, cu, bound, *(kv or ()))
     policy = _encode_policy(tuning_policy)
 
-    def branch(x, weight, gain):
+    def branch(x, weight, gain, sin, cos, cu, bound):
         return _apply_branch(x, weight.expand(x.size(1), -1), sin, cos, eps, True,
                              state, policy, "THD", gain, cu, bound, wide_dq and gain is not None)
 
-    return (branch(q, affine[0], log_gain[:, 0, 0]),
-            branch(k, affine[1], None))
+    return (branch(q, affine[0], log_gain[:, 0, 0], sin, cos, cu, bound),
+            branch(k, affine[1], None, *(kv or (sin, cos, cu, bound))))
 
 
 class _PackUnnormalized(torch.autograd.Function):
@@ -158,13 +159,14 @@ def _pack_unnormalized(*args):
     return _PackUnnormalized.apply(*args)
 
 
-def unnormalized_qk(q, k, log_gain, sin, cos, cu, bound, state):
-    def rotate(x):
+def unnormalized_qk(q, k, log_gain, sin, cos, cu, bound, state, *, kv=None):
+    def rotate(x, sin, cos):
         if sin is None:
             return x
         lo, hi = x.float().chunk(2, dim=-1)
         c, s = cos[:, None], sin[:, None]
         return torch.cat((lo * c - hi * s, hi * c + lo * s), -1)
 
-    return (_pack_unnormalized(rotate(q), log_gain, cu, bound, state, True),
-            _pack_unnormalized(rotate(k), None, cu, bound, state, False))
+    sin_k, cos_k, cu_k, bound_k = kv or (sin, cos, cu, bound)
+    return (_pack_unnormalized(rotate(q, sin, cos), log_gain, cu, bound, state, True),
+            _pack_unnormalized(rotate(k, sin_k, cos_k), None, cu_k, bound_k, state, False))

@@ -24,9 +24,18 @@ def _capture(run, plan, warmup):
     for _ in range(max(1, warmup)):
         run(plan)
     graph = torch.cuda.CUDAGraph()
-    with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+    # As in the Q/K prologue tuner, keep the allocator cache intact while
+    # other trial graphs are live. torch.cuda.graph clears it at every entry.
+    torch.cuda.current_stream().synchronize()
+    graph.capture_begin(capture_error_mode="thread_local")
+    try:
         values = run(plan)
+    finally:
+        graph.capture_end()
     graph.replay()
+    # A cold deadline can expire after the seed, before any comparison
+    # synchronizes. Finish this replay before retiring its graph or inputs.
+    torch.cuda.current_stream().synchronize()
     return graph, values
 
 

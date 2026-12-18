@@ -20,7 +20,9 @@ from rtx._qk_mxfp8_schedule import PANELS, PLANS
 from rtx.self_attention import _run
 
 PLAN_IDS = {plan.name: i for i, plan in enumerate(PLANS)
-            if plan.name in ("default", "combined_qkv", "local_dkv")}
+            if plan.name in ("default", "combined_qkv", "local_dkv", "restore_o", "combined_restore_o")}
+
+OUTPUT_MODES = {"output": "mxfp8_residual", "native": "mxfp8"}
 
 PACKS = {
     "small": [256] * 16,
@@ -34,15 +36,16 @@ PACKS = {
 
 class _FixedAttention(rtx.MXFP8SelfAttention):
     """Apply an explicit plan for reproducible comparisons without first-hit search."""
-    def forward(self, x, *, sin, cos, cu_seqlens, max_seqlen, checkpoint_norm=None):
+    def forward(self, x, *, sin, cos, cu_seqlens, max_seqlen, checkpoint_norm=None, residual=None):
         args = self._arguments(x, sin, cos, cu_seqlens, max_seqlen)
-        return _run(*args, PANELS, self.plan, checkpoint_norm=checkpoint_norm)
+        return _run(*args, PANELS, self.plan, checkpoint_norm=checkpoint_norm, residual=residual)
 
 
 class Stack(nn.Module):
     def __init__(self, args):
         super().__init__()
         self.checkpoint_projection = args.checkpoint_projection
+        self.fuse_residual = args.fuse_residual
         width = args.d * 8
         backend = "prequant" if args.prequant else "onchip"
         cfg = rtx.MXFP8MLPConfig(backward_overlap=not args.serial, saved_reblock=args.reblock,
@@ -60,22 +63,25 @@ class Stack(nn.Module):
             return nn.LayerNorm(width, device="cuda", dtype=torch.bfloat16)
 
         for _ in range(args.depth):
-            if args.attention_plan == "local_dkv":
+            if args.attention_plan in ("local_dkv", "restore_o", "combined_restore_o"):
                 attn = _FixedAttention(width, num_kv_heads=args.kv, causal=args.causal, device="cuda")
                 attn.plan = PLAN_IDS[args.attention_plan]
             else:
                 layout = "combined" if args.attention_plan == "combined_qkv" else "separate"
-                attn = rtx.MXFP8SelfAttention(width, num_kv_heads=args.kv, causal=args.causal, device="cuda",
+                attn = rtx.MXFP8Attention(width, num_kv_heads=args.kv, causal=args.causal, device="cuda",
                                               config=rtx.MXFP8AttentionConfig(qkv_projection=layout))
+            attn.config = replace(attn.config, output_storage=args.output_storage,
+                                  output_backward=getattr(args, "output_backward", "bf16"))
             mlp = rtx.MXFP8MLP(width, width * 3 // 2, config=cfg, device="cuda",
                                backward_state=args.save)
             self.layers.append(nn.ModuleList([norm(), attn, norm(), mlp]))
 
     def forward(self, x, sin, cos, offsets, bound):
         for norm1, attn, norm2, mlp in self.layers:
-            x = x + attn(x if self.checkpoint_projection else norm1(x), sin=sin, cos=cos,
-                         cu_seqlens=offsets, max_seqlen=bound,
-                         checkpoint_norm=norm1 if self.checkpoint_projection else None)
+            y = attn(x if self.checkpoint_projection else norm1(x), sin=sin, cos=cos,
+                     cu_seqlens=offsets, max_seqlen=bound, residual=x if self.fuse_residual else None,
+                     checkpoint_norm=norm1 if self.checkpoint_projection else None)
+            x = y if self.fuse_residual else x + y
             x = x + mlp(norm2(x))
         return x
 
@@ -253,14 +259,28 @@ def attention_only(args):
     for _ in range(24):
         a.replay()
     torch.cuda.current_stream().synchronize()
-    b, actual = _capture(run, PLAN_IDS[args.candidate_plan], 3)
-    errors = _errors(ref, actual, .005)
+    # The captured graph holds raw pointers. Both closures must keep their
+    # input tensors, including the separately allocated dY, alive to the end.
+    candidate_run = run
+    candidate = args.candidate_plan
+    if args.compare in OUTPUT_MODES:
+        layer.config = replace(layer.config, output_storage=OUTPUT_MODES[args.compare])
+        inputs = layer._arguments(x, *tables)
+        candidate_run = _example(inputs, tuple(t is not None and t.requires_grad for t in inputs[0]), None)
+        candidate = args.candidate_plan or args.attention_plan
+    b, actual = _capture(candidate_run, PLAN_IDS[candidate], 3)
+    # Native MX changes both operands. Report the cross-precision distance
+    # separately from the same-precision tuning gate.
+    errors = _errors(ref, actual, float("inf") if args.compare == "native" else .005)
     if errors is None:
         raise ValueError("attention output or gradient failed the tuner comparison")
     data = paired(a.replay, b.replay, dict(pack=args.pack, d=args.d, hk=args.kv, causal=args.causal,
-                                         baseline=args.attention_plan, candidate=args.candidate_plan))
+                                         baseline=args.attention_plan, candidate=candidate,
+                                         candidate_storage=layer.config.output_storage))
     record = dict(data=data, errors=errors, lengths=lengths, seed=513, torch=str(torch.__version__),
                   device=torch.cuda.get_device_name(), cuda=torch.version.cuda)
+    if args.compare == "native":
+        record["within_tuning_tolerance"] = max(errors) <= .005
     if args.candidate_plan == "combined_qkv":
         record["dx_vs_fp32"] = projection_error(layer, x, tables)
     Path(args.output).write_text(json.dumps(record, allow_nan=False, indent=2))
@@ -278,6 +298,35 @@ def main(args):
     record = dict(case=vars(args), lengths=lengths, torch=str(torch.__version__),
                   device=torch.cuda.get_device_name(), cuda=torch.version.cuda,
                   ordinal=os.environ.get("CUDA_VISIBLE_DEVICES"), seed=913)
+    def calibrate(stack, options):
+        import tempfile
+        with tempfile.TemporaryDirectory() as cache:
+            norm, first = stack.layers[0][:2]
+            config = replace(first.config, qkv_projection="auto",
+                             max_extra_scratch_bytes=2*x.numel())
+            layer = rtx.MXFP8Attention(x.size(1), num_kv_heads=args.kv, causal=args.causal,
+                                       config=config, autotune="balanced", device="cuda",
+                                       autotune_cache_dir=cache,
+                                       tuning_policy=rtx.AutotunePolicy.preset("quick", max_seconds=90,
+                                                                                calls_per_sample=2))
+            layer.load_state_dict(first.state_dict())
+            layer.autotune_(x if args.checkpoint_projection else norm(x), sin=inputs[1], cos=inputs[2],
+                            cu_seqlens=inputs[3], max_seqlen=inputs[4],
+                            checkpoint_norm=norm if args.checkpoint_projection else None,
+                            residual=x if args.fuse_residual else None)
+            winner = next(iter(layer._plans.values()))
+            for block in stack.layers:
+                fixed = _FixedAttention(x.size(1), num_kv_heads=args.kv, causal=args.causal, config=config,
+                                        device="cuda")
+                fixed.load_state_dict(block[1].state_dict())
+                fixed.plan = winner
+                block[1] = fixed
+            return dict(plan=PLANS[winner].name, output_backward=options.output_backward,
+                        trials=[json.loads(f.read_text()) for f in Path(cache).rglob("*.json")])
+
+    if args.calibrate:
+        record["calibration"] = calibrate(model, args)
+        params = (x, *model.parameters())
     if args.audit:
         Path(args.output).write_text(json.dumps(audit(model, inputs, params, dy), allow_nan=False, indent=2))
         return
@@ -332,8 +381,14 @@ def main(args):
         record["pair"] = paired(step, graph.replay, metadata=dict(pack=args.pack, depth=args.depth))
     if args.compare:
         other = argparse.Namespace(**vars(args))
-        if args.compare == "attention":
+        if args.compare == "mx-backward":
+            other.output_backward = "mxfp8"
+        elif args.compare == "attention":
             other.attention_plan = args.candidate_plan
+        elif args.compare in OUTPUT_MODES:
+            other.output_storage = OUTPUT_MODES[args.compare]
+            if args.candidate_plan:
+                other.attention_plan = args.candidate_plan
         elif args.compare == "checkpoint":
             other.checkpoint_projection = True
             if args.candidate_plan:
@@ -353,18 +408,32 @@ def main(args):
             other.mlp_config = args.candidate_config
         alt = Stack(other)
         alt.load_state_dict(model.state_dict())
+        if args.calibrate:
+            record["candidate_calibration"] = calibrate(alt, other)
         candidate = torch.compile(alt, fullgraph=True, dynamic=False)
         def other_step():
             y = candidate(*inputs)
             return y, *torch.autograd.grad(y, (x, *alt.parameters()), dy)
         for _ in range(4):
             other_step()
+        if args.compare in OUTPUT_MODES or args.compare == "mx-backward":
+            torch.cuda.synchronize()
+            other_base = torch.cuda.memory_allocated()
+            torch.cuda.reset_peak_memory_stats()
+            value = candidate(*inputs)
+            record["candidate_live"] = torch.cuda.memory_allocated() - other_base
+            result = torch.autograd.grad(value, (x, *alt.parameters()), dy)
+            torch.cuda.synchronize()
+            record["candidate_peak"] = torch.cuda.max_memory_allocated() - other_base
+            del value, result
         other_graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(other_graph, stream=torch.cuda.current_stream()):
             other_result = other_step()
         graph.replay()
         other_graph.replay()
-        record["candidate_errors"] = check(other_result, captured)
+        # Preserve timing and repeat controls even for a failed candidate.
+        record["candidate_errors"] = [error(a, b) for a, b in zip(other_result, captured, strict=True)]
+        record["gradient_names"] = ["x", *dict(alt.named_parameters())]
         record["variation"] = replay_variation((graph, captured), (other_graph, other_result))
         # Retain the entire control distribution on a failed replay screen.
         # A single outlier should not hide the other arm or the failing index.
@@ -372,6 +441,9 @@ def main(args):
             [index, name, errors.index(max(errors)), max(errors)]
             for index, row in enumerate(record["variation"])
             for name, errors in row.items() if not passes_screen(errors)]
+        if not passes_screen(record["candidate_errors"]):
+            errors = record["candidate_errors"]
+            record["variation_failures"].append([-1, "candidate", errors.index(max(errors)), max(errors)])
         record["pair"] = paired(graph.replay, other_graph.replay,
                                 metadata=dict(baseline=vars(args), candidate=vars(other)))
     record["compiled_ms"] = sample(step)
@@ -389,7 +461,25 @@ def main(args):
         del out
         splits.append([a.elapsed_time(b) for a, b in zip(events, events[1:])])
     record["compiled_split_ms"] = splits[2:]
-    record.update(audit(model, inputs, params, dy))
+    if args.kernel_profile:
+        # Profile separately from event timing. Sum of kernel durations
+        # includes concurrent work on the MLP backward streams.
+        with torch.profiler.profile(activities=[torch.profiler.ProfilerActivity.CPU,
+                                                torch.profiler.ProfilerActivity.CUDA]) as profile:
+            for _ in range(3):
+                graph.replay()
+            torch.cuda.synchronize()
+        durations, counts = Counter(), Counter()
+        for event in profile.events():
+            if event.device_type == torch.autograd.DeviceType.CUDA:
+                durations[event.name] += event.time_range.elapsed_us() / 3
+                counts[event.name] += 1
+        if not counts:
+            raise RuntimeError("no CUDA events recorded")
+        record["kernels"] = [dict(name=name, us=us, calls=counts[name]/3)
+                             for name, us in durations.most_common()]
+    if args.output_storage == "bf16":
+        record.update(audit(model, inputs, params, dy))
     Path(args.output).write_text(json.dumps(record, allow_nan=False, indent=2))
     if record.get("variation_failures"):
         raise ValueError(f"replay variation screen failed, diagnostic only: {args.output}")
@@ -408,9 +498,16 @@ if __name__ == "__main__":
     parser.add_argument("--mlp-config", help="Use a complete exported MXFP8MLPConfig JSON schedule")
     parser.add_argument("--candidate-config", help="Second exported schedule for --compare recompute")
     parser.add_argument("--attention-plan", choices=PLAN_IDS, default="default")
+    parser.add_argument("--kernel-profile", action="store_true")
+    parser.add_argument("--calibrate", action="store_true", help="Tune each arm on block one before compilation")
+    parser.add_argument("--output-backward", choices=("bf16", "mxfp8"), default="bf16")
+    parser.add_argument("--output-storage", choices=("bf16", "mxfp8", "mxfp8_square", "mxfp8_residual"), default="bf16")
     parser.add_argument("--attention-only", action="store_true", help="Compare eager attention graphs without the stack")
     parser.add_argument("--candidate-plan", choices=PLAN_IDS)
     parser.add_argument("--checkpoint-projection", action="store_true")
+    parser.add_argument("--full-bf16-reduction", action="store_true",
+                        help="Disable reduced precision BF16 GEMM reductions in both arms of this process")
+    parser.add_argument("--fuse-residual", action="store_true", help="Add the skip inside both output projections")
     parser.add_argument("--prequant", action="store_true")
     parser.add_argument("--save", choices=("mxfp8", "bf16", "recompute"), default="mxfp8")
     parser.add_argument("--output", default="transformer.json")
@@ -418,12 +515,23 @@ if __name__ == "__main__":
     mode.add_argument("--audit", action="store_true")
     mode.add_argument("--trace", action="store_true")
     mode.add_argument("--paired", action="store_true", help="Compare compiled calls with manual graph replay")
-    mode.add_argument("--compare", choices=("prequant", "recompute", "reblock", "attention", "checkpoint"))
+    mode.add_argument("--compare", choices=("prequant", "recompute", "reblock", "attention", "checkpoint", "mx-backward", *OUTPUT_MODES))
     mode.add_argument("--counters", action="store_true")
     with torch.cuda.stream(torch.cuda.Stream()):
         args = parser.parse_args()
-        if args.attention_only and args.compare != "attention":
-            parser.error("--attention-only requires --compare attention")
+        if args.full_bf16_reduction:
+            torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
+        if args.calibrate and (args.attention_only or args.compare not in (None, "mx-backward")):
+            parser.error("--calibrate requires a stack or --compare mx-backward")
+        if args.compare == "mx-backward" and (args.output_storage not in ("mxfp8", "mxfp8_square")
+                                              or args.output_backward != "bf16"):
+            parser.error("--compare mx-backward requires MXFP8 output and BF16 output backward")
+        if args.output_storage != "bf16" and (args.compare not in (None, "mx-backward") or args.audit or args.attention_only):
+            parser.error("explicit output storage is for standalone stack profiling")
+        if args.fuse_residual and args.attention_only:
+            parser.error("--fuse-residual requires the transformer stack")
+        if args.attention_only and args.compare not in ("attention", *OUTPUT_MODES):
+            parser.error("--attention-only requires --compare attention, output or native")
         if args.checkpoint_projection or args.compare == "checkpoint":
             if args.compare == "attention":
                 parser.error("use a fixed attention plan when comparing checkpointing")
@@ -431,8 +539,12 @@ if __name__ == "__main__":
                 parser.error("--compare checkpoint starts without projection checkpointing")
         if args.compare == "attention" and not args.candidate_plan:
             parser.error("--compare attention requires --candidate-plan")
-        if args.candidate_plan and args.compare not in ("attention", "checkpoint"):
-            parser.error("--candidate-plan requires --compare attention or checkpoint")
+        if args.attention_plan in ("restore_o", "combined_restore_o") and args.output_storage != "mxfp8":
+            parser.error("restore plans require native MXFP8 O on the candidate")
+        if args.candidate_plan in ("restore_o", "combined_restore_o") and args.compare != "native":
+            parser.error("restore plans require --compare native")
+        if args.candidate_plan and args.compare not in ("attention", "checkpoint", "native"):
+            parser.error("--candidate-plan requires --compare attention, checkpoint or native")
         if args.mlp_config and (args.compare == "prequant" or args.prequant or args.reblock or args.serial):
             parser.error("a complete MLP config replaces individual schedule switches")
         if args.mlp_config and args.compare == "recompute" and not args.candidate_config:

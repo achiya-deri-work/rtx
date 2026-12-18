@@ -1,4 +1,4 @@
-"""Bias-free packed self-attention from model activations to model activations."""
+"""Bias-free packed self- and cross-attention from model activations to model activations."""
 
 import math
 from dataclasses import dataclass
@@ -15,21 +15,40 @@ from ._qk_mxfp8_schedule import PANELS, panel_bucket, panel_plan, supports_panel
 
 @dataclass(frozen=True)
 class MXFP8AttentionConfig:
-    """Saved Q/K state and projection arithmetic for MXFP8 self-attention.
+    """Saved Q/K state and projection arithmetic for MXFP8 attention.
 
     With qkv_projection="auto", separate BF16 projections are the seed.
-    The tuner can try a combined linear with a shared input gradient.
+    The tuner can combine projections that share an input gradient.
+    This combines QKV in self-attention and only KV in cross-attention.
     Choose "separate" or "combined" to pin the projection implementation.
     Combining requires Q/K normalization, output state and fixed RoPE
     tables when supplied. The three parameters remain independent.
+
+    output_storage="mxfp8" writes row-scaled O and uses native MXFP8
+    products with dynamically packed output weights. "mxfp8_square"
+    shares scales over 32 tokens in a sequence. By default backward uses the
+    original BF16 weight for dO and decoded O for dW and softmax delta.
+    Experimental output_backward="mxfp8" uses MXFP8 operands for both
+    projection gradients and requires embed_dim divisible by 128.
+    output_storage="mxfp8_residual" packs the attention result before
+    projection with a four-bit correction per channel. Both projection
+    products and attention backward use the corrected values.
     """
 
     backward_state: Literal["output", "input"] = "output"
     projection_precision: Literal["bf16"] = "bf16"
     max_extra_scratch_bytes: int = 0
     qkv_projection: Literal["auto", "separate", "combined"] = "auto"
+    output_storage: Literal["bf16", "mxfp8", "mxfp8_residual", "mxfp8_square"] = "bf16"
+    output_backward: Literal["bf16", "mxfp8"] = "bf16"
 
     def __post_init__(self):
+        if self.output_backward not in ("bf16", "mxfp8"):
+            raise ValueError("output_backward must be bf16 or mxfp8")
+        if self.output_backward == "mxfp8" and self.output_storage not in ("mxfp8", "mxfp8_square"):
+            raise ValueError("MXFP8 output_backward requires mxfp8 or mxfp8_square output_storage")
+        if self.output_storage not in ("bf16", "mxfp8", "mxfp8_residual", "mxfp8_square"):
+            raise ValueError("output_storage must be bf16, mxfp8, mxfp8_square or mxfp8_residual")
         if type(self.max_extra_scratch_bytes) is not int or self.max_extra_scratch_bytes < 0:
             raise ValueError("max_extra_scratch_bytes must be a nonnegative integer")
         if self.qkv_projection not in ("auto", "separate", "combined"):
@@ -56,33 +75,49 @@ def _validate_options(head_dim, causal, eps, config):
 
 def _can_combine(tensors, config):
     return (config.backward_state == "output" and tensors[5] is not None
-            and not any(t is not None and t.requires_grad for t in tensors[7:]))
+            and not any(t is not None and t.requires_grad for t in (*tensors[7:9], *tensors[10:])))
+
+
+def _validate_pack(x, sin, cos, cu, bound, d, hk):
+    if type(bound) is not int:
+        raise TypeError("max_seqlen must be a host int")
+    if (cu.ndim != 1 or cu.dtype != torch.int32 or not supports_panels(
+            8, hk, d, cu.numel() - 1, bound, x.size(0))):
+        raise ValueError("invalid int32 cu_seqlens, token count or max_seqlen")
+    if (sin is None) != (cos is None) or (sin is not None and (
+            sin.shape != (x.size(0), d // 2) or cos.shape != sin.shape)):
+        raise ValueError("pass both compact sin and cos [T, head_dim/2] or neither")
 
 
 def _validate(tensors, cu, bound, d, causal, eps, config):
     _validate_options(d, causal, eps, config)
-    x, wq, wk, wv, wo, affine, gain, sin, cos = tensors
-    if type(bound) is not int:
-        raise TypeError("max_seqlen must be a host int")
-    if x.ndim != 2 or not x.size(1):
+    x, wq, wk, wv, wo, affine, gain, sin, cos, *context = tensors
+    memory = context[0] if context else x
+    if x.ndim != 2 or not x.size(1) or memory.ndim != 2 or not memory.size(1):
         raise ValueError("expected packed x [T, embed_dim]")
-    tokens, width = x.shape
-    if (wq.shape != (8*d, width) or wk.shape not in ((2*d, width), (8*d, width))
+    width = x.size(1)
+    if config.output_backward == "mxfp8" and width % 128:
+        raise ValueError("MXFP8 output_backward requires embed_dim divisible by 128")
+    if (wq.shape != (8*d, width) or wk.shape not in ((2*d, memory.size(1)), (8*d, memory.size(1)))
             or wv.shape != wk.shape or wo.shape != (width, 8*d)):
         raise ValueError("invalid projection shapes for 8 query heads and 2 or 8 KV heads")
-    if (cu.ndim != 1 or cu.dtype != torch.int32 or not supports_panels(
-            8, wk.size(0) // d, d, cu.numel() - 1, bound, tokens)):
-        raise ValueError("invalid int32 cu_seqlens, token count or max_seqlen")
-    if (sin is None) != (cos is None) or (sin is not None and (
-            sin.shape != (tokens, d // 2) or cos.shape != sin.shape)):
-        raise ValueError("pass both compact sin and cos [T, head_dim/2] or neither")
+    hk = wk.size(0) // d
+    if context:
+        cu, cu_k = cu
+        bound, bound_k = bound
+        if cu.shape != cu_k.shape:
+            raise ValueError("query and memory need the same number of sequence slots")
+        _validate_pack(*context, cu_k, bound_k, d, hk)
+        if cu_k.device != x.device or not cu_k.is_contiguous():
+            raise ValueError("expected contiguous KV offsets on the query device")
+    _validate_pack(x, sin, cos, cu, bound, d, hk)
     if affine is not None and affine.shape != (2, 1, d):
         raise ValueError("qk_weight must be [2, 1, head_dim]")
     if gain is not None and gain.shape != (8, 1, 1):
         raise ValueError("log_gain must be [8, 1, 1]")
-    if any(t.dtype != torch.bfloat16 for t in tensors[:5]):
+    if any(t.dtype != torch.bfloat16 for t in (*tensors[:5], memory)):
         raise ValueError("expected BF16 activations and projection weights")
-    if any(t is not None and t.dtype != torch.float32 for t in tensors[5:]):
+    if any(t is not None and t.dtype != torch.float32 for t in (*tensors[5:9], *tensors[10:])):
         raise ValueError("expected FP32 Q/K parameters and RoPE tables")
     if not x.is_cuda or any(t is not None and (t.device != x.device or not t.is_contiguous())
                             for t in (*tensors, cu)):
@@ -90,7 +125,13 @@ def _validate(tensors, cu, bound, d, causal, eps, config):
     if config.qkv_projection == "combined" and not _can_combine(tensors, config):
         raise ValueError("combined QKV requires Q/K normalization, output state and fixed position tables")
     if torch.are_deterministic_algorithms_enabled():
-        raise RuntimeError("MXFP8 self-attention uses atomic gradient accumulation")
+        raise RuntimeError("MXFP8 attention uses atomic gradient accumulation")
+
+
+def _validate_residual(x, residual):
+    if residual is not None and (residual.shape != x.shape or residual.device != x.device
+                                 or residual.dtype != x.dtype or not residual.is_contiguous()):
+        raise ValueError("residual must match the contiguous BF16 input")
 
 
 def _norm_key(norm, x):
@@ -109,13 +150,39 @@ def _norm_key(norm, x):
     return (type(norm).__name__, norm.eps, tuple((p.dtype, p.requires_grad) for p in params))
 
 
-def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkpoint_norm=None):
-    x, wq, wk, wv, wo, affine, gain, sin, cos = tensors
+def _normalize(norm, value):
+    # CUDA LayerNorm requires matching activation and parameter dtypes
+    # outside autocast. Keep FP32 parameters and cast back at the projection.
+    if type(norm) is nn.LayerNorm and norm.weight is not None and norm.weight.dtype == torch.float32:
+        value = value.float()
+    return norm(value).bfloat16()
+
+
+def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkpoint_norm=None, residual=None):
+    x, wq, wk, wv, wo, affine, gain, sin, cos, *context = tensors
+    if context:
+        memory, sin_k, cos_k = context
+        cu, cu_k = cu
+        bound, bound_k = bound
+    pack_o = "square" if config.output_storage == "mxfp8_square" else config.output_storage
+    if config.output_backward == "mxfp8":
+        pack_o = "mx_" + pack_o
     combined = config.qkv_projection == "combined" or panel_plan(plan, schedule, cu.numel() - 1).combined
 
-    def project(value):
+    def project(value, *other):
+        if other:
+            source = other[0]
+            if checkpoint_norm is not None:
+                norm_q, norm_k = checkpoint_norm
+                if norm_q is not None:
+                    value = _normalize(norm_q, value)
+                if norm_k is not None:
+                    source = _normalize(norm_k, source)
+            if combined:
+                return F.linear(value, wq), F.linear(source, torch.cat((wk, wv)))
+            return F.linear(value, wq), F.linear(source, wk), F.linear(source, wv)
         if checkpoint_norm is not None:
-            value = checkpoint_norm(value).bfloat16()
+            value = _normalize(checkpoint_norm, value)
         if combined:
             # Keep three optimizer-visible parameters and contract dX once.
             return F.linear(value, torch.cat((wq, wk, wv), dim=0))
@@ -125,64 +192,86 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
         # Checkpoint the whole boundary. A checkpoint around just the norm
         # leaves the normalized activation live for the linear weight gradients.
         if checkpoint_norm is not None and torch.is_grad_enabled():
-            projected = checkpoint(project, x, use_reentrant=False, preserve_rng_state=False)
+            projected = checkpoint(project, x, *context[:1], use_reentrant=False, preserve_rng_state=False)
         else:
-            projected = project(x)
+            projected = project(x, *context[:1])
         if affine is not None:
             if gain is None:
                 gain = affine.new_zeros((8, 1, 1))
             if sin is None:
                 sin = affine.new_zeros((x.size(0), d // 2))
                 cos = torch.ones_like(sin)
+            if context and sin_k is None:
+                sin_k = affine.new_zeros((memory.size(0), d // 2))
+                cos_k = torch.ones_like(sin_k)
         if combined:
             from ._qk_mxfp8_encoder import combined_attention
+            if context:
+                q, kv = (value.unflatten(-1, (-1, d)) for value in projected)
+                return combined_attention(kv, wo, affine, gain, sin, cos, eps, cu, bound, causal,
+                                          plan, pack_o, residual, q, sin_k, cos_k, cu_k, bound_k)
             qkv = projected.view(x.size(0), -1, d)
-            return combined_attention(qkv, wo, affine, gain, sin, cos, eps, cu, bound, causal, plan)
-        q, k, v = (value.view(x.size(0), -1, d) for value in projected)
+            return combined_attention(qkv, wo, affine, gain, sin, cos, eps, cu, bound, causal, plan, pack_o, residual)
+        q, k, v = (value.unflatten(-1, (-1, d)) for value in projected)
         return _projected_qkv(q, k, v, wo, affine, gain, sin, cos, cu, bound, eps=eps,
                               state=config.backward_state, tuning_policy=False,
-                              causal=causal, schedule=schedule, plan=plan)
+                              causal=causal, schedule=schedule, plan=plan, pack_o=pack_o, residual=residual,
+                              kv=(sin_k, cos_k, cu_k, bound_k) if context else None)
 
 
-def mxfp8_self_attention(
+def _packed_args(tensors, memory, cu, bound, sin_k, cos_k, cu_k, bound_k, d, causal, eps, config):
+    if memory is None:
+        if any(t is not None for t in (sin_k, cos_k, cu_k, bound_k)):
+            raise ValueError("KV metadata requires memory")
+    else:
+        if cu_k is None or bound_k is None:
+            raise ValueError("memory requires cu_seqlens_k and max_seqlen_k")
+        tensors = (*tensors, memory, sin_k, cos_k)
+        cu, bound = (cu, cu_k), (bound, bound_k)
+    args = (tensors, cu, bound, d, causal, eps, config)
+    _validate(*args)
+    return args
+
+
+def mxfp8_attention(
     x: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *,
-    head_dim: int, cu_seqlens: Tensor, max_seqlen: int,
+    head_dim: int, cu_seqlens: Tensor, max_seqlen: int, memory: Tensor | None = None,
+    cu_seqlens_k: Tensor | None = None, max_seqlen_k: int | None = None,
     qk_weight: Tensor | None = None, log_gain: Tensor | None = None,
     sin: Tensor | None = None, cos: Tensor | None = None,
+    sin_k: Tensor | None = None, cos_k: Tensor | None = None,
     causal: bool = False, eps: float = 1e-5, config: MXFP8AttentionConfig = _DEFAULT,
+    residual: Tensor | None = None,
 ) -> Tensor:
-    """Packed SM120 self-attention with explicit weights and BF16 input and output.
+    """Projected packed self-attention or cross-attention with explicit linear weights.
 
-    Weight matrices follow F.linear. Pass FP32 qk_weight [2,1,D] for RMSNorm,
-    log_gain [8,1,1] for exp-scaled queries and sin/cos [T,D/2] for split-half
-    RoPE. Omitted transformations are identities. The attention scale is 1/sqrt(D).
-    CUDA int32 offsets must start at zero, end at T and be nondecreasing with
-    each length <= max_seqlen on every replay. Backward is first-order.
+    Pass memory and its own offsets and length bound for cross-attention.
+    Each optional FP32 sin/cos pair rotates only its own stream.
     """
     tensors = (x, q_weight, k_weight, v_weight, out_weight, qk_weight, log_gain, sin, cos)
-    args = (tensors, cu_seqlens, max_seqlen, head_dim, causal, eps, config)
-    _validate(*args)
-    return _run(*args, PANELS)
+    args = _packed_args(tensors, memory, cu_seqlens, max_seqlen, sin_k, cos_k,
+                        cu_seqlens_k, max_seqlen_k, head_dim, causal, eps, config)
+    _validate_residual(x, residual)
+    return _run(*args, PANELS, residual=residual)
 
 
-class MXFP8SelfAttention(nn.Module):
-    """Packed SM120 self-attention with BF16 projections and square-scaled MXFP8 attention.
+class MXFP8Attention(nn.Module):
+    """Packed SM120 self-attention or cross-attention with square-scaled MXFP8 arithmetic.
 
-    Inputs and outputs are [T, embed_dim]. By default applies per-head Q/K
-    RMSNorm, split-half RoPE and a learned per-query-head log gain. Provide
-    compact FP32 sin/cos when rope=True. Construct once per attention layer.
-    Set autotune='balanced' to compare FP32-dQ panel plans on eager first use.
-    Warm each tuned shape before fullgraph compilation or CUDA graph capture.
+    Pass x for self-attention or x and memory for cross-attention. The
+    optional kv_dim specifies the memory width and defaults to embed_dim.
+    Set autotune="balanced" to tune each pack geometry before compilation.
     """
 
     def __init__(
-        self, embed_dim: int, num_heads: int = 8, *, num_kv_heads: int | None = None,
+        self, embed_dim: int, num_heads: int = 8, *, kv_dim: int | None = None, num_kv_heads: int | None = None,
         head_dim: int | None = None, causal: bool = False, qk_norm: bool = True,
         rope: bool = True, learnable_scale: bool = True, eps: float = 1e-5,
         precision: Literal["mxfp8"] = "mxfp8", config: MXFP8AttentionConfig = _DEFAULT,
         autotune: Literal["off", "balanced", "cache"] = "off", tuning_policy=None, autotune_cache_dir=None,
         device=None, dtype=torch.bfloat16,
     ):
+        kv_dim = embed_dim if kv_dim is None else kv_dim
         super().__init__()
         if type(embed_dim) is not int or embed_dim <= 0:
             raise ValueError("embed_dim must be a positive integer")
@@ -205,6 +294,9 @@ class MXFP8SelfAttention(nn.Module):
             from .autotune.effort import AutotunePolicy
             if not isinstance(tuning_policy, AutotunePolicy):
                 raise TypeError("tuning_policy must be an AutotunePolicy")
+        if type(kv_dim) is not int or kv_dim <= 0:
+            raise ValueError("kv_dim must be a positive integer")
+        self.kv_dim = kv_dim
         self.tuning_policy = tuning_policy
         self.embed_dim, self.num_heads = embed_dim, num_heads
         self.num_kv_heads, self.head_dim = num_kv_heads, head_dim
@@ -215,13 +307,18 @@ class MXFP8SelfAttention(nn.Module):
         self._plans = {}
         factory = dict(bias=False, device=device, dtype=dtype)
         self.q_proj = nn.Linear(embed_dim, num_heads * head_dim, **factory)
-        self.k_proj = nn.Linear(embed_dim, num_kv_heads * head_dim, **factory)
-        self.v_proj = nn.Linear(embed_dim, num_kv_heads * head_dim, **factory)
+        self.k_proj = nn.Linear(kv_dim, num_kv_heads * head_dim, **factory)
+        self.v_proj = nn.Linear(kv_dim, num_kv_heads * head_dim, **factory)
         self.out_proj = nn.Linear(num_heads * head_dim, embed_dim, **factory)
         self.register_parameter("qk_weight", nn.Parameter(torch.ones(
             2, 1, head_dim, dtype=torch.float32, device=device)) if qk_norm else None)
         self.register_parameter("log_gain", nn.Parameter(torch.zeros(
             num_heads, 1, 1, dtype=torch.float32, device=device)) if learnable_scale else None)
+
+    def prepare_inference(self):
+        """Snapshot eval weights for packed inference, cached memory and causal decode."""
+        from ._prepared_attention import PreparedMXFP8Attention
+        return PreparedMXFP8Attention(self)
 
     def _apply(self, fn, recurse=True):
         # Preserve FP32 values when a parent applies .bfloat16() to the model.
@@ -237,26 +334,30 @@ class MXFP8SelfAttention(nn.Module):
         self._plans.clear()
         return super()._apply(keep_fp32, recurse=False)
 
-    def _arguments(self, x, sin, cos, cu_seqlens, max_seqlen):
-        if self.rope != (sin is not None and cos is not None) or (sin is None) != (cos is None):
-            raise ValueError("provide both sin and cos exactly when rope=True")
-        tensors = (x, self.q_proj.weight, self.k_proj.weight, self.v_proj.weight,
-                   self.out_proj.weight, self.qk_weight, self.log_gain, sin, cos)
-        args = (tensors, cu_seqlens, max_seqlen, self.head_dim, self.causal, self.eps, self.config)
-        _validate(*args)
-        return args
-
-    def _plan(self, args, samples=None, policy=None, *, explicit=False, checkpoint_norm=None):
+    def _plan(self, args, samples=None, policy=None, *, explicit=False, checkpoint_norm=None, residual=None):
         tensors, cu, bound, d, causal, eps, config = args
         x = tensors[0]
         mask = tuple(t is not None and t.requires_grad and torch.is_grad_enabled() for t in tensors)
-        norm_key = _norm_key(checkpoint_norm, x)
-        if checkpoint_norm is not None:
-            mask += tuple(p.requires_grad and torch.is_grad_enabled() for p in checkpoint_norm.parameters())
+        context = tensors[9:]
+        if context:
+            cu, cu_k = cu
+            bound, bound_k = bound
+            memory = context[0]
+            kv_key = (memory.size(1), panel_bucket(memory.size(0), cu_k.numel()-1, bound_k))
+        else:
+            kv_key = None
+        norms = checkpoint_norm if context and checkpoint_norm is not None else (checkpoint_norm,)
+        norm_key = tuple(_norm_key(norm, value) for norm, value in zip(norms, (x, *context[:1])))
+        add_key = None if residual is None else residual is x
+        for norm in norms:
+            if norm is not None:
+                mask += tuple(p.requires_grad and torch.is_grad_enabled() for p in norm.parameters())
+        if residual is not None and residual is not x:
+            mask += (residual.requires_grad and torch.is_grad_enabled(),)
         key = (x.device.index, panel_bucket(x.size(0), cu.numel()-1, bound), cu.numel(),
                self.embed_dim, self.num_kv_heads, d, causal, eps, config.backward_state,
                config.max_extra_scratch_bytes, self.qk_norm, self.rope, self.learnable_scale,
-               config.qkv_projection, _can_combine(tensors, config), norm_key, mask)
+               config.qkv_projection, config.output_storage, config.output_backward, _can_combine(tensors, config), norm_key, add_key, mask, kv_key)
         plan = self._plans.get(key)
         if plan is not None and not explicit:
             return plan
@@ -267,31 +368,133 @@ class MXFP8SelfAttention(nn.Module):
         from .autotune.self_attention import select_plan
         plan = select_plan(args, key, mask, self.autotune_cache_dir,
                            self.tuning_policy if policy is None else policy, samples,
-                           self.autotune == "cache", checkpoint_norm=checkpoint_norm)
+                           self.autotune == "cache", checkpoint_norm=checkpoint_norm, residual=residual)
         if len(self._plans) >= 64 and key not in self._plans:
             self._plans.pop(next(iter(self._plans)))
         self._plans[key] = plan
         return plan
 
+    def _prepare(self, x, memory, sin, cos, cu, bound, sin_k, cos_k, cu_k, bound_k,
+                 checkpoint_norm, checkpoint_norm_kv, residual):
+        if memory is None and self.kv_dim != self.embed_dim:
+            raise ValueError("memory is required when kv_dim differs from embed_dim")
+        if memory is None and checkpoint_norm_kv is not None:
+            raise ValueError("checkpoint_norm_kv requires memory")
+        tables = (sin, cos) if memory is None else (sin, cos, sin_k, cos_k)
+        if any((table is not None) != self.rope for table in tables):
+            raise ValueError("provide both sin and cos for each stream exactly when rope=True")
+        tensors = (x, self.q_proj.weight, self.k_proj.weight, self.v_proj.weight,
+                   self.out_proj.weight, self.qk_weight, self.log_gain, sin, cos)
+        args = _packed_args(tensors, memory, cu, bound, sin_k, cos_k, cu_k, bound_k,
+                            self.head_dim, self.causal, self.eps, self.config)
+        _validate_residual(x, residual)
+        norms = checkpoint_norm
+        if memory is not None and (checkpoint_norm is not None or checkpoint_norm_kv is not None):
+            norms = (checkpoint_norm, checkpoint_norm_kv)
+        return args, norms
+
+    def autotune_(self, x: Tensor, memory: Tensor | None = None, *, sin=None, cos=None,
+                  cu_seqlens: Tensor, max_seqlen: int, sin_k=None, cos_k=None,
+                  cu_seqlens_k=None, max_seqlen_k=None, workload_samples=None,
+                  tuning_policy=None, checkpoint_norm=None, checkpoint_norm_kv=None, residual=None):
+        """Warm a bucket on host length lists or pairs of such lists when memory is present."""
+        if self.autotune == "off":
+            raise ValueError("construct with autotune='balanced' or 'cache' to warm attention plans")
+        args, norms = self._prepare(x, memory, sin, cos, cu_seqlens, max_seqlen, sin_k, cos_k,
+                                    cu_seqlens_k, max_seqlen_k, checkpoint_norm, checkpoint_norm_kv, residual)
+        self._plan(args, workload_samples, tuning_policy,
+                   explicit=workload_samples is not None or tuning_policy is not None,
+                   checkpoint_norm=norms, residual=residual)
+        return self
+
+    def forward(
+        self, x: Tensor, memory: Tensor | None = None, *, cu_seqlens: Tensor, max_seqlen: int,
+        sin: Tensor | None = None, cos: Tensor | None = None,
+        cu_seqlens_k: Tensor | None = None, max_seqlen_k: int | None = None,
+        sin_k: Tensor | None = None, cos_k: Tensor | None = None,
+        checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None = None,
+        checkpoint_norm_kv: nn.LayerNorm | nn.RMSNorm | None = None, residual: Tensor | None = None,
+    ) -> Tensor:
+        """Return a BF16 result shaped like x. The _k arguments describe memory only."""
+        args, norms = self._prepare(x, memory, sin, cos, cu_seqlens, max_seqlen, sin_k, cos_k,
+                                    cu_seqlens_k, max_seqlen_k, checkpoint_norm, checkpoint_norm_kv, residual)
+        if self.autotune == "off":
+            _norm_key(checkpoint_norm, x)
+            _norm_key(checkpoint_norm_kv, memory)
+            plan = 0
+        else:
+            plan = self._plan(args, checkpoint_norm=norms, residual=residual)
+        return _run(*args, PANELS, plan, checkpoint_norm=norms, residual=residual)
+
+
+def mxfp8_self_attention(
+    x: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *,
+    head_dim: int, cu_seqlens: Tensor, max_seqlen: int,
+    qk_weight: Tensor | None = None, log_gain: Tensor | None = None,
+    sin: Tensor | None = None, cos: Tensor | None = None,
+    causal: bool = False, eps: float = 1e-5, config: MXFP8AttentionConfig = _DEFAULT,
+    residual: Tensor | None = None,
+) -> Tensor:
+    """Packed SM120 self-attention with explicit weights and BF16 input and output.
+
+    Weight matrices follow F.linear. Pass FP32 qk_weight [2,1,D] for RMSNorm,
+    log_gain [8,1,1] for exp-scaled queries and sin/cos [T,D/2] for split-half
+    RoPE. Omitted transformations are identities. The attention scale is 1/sqrt(D).
+    CUDA int32 offsets must start at zero, end at T and be nondecreasing with
+    each length <= max_seqlen on every replay. Backward is first-order.
+    An optional BF16 residual is added inside the output projection.
+    """
+    return mxfp8_attention(x, q_weight, k_weight, v_weight, out_weight, head_dim=head_dim,
+                           cu_seqlens=cu_seqlens, max_seqlen=max_seqlen, qk_weight=qk_weight,
+                           log_gain=log_gain, sin=sin, cos=cos, causal=causal, eps=eps,
+                           config=config, residual=residual)
+
+
+class MXFP8SelfAttention(MXFP8Attention):
+    """Packed SM120 self-attention with BF16 projections and square-scaled MXFP8 attention.
+
+    Inputs and outputs are [T, embed_dim]. By default applies per-head Q/K
+    RMSNorm, split-half RoPE and a learned per-query-head log gain. Provide
+    compact FP32 sin/cos when rope=True. Construct once per attention layer.
+    Set autotune='balanced' to compare FP32-dQ panel plans on eager first use.
+    Warm each tuned shape before fullgraph compilation or CUDA graph capture.
+    """
+
+    def __init__(
+        self, embed_dim: int, num_heads: int = 8, *, num_kv_heads: int | None = None,
+        head_dim: int | None = None, causal: bool = False, qk_norm: bool = True,
+        rope: bool = True, learnable_scale: bool = True, eps: float = 1e-5,
+        precision: Literal["mxfp8"] = "mxfp8", config: MXFP8AttentionConfig = _DEFAULT,
+        autotune: Literal["off", "balanced", "cache"] = "off", tuning_policy=None, autotune_cache_dir=None,
+        device=None, dtype=torch.bfloat16,
+    ):
+        super().__init__(embed_dim, num_heads, num_kv_heads=num_kv_heads, head_dim=head_dim,
+                         causal=causal, qk_norm=qk_norm, rope=rope, learnable_scale=learnable_scale,
+                         eps=eps, precision=precision, config=config, autotune=autotune,
+                         tuning_policy=tuning_policy, autotune_cache_dir=autotune_cache_dir,
+                         device=device, dtype=dtype)
+
+    def _arguments(self, x, sin, cos, cu_seqlens, max_seqlen):
+        return self._prepare(x, None, sin, cos, cu_seqlens, max_seqlen, None, None, None, None,
+                             None, None, None)[0]
+
     def autotune_(self, x: Tensor, *, sin=None, cos=None, cu_seqlens: Tensor, max_seqlen: int,
-                  workload_samples=None, tuning_policy=None, checkpoint_norm=None):
+                  workload_samples=None, tuning_policy=None, checkpoint_norm=None, residual=None):
         """Warm a bucket before compilation. Optional host length lists replace the single example.
 
         Repeat a list to weight that pack more heavily. Each list must fit the
         example input, use the same slots and belong to the same geometry bucket.
         With autotune='cache' only load a compatible winner or use the seed.
-        Pass the same checkpoint_norm and pre-normalization input as in forward.
+        Pass the same checkpoint_norm, input and optional residual as in forward.
         """
-        if self.autotune == "off":
-            raise ValueError("construct with autotune='balanced' or 'cache' to warm attention plans")
-        self._plan(self._arguments(x, sin, cos, cu_seqlens, max_seqlen), workload_samples,
-                   tuning_policy, explicit=workload_samples is not None or tuning_policy is not None,
-                   checkpoint_norm=checkpoint_norm)
-        return self
+        return super().autotune_(x, sin=sin, cos=cos, cu_seqlens=cu_seqlens, max_seqlen=max_seqlen,
+                                 workload_samples=workload_samples, tuning_policy=tuning_policy,
+                                 checkpoint_norm=checkpoint_norm, residual=residual)
 
     def forward(
         self, x: Tensor, *, sin: Tensor | None = None, cos: Tensor | None = None,
         cu_seqlens: Tensor, max_seqlen: int, checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None = None,
+        residual: Tensor | None = None,
     ) -> Tensor:
         """Return packed BF16 activations with caller-supplied sequence boundaries.
 
@@ -299,11 +502,84 @@ class MXFP8SelfAttention(nn.Module):
         the residual *before* that normalization. RTX checkpoints normalization
         and QKV projection together in training. Attention itself runs once.
         The norm and its parameters remain owned by the caller.
+        Pass residual to add it in the output projection before BF16 rounding.
         """
-        args = self._arguments(x, sin, cos, cu_seqlens, max_seqlen)
-        if self.autotune == "off":
-            _norm_key(checkpoint_norm, x)
-            plan = 0
-        else:
-            plan = self._plan(args, checkpoint_norm=checkpoint_norm)
-        return _run(*args, PANELS, plan, checkpoint_norm=checkpoint_norm)
+        return super().forward(x, sin=sin, cos=cos, cu_seqlens=cu_seqlens, max_seqlen=max_seqlen,
+                               checkpoint_norm=checkpoint_norm, residual=residual)
+
+
+def mxfp8_cross_attention(
+    x: Tensor, memory: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *,
+    head_dim: int, cu_seqlens_q: Tensor, cu_seqlens_k: Tensor, max_seqlen_q: int, max_seqlen_k: int,
+    qk_weight: Tensor | None = None, log_gain: Tensor | None = None,
+    sin_q: Tensor | None = None, cos_q: Tensor | None = None,
+    sin_k: Tensor | None = None, cos_k: Tensor | None = None,
+    causal: bool = False, eps: float = 1e-5, config: MXFP8AttentionConfig = _DEFAULT,
+    residual: Tensor | None = None,
+) -> Tensor:
+    """Packed SM120 cross-attention from BF16 query and memory activations.
+
+    Each int32 CUDA offset vector must span its own input in nondecreasing
+    order, with lengths within that side's bound on every replay. Slots
+    correspond by index. Pass compact FP32 RoPE tables per stream or omit
+    a pair to disable that rotation. Causal attention aligns the right ends.
+    """
+    return mxfp8_attention(x, q_weight, k_weight, v_weight, out_weight, memory=memory, head_dim=head_dim,
+                           cu_seqlens=cu_seqlens_q, max_seqlen=max_seqlen_q, sin=sin_q, cos=cos_q,
+                           cu_seqlens_k=cu_seqlens_k, max_seqlen_k=max_seqlen_k, sin_k=sin_k, cos_k=cos_k,
+                           qk_weight=qk_weight, log_gain=log_gain, causal=causal, eps=eps,
+                           config=config, residual=residual)
+
+
+class MXFP8CrossAttention(MXFP8Attention):
+    """Packed SM120 cross-attention with independent Q and KV lengths and RoPE tables.
+
+    The query and result have shape [Tq, embed_dim]. Memory has shape
+    [Tk, kv_dim], with kv_dim defaulting to embed_dim. Projection weights
+    use the same state dict as MXFP8SelfAttention for matching widths.
+    """
+
+    def __init__(
+        self, embed_dim: int, num_heads: int = 8, *, kv_dim: int | None = None, num_kv_heads: int | None = None,
+        head_dim: int | None = None, causal: bool = False, qk_norm: bool = True,
+        rope: bool = True, learnable_scale: bool = True, eps: float = 1e-5,
+        precision: Literal["mxfp8"] = "mxfp8", config: MXFP8AttentionConfig = _DEFAULT,
+        autotune: Literal["off", "balanced", "cache"] = "off", tuning_policy=None, autotune_cache_dir=None,
+        device=None, dtype=torch.bfloat16,
+    ):
+        super().__init__(embed_dim, num_heads, num_kv_heads=num_kv_heads, head_dim=head_dim,
+                         causal=causal, qk_norm=qk_norm, rope=rope, learnable_scale=learnable_scale,
+                         eps=eps, precision=precision, config=config, autotune=autotune,
+                         tuning_policy=tuning_policy, autotune_cache_dir=autotune_cache_dir,
+                         device=device, dtype=dtype, kv_dim=kv_dim)
+
+    def _arguments(self, x, memory, sin_q, cos_q, sin_k, cos_k, cu_seqlens_q, cu_seqlens_k,
+                   max_seqlen_q, max_seqlen_k):
+        return self._prepare(x, memory, sin_q, cos_q, cu_seqlens_q, max_seqlen_q, sin_k, cos_k,
+                             cu_seqlens_k, max_seqlen_k, None, None, None)[0]
+
+    def autotune_(self, x: Tensor, memory: Tensor, *, sin_q=None, cos_q=None, sin_k=None, cos_k=None,
+                  cu_seqlens_q: Tensor, cu_seqlens_k: Tensor, max_seqlen_q: int, max_seqlen_k: int,
+                  workload_samples=None, tuning_policy=None, checkpoint_norm=None,
+                  checkpoint_norm_kv=None, residual=None):
+        """Warm both buckets together. Each host sample pairs query and memory length lists."""
+        return super().autotune_(x, memory, sin=sin_q, cos=cos_q, cu_seqlens=cu_seqlens_q,
+                                 max_seqlen=max_seqlen_q, sin_k=sin_k, cos_k=cos_k,
+                                 cu_seqlens_k=cu_seqlens_k, max_seqlen_k=max_seqlen_k,
+                                 checkpoint_norm_kv=checkpoint_norm_kv,
+                                 workload_samples=workload_samples, tuning_policy=tuning_policy,
+                                 checkpoint_norm=checkpoint_norm, residual=residual)
+
+    def forward(
+        self, x: Tensor, memory: Tensor, *, cu_seqlens_q: Tensor, cu_seqlens_k: Tensor,
+        max_seqlen_q: int, max_seqlen_k: int, sin_q: Tensor | None = None, cos_q: Tensor | None = None,
+        sin_k: Tensor | None = None, cos_k: Tensor | None = None,
+        checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None = None,
+        checkpoint_norm_kv: nn.LayerNorm | nn.RMSNorm | None = None, residual: Tensor | None = None,
+    ) -> Tensor:
+        """Apply Q to x and K/V to memory. The optional residual belongs to the query stream."""
+        return super().forward(x, memory, sin=sin_q, cos=cos_q, cu_seqlens=cu_seqlens_q,
+                                 max_seqlen=max_seqlen_q, sin_k=sin_k, cos_k=cos_k,
+                                 cu_seqlens_k=cu_seqlens_k, max_seqlen_k=max_seqlen_k,
+                                 checkpoint_norm_kv=checkpoint_norm_kv,
+                               checkpoint_norm=checkpoint_norm, residual=residual)

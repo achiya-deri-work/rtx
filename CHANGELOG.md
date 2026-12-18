@@ -5,6 +5,19 @@ project follows semantic versioning while it is in active alpha development.
 
 ## Unreleased
 
+- Add [MXFP8Attention](docs/flash_attention.md#projected-mxfp8-training) for
+  self- and cross-attention, prepared inference with reusable KV, and
+  experimental MXFP8 projection gradients. BF16 remains the default for
+  projection gradients. [Qualification results](docs/transformer_stack/unified.md)
+
+- Add optional [native MXFP8 output projection](docs/transformer_stack/native_output.md)
+  with row-packed attention outputs and a budgeted backward decode plan.
+
+- Add opt-in four-bit corrections for packed MXFP8 attention output.
+  The output projection, its weight gradient and attention backward read
+  this representation directly. Both storage modes support a fused
+  residual add. [Training step measurements](docs/transformer_stack/output.md)
+
 - Add opt-in saved BF16 and MXFP8 activation training for the standalone
   GLU and gated MLPs. Add `rtx.glu_down` for existing gate/up projections.
   Tune saved-product preparation separately for each storage policy.

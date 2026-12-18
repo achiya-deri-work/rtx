@@ -1,4 +1,4 @@
-"""Compare the original and combined/local MXFP8 schedules on a 151M byte encoder."""
+"""Compare MXFP8 schedules or output projection storage on a matched 151M byte encoder."""
 import argparse
 import hashlib
 import json
@@ -41,8 +41,35 @@ class Block(nn.Module):
         mode = "combined" if arm in ("both", "combined") else "separate"
         plan = LOCAL if arm in ("both", "local") else 0
         weights = tuple(m.weight.bfloat16() for m in (a.q_proj, a.k_proj, a.v_proj, a.out_proj))
-        tensors = (self.pre(x).bfloat16(), *weights, a.qk_weight, a.log_gain, sin, cos)
-        x = x + _run(tensors, cu, BOUND, HEAD_DIM, False, a.eps, PROJECTIONS[mode], PANELS, plan)
+        inputs = self.pre(x).bfloat16()
+        if arm in ("bf16", "stack", "stack_fused"):
+            if arm == "bf16":
+                q, k, v = (F.linear(inputs, weight).view(-1, 8, HEAD_DIM) for weight in weights[:3])
+                q, k = rtx.qknorm_rope_scale(q, k, a.qk_weight, a.log_gain, sin, cos, a.eps,
+                                              tuning_policy=False)
+                heads = rtx.flash_attention(q, k, v, cu_seqlens_q=cu, cu_seqlens_k=cu,
+                                            max_seqlen_q=BOUND, max_seqlen_k=BOUND)
+                update = F.linear(heads.flatten(1), weights[3])
+            else:
+                config = rtx.MXFP8AttentionConfig(
+                    qkv_projection="combined", output_storage="mxfp8",
+                    output_backward="mxfp8" if arm == "stack_fused" else "bf16")
+                update = rtx.mxfp8_attention(inputs, *weights, head_dim=HEAD_DIM, cu_seqlens=cu,
+                                             max_seqlen=BOUND, sin=sin, cos=cos, qk_weight=a.qk_weight,
+                                             log_gain=a.log_gain, eps=a.eps, config=config)
+            x = x + update
+            hidden = self.mid(x).bfloat16()
+            up, down = self.up.weight.bfloat16(), self.down.weight.bfloat16()
+            if arm == "bf16":
+                gate, value = F.linear(hidden, up).chunk(2, -1)
+                return x + F.linear(F.gelu(gate) * value, down)
+            return x + rtx.mxfp8_mlp(hidden, up, down, activation="gelu", config=MLP,
+                                     backward_state="mxfp8")
+        tensors = (inputs, *weights, a.qk_weight, a.log_gain, sin, cos)
+        config = PROJECTIONS[mode]
+        if arm == "output":
+            config = rtx.MXFP8AttentionConfig(qkv_projection=mode, output_storage="mxfp8")
+        x = x + _run(tensors, cu, BOUND, HEAD_DIM, False, a.eps, config, PANELS, plan)
         return x + rtx.mxfp8_mlp(self.mid(x).bfloat16(), self.up.weight.bfloat16(),
                                  self.down.weight.bfloat16(), activation="gelu", config=MLP)
 
@@ -155,6 +182,12 @@ def train(args):
                 raise FloatingPointError((args.arm, i, nll, grad))
             row = dict(step=i, train_nll=nll, grad_norm=grad, lr=lr)
             if i % args.interval == 0 or i == args.steps:
+                if i == args.steps:
+                    tensors = [*params, *(v for values in opt.state.values() for v in values.values()
+                                         if torch.is_tensor(v) and v.is_cuda)]
+                    if not torch.stack([t.isfinite().all() for t in tensors]).all().item():
+                        raise FloatingPointError("nonfinite parameter or AdamW state")
+                    row["finite_state"] = True
                 row.update(validation=evaluate(model, val), stream=stream.hexdigest(), targets=targets,
                            full_segments=full_segments, peak_bytes=torch.cuda.max_memory_allocated())
             record(row)
@@ -167,7 +200,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", type=Path, default=Path("training_data/byte150/fineweb.npy"))
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--arm", choices=("reference", "both", "local", "combined"), required=True)
+    parser.add_argument("--arm", choices=("reference", "both", "local", "combined", "output", "bf16", "stack", "stack_fused"), required=True)
     parser.add_argument("--seed", type=int, default=841)
     parser.add_argument("--lr", type=float, default=.0003)
     parser.add_argument("--steps", type=int, required=True)

@@ -37,10 +37,15 @@ def _pack_mx_pv_value_fake(v, cu_k, max_k):
     return _value_outputs(v)
 
 
-def _forward_outputs(q, head_major):
-    out = q.new_empty(q.shape, dtype=torch.bfloat16)
+def _forward_outputs(q, head_major, storage="bf16"):
+    out = q.new_empty(q.shape, dtype=torch.uint8 if storage != "bf16" else torch.bfloat16)
     maximum = q.new_empty((q.shape[1], q.shape[0]) if head_major else q.shape[:-1], dtype=torch.float32)
-    return out, maximum, torch.empty_like(maximum)
+    outputs = out, maximum, torch.empty_like(maximum)
+    if storage != "bf16":
+        outputs += (out.new_empty((*q.shape[:2], q.size(2) // 32)),)
+    if storage == "mxfp8_residual":
+        outputs += (out.new_empty((*q.shape[:2], q.size(2) // 2)),)
+    return outputs
 
 
 # The previous dispatcher name has cached Inductor graphs with fixed [T,H] outputs.
@@ -50,10 +55,48 @@ def _mx_pv_forward_packed(
     cu_q: Tensor, cu_k: Tensor, max_q: int, scale: float, causal: bool = True, paired: bool = False, rows: int = 0, stages: int = 0,
     long_first: bool = False,
 ) -> tuple[Tensor, Tensor, Tensor]:
+    return _launch_pv(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first, "bf16")
+
+
+@custom_op("rtx::qk_mxfp8_pv_mx", mutates_args=(), device_types="cuda")
+def _pv_mx(
+    q: Tensor, qs: Tensor, k: Tensor, ks: Tensor, v: Tensor, vs: Tensor,
+    cu_q: Tensor, cu_k: Tensor, max_q: int, scale: float, causal: bool, paired: bool,
+    rows: int, stages: int, long_first: bool, square: bool = False,
+) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    return _launch_pv(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first,
+                      "square" if square else "mxfp8")
+
+
+@_pv_mx.register_fake
+def _pv_mx_fake(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first, square=False):
+    return _forward_outputs(q, paired, "mxfp8")
+
+
+@custom_op("rtx::qk_mxfp8_pv_residual", mutates_args=(), device_types="cuda")
+def _pv_residual(
+    q: Tensor, qs: Tensor, k: Tensor, ks: Tensor, v: Tensor, vs: Tensor,
+    cu_q: Tensor, cu_k: Tensor, max_q: int, scale: float, causal: bool, paired: bool,
+    rows: int, stages: int, long_first: bool,
+) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
+    return _launch_pv(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first, "mxfp8_residual")
+
+
+@_pv_residual.register_fake
+def _pv_residual_fake(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first):
+    return _forward_outputs(q, paired, "mxfp8_residual")
+
+
+def _launch_pv(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first, storage):
     _check_arch(q.device)
     q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
     v = v.view(torch.float8_e4m3fn)
-    out, maximum, inv = _forward_outputs(q, paired)
+    outputs = _forward_outputs(q, paired, storage)
+    out, maximum, inv = outputs[:3]
+    os = outputs[3] if storage != "bf16" else None
+    corr = outputs[4] if storage == "mxfp8_residual" else None
+    if storage in ("mxfp8", "square"):
+        out = out.view(torch.float8_e4m3fn)
     if q.numel():
         _, heads, d = q.shape
         kv_heads = k.shape[1]
@@ -82,10 +125,10 @@ def _mx_pv_forward_packed(
                 q, qs, k, ks, None, out, maximum, inv, cu_q, cu_k, k_desc, None,
                 heads, kv_heads, d, scale, m, 64, v, vs, v_desc, CAUSAL=causal,
                 SQUARE_CODES=paired and d == 128, LONG_FIRST=long_first,
-                STAT_STRIDE=q.size(0) if paired else None,
+                STAT_STRIDE=q.size(0) if paired else None, OS=os, CORR=corr, SQUARE_O=storage == "square",
                 num_warps=warps, num_stages=(stages or 2) if k_desc is not None else 1,
             )
-    return out, maximum, inv
+    return outputs
 
 
 @_mx_pv_forward_packed.register_fake
@@ -93,10 +136,14 @@ def _mx_pv_forward_packed_fake(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, ca
     return _forward_outputs(q, paired)
 
 
-def mx_pv_forward(q, qs, k, ks, v, cu_q, cu_k, max_q, max_k, scale, *, packed_v=None, causal=True, paired=False, rows=0, stages=0, long_first=False):
+def mx_pv_forward(q, qs, k, ks, v, cu_q, cu_k, max_q, max_k, scale, *, packed_v=None, causal=True, paired=False, rows=0, stages=0, long_first=False, output_storage="bf16"):
     """Run packed attention with FP32 stats and an MXFP8 value product."""
     if packed_v is None:
         packed_v = pack_mx_pv_value(v, cu_k, max_k)
     data, scales = packed_v
+    if output_storage == "square":
+        return _pv_mx(q, qs, k, ks, data.view(torch.uint8), scales, cu_q, cu_k, max_q, scale,
+                      causal, paired, rows, stages, long_first, True)
     # Use the same byte-view dispatcher contract for all three MX payloads.
-    return _mx_pv_forward_packed(q, qs, k, ks, data.view(torch.uint8), scales, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first)
+    op = {"bf16": _mx_pv_forward_packed, "mxfp8": _pv_mx, "mxfp8_residual": _pv_residual}[output_storage]
+    return op(q, qs, k, ks, data.view(torch.uint8), scales, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first)

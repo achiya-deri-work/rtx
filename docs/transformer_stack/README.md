@@ -2,12 +2,26 @@
 
 18 December 2026 · two local RTX 5090s · Torch 2.14.1+cu132 · SM120
 
+[The unified attention study](unified.md) covers full-block profiling, projection gradients,
+matched BF16 and MXFP8 training, and cached inference.
+
+[Projected cross-attention](cross_attention.md) compares self-attention and
+cross-attention with matched tuning and tests unequal encoder and decoder lengths.
+
 **Follow-up** · [MLP tuning and saved-product fusion](saved_mlp.md)
 compares independently tuned schedules and reports when separate decode wins.
 The [attention and QKV study](attention.md) measures long backward scheduling,
 shared projection gradients and checkpointing the input norm.
 The [direct dV follow-up](direct_qkv.md) tests the supported checkpoint
 option and removes the separate dV copy.
+The [native output study](native_output.md) tests direct MXFP8 projection
+and saved O on a 151M encoder.
+The [MXFP8 projection backward study](output_backward.md) compares token-axis
+rescaling and square scaling with matched tuning budgets.
+The [fused backward follow-up](fused_output_backward.md) reuses dY and O
+and measures the benefit of eliminating the BF16 dO temporary.
+The [corrected O study](output.md) measures direct packed stores, projection
+and backward with a four-bit correction.
 The [151M encoder study](convergence.md) compares training trajectories
 for the original and combined projections before the direct dV change.
 
@@ -184,7 +198,9 @@ forward. Only dead temporaries or stream-ordered scratch can share a buffer.
 
 ## Can attention write MXFP8 directly for the output projection?
 
-**Yes as a design option.** The current [projected attention](../../rtx/_qk_mxfp8_projected.py)
+**Implemented as an opt-in mode.** See the [native projection](native_output.md)
+and [corrected reference](output.md).
+The baseline [projected attention](../../rtx/_qk_mxfp8_projected.py)
 writes BF16 O and performs a BF16 projection. Backward also reads O for
 `dW = dY.T @ O` and the per-head softmax correction
 `delta = sum(O * decoded_dO)`. The [dO producer](../../rtx/kernels/qk_mxfp8_projection.py)

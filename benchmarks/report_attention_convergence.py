@@ -123,14 +123,41 @@ def compare(root, candidate):
     return results, deltas
 
 
+def compare_stacks(root):
+    """Verify paired trajectories without requiring saved optimizer checkpoints."""
+    result = {}
+    identity = None
+    for arm in ("bf16", "stack", "stack_fused"):
+        cfg, rows, curve = read_run(root, arm)
+        if not rows[-1].get("finite_state"):
+            raise ValueError(f"missing finite-state check for {arm}")
+        current = ({k: v for k, v in cfg.items() if k not in ("ordinal", "arm")},
+                   [(p["digest"], p["targets"], p["train_targets"], p["full_segments"]) for p in curve])
+        if identity is not None and current != identity:
+            raise ValueError("initialization, corpus, stream, schedule or evaluation mismatch")
+        identity = current
+        norms = np.array([r["grad_norm"] for r in rows[1:]])
+        result[arm] = dict(config=cfg, curve=curve, peak_bytes=rows[-1]["peak_bytes"],
+                           finite_state=True, norm_quantiles=np.quantile(norms, [.5, .95, .99, 1]).tolist(),
+                           clipped_fraction=float(np.mean(norms > 1)),
+                           history=[[r["train_nll"], r["grad_norm"], r["lr"]] for r in rows[1:]])
+    return result
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--corpus", type=Path, default=Path("training_data/byte150/fineweb.npy"))
-    parser.add_argument("--candidate", choices=("both", "combined", "local"), default="both")
-    parser.add_argument("--score-arm", choices=("reference", "both", "combined", "local"))
+    parser.add_argument("--candidate", choices=("both", "combined", "local", "output"), default="both")
+    parser.add_argument("--score-arm", choices=("reference", "both", "combined", "local", "output"))
+    parser.add_argument("--stacks", action="store_true", help="Verify BF16, MXFP8 stack and fused-backward runs")
     args = parser.parse_args()
-    if args.score_arm:
+    if args.stacks:
+        runs = compare_stacks(args.root)
+        _atomic_json(args.root / "stacks.json", runs)
+        for name, run in runs.items():
+            print(name, run["curve"][-1])
+    elif args.score_arm:
         score_arm(args.root, args.score_arm, args.corpus)
     else:
         runs, delta = compare(args.root, args.candidate)

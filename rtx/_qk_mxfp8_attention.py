@@ -39,12 +39,11 @@ def _long_uniform_mha(q, k, batch, max_q, max_k):
             and q.shape == k.shape == (batch * max_q, 8, 128))
 
 
-def projected_layout(q, k, batch, max_q, max_k):
-    # Private square self-attention. Offsets (including empty padding slots)
-    # determine valid rows. A loose upper bound only adds inactive tiles.
-    return (q.ndim == k.ndim == 3 and q.shape[0] == k.shape[0]
-            and q.shape[2] == k.shape[2] and max_q == max_k
-            and supports_panels(q.shape[1], k.shape[1], q.shape[2], batch, max_q, q.size(0)))
+def projected_layout(q, k, batch, max_q, max_k, *, independent=False):
+    return (q.ndim == k.ndim == 3 and q.shape[2] == k.shape[2]
+            and (independent or (q.size(0) == k.size(0) and max_q == max_k))
+            and supports_panels(q.shape[1], k.shape[1], q.shape[2], batch, max_q, q.size(0))
+            and supports_panels(q.shape[1], k.shape[1], q.shape[2], batch, max_k, k.size(0)))
 
 
 def _use_packed_schedule(q, qs, k, ks, v, cu_q, max_q, max_k, causal, scale):
@@ -121,7 +120,8 @@ def _forward_op(
                 q, qs, k, ks, v, out, maximum if save_stats else None, inv if save_stats else None,
                 cu_q, cu_k, None, None, q.shape[1], k.shape[1], d, scale, 64, 64, None, None, None,
                 CAUSAL=True, SQUARE_CODES=False, STAT_STRIDE=None,
-                DENSE_Q=None, DENSE_K=None, QB=None, QT=None, QH=None, LSE=None, LONG_FIRST=False, num_stages=1,
+                DENSE_Q=None, DENSE_K=None, QB=None, QT=None, QH=None, LSE=None, LONG_FIRST=False,
+                OS=None, CORR=None, SQUARE_O=False, num_stages=1,
             )
         return out, maximum, inv
     if q.numel() and batch:
@@ -188,12 +188,13 @@ def _packed_backward_op(
     compact_kv: bool = False, match_delta: bool = False, directional_ds: bool = False,
     schedule: int = 0, half_dq: bool = False,
     projection_grad: Tensor | None = None, projection_weight: Tensor | None = None, causal: bool = True, plan: int = 0,
+    out_scales: Tensor | None = None, out_corr: Tensor | None = None,
 ) -> tuple[Tensor, Tensor, Tensor]:
     return _launch_packed_backward(
         q, qs, k, ks, v, dout, out, maximum, inv, cu_q, cu_k, max_k, scale, max_q, mx_dp,
         inline_v, do_payload, do_scales, do_square, v_payload, v_scales, mx_ds, mx_dv, qk_square,
         prepared_delta, compact_kv, match_delta, directional_ds, schedule, half_dq, projection_grad,
-        projection_weight, causal, plan,
+        projection_weight, causal, plan, out_scales=out_scales, out_corr=out_corr,
     )
 
 
@@ -202,10 +203,15 @@ def _launch_packed_backward(
     inline_v=False, do_payload=None, do_scales=None, do_square=False, v_payload=None, v_scales=None,
     mx_ds=False, mx_dv=False, qk_square=False, prepared_delta=None, compact_kv=False,
     match_delta=False, directional_ds=False, schedule=0, half_dq=False, projection_grad=None,
-    projection_weight=None, causal=True, plan=0, *, direct_dv=False,
+    projection_weight=None, causal=True, plan=0, *, direct_dv=False, combined_kv=False, out_scales=None, out_corr=None,
+    projection_state=None,
 ):
     # The wide allocation is private to the combined backward op until Q/K
     # fill the other slices. No partially initialized buffer crosses dispatch.
+    if (out_scales is not None or out_corr is not None) and (schedule != PANELS or out.shape != q.shape):
+        raise ValueError("packed O requires the panel schedule and matching Q shape")
+    if combined_kv and not direct_dv:
+        raise ValueError("combined KV requires direct dV")
     if direct_dv and schedule != PANELS:
         raise ValueError("direct dV requires the panel schedule")
     q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
@@ -223,12 +229,12 @@ def _launch_packed_backward(
     if encoder and any(x.shape != stat_shape or not x.is_contiguous() for x in (maximum, inv)):
         raise ValueError("paired schedules require contiguous [H,T] softmax statistics")
     if not causal and (match_delta or directional_ds or half_dq or not (mx_dp and mx_ds and mx_dv and do_square and qk_square
-            and projected_layout(q, k, batch, max_q, max_k))):
+            and projected_layout(q, k, batch, max_q, max_k, independent=schedule == PANELS))):
         raise ValueError("bidirectional backward requires packed square attention with FP32 dQ")
     if schedule == ENCODER and (causal or h != hk or d != 64):
         raise ValueError("encoder schedule requires bidirectional attention")
     if schedule == PANELS:
-        if not projected_layout(q, k, batch, max_q, max_k) or directional_ds:
+        if not projected_layout(q, k, batch, max_q, max_k, independent=schedule == PANELS) or directional_ds:
             raise ValueError("panel schedule requires packed square attention")
         compact_kv = h != hk and not choice.partial_kv
     kv_score = schedule >= 4 and h == hk
@@ -243,13 +249,21 @@ def _launch_packed_backward(
         raise ValueError("directional encoding needs MX dS")
     if half_dq and (prepared_delta is None or not mx_ds):
         raise ValueError("experimental FP16 dQ requires prepared delta and MX dS")
-    if schedule in FUSED_ZERO:
+    if projection_state is not None:
+        if schedule != PANELS or projection_grad is not None or projection_weight is not None or match_delta:
+            raise ValueError("precomputed projection state requires the standalone panel backward")
+        do_payload, do_scales, prepared_delta, scratch = projection_state
+        if (scratch.shape != q.shape or scratch.dtype != torch.float32 or scratch.device != q.device
+                or not scratch.is_contiguous() or prepared_delta is None):
+            raise ValueError("expected zeroed FP32 dQ and prepared delta")
+    elif schedule in FUSED_ZERO:
         if (projection_grad is None or projection_weight is None or match_delta
                 or prepared_delta is not None or do_payload is not None or do_scales is not None):
             raise ValueError("fused dQ initialization requires the projection inputs")
         from .kernels.qk_mxfp8_projection import dgrad_zero_dq
         do_payload, do_scales, prepared_delta, scratch = dgrad_zero_dq(
             projection_grad, projection_weight, out, cu_q, max_q, head_major=encoder,
+            out_scales=out_scales, out_corr=out_corr,
         )
     if match_delta:
         if (not (mx_dp and mx_dv and do_square) or do_payload is None or v_payload is None
@@ -270,11 +284,13 @@ def _launch_packed_backward(
         dq = scratch if schedule in FUSED_ZERO else torch.zeros_like(out, dtype=torch.float16 if half_dq else torch.float32)
         delta = prepared_delta
     # Packed dP reads only V's payload and codes. K fixes the KV shape
-    # and the attention output fixes its dense gradient dtype.
+    # and its dense gradients remain BF16 even with packed O.
     if v is None and v_payload is None:
         raise ValueError("provide dense or packed V for backward")
-    dk = out.new_empty(k.shape)
-    dv = out.new_empty((q.size(0), h + 2 * hk, d) if direct_dv else k.shape)
+    dk = out.new_empty(k.shape, dtype=torch.bfloat16)
+    # V is the last slice of either a [K,V] or a [Q,K,V] token row.
+    dv_heads = (2 * hk if combined_kv else h + 2 * hk) if direct_dv else 0
+    dv = dk.new_empty((k.size(0), dv_heads, d) if direct_dv else k.shape)
     if h == hk:
         partial_k, partial_v = dk, dv
         m, n, warps, stages = 16, 128, 8, 2
@@ -360,7 +376,9 @@ def _launch_packed_backward(
         if encoder:
             m, warps, stages = 32, (2 if d == 64 else 4), 2
             grid = (batch * h * triton.cdiv(max_k, n),)
-            uniform = uniform_panels(q.size(0), batch, max_q) and not choice.offsets
+            # The offset-free kernel uses the same stride for both streams.
+            same_extent = max_q == max_k and q.size(0) == k.size(0)
+            uniform = same_extent and uniform_panels(q.size(0), batch, max_q) and not choice.offsets
             if uniform and causal and h == hk and d == 128 and max_k <= 512:
                 stages = 3
         group = choice.group
@@ -368,7 +386,7 @@ def _launch_packed_backward(
             # A one- or two-sequence group also covers B=1/2 and odd batches.
             # Equality with the total capacity proves full rows on every replay.
             group = 2 if batch % 2 == 0 else 1
-            uniform = q.size(0) == batch * max_q and max_q % n == 0
+            uniform = same_extent and q.size(0) == batch * max_q and max_q % n == 0
         stagger = encoder and not uniform and not causal and max_k > 2048
         wrap_triton(packed_backward)[grid](
             q, qs, k, ks, v_operand, dout, maximum, inv, delta, dq, partial_k, partial_v, cu_q, cu_k,
@@ -378,13 +396,13 @@ def _launch_packed_backward(
             KV_SCORE=kv_score, REUSE_CODES=schedule != 0, HALF_DQ=half_dq,
             CAUSAL=causal, ENCODER=encoder, MAX_K=max_k if encoder else 0,
             STAT_STRIDE=q.size(0) if encoder else None,
-            DIRECT_DV=direct_dv and h == hk, LOCAL_DKV=choice.local_dkv, GROUP_SEQS=group, FLIP_DV=choice.flip_dv, FLIP_ORDER=choice.flip_order,
+            DV_HEADS=dv_heads if h == hk else 0, LOCAL_DKV=choice.local_dkv, GROUP_SEQS=group, FLIP_DV=choice.flip_dv, FLIP_ORDER=choice.flip_order,
             num_warps=warps, num_stages=stages,
         )
         if h != hk:
             rows = k.shape[0] * hk
             wrap_triton(reduce_kv)[(triton.cdiv(rows, 16),)](
-                partial_k, partial_v, dk, dv, rows, 1 if compact_kv else h // hk, d, 16, direct_dv,
+                partial_k, partial_v, dk, dv, rows, 1 if compact_kv else h // hk, d, 16, dv_heads,
             )
         if half_dq:
             restored = torch.empty_like(out)
@@ -400,9 +418,10 @@ def _packed_backward_fake(q, qs, k, ks, v, dout, out, maximum, inv, cu_q, cu_k, 
                           inline_v=False, do_payload=None, do_scales=None, do_square=False, v_payload=None,
                           v_scales=None, mx_ds=False, mx_dv=False, qk_square=False, prepared_delta=None,
                           compact_kv=False, match_delta=False, directional_ds=False, schedule=0, half_dq=False,
-                          projection_grad=None, projection_weight=None, causal=True, plan=0):
+                          projection_grad=None, projection_weight=None, causal=True, plan=0, out_scales=None, out_corr=None):
     dtype = torch.float32 if schedule in WIDE_DQ else out.dtype
-    return out.new_empty(q.shape, dtype=dtype), out.new_empty(k.shape), out.new_empty(k.shape)
+    return (out.new_empty(q.shape, dtype=dtype), out.new_empty(k.shape, dtype=torch.bfloat16),
+            out.new_empty(k.shape, dtype=torch.bfloat16))
 
 
 class _PackedAttention(torch.autograd.Function):

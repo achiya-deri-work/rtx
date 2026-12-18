@@ -5,6 +5,7 @@ import triton.language as tl
 
 from .qk_mxfp8_attention import _wide
 from .qk_mxfp8_ds import _score_gradients_mx, _score_operand, _square_mx, _square_row_scales
+from .qk_mxfp8_output import store_output
 from .qk_prologue import _amax_bits, _mxfp8_scale
 
 
@@ -14,7 +15,8 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
                    SCALE: tl.constexpr, M: tl.constexpr, N: tl.constexpr,
                    V_MX=None, V_S=None, VM_DESC=None, CAUSAL: tl.constexpr = True, SQUARE_CODES: tl.constexpr = False,
                    STAT_STRIDE=None, DENSE_Q=None, DENSE_K=None, QB=None, QT=None, QH=None,
-                   LSE=None, LONG_FIRST: tl.constexpr = False):
+                   LSE=None, LONG_FIRST: tl.constexpr = False, OS=None, CORR=None,
+                   SQUARE_O: tl.constexpr = False):
     if LONG_FIRST:
         # Start the most expensive causal query tiles across all heads and
         # sequences first. Inactive tiles still return before touching Q/K/V.
@@ -123,7 +125,19 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
                 acc = tl.dot(p.to(tl.bfloat16), v, acc * corr[:, None])
             maximum = new_max
     inv = 1. / tl.where(denom > 0., denom, 1.)
-    tl.store(O + qr[:, None] * D + d[None, :], acc * inv[:, None], i[:, None] < nq)
+    if OS is None:
+        tl.store(O + qr[:, None] * D + d[None, :], acc * inv[:, None], i[:, None] < nq)
+    elif SQUARE_O:
+        # An inactive query still sees keys. Exclude it from the square peak.
+        values = tl.where(i[:, None] < nq, acc * inv[:, None], 0.)
+        data, codes = _square_mx(values, M, D)
+        tl.store(O + qr[:, None] * D + d[None, :], data, i[:, None] < nq)
+        tl.store(OS + qr[:, None] * (D // 32) + g[None, :],
+                 _square_row_scales(codes, M, D), i[:, None] < nq)
+    elif CORR is None:
+        _store_feature_mx(acc * inv[:, None], O, OS, qr, i < nq, D, M)
+    else:
+        store_output(O, OS, CORR, acc * inv[:, None], qr, i < nq, M, D)
     if LSE is not None:
         # ATen exposes natural-log normalization statistics even during inference.
         row = (batch * HEADS + head) * nq + i if CUQ is None else head * STAT_STRIDE + q0 + i
@@ -261,7 +275,7 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
                     CAUSAL: tl.constexpr = True, ENCODER: tl.constexpr = False, MAX_K: tl.constexpr = 0,
                     STAT_STRIDE=None, GROUP_SEQS: tl.constexpr = 0,
                     FLIP_DV: tl.constexpr = False, FLIP_ORDER: tl.constexpr = False,
-                    LOCAL_DKV: tl.constexpr = False, DIRECT_DV: tl.constexpr = False):
+                    LOCAL_DKV: tl.constexpr = False, DV_HEADS: tl.constexpr = 0):
     worker = tl.program_id(0)
     if UNIFORM_LEN:
         # Nearby panels share the same Q, dO and dQ working set in L2.
@@ -486,15 +500,15 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
         row = (k0 + j) * HEADS + h
         tl.store(DK + row[:, None] * D + d[None, :], dk * SCALE, valid_k[:, None])
         # GQA still writes FP32 partials. Only the final BF16 store is strided.
-        if DIRECT_DV:
+        if DV_HEADS:
             tl.static_assert(HEADS == KV_HEADS)
-            row = (k0 + j) * (3 * HEADS) + 2 * HEADS + h
+            row = (k0 + j) * DV_HEADS + (DV_HEADS - HEADS) + h
         tl.store(DV + row[:, None] * D + d[None, :], dv, valid_k[:, None])
 
 
 @triton.jit
 def reduce_kv(DK, DV, K, V, rows, GROUP: tl.constexpr, D: tl.constexpr, BLOCK: tl.constexpr,
-              DIRECT_DV: tl.constexpr = False):
+              DV_HEADS: tl.constexpr = 0):
     r = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     d = tl.arange(0, D)
     offset = r[:, None] * GROUP * D + d[None, :]
@@ -504,9 +518,9 @@ def reduce_kv(DK, DV, K, V, rows, GROUP: tl.constexpr, D: tl.constexpr, BLOCK: t
         dk += tl.load(DK + offset + h * D, r[:, None] < rows, 0.)
         dv += tl.load(DV + offset + h * D, r[:, None] < rows, 0.)
     tl.store(K + r[:, None] * D + d[None, :], dk, r[:, None] < rows)
-    if DIRECT_DV:
+    if DV_HEADS:
         # The grouped panel contract is 8 Q and 2 KV heads per token.
-        v_row = (r // 2) * 12 + 10 + r % 2
+        v_row = (r // 2) * DV_HEADS + (DV_HEADS - 2) + r % 2
     else:
         v_row = r
     tl.store(V + v_row[:, None] * D + d[None, :], dv, r[:, None] < rows)

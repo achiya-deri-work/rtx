@@ -143,3 +143,18 @@ def test_explicit_plan_compiled_and_replayed(plan):
         reference = m(x, **kw)
         _check((actual, *torch.autograd.grad(actual, leaves, dy)),
                (reference, *torch.autograd.grad(reference, leaves, dy)), .01)
+
+
+@cuda
+def test_seed_only_capture_finishes_before_return():
+    from rtx.autotune.attention_plans import _capture
+
+    stream = torch.cuda.Stream()
+    with torch.cuda.stream(stream):
+        def delayed(plan):
+            torch.cuda._sleep(5_000_000)
+            return (torch.ones(1, device="cuda"),)
+        graph, result = _capture(delayed, 0, 1)
+        assert stream.query()
+        assert result[0].item() == 1
+        graph.reset()

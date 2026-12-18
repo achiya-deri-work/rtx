@@ -32,6 +32,8 @@ class PanelPlan(NamedTuple):
     long_first: bool = False
     local_dkv: bool = False
     combined: bool = False
+    restore_o: bool = False
+    projection_tile: int = 0
 
 
 PLANS = (
@@ -49,6 +51,12 @@ PLANS = (
     PanelPlan("long_first", long_first=True),
     PanelPlan("local_dkv", local_dkv=True),
     PanelPlan("combined_qkv", combined=True),
+    PanelPlan("restore_o", restore_o=True),
+    PanelPlan("combined_restore_o", combined=True, restore_o=True),
+    PanelPlan("mx_wide", projection_tile=1),
+    PanelPlan("mx_short", projection_tile=2),
+    PanelPlan("combined_mx_wide", combined=True, projection_tile=1),
+    PanelPlan("combined_mx_short", combined=True, projection_tile=2),
 )
 
 
@@ -68,27 +76,38 @@ def uniform_panels(tokens, batch, bound):
     return batch % 4 == 0 and tokens == batch * bound and bound % 64 == 0
 
 
-def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, combined=False):
+def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, combined=False, native_dw=False,
+               kv_extent=None, mx_backward=False):
     """Distinct, legal panel alternatives in search order, including the seed."""
-    uniform = uniform_panels(tokens, batch, bound)
+    tk, max_k = kv_extent if kv_extent is not None else (tokens, bound)
+    uniform = tk == tokens and max_k == bound and uniform_panels(tokens, batch, bound)
     wide = d == 128 and bound >= 1024
     if uniform:
         # Only MHA sets ALTERNATE at 8K. GQA64 still groups four sequences.
         local = (d == 128 and (not causal or bound > 512)) or (hk == 8 and bound == 8192)
         group = 1 if local else 4
     else:
-        group = 2 if batch % 2 == 0 and bound <= 2048 else 1
+        group = 2 if batch % 2 == 0 and max_k <= 2048 else 1
     # Eligibility for a persistent plan must hold for the largest T in its bucket.
     capacity = panel_bucket(tokens, batch, bound)[0]
-    partial_bytes = 2 * 4 * capacity * (8 - hk) * d
+    partial_bytes = 2 * 4 * panel_bucket(tk, batch, max_k)[0] * (8 - hk) * d
     result = [0]
     for index, plan in enumerate(PLANS[1:], 1):
+        if plan.projection_tile:
+            if backward and mx_backward and (combined or not plan.combined):
+                result.insert(3, index)
+            continue
+        if plan.restore_o:
+            if (backward and native_dw and (not plan.combined or combined)
+                    and 2 * capacity * 8 * d <= extra_bytes):
+                result.insert(1, index)
+            continue
         if plan.combined:
             if combined:
                 result.insert(2, index)
             continue
         if plan.local_dkv:
-            if backward and not causal and d == 64 and bound > 2048:
+            if backward and not causal and d == 64 and max_k > 2048:
                 result.insert(1, index)
             continue
         if plan.long_first:

@@ -4,6 +4,10 @@ from ._version import __version__
 
 
 _LAZY_EXPORTS = {
+    "MXFP8Attention": ("self_attention", "MXFP8Attention"),
+    "mxfp8_attention": ("self_attention", "mxfp8_attention"),
+    "MXFP8CrossAttention": ("self_attention", "MXFP8CrossAttention"),
+    "mxfp8_cross_attention": ("self_attention", "mxfp8_cross_attention"),
     "MXFP8SelfAttention": ("self_attention", "MXFP8SelfAttention"),
     "MXFP8AttentionConfig": ("self_attention", "MXFP8AttentionConfig"),
     "mxfp8_self_attention": ("self_attention", "mxfp8_self_attention"),
@@ -137,6 +141,7 @@ _LAZY_EXPORTS = {
 # Historical tuner symbols remain directly addressable for compatibility, but
 # new integrations should import them from ``rtx.autotune``.
 _STABLE_EXPORTS = (
+    "MXFP8Attention", "mxfp8_attention", "MXFP8CrossAttention", "mxfp8_cross_attention",
     "MXFP8SelfAttention", "MXFP8AttentionConfig", "mxfp8_self_attention",
     "flash_attention", "qknorm_rope_scale", "RMSNormRoPEScale",
     "VirtualLayer",

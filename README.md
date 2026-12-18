@@ -23,7 +23,7 @@ These are selected RTX 5090 results. Short prompts and small images can favor BF
 | Workload | PyTorch entry point | Scope |
 |---|---|---|
 | [FlashAttention](docs/flash_attention.md) | `rtx.flash_attention` | BF16 forward and backward, dense or packed, causal or bidirectional, MHA/GQA, optional zero-value sinks |
-| [MXFP8 attention training](docs/flash_attention.md#projected-mxfp8-training) | `rtx.MXFP8SelfAttention` | Packed BF16 activations in and out. Owns Q/K/V and output projections, optional Q/K RMSNorm, RoPE and query gain, and square-scaled MXFP8 attention |
+| [MXFP8 attention training](docs/flash_attention.md#projected-mxfp8-training) | `rtx.MXFP8Attention` | Packed BF16 activations in and out. Owns Q/K/V and output projections, optional Q/K RMSNorm, RoPE and query gain, and square-scaled MXFP8 attention |
 | [MXFP8 attention inference](docs/attention_inference/README.md) | `inference_precision="mxfp8"` | Opt-in QK and PV quantization on frozen models. BF16 input and output. No retraining |
 | [Fused Q/K prologue](docs/qk_prologue.md) | `rtx.RMSNormRoPEScale` | RMSNorm, split-half RoPE and learned gain. Dense or packed MXFP8 Q/K output |
 | [MXFP8](docs/mxfp8_linear.md) and [NVFP4](docs/nvfp4_linear.md) projections | `rtx.MXFP8Linear`, `rtx.NVFP4Linear` | Bias-free layers. Both use MXFP8 backward. Dynamic training or prepacked inference |

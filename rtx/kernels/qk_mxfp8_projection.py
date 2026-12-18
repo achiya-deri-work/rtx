@@ -7,6 +7,7 @@ import triton
 import triton.language as tl
 from triton.tools.tensor_descriptor import TensorDescriptor
 
+from .qk_mxfp8_output import check_output, load_output
 from .qk_prologue import _amax_bits, _mxfp8_scale
 
 
@@ -17,7 +18,7 @@ def _projection_dgrad(
     M: tl.constexpr, N: tl.constexpr, K: tl.constexpr, CU=None,
     MAX_SEQ: tl.constexpr = 0, SQUARE: tl.constexpr = False,
     O=None, DELTA=None, HEAD_DIM: tl.constexpr = 0, DECODED: tl.constexpr = False, ZERO=None,
-    HEAD_MAJOR: tl.constexpr = False,
+    HEAD_MAJOR: tl.constexpr = False, OS=None, CORR=None,
 ):
     program = tl.program_id(0)
     row_tiles = tl.cdiv(rows, M) if CU is None else tl.cdiv(MAX_SEQ, M)
@@ -81,7 +82,10 @@ def _projection_dgrad(
                  (row[:, None] < end) & (scale_col[None, :] < OUT_FEATURES // 32))
 
     if DELTA is not None:
-        out = tl.load(O + offset, valid, 0.).to(tl.float32)
+        if OS is None:
+            out = tl.load(O + offset, valid, 0.).to(tl.float32)
+        else:
+            out = load_output(O, OS, CORR, row, col_start, row < end, OUT_FEATURES, M, N).to(tl.float32)
         if DECODED:
             # Reconstruct from exactly the bytes used by dP and dV.
             scale = (codes.to(tl.int32) << 23).to(tl.float32, bitcast=True)
@@ -122,7 +126,8 @@ def _packed_operands(grad_output, leading_shape, head_dim):
 
 
 def _launch_projection_dgrad(grad_output, weight, do, do_mx, do_s, cu_q, max_q, *, out=None,
-                             delta=None, head_dim=0, decoded=False, scratch=None, head_major=False):
+                             delta=None, head_dim=0, decoded=False, scratch=None, head_major=False, out_scales=None, out_corr=None,
+                             tile=None):
     in_features, out_features = weight.shape
     rows = math.prod(grad_output.shape[:-1])
     if not rows or not out_features:
@@ -130,6 +135,11 @@ def _launch_projection_dgrad(grad_output, weight, do, do_mx, do_s, cu_q, max_q, 
     m, k = 64, 32
     # For the supported delta widths, every head fits within one column tile.
     n = 128 if out_features % 128 == 0 else 64
+    warps, stages = 4, 3
+    if tile is not None:
+        m, n, k, warps, stages = tile
+        if m % 32 or k % 16 or n % head_dim or out_features % n:
+            raise ValueError("a projection tile must contain whole heads and token groups")
     grad_desc = weight_desc = None
     # Aligned common widths can use descriptor loads. Pointer loads cover
     # odd reductions, narrow/tail tiles, and offset storage.
@@ -154,7 +164,7 @@ def _launch_projection_dgrad(grad_output, weight, do, do_mx, do_s, cu_q, max_q, 
         _projection_dgrad[grid](
             grad_output, weight, do, do_mx, do_s, grad_desc, weight_desc, rows,
             in_features, out_features, m, n, k, offsets, max_q, square,
-            out, delta, head_dim, decoded, scratch, head_major, num_warps=4, num_stages=3,
+            out, delta, head_dim, decoded, scratch, head_major, out_scales, out_corr, num_warps=warps, num_stages=stages,
         )
 
 
@@ -252,24 +262,32 @@ def _projection_operand_only_fake(grad_output, weight, head_dim, cu_q, max_q):
 
 @torch.library.custom_op("rtx::qk_mxfp8_dgrad_zero_dq", mutates_args=(), device_types="cuda")
 def dgrad_zero_dq(grad: torch.Tensor, weight: torch.Tensor, out: torch.Tensor, cu: torch.Tensor,
-                  bound: int, head_major: bool = False) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+                  bound: int, head_major: bool = False, out_scales: torch.Tensor | None = None,
+                  out_corr: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Produce decoded-dO correction and zero FP32 dQ in the same grid.
 
     Only the correction changes layout. Paired attention consumes contiguous
     [H,T] statistics while the other schedules consume [T,H].
     """
     d = out.shape[-1]
-    shape = _projection_shape(grad, weight, d, out)
+    if out_scales is None and out_corr is None:
+        shape = _projection_shape(grad, weight, d, out)
+    else:
+        check_output(out, out_scales, out_corr)
+        shape = _projection_shape(grad, weight, d)
+        if out.shape[:-1] != shape or out.device != grad.device:
+            raise ValueError("packed O and projection shapes must match")
     payload, codes = _packed_operands(grad, shape, d)
     delta = grad.new_empty(shape[::-1] if head_major else shape, dtype=torch.float32)
     scratch = grad.new_empty(out.shape, dtype=torch.float32)
     _launch_projection_dgrad(grad, weight, None, payload, codes, cu, bound, out=out, delta=delta,
-                             head_dim=d, decoded=True, scratch=scratch, head_major=head_major)
+                             head_dim=d, decoded=True, scratch=scratch, head_major=head_major,
+                             out_scales=out_scales, out_corr=out_corr)
     return payload, codes, delta, scratch
 
 
 @dgrad_zero_dq.register_fake
-def _zero_fake(grad, weight, out, cu, bound, head_major=False):
+def _zero_fake(grad, weight, out, cu, bound, head_major=False, out_scales=None, out_corr=None):
     shape = out.shape[:-1]
     return (*_packed_operands(grad, shape, out.shape[-1]),
             grad.new_empty(shape[::-1] if head_major else shape, dtype=torch.float32),
