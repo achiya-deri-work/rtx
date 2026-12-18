@@ -54,9 +54,12 @@ the normal backward-config argument.
 The shared search adds compound `dw_balanced` moves covering legal 64×64,
 64×128, 128×64 and 128×128 row-major output geometries and independently
 selected split counts, plus native 128×128 and 64×128 TMA-scale proposals
-where legal. The long-reduction opening gives the native transport family
-and a second split count a chance before local refinement. Proposals
-preserve each operand's numerical policy.
+where legal. The long-reduction search usually tries two split counts
+for the same native layout before local refinement. For a 128×128 weight
+gradient with at least 32,768 tokens, it can instead compare a single
+128×128 output tile with vectorized quantization against two 64×128
+tiles. The single tile supports up to 128 balanced partitions. Both
+proposals preserve each operand's numerical policy.
 Automatic candidates are bounded to small-output problems and at most 128 MiB
 of partial workspace per leg; this is a search/resource bound, not an API shape
 restriction. Explicit legal schedules remain available outside that subset.

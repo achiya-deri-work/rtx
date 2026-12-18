@@ -5,6 +5,13 @@ project follows semantic versioning while it is in active alpha development.
 
 ## Unreleased
 
+- Extend [lossless FP32 scratch compression](docs/fa4_midrange_training_5070.md)
+  to selected packed causal backward workloads on 36-SM SM120 GPUs.
+  Add a supplemental midrange benchmark and a [profiling guide](docs/fa4_workload_profiles_5070.md).
+
+- Compare two native tile layouts early in [MXFP8 backward tuning](docs/balanced_backward.md)
+  for 128×128 weight gradients with at least 32,768 tokens.
+
 - Tune MXFP8 SwiGLU training with both gate gradient layouts produced
   during recomputation. Support saved products with 32-token alignment.
   [Packed ViT results and reproduction](docs/transformer_stack/packed_swiglu.md)

@@ -83,12 +83,23 @@ LONG_CASES = {
     "b16_4k_causal_gqa128": Case(True, LONG_LENGTHS, LONG_LENGTHS, 8, 2, 128, True),
 }
 SCREEN_CASES.extend(("b16_4k_bidi_mha128", "b16_4k_causal_gqa128"))
-CASES = {**SMOKE_CASES, **PACKED_CASES, **LONG_CASES}
+# Keep supplemental cases after the release corpus to preserve its input seeds.
+CLUSTERED_LENGTHS = (768, 1024, 785, 1007, 803, 989, 820, 972,
+                     839, 953, 857, 935, 874, 918, 891, 901)
+MIDRANGE_CASES = {
+    "dense_b8_512_bidi_mha64": Case(False, (512,) * 8, (512,) * 8, 8, 8, 64, False),
+    "dense_b4_1024_causal_gqa128": Case(False, (1024,) * 4, (1024,) * 4, 8, 2, 128, True),
+    "packed_b16_768_1024_causal_mha128": Case(
+        True, CLUSTERED_LENGTHS, CLUSTERED_LENGTHS, 8, 8, 128, True,
+    ),
+}
+CASES = {**SMOKE_CASES, **PACKED_CASES, **LONG_CASES, **MIDRANGE_CASES}
 SUITES = {
     "screen": SCREEN_CASES,
     "smoke": list(SMOKE_CASES),
     "packed16": [*PACKED_CASES, *LONG_CASES],
     "long16": list(LONG_CASES),
+    "midrange": list(MIDRANGE_CASES),
     "sink16": ["b16_2k_bidi_mha64", "b16_2k_causal_gqa128",
                "b16_8k_causal_mha128", "b16_8k_bidi_gqa64"],
 }
@@ -446,7 +457,8 @@ def main():
     parser.add_argument("--backends", choices=(*BACKENDS, *RTX_MODES[1:]), nargs="+")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--suite", choices=SUITES, default="screen",
-                           help="screen: five existing cases and ten batch-16 cases; packed16: all twenty batch-16 cases")
+                           help="screen: five base cases and ten batch-16 cases; packed16: all twenty release "
+                                "batch-16 cases; midrange: three supplemental training workloads")
     selection.add_argument("--cases", choices=CASES, nargs="+")
     parser.add_argument("--pairs", type=int, default=3, help="shuffled order and reverse per pair")
     parser.add_argument("--order-seed", type=int, default=41, help="change timing order independently of the input seed")

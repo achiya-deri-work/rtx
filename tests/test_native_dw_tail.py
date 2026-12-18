@@ -36,6 +36,25 @@ def test_reported_shape_reaches_native_transport_in_light_opening():
                for move in axes["dw_balanced"])
 
 
+@pytest.mark.parametrize("tokens", [65568, 69633])
+def test_single_output_tile_opening_covers_native_geometries(tokens):
+    problem = MXFP8Problem(tokens, 128, 128)
+    initial = replace(BASE,dw=replace(BASE.dw,quant_b=replace(
+        BASE.dw.quant_a,quant_math="fp32",quant_amax="fp32")))
+    first,second = backward_structural_seeds(problem,initial,sm_count=170)[1:3]
+    assert first.dw.gemm.scale_layout == "mma128"
+    assert first.dw.split_reduction == 128
+    assert second.dw.gemm.scale_layout == "mma64x128"
+    for config in first,second:
+        assert config.implementation_rejection(problem) is None
+        assert config.dw.split_partition == "balanced"
+        assert config.dw.quant_a.quant_math == initial.dw.quant_a.quant_math
+        assert config.dw.resolved_quant_b().quant_math == "fp32"
+        assert config.dw.resolved_quant_b().quant_amax == "fp32"
+    assert first.dw.quant_a.load_bits == 128
+    assert first.dw.quant_a.transposed_tile_k == 64
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="assigned CUDA GPU required")
 @pytest.mark.parametrize("k,tile,store,scale_layout,rows", [
     (4160, 32, "scalar", "mma128", 128),
@@ -67,17 +86,25 @@ def test_quantizer_writes_complete_tail_and_matches_zero_pad_oracle(k, tile, sto
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="assigned CUDA GPU required")
-@pytest.mark.parametrize("storage", ["separate", "serial_reuse"])
-def test_compiled_mxfp8_linear_native_tail_weight_gradient(storage):
+@pytest.mark.parametrize("storage,tokens,layout", [
+    ("separate", 8384, "mma128"),
+    ("serial_reuse", 8384, "mma128"),
+    ("separate", 65568, "mma128"),
+    ("separate", 65568, "mma64x128"),
+])
+def test_compiled_mxfp8_linear_native_tail_weight_gradient(storage, tokens, layout):
     import rtx
     from rtx._bwd_search import balanced_dw_candidates, materialized_bwd_seed
 
     torch.manual_seed(58135)
     torch.set_float32_matmul_precision("highest")
-    problem = MXFP8Problem(8384, 128, 128)
+    problem = MXFP8Problem(tokens, 128, 128)
     seed = materialized_bwd_seed(problem, BASE, 8)
     config = next(c for c in balanced_dw_candidates(problem, seed, sm_count=170)
-                  if c.dw.gemm.scale_layout == "mma128")
+                  if c.dw.gemm.scale_layout == layout)
+    if tokens == 65568 and layout == "mma128":
+        assert config.dw.quant_a.transposed_tile_k == 64
+        assert config.dw.split_reduction == 128
     config = replace(config, operand_storage=storage)
     x = torch.randn(problem.m, problem.k, device="cuda", dtype=torch.bfloat16, requires_grad=True)
     layer = rtx.MXFP8Linear(problem.k, problem.n, device=x.device, autotune="off",

@@ -29,14 +29,133 @@ def test_causal_dq_stripe_layout_and_ownership_guards(monkeypatch):
     assert select() == 0
 
 
-@pytest.mark.parametrize("kv_heads", (8, 2))
+def test_causal_mha128_compressed_scratch_dispatch(monkeypatch):
+    pytest.importorskip("cutlass")
+    from rtx._fa4 import interface
+    from rtx._fa4.sm120 import bwd_runtime as bwd, compressed_scratch, packed_grad
+
+    def no_launch(*args, **kwargs):
+        pass
+
+    class Main:
+        def __contains__(self, key):
+            main_keys.append(key)
+            return True
+
+        def __getitem__(self, key):
+            return no_launch
+
+    class TritonKernel:
+        def __getitem__(self, grid):
+            return no_launch
+
+    requests = []
+    preprocessed = []
+    main_keys = []
+    allocation = "aligned"
+    num_sms = 36
+
+    def scratch(shape, device):
+        requests.append(shape)
+        if allocation == "unavailable":
+            return None
+        storage = torch.empty(shape[0] + 32, dtype=torch.float32, device=device)
+        start = (-storage.data_ptr() % 128) // 4 + (allocation == "misaligned")
+        return storage[start:start + shape[0]]
+
+    def preprocess(out, dout, dpsum, lse, lse_log2, dq_accum, *args, **kwargs):
+        preprocessed.append((dpsum, lse_log2, dq_accum))
+
+    monkeypatch.setattr(compressed_scratch, "try_scratch", scratch)
+    monkeypatch.setattr(interface, "_bwd_preprocess", preprocess)
+    monkeypatch.setattr(interface, "_bwd_postprocess_convert", no_launch)
+    monkeypatch.setattr(packed_grad, "init_causal_dq_stripes", TritonKernel())
+    monkeypatch.setattr(packed_grad, "order_packed_batches", TritonKernel())
+    monkeypatch.setattr(bwd, "_l2_group_bytes", lambda _: 16 << 20)
+    monkeypatch.setattr(bwd, "_num_sms", lambda _: num_sms)
+    monkeypatch.setattr(bwd, "_stream_q_prep_device", lambda _: num_sms == 36)
+    monkeypatch.setattr(bwd, "_deterministic_head_split", lambda *args: 1)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _: (12, 0))
+
+    def select(
+        *, q_bound=2048, k_bound=2048, q_total=20480, k_total=20480, batch=16,
+        kv_heads=8, dim=128, dtype=torch.bfloat16, strided=False, **overrides,
+    ):
+        q = torch.empty((q_total, 8, dim), dtype=dtype)
+        k = q.new_empty((k_total, kv_heads, dim))
+        dout = q.new_empty((8, q_total, dim)).transpose(0, 1) if strided else q
+        lse = q.new_empty((8, q_total), dtype=torch.float32)
+        offsets = q.new_empty((batch + 1,), dtype=torch.int32)
+        settings = dict(
+            softmax_scale=dim ** -0.5, causal=True, local=False, window_size_left=None,
+            window_size_right=None, cu_seqlens_q=offsets, cu_seqlens_k=offsets,
+            seqused_q=None, seqused_k=None, max_seqlen_q=q_bound, max_seqlen_k=k_bound,
+            deterministic=False, dq=q, dk=k, dv=k, dlse=None, learnable_sink=None,
+            fake_mode=False, compile_cache=Main(),
+        )
+        bwd.flash_attn_bwd(q, k, k, q, dout, lse, **(settings | overrides))
+        return preprocessed.pop(), main_keys.pop()
+
+    reference_views, reference_key = select()
+    assert len(requests) == 1
+    assert requests[0] == (sum(t.numel() for t in reference_views),)
+    assert len({t.untyped_storage().data_ptr() for t in reference_views}) == 1
+    assert dict(zip(bwd.DKDV_KEY_FIELDS, reference_key))["dq_stripe_rows"] == 256
+
+    for allocation in ("unavailable", "misaligned"):
+        views, key = select()
+        assert key == reference_key
+        assert len({t.untyped_storage().data_ptr() for t in views}) == 3
+        assert [(t.shape, t.stride()) for t in views] == [(t.shape, t.stride()) for t in reference_views]
+    assert len(requests) == 3
+
+    allocation = "aligned"
+    select(q_bound=1024, k_bound=512, q_total=8192, k_total=8192)
+    assert len(requests) == 4
+    for options in (
+        {"q_bound": 1023}, {"k_bound": 511}, {"q_bound": 2049}, {"k_bound": 2049},
+        {"q_total": 8191}, {"k_total": 8191}, {"q_total": 20481}, {"k_total": 20481},
+        {"batch": 15}, {"kv_heads": 2}, {"dim": 64}, {"dtype": torch.float16},
+        {"strided": True}, {"causal": False}, {"fake_mode": True}, {"deterministic": True},
+        {"window_size_left": 2048}, {"aux_tensors": []}, {"aux_scalars": []},
+        {"backward_tile": 1},
+    ):
+        select(**options)
+        assert len(requests) == 4, options
+
+    num_sms = 32
+    select()
+    assert len(requests) == 4
+
+
+@pytest.mark.parametrize(
+    "kv_heads, allocation", [(8, "compressed"), (8, "fallback"), (2, "ordinary")],
+    ids=("mha-compressed", "mha-fallback", "gqa"),
+)
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA graph replay")
-def test_causal_d128_backward_replays_new_rectangular_offsets(kv_heads):
+def test_causal_d128_backward_replays_new_rectangular_offsets(monkeypatch, kv_heads, allocation):
     if torch.cuda.get_device_capability() != (12, 0) or torch.cuda.get_device_properties(0).multi_processor_count != 36:
         pytest.skip("the causal dQ stripe schedule targets a 36-SM SM120")
     from benchmarks.bench_rtx_fa4 import Case, graph_kernels
     from benchmarks.qualify_fa4_numerics import reference
     from rtx import flash_attention
+    from rtx._fa4.sm120 import compressed_scratch
+
+    try_scratch = compressed_scratch.try_scratch
+    if allocation == "compressed":
+        probe = try_scratch((1024,), torch.device("cuda", torch.cuda.current_device()))
+        if probe is None:
+            pytest.skip("compressed allocation unavailable")
+        del probe
+    acquired = []
+
+    def record_scratch(shape, device):
+        slab = None if allocation == "fallback" else try_scratch(shape, device)
+        acquired.append(slab is not None and slab.data_ptr() % 128 == 0)
+        return slab
+
+    monkeypatch.setattr(compressed_scratch, "try_scratch", record_scratch)
+    expected_allocation = [] if allocation == "ordinary" else [allocation == "compressed"]
 
     # Keep valid static maximums and token counts while moving keys and queries
     # independently. The changes create both an empty-K segment and positive-K
@@ -64,11 +183,15 @@ def test_causal_d128_backward_replays_new_rectangular_offsets(kv_heads):
     try:
         torch.backends.cuda.matmul.allow_tf32 = False
         train()
+        assert acquired == expected_allocation
+        acquired.clear()
         graph = torch.cuda.CUDAGraph(keep_graph=True)
         with torch.cuda.graph(graph):
             result = train()
         graph.instantiate()
         symbols = graph_kernels(graph)
+        assert acquired == expected_allocation
+        assert sum("FlashAttentionBackwardPreprocess" in sym for sym in symbols) == 1
         assert sum("init_causal_dq_stripes" in sym for sym in symbols) == 1
         assert all("FlashAttentionBackwardPostprocess" not in sym for sym in symbols)
 

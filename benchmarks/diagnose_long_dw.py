@@ -33,6 +33,8 @@ def main():
     parser.add_argument("--cases", default="bf16,reported,scalar,vec2,consumer,consumer64,native_proxy")
     parser.add_argument("--counters", action="store_true")
     parser.add_argument("--tune-cache", type=Path, help="Run actual eight-trial paired-backward search first")
+    parser.add_argument("--shape-derived-initial", action="store_true",
+                        help="Use a legal initial schedule when replaying a winner on a new shape")
     args = parser.parse_args()
     torch.manual_seed(730)
     torch.backends.cuda.matmul.allow_tf32 = False
@@ -75,6 +77,11 @@ def main():
         from rtx.autotune import AutotunePolicy
         from rtx.bwd_autotune import bwd_config_to_dict, tune_mxfp8_backward
         policy = AutotunePolicy.preset("quick", max_seconds=120, backward_measurement_mode="cuda_graph")
+        if args.shape_derived_initial:
+            from rtx._bwd_search import materialized_bwd_seed
+            initial = materialized_bwd_seed(MXFP8Problem(k,d,d), initial, 16)
+            if initial is None:
+                raise ValueError("No legal shape-derived initial schedule")
         result = tune_mxfp8_backward(dy, x, torch.randn_like(out), policy=policy,
                                     initial=initial, cache_dir=args.tune_cache)
         configs["tuned"] = result.config.dw

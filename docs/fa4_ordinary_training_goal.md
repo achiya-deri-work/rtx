@@ -28,6 +28,8 @@ Run `python3 benchmarks/score_fa4_release.py --candidate a93f878c --details` to 
 
 All **77 GPU attention tests passed on each of Torch 2.14.1 and 2.15.0** on the published source. The 4K regressions replay independent changes to Q and K offsets, probe empty sequences and a partial 129-key sequence, check contiguous gradients against FP32, and force the ordinary scratch allocator fallback. On the preceding development source, one memory-lifetime test observed a temporary 6 KiB increase before returning to its starting allocation. The published source passed the same assertion on both stacks. [GPU test reports, integrated patch and prototype receipts](fa4_ordinary_5070/pipeline_validation_5070.tar.gz)
 
+The [25-workload profile](fa4_workload_profiles_5070.md) identified exposed scratch traffic in packed causal backward. A [follow-up on the RTX 5070 Laptop](fa4_midrange_training_5070.md) added three supplemental training baselines and measured lossless FP32 scratch compression at 2K and 4K. The release corpus and its seeds are unchanged.
+
 ## Preceding 8K worklist release
 
 Source `fc5d5870f3fce346` qualifies **8/25 full-training workloads** on the RTX 5070 Laptop. All four B16 8K bidirectional combinations of MHA/GQA and head width 64/128 now qualify by dense BF16 capacity. The four short cases qualify by speed against both references. Seventeen training workloads remain open, including every causal case.

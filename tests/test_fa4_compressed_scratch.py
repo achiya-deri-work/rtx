@@ -210,8 +210,18 @@ def test_compressed_d64_postprocess_constructor_guard():
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA graph replay")
-@pytest.mark.parametrize("heads", ("mha", "gqa"))
-def test_compressed_d64_replay_with_rectangular_offsets(monkeypatch, heads):
+@pytest.mark.parametrize(
+    "case_name, compressed",
+    (
+        pytest.param("b16_8k_bidi_mha64", True, id="mha"),
+        pytest.param("b16_8k_bidi_gqa64", True, id="gqa"),
+        pytest.param("b16_2k_causal_gqa64", True, id="causal-gqa-compressed"),
+        pytest.param("b16_2k_causal_gqa64", False, id="causal-gqa-fallback"),
+        pytest.param("b16_4k_causal_gqa128", True, id="4k-causal-gqa128-compressed"),
+        pytest.param("b16_4k_causal_gqa128", False, id="4k-causal-gqa128-fallback"),
+    ),
+)
+def test_compressed_scratch_replay_with_rectangular_offsets(monkeypatch, case_name, compressed):
     device = torch.cuda.get_device_properties(torch.cuda.current_device())
     if (device.major, device.minor, device.multi_processor_count) != (12, 0, 36):
         pytest.skip("compressed dQ scratch targets a 36-SM SM120")
@@ -219,24 +229,40 @@ def test_compressed_d64_replay_with_rectangular_offsets(monkeypatch, heads):
     from benchmarks.bench_rtx_fa4 import CASES, graph_kernels, input_data
     from benchmarks.qualify_fa4_numerics import reference
     from rtx import flash_attention
-    from rtx._fa4.sm120 import compressed_scratch
+    from rtx._fa4 import interface
+    from rtx._fa4.sm120 import bwd_runtime, compressed_scratch
 
     try_scratch = compressed_scratch.try_scratch
-    target = torch.device("cuda", torch.cuda.current_device())
-    probe = try_scratch((1024,), target)
-    if probe is None:
-        pytest.skip("compressed allocation unavailable")
-    assert probe.device == target and probe.dtype == torch.float32 and probe.data_ptr() % 128 == 0
-    del probe
+    if compressed:
+        target = torch.device("cuda", torch.cuda.current_device())
+        probe = try_scratch((1024,), target)
+        if probe is None:
+            pytest.skip("compressed allocation unavailable")
+        assert probe.device == target and probe.dtype == torch.float32 and probe.data_ptr() % 128 == 0
+        del probe
 
-    canonical = CASES[f"b16_8k_bidi_{heads}64"]
-    # Keep the packed totals fixed while changing tile ownership, including
-    # empty Q and K segments and ragged tails.
-    ragged = replace(
-        canonical,
-        q_lengths=(8191, 577, 3584, 0, 2048, 96, 1535, 129, *canonical.q_lengths[8:]),
-        k_lengths=(8191, 0, 3969, 192, 2048, 96, 1537, 127, *canonical.k_lengths[8:]),
-    )
+    canonical = CASES[case_name]
+    split_kv = case_name == "b16_4k_causal_gqa128"
+    # Keep the packed totals fixed while moving Q and K boundaries independently.
+    if split_kv:
+        ragged = replace(
+            canonical,
+            q_lengths=(4096, 0, 4096, 4096, *canonical.q_lengths[4:]),
+            k_lengths=(0, 4096, 1025, 128, 129, *((4096,) * 9), 3966, 2944),
+        )
+    elif canonical.causal:
+        # Include empty Q and K, a masked Q prefix, and 128/129-key sequences.
+        ragged = replace(
+            canonical,
+            q_lengths=(1536, 0, 1536, 2048, 768, 1792, *canonical.q_lengths[6:]),
+            k_lengths=(0, 2048, 513, 2048, 128, 129, 2048, 2048, 2048, 1773, 1105, *canonical.k_lengths[11:]),
+        )
+    else:
+        ragged = replace(
+            canonical,
+            q_lengths=(8191, 577, 3584, 0, 2048, 96, 1535, 129, *canonical.q_lengths[8:]),
+            k_lengths=(8191, 0, 3969, 192, 2048, 96, 1537, 127, *canonical.k_lengths[8:]),
+        )
     assert sum(ragged.q_lengths) == sum(canonical.q_lengths)
     assert sum(ragged.k_lengths) == sum(canonical.k_lengths)
     inputs, dout, options = input_data(canonical, seed=773)
@@ -247,25 +273,53 @@ def test_compressed_d64_replay_with_rectangular_offsets(monkeypatch, heads):
         return out, *torch.autograd.grad(out, inputs, dout)
 
     acquired = []
+    discarded = []
+    head_splits = []
+    convert = interface._bwd_postprocess_convert
+    head_split = bwd_runtime._head_split
 
     def record_scratch(shape, device):
-        slab = try_scratch(shape, device)
+        slab = try_scratch(shape, device) if compressed else None
         acquired.append(slab is not None and slab.data_ptr() % 128 == 0)
         return slab
 
+    def record_conversion(*args, **kwargs):
+        discarded.append(kwargs.get("discard_dq_accum", False))
+        return convert(*args, **kwargs)
+
+    def record_head_split(*args, **kwargs):
+        split = head_split(*args, **kwargs)
+        head_splits.append(split)
+        return split
+
     monkeypatch.setattr(compressed_scratch, "try_scratch", record_scratch)
+    record_conversion.compile_cache = convert.compile_cache
+    monkeypatch.setattr(interface, "_bwd_postprocess_convert", record_conversion)
+    if split_kv:
+        monkeypatch.setattr(bwd_runtime, "_head_split", record_head_split)
+
+    expect_discard = compressed and not canonical.causal
+    conversions = [False, False, expect_discard] if split_kv else [expect_discard]
+    expected_head_splits = [2] if split_kv else []
     training_step()
-    assert acquired == [True]
+    assert acquired == [compressed]
+    assert discarded == conversions
+    assert head_splits == expected_head_splits
     acquired.clear()
+    discarded.clear()
+    head_splits.clear()
     graph = torch.cuda.CUDAGraph(keep_graph=True)
     with torch.cuda.graph(graph):
         actual = training_step()
     graph.instantiate()
     symbols = graph_kernels(graph)
-    assert sum("BackwardPreprocess" in name for name in symbols) == (heads == "mha")
-    assert sum("prepare_compressed_heads" in name for name in symbols) == (heads == "gqa")
-    assert sum("BackwardPostprocess" in name for name in symbols) == 1
-    assert acquired == [True]
+    expect_grouped = compressed and canonical.hkv == 2
+    assert sum("BackwardPreprocess" in name for name in symbols) == (not expect_grouped)
+    assert sum("prepare_compressed_heads" in name for name in symbols) == expect_grouped
+    assert sum("BackwardPostprocess" in name for name in symbols) == len(conversions)
+    assert acquired == [compressed]
+    assert discarded == conversions
+    assert head_splits == expected_head_splits
 
     old_precision = torch.get_float32_matmul_precision()
     torch.set_float32_matmul_precision("highest")
@@ -298,10 +352,15 @@ def test_compressed_d64_replay_with_rectangular_offsets(monkeypatch, heads):
                     assert torch.all(error[tails].norm(dim=-1) <= 0.04 * want[tails].norm(dim=-1) + 2e-5), name
 
             if case is ragged:
-                for tensor in actual[:2]:
-                    assert tensor[q_offsets[1]:q_offsets[2]].count_nonzero().item() == 0
-                for tensor in actual[2:]:
-                    assert tensor[k_offsets[3]:k_offsets[4]].count_nonzero().item() == 0
+                for batch, (nq, nk) in enumerate(zip(case.q_lengths, case.k_lengths, strict=True)):
+                    if nq == 0 and nk > 0:
+                        for tensor in actual[2:]:
+                            assert tensor[k_offsets[batch]:k_offsets[batch + 1]].count_nonzero().item() == 0
+                    masked = nq if nk == 0 else (max(0, nq - nk) if case.causal else 0)
+                    if masked:
+                        first = q_offsets[batch]
+                        for tensor in actual[:2]:
+                            assert tensor[first:first + masked].count_nonzero().item() == 0
     finally:
         torch.set_float32_matmul_precision(old_precision)
 

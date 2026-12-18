@@ -850,27 +850,48 @@ def flash_attn_bwd(
     ) else 0
     slab = None
     if (
-        not fake_mode and ordinary and packed and not causal and not deterministic and dlse is None
+        not fake_mode and ordinary and packed and dlse is None
         and window_size_left is None and window_size_right is None
         and aux_tensors is None and aux_scalars is None
-        and tma_ws and head_split == query_parts == tail_split == 1
-        and not (direct_dq or dq_stripe_rows or skip_masked_warps or static_registers)
+        and tma_ws and query_parts == tail_split == 1 and not direct_dq
         and (warps, kv_warps_sdp, kv_warps_dkv) == (8, 8, 8)
         and (tile_n, stages_q, stages_do) == (128, 2, 1)
-        and (
-            (worklist_heads and head_dim_rounded == 128)
-            or (head_dim_rounded == tile_m == 64 and _compressed_scratch_eligible(
-                q, k, v, out, dout, lse, dq, dk, dv, cu_seqlens_q, cu_seqlens_k, q_bound, k_bound
-            ))
-        )
     ):
-        from .compressed_scratch import try_scratch
+        if causal:
+            # Compress the zero-filled FP32 dQ accumulator. MHA retains its
+            # final-stripe writer, while GQA prepares adjacent heads together.
+            medium = medium_causal and head_split == 1 and (
+                (num_head_kv == 8 and head_dim == 128 and dq_stripe_rows > 0)
+                or (num_head_kv == 2 and head_dim == 64)
+            )
+            long_gqa = (
+                has_bounds and batch == 16 and head_split == 2
+                and (num_head, num_head_kv, head_dim, head_dim_v) == (8, 2, 128, 128)
+                and 3072 <= min(q_bound, k_bound) and max(q_bound, k_bound) <= 4096
+                and 40960 <= min(q.shape[0], k.shape[0]) and max(q.shape[0], k.shape[0]) <= 65536
+            )
+            compress = (
+                (medium or long_gqa) and tile_m == 32
+                and lse.shape == (num_head, q.shape[0]) and lse.dtype == torch.float32
+                and cu_seqlens_q.shape == cu_seqlens_k.shape == (17,)
+                and all(t.is_contiguous() for t in (q, k, v, out, dout, lse, dq, dk, dv, cu_seqlens_q, cu_seqlens_k))
+                and _stream_q_prep_device(device.index)
+            )
+        else:
+            compress = head_split == 1 and not (dq_stripe_rows or skip_masked_warps or static_registers) and (
+                (worklist_heads and head_dim_rounded == 128)
+                or (head_dim_rounded == tile_m == 64 and _compressed_scratch_eligible(
+                    q, k, v, out, dout, lse, dq, dk, dv, cu_seqlens_q, cu_seqlens_k, q_bound, k_bound
+                ))
+            )
+        if compress:
+            from .compressed_scratch import try_scratch
 
-        rows = math.prod(scratch_shape)
-        dq_elements = rows * head_dim_rounded
-        slab = try_scratch((dq_elements + 2 * rows,), device)
-        if slab is not None and slab.data_ptr() % 128:
-            slab = None
+            rows = math.prod(scratch_shape)
+            dq_elements = rows * head_dim_rounded
+            slab = try_scratch((dq_elements + 2 * rows,), device)
+            if slab is not None and slab.data_ptr() % 128:
+                slab = None
     if slab is not None:
         dq_accum = slab[:dq_elements].view(num_head, scratch_shape[-1] * head_dim_rounded)
         dpsum, lse_log2 = slab[dq_elements:].view(2, *scratch_shape).unbind()
@@ -1245,7 +1266,7 @@ def flash_attn_bwd(
                 else None
             ),
             hdim_multiple_of=accum_multiple,
-            discard_dq_accum=slab is not None,
+            discard_dq_accum=slab is not None and not causal,
             fake_mode=fake_mode,
         )
         return (dq, dk, dv) if learnable_sink is None else (dq, dk, dv, dsink)

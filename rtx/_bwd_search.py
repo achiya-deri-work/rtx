@@ -120,6 +120,7 @@ def balanced_dw_candidates(problem,initial,sm_count=None):
             if candidate.implementation_rejection(problem) is None:
                 choices.append(candidate)
     native_choices=[]
+    long_single_tile=p.m==p.n==128 and problem.m>=32768
     for tm,am,stages,layout,a_layout in (
             (128,4,2,'mma128','mma128'),
             (64,2,1,'mma64x128','mma64')):
@@ -136,7 +137,10 @@ def balanced_dw_candidates(problem,initial,sm_count=None):
                      scale_smem_store='scalar',scale_l2_prefetch='none',
                      scale_l1_evict='default',scale_cache='default')
         native=replace(leg,quant_a=qa,quant_b=None if qa==qn else qn,gemm=gemm)
-        for parts in (8,16,32,64):
+        # Only expand the measured 128x128 long-reduction family.
+        expand=long_single_tile and layout=='mma128'
+        partitions=(8,16,32,64,128) if expand else (8,16,32,64)
+        for parts in partitions:
             if parts*problem.n*problem.k*4>128*1024**2:
                 continue
             candidate=replace(initial,dw=split_leg(native,problem.m,parts,partition='balanced'),
@@ -144,6 +148,18 @@ def balanced_dw_candidates(problem,initial,sm_count=None):
                 operand_storage='separate')
             if candidate.implementation_rejection(problem) is None:
                 native_choices.append(candidate)
+                if expand:
+                    # Coupled vector-load/tile proposal for narrow long dW.
+                    # No recipe change: retain amax, rounding and FP32 policy
+                    # of each original operand independently.
+                    fields=dict(quant_vec=8,load_bits=128,quant_store_bits=32,
+                        num_warps=8,persistent_waves=4,transposed_tile_rows=64,
+                        transposed_tile_k=64,transposed_smem_padding=2)
+                    vector_a,vector_b=replace(qa,**fields),replace(qn,**fields)
+                    vector=replace(candidate,dw=replace(candidate.dw,quant_a=vector_a,
+                        quant_b=None if vector_a==vector_b else vector_b))
+                    if vector.implementation_rejection(problem) is None:
+                        native_choices.append(vector)
     if sm_count:
         # One/two/four device waves are proposals, not occupancy predictions.
         def rank(c):
@@ -152,6 +168,20 @@ def balanced_dw_candidates(problem,initial,sm_count=None):
             return (ctas<sm_count,min(abs(math.log2(ctas/(sm_count*w))) for w in (1,2,4)))
         choices.sort(key=rank)
         native_choices.sort(key=rank)
+        # For tiny grids, cover a new output tile and a memory-load schedule
+        # instead of consuming both protected native slots on the same tile.
+        # Pair native layouts only when both actually fit the logical shape.
+        if long_single_tile:
+            wide_vector=next((c for c in native_choices
+                if c.dw.gemm.scale_layout=='mma128'
+                and c.dw.quant_a.transposed_tile_rows==64
+                and c.dw.quant_a.transposed_tile_k==64),None)
+            asymmetric=next((c for c in native_choices
+                if c.dw.gemm.scale_layout=='mma64x128'
+                and c.dw.quant_a.transposed_tile_k==32),None)
+            if wide_vector is not None and asymmetric is not None:
+                prefix=[wide_vector,asymmetric]
+                native_choices=prefix+[c for c in native_choices if c not in prefix]
     # Offer the transport change before spending a light budget on many
     # near-identical producer-staged split counts. Row-major remains legal on
     # non-native M/N, or when the tuner measures it faster.
@@ -203,10 +233,18 @@ def backward_structural_seeds(problem, initial, *, sm_count=None):
         if complete.implementation_rejection(problem) is None:
             seeds.insert(1,complete)
         if balanced[0].dw.gemm.scale_role=='tma':
-            # Reserve a second, less overpartitioned TMA candidate while
-            # keeping the first row-major/fused alternatives reachable.
-            alt=next((c for c in balanced[1:] if c.dw.gemm==balanced[0].dw.gemm
-                      and c.dw.split_reduction<balanced[0].dw.split_reduction),None)
+            first=balanced[0].dw
+            # The tiny-grid opening explicitly interleaves native layouts.
+            # Elsewhere preserve the existing less overpartitioned control.
+            if (first.gemm.scale_layout=='mma128'
+                and first.quant_a.transposed_tile_rows==64
+                and first.quant_a.transposed_tile_k==64
+                and len(balanced)>1
+                and balanced[1].dw.gemm.scale_layout=='mma64x128'):
+                alt=balanced[1]
+            else:
+                alt=next((c for c in balanced[1:] if c.dw.gemm==first.gemm
+                          and c.dw.split_reduction<first.split_reduction),None)
             if alt is not None:
                 complete=replace(alt,dx=dx)
                 if complete.implementation_rejection(problem) is None:
