@@ -96,7 +96,7 @@ def _neighbors(seed, d, rotary, allow_mixed, hk, causal, mode):
             yield mx.CONTROL._replace(forward=seed.forward)
 
 
-def candidates(rotary, d=64, allow_mixed=False, *, hk=8, causal=False, batch=1, bound=0, mode=1):
+def candidates(rotary, d=64, allow_mixed=False, *, hk=8, causal=False, batch=1, bound=0, mode=0):
     opening = _opening(d, rotary, hk, causal, batch, bound)
     return tuple(
         dict.fromkeys(
@@ -166,7 +166,7 @@ def tune(
     cu,
     bound,
     *,
-    mode=1,
+    mode=0,
     causal=False,
     tables=(),
     eps=1.0e-6,

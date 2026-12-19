@@ -1,4 +1,4 @@
-"""Private SM120 candidates for the packed square attention studies.
+"""SM120 schedules for packed square MXFP8 self-attention.
 
 One schedule per component. Index zero retains its Triton control. The
 numerical policy (none, K fit, QK fit) is independent of scheduling.
@@ -499,7 +499,7 @@ def _apply(*args):
     return _Study.apply(*args)
 
 
-def attention(q, k, v, cu, bound, *, mode=1, causal=False, tables=(), eps=1.0e-6, plan=None):
+def attention(q, k, v, cu, bound, *, mode=0, causal=False, tables=(), eps=1.0e-6, plan=None):
     """Private packed self-attention. Optional tables are affine, log gain, sin, cos."""
     if plan is None:
         plan = native_plan(

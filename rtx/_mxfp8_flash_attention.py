@@ -1,4 +1,6 @@
 """Projection-free square MXFP8 attention on packed BF16 operands."""
+import math
+
 import torch
 from torch import Tensor
 from torch.library import triton_op, wrap_triton
@@ -143,6 +145,7 @@ def mxfp8_flash_attention(
         cu_seqlens_k, max_seqlen_k = cu_seqlens_q, max_seqlen_q
     if cu_seqlens_k is None or max_seqlen_k is None or max_seqlen_q is None:
         raise ValueError("supply both cu_seqlens and max_seqlen for each pack")
+    shared = cu_seqlens_k is cu_seqlens_q and max_seqlen_q == max_seqlen_k
     mx, cu_q, cu_k, batch, mq, mk, scale = _normalize(
         q, k, v, cu_seqlens_q, cu_seqlens_k, max_seqlen_q, max_seqlen_k, causal, scale)
     if mx:
@@ -159,4 +162,7 @@ def mxfp8_flash_attention(
     if torch.are_deterministic_algorithms_enabled() and torch.is_grad_enabled() and any(
             t.requires_grad for t in (q, k, v)):
         raise RuntimeError("MXFP8 attention backward uses atomic gradient accumulation")
+    if shared and q.size(0) == k.size(0) and scale == 1.0 / math.sqrt(q.size(2)):
+        from ._mxfp8_cute import attention
+        return attention(q, k, v, cu_q, mq, causal=causal, mode=0)
     return panels(q, k, v, cu_q, cu_k, mq, mk, causal, scale)

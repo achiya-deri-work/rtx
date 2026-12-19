@@ -158,7 +158,8 @@ def test_backward_opcheck_and_unprojected_gradient():
     case = Case(True, (31, 33), (31, 33), 8, 8, 64, False)
     leaves, dy, kw = input_data(case, 954)
     cu = kw["cu_seqlens_q"]
-    y = attention(*leaves, **kw)
+    # Explicit independent offsets exercise the original Triton backward op.
+    y = attention(*leaves, **(kw | dict(cu_seqlens_k=cu.clone(), max_seqlen_k=33)))
     # Check the internal first-order VJP without requesting double backward.
     args = (dy, *(t.detach() for t in y.grad_fn.saved_tensors), 33, 33, False, 1/8)
     result = torch.library.opcheck(_backward, args)
@@ -211,3 +212,34 @@ def test_checkpointed_autocast_update():
         assert (proj.weight.grad - expected).norm() <= 0.002 * expected.norm()
         optimizer.step()
         assert proj.weight.isfinite().all() and not torch.equal(before, proj.weight)
+
+
+@pytest.mark.parametrize('d', [64, 128])
+def test_cute_default_and_independent_fallback(d, monkeypatch):
+    from rtx import _mxfp8_cute as mx
+    from rtx import _mxfp8_flash_attention as api
+
+    calls = []
+    monkeypatch.setattr(mx, 'attention', lambda *a, **kw: calls.append(kw['mode']))
+    monkeypatch.setattr(api, 'panels', lambda *a: calls.append('triton'))
+    q = torch.empty(96, 8, d, dtype=torch.bfloat16, device='meta')
+    cu = torch.empty(3, dtype=torch.int32, device='meta')
+    kw = dict(cu_seqlens_q=cu, max_seqlen_q=64)
+    attention(q, q, q, **kw)
+    attention(q, q, q, **kw, cu_seqlens_k=cu, max_seqlen_k=64, causal=True)
+    attention(q, q, q, **kw, cu_seqlens_k=cu.clone(), max_seqlen_k=64)
+    attention(q, q, q, **kw, scale=-0.1)
+    assert calls == [0, 0, 'triton', 'triton']
+
+
+@cuda
+@pytest.mark.parametrize("hk,d", [(8,64), (2,64), (8,128), (2,128)])
+@pytest.mark.parametrize("causal", [False, True])
+def test_cute_default_against_independent_packs(hk, d, causal):
+    lengths = (33, 0, 127, 65)
+    case = Case(True, lengths, lengths, 8, hk, d, causal)
+    inputs, dy, kw = input_data(case, 791)
+    cu = kw["cu_seqlens_q"]
+    shared = dict(cu_seqlens_q=cu, max_seqlen_q=127, causal=causal)
+    separate = dict(shared, cu_seqlens_k=cu.clone(), max_seqlen_k=127)
+    _check(_run(attention, inputs, dy, shared), _run(attention, inputs, dy, separate), (.003,) * 4)

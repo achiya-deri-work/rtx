@@ -67,7 +67,9 @@ o = rtx.mxfp8_flash_attention(
   checks shapes without reading offset values back to the CPU.
 * Set `causal=True` for a bottom-right causal mask. Fully masked rows
   return zero. The score multiplier `scale` defaults to `1 / sqrt(D)`.
-* The fixed schedule packs Q, K and V in sequence-local 32×32 blocks.
+* Shared offsets and bounds with the default scale use CuTe self-attention
+  without K gain. Independent offset tensors or other scales use Triton.
+  Both paths pack Q, K and V in sequence-local 32×32 blocks.
   Autograd takes the caller's dO, computes all three gradients together,
   accumulates dQ in FP32 and returns requested gradients in BF16.
   First-order gradients use a straight-through approximation. Atomic
@@ -78,7 +80,8 @@ other head counts. Use [projected attention](#projected-mxfp8-training)
 if RTX should also run the projections. The
 [paired measurements](transformer_stack/mxfp8_flash_attention.md)
 cover packing costs, gradient differences and peak memory with and
-without the surrounding projections.
+without the surrounding projections. The [20M byte study](byte_attention/cute20/README.md)
+compares the fused prologue and attention implementations in training.
 
 ## Use PyTorch SDPA and varlen_attn
 

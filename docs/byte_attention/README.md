@@ -1,5 +1,7 @@
 # Byte-level training with packed RTX attention
 
+The [wide 20M CuTe study](cute20/README.md) compares BF16 FA2, Triton MXFP8, CuTe MXFP8 and K gain over 24 matched runs.
+
 See the [152M FineWeb-Edu training study](fineweb/README.md) and [frozen TinyLlama inference comparison](../tinyllama_attention/README.md) for the larger models.
 
 The [18-layer follow-up](long/README.md) extends training to 8,192 updates and compares both model sizes on additional held-out text.
