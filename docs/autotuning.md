@@ -134,15 +134,21 @@ replay. Revision 11 separates these measurements from old short-window records.
 Backward uses the same batch calibration (revision 26); its explicit
 `host` versus `cuda_graph` choice remains intact, and graph batch counts are
 reported in complete backward calls rather than replay counts.
-If a runtime MXFP8 forward/backward or NVFP4 forward search has no stationary
-candidate but its initial schedule passed numerical checks, execution may use that seed with a
-warning for the current process. No persistent winner is written. Explicit
-offline tuning still fails without eligible timing evidence, and numerical or
-compilation failures never authorize this fallback.
-This is supported runtime behavior, including on noisy WSL/laptop systems;
-it is not a claim of optimal performance or a reusable measured winner. A
-fresh process may need to tune or revalidate again. Do not delete the raw
-observations or disable correctness checks to suppress the warning.
+
+Saved GLU training, NVFP4 SiTU and routed expert tuning queue graph replay
+samples on one stream and wait once per series. GLU and SiTU capture up to
+four complete workloads per replay and report time per workload. If the
+initial series is unstable, these evaluators can retry twice at 4× and 16×
+the initial batch duration target. Each attempt must pass the same drift and
+range checks. The journal retains discarded samples in `rejected_batches`.
+
+When no candidate has stable timings, these runtime searches can use the
+initial schedule if it passed numerical checks on the current inputs.
+The same fallback applies to MXFP8 forward and backward and NVFP4 forward.
+RTX warns and keeps the schedule in the current process. It writes no
+persistent winner. If old observations exhausted the budget, RTX rechecks
+the initial schedule before using it. Compilation and numerical failures
+still propagate. Keep the raw observations and correctness checks enabled.
 
 The strict singleton host-clock diagnostic is opt-in, rather than a release
 gate. Run it explicitly with:

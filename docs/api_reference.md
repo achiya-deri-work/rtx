@@ -19,8 +19,9 @@ Packed SM120 self-attention or cross-attention with square-scaled MXFP8 arithmet
 class MXFP8Attention(nn.Module):
     def __init__(self, embed_dim: int, num_heads: int=8, *, kv_dim: int | None=None, num_kv_heads: int | None=None, head_dim: int | None=None, causal: bool=False, qk_norm: bool=True, rope: bool=True, learnable_scale: bool=True, eps: float=1e-05, precision: Literal['mxfp8']='mxfp8', config: MXFP8AttentionConfig=_DEFAULT, autotune: Literal['off', 'balanced', 'cache']='off', tuning_policy=None, autotune_cache_dir=None, device=None, dtype=torch.bfloat16)
     def prepare_inference(self)
-    def autotune_(self, x: Tensor, memory: Tensor | None=None, *, sin=None, cos=None, cu_seqlens: Tensor, max_seqlen: int, sin_k=None, cos_k=None, cu_seqlens_k=None, max_seqlen_k=None, workload_samples=None, tuning_policy=None, checkpoint_norm=None, checkpoint_norm_kv=None, residual=None)
-    def forward(self, x: Tensor, memory: Tensor | None=None, *, cu_seqlens: Tensor, max_seqlen: int, sin: Tensor | None=None, cos: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_k: int | None=None, sin_k: Tensor | None=None, cos_k: Tensor | None=None, checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None=None, checkpoint_norm_kv: nn.LayerNorm | nn.RMSNorm | None=None, residual: Tensor | None=None)
+    def autotune_(self, x: Tensor, memory: Tensor | None=None, *, sin=None, cos=None, cu_seqlens: Tensor, max_seqlen: int, sin_k=None, cos_k=None, cu_seqlens_k=None, max_seqlen_k=None, workload_samples=None, tuning_policy=None, compile_options=None, checkpoint_norm=None, checkpoint_norm_kv=None, residual=None)
+    def plan_for(self, x: Tensor, memory: Tensor | None=None, *, cu_seqlens: Tensor, max_seqlen: int, sin=None, cos=None, cu_seqlens_k=None, max_seqlen_k=None, sin_k=None, cos_k=None, checkpoint_norm=None, checkpoint_norm_kv=None, residual=None)
+    def forward(self, x: Tensor, memory: Tensor | None=None, *, cu_seqlens: Tensor, max_seqlen: int, sin: Tensor | None=None, cos: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_k: int | None=None, sin_k: Tensor | None=None, cos_k: Tensor | None=None, checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None=None, checkpoint_norm_kv: nn.LayerNorm | nn.RMSNorm | None=None, residual: Tensor | None=None, plan: MXFP8AttentionPlan | None=None)
 ```
 
 ## `rtx.mxfp8_attention`
@@ -32,7 +33,7 @@ Stable runtime export; provider `rtx.self_attention.mxfp8_attention`.
 Projected packed self-attention or cross-attention with explicit linear weights.
 
 ```python
-mxfp8_attention(x: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *, head_dim: int, cu_seqlens: Tensor, max_seqlen: int, memory: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_k: int | None=None, qk_weight: Tensor | None=None, log_gain: Tensor | None=None, sin: Tensor | None=None, cos: Tensor | None=None, sin_k: Tensor | None=None, cos_k: Tensor | None=None, causal: bool=False, eps: float=1e-05, config: MXFP8AttentionConfig=_DEFAULT, residual: Tensor | None=None)
+mxfp8_attention(x: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *, head_dim: int, cu_seqlens: Tensor, max_seqlen: int, memory: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_k: int | None=None, qk_weight: Tensor | None=None, log_gain: Tensor | None=None, sin: Tensor | None=None, cos: Tensor | None=None, sin_k: Tensor | None=None, cos_k: Tensor | None=None, causal: bool=False, eps: float=1e-05, config: MXFP8AttentionConfig=_DEFAULT, residual: Tensor | None=None, plan: MXFP8AttentionPlan | None=None)
 ```
 
 ## `rtx.MXFP8CrossAttention`
@@ -46,8 +47,9 @@ Packed SM120 cross-attention with independent Q and KV lengths and RoPE tables.
 ```python
 class MXFP8CrossAttention(MXFP8Attention):
     def __init__(self, embed_dim: int, num_heads: int=8, *, kv_dim: int | None=None, num_kv_heads: int | None=None, head_dim: int | None=None, causal: bool=False, qk_norm: bool=True, rope: bool=True, learnable_scale: bool=True, eps: float=1e-05, precision: Literal['mxfp8']='mxfp8', config: MXFP8AttentionConfig=_DEFAULT, autotune: Literal['off', 'balanced', 'cache']='off', tuning_policy=None, autotune_cache_dir=None, device=None, dtype=torch.bfloat16)
-    def autotune_(self, x: Tensor, memory: Tensor, *, sin_q=None, cos_q=None, sin_k=None, cos_k=None, cu_seqlens_q: Tensor, cu_seqlens_k: Tensor, max_seqlen_q: int, max_seqlen_k: int, workload_samples=None, tuning_policy=None, checkpoint_norm=None, checkpoint_norm_kv=None, residual=None)
-    def forward(self, x: Tensor, memory: Tensor, *, cu_seqlens_q: Tensor, cu_seqlens_k: Tensor, max_seqlen_q: int, max_seqlen_k: int, sin_q: Tensor | None=None, cos_q: Tensor | None=None, sin_k: Tensor | None=None, cos_k: Tensor | None=None, checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None=None, checkpoint_norm_kv: nn.LayerNorm | nn.RMSNorm | None=None, residual: Tensor | None=None)
+    def autotune_(self, x: Tensor, memory: Tensor, *, sin_q=None, cos_q=None, sin_k=None, cos_k=None, cu_seqlens_q: Tensor, cu_seqlens_k: Tensor, max_seqlen_q: int, max_seqlen_k: int, workload_samples=None, tuning_policy=None, compile_options=None, checkpoint_norm=None, checkpoint_norm_kv=None, residual=None)
+    def plan_for(self, x, memory, *, cu_seqlens_q, max_seqlen_q, sin_q=None, cos_q=None, **kwargs)
+    def forward(self, x: Tensor, memory: Tensor, *, cu_seqlens_q: Tensor, cu_seqlens_k: Tensor, max_seqlen_q: int, max_seqlen_k: int, sin_q: Tensor | None=None, cos_q: Tensor | None=None, sin_k: Tensor | None=None, cos_k: Tensor | None=None, checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None=None, checkpoint_norm_kv: nn.LayerNorm | nn.RMSNorm | None=None, residual: Tensor | None=None, plan: MXFP8AttentionPlan | None=None)
 ```
 
 ## `rtx.mxfp8_cross_attention`
@@ -59,7 +61,7 @@ Stable runtime export; provider `rtx.self_attention.mxfp8_cross_attention`.
 Packed SM120 cross-attention from BF16 query and memory activations.
 
 ```python
-mxfp8_cross_attention(x: Tensor, memory: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *, head_dim: int, cu_seqlens_q: Tensor, cu_seqlens_k: Tensor, max_seqlen_q: int, max_seqlen_k: int, qk_weight: Tensor | None=None, log_gain: Tensor | None=None, sin_q: Tensor | None=None, cos_q: Tensor | None=None, sin_k: Tensor | None=None, cos_k: Tensor | None=None, causal: bool=False, eps: float=1e-05, config: MXFP8AttentionConfig=_DEFAULT, residual: Tensor | None=None)
+mxfp8_cross_attention(x: Tensor, memory: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *, head_dim: int, cu_seqlens_q: Tensor, cu_seqlens_k: Tensor, max_seqlen_q: int, max_seqlen_k: int, qk_weight: Tensor | None=None, log_gain: Tensor | None=None, sin_q: Tensor | None=None, cos_q: Tensor | None=None, sin_k: Tensor | None=None, cos_k: Tensor | None=None, causal: bool=False, eps: float=1e-05, config: MXFP8AttentionConfig=_DEFAULT, residual: Tensor | None=None, plan: MXFP8AttentionPlan | None=None)
 ```
 
 ## `rtx.MXFP8SelfAttention`
@@ -73,8 +75,23 @@ Packed SM120 self-attention with BF16 projections and square-scaled MXFP8 attent
 ```python
 class MXFP8SelfAttention(MXFP8Attention):
     def __init__(self, embed_dim: int, num_heads: int=8, *, num_kv_heads: int | None=None, head_dim: int | None=None, causal: bool=False, qk_norm: bool=True, rope: bool=True, learnable_scale: bool=True, eps: float=1e-05, precision: Literal['mxfp8']='mxfp8', config: MXFP8AttentionConfig=_DEFAULT, autotune: Literal['off', 'balanced', 'cache']='off', tuning_policy=None, autotune_cache_dir=None, device=None, dtype=torch.bfloat16)
-    def autotune_(self, x: Tensor, *, sin=None, cos=None, cu_seqlens: Tensor, max_seqlen: int, workload_samples=None, tuning_policy=None, checkpoint_norm=None, residual=None)
-    def forward(self, x: Tensor, *, sin: Tensor | None=None, cos: Tensor | None=None, cu_seqlens: Tensor, max_seqlen: int, checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None=None, residual: Tensor | None=None)
+    def autotune_(self, x: Tensor, *, sin=None, cos=None, cu_seqlens: Tensor, max_seqlen: int, workload_samples=None, tuning_policy=None, compile_options=None, checkpoint_norm=None, residual=None)
+    def forward(self, x: Tensor, *, sin: Tensor | None=None, cos: Tensor | None=None, cu_seqlens: Tensor, max_seqlen: int, checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None=None, residual: Tensor | None=None, plan: MXFP8AttentionPlan | None=None)
+```
+
+## `rtx.MXFP8AttentionPlan`
+
+Stable runtime export; provider `rtx.self_attention.MXFP8AttentionPlan`.
+
+[Source](../rtx/self_attention.py)
+
+Immutable projected attention schedule for one compatible pack bucket.
+
+```python
+class MXFP8AttentionPlan(NamedTuple):
+    signature: tuple
+    index: int
+    def name(self)
 ```
 
 ## `rtx.MXFP8AttentionConfig`
@@ -104,7 +121,7 @@ Stable runtime export; provider `rtx.self_attention.mxfp8_self_attention`.
 Packed SM120 self-attention with explicit weights and BF16 input and output.
 
 ```python
-mxfp8_self_attention(x: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *, head_dim: int, cu_seqlens: Tensor, max_seqlen: int, qk_weight: Tensor | None=None, log_gain: Tensor | None=None, sin: Tensor | None=None, cos: Tensor | None=None, causal: bool=False, eps: float=1e-05, config: MXFP8AttentionConfig=_DEFAULT, residual: Tensor | None=None)
+mxfp8_self_attention(x: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *, head_dim: int, cu_seqlens: Tensor, max_seqlen: int, qk_weight: Tensor | None=None, log_gain: Tensor | None=None, sin: Tensor | None=None, cos: Tensor | None=None, causal: bool=False, eps: float=1e-05, config: MXFP8AttentionConfig=_DEFAULT, residual: Tensor | None=None, plan: MXFP8AttentionPlan | None=None)
 ```
 
 ## `rtx.flash_attention`
@@ -117,6 +134,18 @@ Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 ten
 
 ```python
 flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_q: int | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, sink_logit: Tensor | float | None=None, inference_precision: str | None=None, plan: FlashAttentionPlan | None=None)
+```
+
+## `rtx.mxfp8_flash_attention`
+
+Stable runtime export; provider `rtx._mxfp8_flash_attention.mxfp8_flash_attention`.
+
+[Source](../rtx/_mxfp8_flash_attention.py)
+
+Packed SM120 training attention from post-RoPE BF16 Q, K and V.
+
+```python
+mxfp8_flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor, max_seqlen_q: int, cu_seqlens_k: Tensor | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None)
 ```
 
 ## `rtx.qknorm_rope_scale`
@@ -636,7 +665,7 @@ Explicit feature/compatibility export; provider `rtx.glu.mxfp8_glu`.
 Compute ``act(X @ W_gate.T) * (X @ W_up.T)`` without a 2H output.
 
 ```python
-mxfp8_glu(x: torch.Tensor, weight: torch.Tensor, *, activation: str='silu', output_format: str='bf16', config: MXFP8FwdConfig | MXFP8GLUPrequantConfig=DEFAULT_GLU_CONFIG, backward_state: str | None=None)
+mxfp8_glu(x: torch.Tensor, weight: torch.Tensor, *, activation: str='silu', output_format: str='bf16', config: MXFP8FwdConfig | MXFP8GLUPrequantConfig | GLUTrainingConfig=DEFAULT_GLU_CONFIG, backward_state: str | None=None)
 ```
 
 ## `rtx.mxfp8_glu_packed`
@@ -679,12 +708,14 @@ Bias-free GLU MLP with recomputation or a saved gated product.
 
 ```python
 class MXFP8MLP(torch.nn.Module):
-    def __init__(self, in_features, hidden_features, out_features=None, *, activation='silu', config=DEFAULT_MLP_CONFIG, precision='mxfp8', device=None, dtype=torch.bfloat16, autotune='off', tuning_policy=None, autotune_cache_dir=None, training_mix=None, inference_mix=None, backward_state='recompute')
+    def __init__(self, in_features, hidden_features, out_features=None, *, activation='silu', config=None, precision='mxfp8', device=None, dtype=torch.bfloat16, autotune='off', tuning_policy=None, autotune_cache_dir=None, training_mix=None, inference_mix=None, backward_state='recompute')
+    def config(self)
+    def config(self, value)
     def reset_parameters(self)
-    def from_linears(cls, gate, up, down, *, activation='silu', config=DEFAULT_MLP_CONFIG, precision='mxfp8', backward_state='recompute')
+    def from_linears(cls, gate, up, down, *, activation='silu', config=None, precision='mxfp8', backward_state='recompute')
     def forward(self, x)
     def configure_shape_(self, example_x, *, config=None, precision=None)
-    def policy_for(self, example_x)
+    def policy_for(self, example_x, *, replay=False, with_source=False)
     def autotune_(self, example_x, **kwargs)
     def export_tuning_spec(self, path=None)
     def require_cached_(self)
@@ -846,7 +877,7 @@ Explicit feature/compatibility export; provider `rtx.mlp.mxfp8_mlp`.
 BF16 -> MXFP8 GLU -> MXFP8 down -> BF16 with first-order backward.
 
 ```python
-mxfp8_mlp(x, gate_up_weight, down_weight, *, activation='silu', config=DEFAULT_MLP_CONFIG, precision='mxfp8', backward_state='recompute')
+mxfp8_mlp(x, gate_up_weight, down_weight, *, activation='silu', config=None, precision='mxfp8', backward_state='recompute')
 ```
 
 ## `rtx.MXFP8GLUConfig`

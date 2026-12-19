@@ -401,7 +401,7 @@ class NVFP4MLP(torch.nn.Module):
         _validate(example_x,self.gate_up_weight,self.down_weight,self.policy_for(example_x))
         try:
             self.tuning_result=tune_nvfp4_mlp(example_x,self.gate_up_weight,self.down_weight,
-                initial=self.policy_for(example_x),**kwargs)
+                initial=self.policy_for(example_x),backward_state=self.backward_state,**kwargs)
         finally:
             from .runtime import clear_runtime_caches
             clear_runtime_caches(device=example_x.device,preserve_compiled=True)
@@ -414,6 +414,7 @@ class NVFP4MLP(torch.nn.Module):
         if self._first_hit_spec is None or self._shape_configs:
             raise ValueError("export requires automatic tuning without manual overrides")
         spec=json.loads(self._first_hit_spec)
+        spec['backward_state']=self.backward_state
         if not spec['cache_dir']:
             raise ValueError("export requires an explicit autotune_cache_dir")
         if path is not None:

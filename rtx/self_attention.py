@@ -2,7 +2,7 @@
 
 import math
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import torch
 from torch import Tensor, nn
@@ -10,7 +10,7 @@ from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 from ._qk_mxfp8_projected import _projected_qkv
-from ._qk_mxfp8_schedule import PANELS, panel_bucket, panel_plan, supports_panels
+from ._qk_mxfp8_schedule import PANELS, candidates, panel_bucket, panel_plan, supports_panels
 
 
 @dataclass(frozen=True)
@@ -233,6 +233,72 @@ def _packed_args(tensors, memory, cu, bound, sin_k, cos_k, cu_k, bound_k, d, cau
     return args
 
 
+class MXFP8AttentionPlan(NamedTuple):
+    """Immutable projected attention schedule for one compatible pack bucket."""
+
+    signature: tuple
+    index: int
+
+    @property
+    def name(self) -> str:
+        return panel_plan(self.index, PANELS, self.signature[2] - 1).name
+
+
+def _plan_key(args, checkpoint_norm=None, residual=None):
+    tensors, cu, bound, d, causal, eps, config = args
+    x = tensors[0]
+    mask = tuple(t is not None and t.requires_grad and torch.is_grad_enabled() for t in tensors)
+    context = tensors[9:]
+    if context:
+        cu, cu_k = cu
+        bound, bound_k = bound
+        memory = context[0]
+        kv_key = (memory.size(1), panel_bucket(memory.size(0), cu_k.numel()-1, bound_k))
+    else:
+        bound_k, kv_key = bound, None
+    norms = checkpoint_norm if context and checkpoint_norm is not None else (checkpoint_norm,)
+    norm_key = tuple(_norm_key(norm, value) for norm, value in zip(norms, (x, *context[:1])))
+    add_key = None if residual is None else residual is x
+    for norm in norms:
+        if norm is not None:
+            mask += tuple(p.requires_grad and torch.is_grad_enabled() for p in norm.parameters())
+    if residual is not None and residual is not x:
+        mask += (residual.requires_grad and torch.is_grad_enabled(),)
+    # Distinguish ties without storing tensors, addresses or offset contents.
+    ties = tuple(tensors[i] is tensors[j] for i in range(1, 5) for j in range(1, i))
+    key = (x.device.index, panel_bucket(x.size(0), cu.numel()-1, bound), cu.numel(),
+           x.size(1), tensors[2].size(0) // d, d, causal, eps, config.backward_state,
+           config.max_extra_scratch_bytes, tensors[5] is not None, tensors[7] is not None,
+           tensors[6] is not None, config.qkv_projection, config.output_storage,
+           config.output_backward, _can_combine(tensors, config), norm_key, add_key, mask, kv_key,
+           bool(context and tensors[10] is not None), ties,
+           # The rounded 2048 bucket also includes smaller KV bounds.
+           d == 64 and not causal and bound_k >= 2048)
+    return key, mask
+
+
+def _plan_choices(args, mask):
+    tensors, cu, bound, d, causal, _, config = args
+    kv_extent = None
+    if len(tensors) > 9:
+        kv_extent = tensors[9].size(0), bound[1]
+        cu, bound = cu[0], bound[0]
+    return candidates(tensors[0].size(0), cu.numel()-1, bound, d, tensors[2].size(0) // d, causal,
+                      any(mask), config.max_extra_scratch_bytes, kv_extent=kv_extent,
+                      combined=config.qkv_projection == "auto" and _can_combine(tensors, config),
+                      mx_backward=config.output_backward == "mxfp8",
+                      native_dw=config.output_backward == "bf16" and mask[4]
+                      and config.output_storage in ("mxfp8", "mxfp8_square"))
+
+
+def _checked_index(plan, args, checkpoint_norm, residual):
+    signature, mask = _plan_key(args, checkpoint_norm, residual)
+    if (not isinstance(plan, MXFP8AttentionPlan) or plan.signature != signature
+            or type(plan.index) is not int or plan.index not in _plan_choices(args, mask)):
+        raise ValueError("incompatible MXFP8 attention plan")
+    return plan.index
+
+
 def mxfp8_attention(
     x: Tensor, q_weight: Tensor, k_weight: Tensor, v_weight: Tensor, out_weight: Tensor, *,
     head_dim: int, cu_seqlens: Tensor, max_seqlen: int, memory: Tensor | None = None,
@@ -241,18 +307,20 @@ def mxfp8_attention(
     sin: Tensor | None = None, cos: Tensor | None = None,
     sin_k: Tensor | None = None, cos_k: Tensor | None = None,
     causal: bool = False, eps: float = 1e-5, config: MXFP8AttentionConfig = _DEFAULT,
-    residual: Tensor | None = None,
+    residual: Tensor | None = None, plan: MXFP8AttentionPlan | None = None,
 ) -> Tensor:
     """Projected packed self-attention or cross-attention with explicit linear weights.
 
     Pass memory and its own offsets and length bound for cross-attention.
     Each optional FP32 sin/cos pair rotates only its own stream.
+    Prepare plan with rtx.autotune.tune_mxfp8_attention before compilation.
     """
     tensors = (x, q_weight, k_weight, v_weight, out_weight, qk_weight, log_gain, sin, cos)
     args = _packed_args(tensors, memory, cu_seqlens, max_seqlen, sin_k, cos_k,
                         cu_seqlens_k, max_seqlen_k, head_dim, causal, eps, config)
     _validate_residual(x, residual)
-    return _run(*args, PANELS, residual=residual)
+    index = 0 if plan is None else _checked_index(plan, args, None, residual)
+    return _run(*args, PANELS, index, residual=residual)
 
 
 class MXFP8Attention(nn.Module):
@@ -334,30 +402,9 @@ class MXFP8Attention(nn.Module):
         self._plans.clear()
         return super()._apply(keep_fp32, recurse=False)
 
-    def _plan(self, args, samples=None, policy=None, *, explicit=False, checkpoint_norm=None, residual=None):
-        tensors, cu, bound, d, causal, eps, config = args
-        x = tensors[0]
-        mask = tuple(t is not None and t.requires_grad and torch.is_grad_enabled() for t in tensors)
-        context = tensors[9:]
-        if context:
-            cu, cu_k = cu
-            bound, bound_k = bound
-            memory = context[0]
-            kv_key = (memory.size(1), panel_bucket(memory.size(0), cu_k.numel()-1, bound_k))
-        else:
-            kv_key = None
-        norms = checkpoint_norm if context and checkpoint_norm is not None else (checkpoint_norm,)
-        norm_key = tuple(_norm_key(norm, value) for norm, value in zip(norms, (x, *context[:1])))
-        add_key = None if residual is None else residual is x
-        for norm in norms:
-            if norm is not None:
-                mask += tuple(p.requires_grad and torch.is_grad_enabled() for p in norm.parameters())
-        if residual is not None and residual is not x:
-            mask += (residual.requires_grad and torch.is_grad_enabled(),)
-        key = (x.device.index, panel_bucket(x.size(0), cu.numel()-1, bound), cu.numel(),
-               self.embed_dim, self.num_kv_heads, d, causal, eps, config.backward_state,
-               config.max_extra_scratch_bytes, self.qk_norm, self.rope, self.learnable_scale,
-               config.qkv_projection, config.output_storage, config.output_backward, _can_combine(tensors, config), norm_key, add_key, mask, kv_key)
+    def _plan(self, args, samples=None, policy=None, *, explicit=False, checkpoint_norm=None,
+              residual=None, compile_options=None):
+        key, mask = _plan_key(args, checkpoint_norm, residual)
         plan = self._plans.get(key)
         if plan is not None and not explicit:
             return plan
@@ -368,7 +415,8 @@ class MXFP8Attention(nn.Module):
         from .autotune.self_attention import select_plan
         plan = select_plan(args, key, mask, self.autotune_cache_dir,
                            self.tuning_policy if policy is None else policy, samples,
-                           self.autotune == "cache", checkpoint_norm=checkpoint_norm, residual=residual)
+                           self.autotune == "cache", checkpoint_norm=checkpoint_norm, residual=residual,
+                           compile_options=compile_options)
         if len(self._plans) >= 64 and key not in self._plans:
             self._plans.pop(next(iter(self._plans)))
         self._plans[key] = plan
@@ -396,16 +444,27 @@ class MXFP8Attention(nn.Module):
     def autotune_(self, x: Tensor, memory: Tensor | None = None, *, sin=None, cos=None,
                   cu_seqlens: Tensor, max_seqlen: int, sin_k=None, cos_k=None,
                   cu_seqlens_k=None, max_seqlen_k=None, workload_samples=None,
-                  tuning_policy=None, checkpoint_norm=None, checkpoint_norm_kv=None, residual=None):
+                  tuning_policy=None, compile_options=None, checkpoint_norm=None, checkpoint_norm_kv=None, residual=None):
         """Warm a bucket on host length lists or pairs of such lists when memory is present."""
         if self.autotune == "off":
             raise ValueError("construct with autotune='balanced' or 'cache' to warm attention plans")
         args, norms = self._prepare(x, memory, sin, cos, cu_seqlens, max_seqlen, sin_k, cos_k,
                                     cu_seqlens_k, max_seqlen_k, checkpoint_norm, checkpoint_norm_kv, residual)
         self._plan(args, workload_samples, tuning_policy,
-                   explicit=workload_samples is not None or tuning_policy is not None,
+                   explicit=workload_samples is not None or tuning_policy is not None or compile_options is not None,
+                   compile_options=compile_options,
                    checkpoint_norm=norms, residual=residual)
         return self
+
+    def plan_for(self, x: Tensor, memory: Tensor | None = None, *, cu_seqlens: Tensor, max_seqlen: int,
+                 sin=None, cos=None, cu_seqlens_k=None, max_seqlen_k=None, sin_k=None, cos_k=None,
+                 checkpoint_norm=None, checkpoint_norm_kv=None, residual=None) -> MXFP8AttentionPlan | None:
+        """Return a warmed plan for this call or None. Never starts a search."""
+        args, norms = self._prepare(x, memory, sin, cos, cu_seqlens, max_seqlen, sin_k, cos_k,
+                                    cu_seqlens_k, max_seqlen_k, checkpoint_norm, checkpoint_norm_kv, residual)
+        key, _ = _plan_key(args, norms, residual)
+        index = self._plans.get(key)
+        return None if index is None else MXFP8AttentionPlan(key, index)
 
     def forward(
         self, x: Tensor, memory: Tensor | None = None, *, cu_seqlens: Tensor, max_seqlen: int,
@@ -414,11 +473,14 @@ class MXFP8Attention(nn.Module):
         sin_k: Tensor | None = None, cos_k: Tensor | None = None,
         checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None = None,
         checkpoint_norm_kv: nn.LayerNorm | nn.RMSNorm | None = None, residual: Tensor | None = None,
+        plan: MXFP8AttentionPlan | None = None,
     ) -> Tensor:
         """Return a BF16 result shaped like x. The _k arguments describe memory only."""
         args, norms = self._prepare(x, memory, sin, cos, cu_seqlens, max_seqlen, sin_k, cos_k,
                                     cu_seqlens_k, max_seqlen_k, checkpoint_norm, checkpoint_norm_kv, residual)
-        if self.autotune == "off":
+        if plan is not None:
+            plan = _checked_index(plan, args, norms, residual)
+        elif self.autotune == "off":
             _norm_key(checkpoint_norm, x)
             _norm_key(checkpoint_norm_kv, memory)
             plan = 0
@@ -433,7 +495,7 @@ def mxfp8_self_attention(
     qk_weight: Tensor | None = None, log_gain: Tensor | None = None,
     sin: Tensor | None = None, cos: Tensor | None = None,
     causal: bool = False, eps: float = 1e-5, config: MXFP8AttentionConfig = _DEFAULT,
-    residual: Tensor | None = None,
+    residual: Tensor | None = None, plan: MXFP8AttentionPlan | None = None,
 ) -> Tensor:
     """Packed SM120 self-attention with explicit weights and BF16 input and output.
 
@@ -447,7 +509,7 @@ def mxfp8_self_attention(
     return mxfp8_attention(x, q_weight, k_weight, v_weight, out_weight, head_dim=head_dim,
                            cu_seqlens=cu_seqlens, max_seqlen=max_seqlen, qk_weight=qk_weight,
                            log_gain=log_gain, sin=sin, cos=cos, causal=causal, eps=eps,
-                           config=config, residual=residual)
+                           config=config, residual=residual, plan=plan)
 
 
 class MXFP8SelfAttention(MXFP8Attention):
@@ -479,7 +541,7 @@ class MXFP8SelfAttention(MXFP8Attention):
                              None, None, None)[0]
 
     def autotune_(self, x: Tensor, *, sin=None, cos=None, cu_seqlens: Tensor, max_seqlen: int,
-                  workload_samples=None, tuning_policy=None, checkpoint_norm=None, residual=None):
+                  workload_samples=None, tuning_policy=None, compile_options=None, checkpoint_norm=None, residual=None):
         """Warm a bucket before compilation. Optional host length lists replace the single example.
 
         Repeat a list to weight that pack more heavily. Each list must fit the
@@ -488,13 +550,14 @@ class MXFP8SelfAttention(MXFP8Attention):
         Pass the same checkpoint_norm, input and optional residual as in forward.
         """
         return super().autotune_(x, sin=sin, cos=cos, cu_seqlens=cu_seqlens, max_seqlen=max_seqlen,
-                                 workload_samples=workload_samples, tuning_policy=tuning_policy,
+                                 workload_samples=workload_samples, tuning_policy=tuning_policy, compile_options=compile_options,
                                  checkpoint_norm=checkpoint_norm, residual=residual)
 
     def forward(
         self, x: Tensor, *, sin: Tensor | None = None, cos: Tensor | None = None,
         cu_seqlens: Tensor, max_seqlen: int, checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None = None,
         residual: Tensor | None = None,
+        plan: MXFP8AttentionPlan | None = None,
     ) -> Tensor:
         """Return packed BF16 activations with caller-supplied sequence boundaries.
 
@@ -505,7 +568,7 @@ class MXFP8SelfAttention(MXFP8Attention):
         Pass residual to add it in the output projection before BF16 rounding.
         """
         return super().forward(x, sin=sin, cos=cos, cu_seqlens=cu_seqlens, max_seqlen=max_seqlen,
-                               checkpoint_norm=checkpoint_norm, residual=residual)
+                               checkpoint_norm=checkpoint_norm, residual=residual, plan=plan)
 
 
 def mxfp8_cross_attention(
@@ -515,7 +578,7 @@ def mxfp8_cross_attention(
     sin_q: Tensor | None = None, cos_q: Tensor | None = None,
     sin_k: Tensor | None = None, cos_k: Tensor | None = None,
     causal: bool = False, eps: float = 1e-5, config: MXFP8AttentionConfig = _DEFAULT,
-    residual: Tensor | None = None,
+    residual: Tensor | None = None, plan: MXFP8AttentionPlan | None = None,
 ) -> Tensor:
     """Packed SM120 cross-attention from BF16 query and memory activations.
 
@@ -528,7 +591,7 @@ def mxfp8_cross_attention(
                            cu_seqlens=cu_seqlens_q, max_seqlen=max_seqlen_q, sin=sin_q, cos=cos_q,
                            cu_seqlens_k=cu_seqlens_k, max_seqlen_k=max_seqlen_k, sin_k=sin_k, cos_k=cos_k,
                            qk_weight=qk_weight, log_gain=log_gain, causal=causal, eps=eps,
-                           config=config, residual=residual)
+                           config=config, residual=residual, plan=plan)
 
 
 class MXFP8CrossAttention(MXFP8Attention):
@@ -560,15 +623,20 @@ class MXFP8CrossAttention(MXFP8Attention):
 
     def autotune_(self, x: Tensor, memory: Tensor, *, sin_q=None, cos_q=None, sin_k=None, cos_k=None,
                   cu_seqlens_q: Tensor, cu_seqlens_k: Tensor, max_seqlen_q: int, max_seqlen_k: int,
-                  workload_samples=None, tuning_policy=None, checkpoint_norm=None,
+                  workload_samples=None, tuning_policy=None, compile_options=None, checkpoint_norm=None,
                   checkpoint_norm_kv=None, residual=None):
         """Warm both buckets together. Each host sample pairs query and memory length lists."""
         return super().autotune_(x, memory, sin=sin_q, cos=cos_q, cu_seqlens=cu_seqlens_q,
                                  max_seqlen=max_seqlen_q, sin_k=sin_k, cos_k=cos_k,
                                  cu_seqlens_k=cu_seqlens_k, max_seqlen_k=max_seqlen_k,
                                  checkpoint_norm_kv=checkpoint_norm_kv,
-                                 workload_samples=workload_samples, tuning_policy=tuning_policy,
+                                 workload_samples=workload_samples, tuning_policy=tuning_policy, compile_options=compile_options,
                                  checkpoint_norm=checkpoint_norm, residual=residual)
+
+    def plan_for(self, x, memory, *, cu_seqlens_q, max_seqlen_q, sin_q=None, cos_q=None, **kwargs):
+        """Inspect a warmed cross-attention plan using the legacy query keywords."""
+        return super().plan_for(x, memory, cu_seqlens=cu_seqlens_q, max_seqlen=max_seqlen_q,
+                                sin=sin_q, cos=cos_q, **kwargs)
 
     def forward(
         self, x: Tensor, memory: Tensor, *, cu_seqlens_q: Tensor, cu_seqlens_k: Tensor,
@@ -576,10 +644,11 @@ class MXFP8CrossAttention(MXFP8Attention):
         sin_k: Tensor | None = None, cos_k: Tensor | None = None,
         checkpoint_norm: nn.LayerNorm | nn.RMSNorm | None = None,
         checkpoint_norm_kv: nn.LayerNorm | nn.RMSNorm | None = None, residual: Tensor | None = None,
+        plan: MXFP8AttentionPlan | None = None,
     ) -> Tensor:
         """Apply Q to x and K/V to memory. The optional residual belongs to the query stream."""
         return super().forward(x, memory, sin=sin_q, cos=cos_q, cu_seqlens=cu_seqlens_q,
                                  max_seqlen=max_seqlen_q, sin_k=sin_k, cos_k=cos_k,
                                  cu_seqlens_k=cu_seqlens_k, max_seqlen_k=max_seqlen_k,
                                  checkpoint_norm_kv=checkpoint_norm_kv,
-                               checkpoint_norm=checkpoint_norm, residual=residual)
+                               checkpoint_norm=checkpoint_norm, residual=residual, plan=plan)

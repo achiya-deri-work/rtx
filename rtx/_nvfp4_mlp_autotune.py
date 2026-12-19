@@ -40,7 +40,7 @@ def deferred_spec(config,mode,policy,cache_dir,training_mix=None,inference_mix=N
         cache_dir=None if cache_dir is None else str(Path(cache_dir).expanduser())),sort_keys=True)
 
 
-def _select(x,gu,down,spec_key,training):
+def _select(x,gu,down,spec_key,training,*,backward_state="recompute"):
     from .autotune.nvfp4_mlp import tune_nvfp4_mlp,source_identity
     from .autotune.core import stable_id
     from .autotune.effort import AutotunePolicy
@@ -48,7 +48,7 @@ def _select(x,gu,down,spec_key,training):
     from .autotune.legacy import default_cache_dir
     from .autotune.winners import runtime_winner_key,load_runtime_winner,save_runtime_winner,runtime_tuning_lock
     from .kernels.mxfp8 import MXFP8Problem
-    identity=(x.device.index,tuple(x.shape),tuple(gu.shape),tuple(down.shape),spec_key,training)
+    identity=(x.device.index,tuple(x.shape),tuple(gu.shape),tuple(down.shape),spec_key,training,backward_state)
     with _LOCK,torch.cuda.device(x.device):
         found=SELECTIONS.get(identity)
         if found is not None:
@@ -66,9 +66,10 @@ def _select(x,gu,down,spec_key,training):
         root=default_cache_dir() if spec['cache_dir'] is None else Path(spec['cache_dir'])
         m,k=x.numel()//x.shape[-1],x.shape[-1]
         h,o=gu.shape[0]//2,down.shape[0]
-        key=runtime_winner_key("nvfp4_recompute_mlp",MXFP8Problem(m,2*h,k),device=x.device,
+        family="nvfp4_recompute_mlp" if backward_state=="recompute" else "nvfp4_saved_mlp"
+        key=runtime_winner_key(family,MXFP8Problem(m,2*h,k),device=x.device,
             kernel_revision=NVFP4_MLP_REVISION,variant=stable_id(dict(input_shape=list(x.shape),o=o,
-                training=training,initial=spec['initial'],mix=None if mix is None else mix.contract(),source=source_identity())))
+                training=training,backward_state=backward_state,initial=spec['initial'],mix=None if mix is None else mix.contract(),source=source_identity())))
         def cached():
             return load_runtime_winner(key,NVFP4MLPConfig.from_dict,root=root,
                 tuning_policy=policy if spec['mode']=='balanced' else None,backward=training,
@@ -80,9 +81,10 @@ def _select(x,gu,down,spec_key,training):
                 if selected is None:
                     stream=torch.cuda.current_stream(x.device)
                     def tune():
+                        from .autotune.runtime import run_runtime_tuner
                         with torch.cuda.device(x.device),torch.cuda.stream(stream):
-                            return tune_nvfp4_mlp(x,gu,down,initial=initial,phase=phase,tuning_policy=policy,
-                                output_dir=root/"nvfp4_mlp",execution_mix=mix)
+                            return run_runtime_tuner(tune_nvfp4_mlp,x,gu,down,initial=initial,phase=phase,tuning_policy=policy,
+                                output_dir=root/"nvfp4_mlp",execution_mix=mix,backward_state=backward_state)
                     try:
                         # Keep nested Dynamo compilation out of the custom-op
                         # dispatcher's no-grad/trace state, just as MXFP8MLP.

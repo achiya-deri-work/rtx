@@ -34,6 +34,19 @@ with torch.inference_mode():
 
 `autotune_()` returns the module and exposes the report as `tuning_result`.
 That explicit call tunes one representative shape before compile/capture.
+With `backward_state="bf16"` or `"mxfp8"`, it times a compiled training
+pair with the saved preactivations, product derivative, dX and dW. The
+functional tuner accepts the same keyword. It returns a paired schedule
+in `result.config`. Its backward schedule applies to the calibrated matrix
+dimensions when both gradients are needed. Other shapes and single-gradient
+calls use the shape-based backward default. Compile a differentiable MXFP8
+output together with its dequantizing consumer so the tangent is dense.
+
+First-hit training selects within the configured backend. The saved format,
+output format and activation distinguish winners. Each outstanding forward
+retains its own backward schedule. Inference still tunes just the forward.
+[RTX 5090 measurements and reproduction](transformer_stack/state_tuning.md)
+
 For per-shape first-hit selection, instead construct the module with
 `autotune="balanced"`, `tuning_policy`, and `autotune_cache_dir`. The default
 remains off; see [shared frontend controls](api.md#shared-frontend-controls).
@@ -136,7 +149,10 @@ Standalone launch:
   --trials 64 --seconds 180 --output-dir autotune_results/glu
 ```
 
-This uses the existing composable bandit portfolio, cost-model/local search,
+Add `--backward-state bf16` or `--backward-state mxfp8` to measure saved
+training. For MXFP8 output, training measurements include the dense decode.
+
+The forward-only command uses the existing composable bandit portfolio, cost-model/local search,
 durable per-context residuals, and confirmation machinery. Contexts distinguish shape,
 device/software fingerprint, activation, output format, and kernel revision.
 The same command resumes completed observations. Timings use CUDA-event

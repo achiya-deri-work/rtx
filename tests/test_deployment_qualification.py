@@ -71,3 +71,52 @@ def test_fixed_candidate_bypasses_cache_and_cuda():
     tensor=SimpleNamespace(shape=(32,256),device='cpu')
     spec=json.dumps({'mode':'fixed','initial':DEFAULT_MLP_CONFIG.to_dict()})
     assert json.loads(_select(tensor,tensor,tensor,'silu',spec,True))==DEFAULT_MLP_CONFIG.to_dict()
+
+
+def noisy(value):
+    from rtx.autotune.outcomes import TrialOutcome
+    return TrialOutcome('ok', value, metadata={'sampling': {'collection': {'stationary': False}}})
+
+
+@pytest.mark.parametrize('unstable', ['old', 'new'])
+def test_retry_whole_pair_preserves_order_and_discards_both_timings(unstable):
+    order = []
+    def evaluate(config):
+        order.append(config)
+        if len(order) in (3, 4):
+            return noisy(99.) if config == unstable else outcome(42.)
+        return outcome(1. if config == 'old' else .38)
+    winner, decision = qualify_pair('old', 'new', evaluate)
+    assert order == ['old','new','new','old','new','old'] + ['old','new','new','old']*2
+    assert winner == 'new' and not decision['failures'] and not decision['timing_fallback']
+    assert decision['samples_ms'] == {'incumbent':[1.]*6, 'challenger':[.38]*6}
+    assert len(decision['retries']) == 1
+    assert sorted(decision['retries'][0]['samples_ms'].values()) == [42., 99.]
+
+
+def test_retry_budget_is_global_and_noisy_challenger_cannot_persist(tmp_path):
+    from rtx.autotune.winners import RuntimeWinnerKey, save_runtime_winner, load_runtime_winner
+    from rtx.kernels.mxfp8 import MXFP8Problem
+    winner, decision = qualify_pair('old','new',lambda c: noisy(.1) if c=='new' else outcome())
+    assert winner == 'old' and decision['timing_fallback']
+    assert len(decision['retries']) == 2 and len(decision['failures']) == 6
+    key = RuntimeWinnerKey('mxfp8_recompute_mlp', MXFP8Problem(128,128,128),'hot','test',1)
+    assert save_runtime_winner(key,{},config_id='x',root=tmp_path,tuning_evidence=decision) is None
+    for error in ('nonstationary deployment timing', 'compile error'):
+        metadata = {'deployment_decision':{'deployment_qualification':{'failures':[dict(error=error)]}}}
+        save_runtime_winner(key,{},config_id='x',root=tmp_path,metadata=metadata)
+        assert load_runtime_winner(key,dict,root=tmp_path) == (None if error.startswith('nonstationary') else {})
+
+
+def test_persistent_noise_on_incumbent_fails_closed():
+    with pytest.raises(DeploymentQualificationError) as error:
+        qualify_pair('old','new',lambda c: noisy(.1) if c=='old' else outcome())
+    assert len(error.value.decision['retries']) == 2
+    assert not error.value.decision['samples_ms']['incumbent']
+
+
+def test_noise_cannot_hide_numerical_failure():
+    with pytest.raises(DeploymentQualificationError) as error:
+        qualify_pair('old','new',lambda c: noisy(.1) if c=='old' else outcome(.1,'incorrect'))
+    assert not error.value.decision['retries']
+    assert any(f['status']=='incorrect' for f in error.value.decision['failures'])

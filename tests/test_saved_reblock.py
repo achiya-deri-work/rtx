@@ -20,18 +20,20 @@ def isolate_compiled_mlp_variants():
 
 
 @cuda
-@pytest.mark.parametrize("layout", ["mma128", "row_major"])
-def test_reblock_bytes(layout):
+@pytest.mark.parametrize("layout,m", [("mma128", 512), ("row_major", 160), ("row_major", 192), ("row_major", 512)])
+def test_reblock_bytes(layout, m):
     from rtx._saved_mlp import _pack
     from rtx.mlp import _dequant_op
     from rtx.fp8_bwd import _resolve_partial_bwd_runner, _intern_bwd_config, DEFAULT_MXFP8_BWD_CONFIG
-    from rtx.autotune.mlp import materialized_dw_config
+    from rtx._mlp_schedules import _materialized_pair
     from rtx.kernels.mxfp8_saved_dw import eligible, reblock
     torch.manual_seed(48)
     cfg = DEFAULT_MXFP8_BWD_CONFIG
+    h, o = 384, 256
+    if m % 128:
+        assert not eligible(m, h, o, cfg)
     if layout == "row_major":
-        cfg = materialized_dw_config(cfg)
-    m, h, o = 512, 384, 256
+        cfg = _materialized_pair(cfg, o, h)
     assert eligible(m, h, o, cfg)
     x = torch.randn(m, h, device="cuda", dtype=torch.bfloat16)
     x[:32, :32] = 0
@@ -217,11 +219,15 @@ def test_selected_saved_cache_isolated_and_reused(tmp_path, monkeypatch):
 
 
 @cuda
-@pytest.mark.parametrize("m,all_grads", [(129,True), (256,False)])
+@pytest.mark.parametrize("m,all_grads", [(129,True), (160,True), (192,True), (256,False)])
 def test_ineligible_reblock_falls_back(m, all_grads, monkeypatch):
     from rtx.kernels import mxfp8_saved_dw
     torch.manual_seed(186)
     layer = rtx.MXFP8MLP(128, 256, device="cuda", backward_state="mxfp8")
+    if m in (160, 192):
+        # Force the decomposed default key. The resolver will select fused tails.
+        from rtx.fp8_bwd import DEFAULT_MXFP8_BWD_CONFIG
+        layer.config = replace(layer.config, down_backward=DEFAULT_MXFP8_BWD_CONFIG)
     x = torch.randn(m, 128, device="cuda", dtype=torch.bfloat16, requires_grad=all_grads)
     dy = torch.randn_like(x)
     inputs = (x, *layer.parameters()) if all_grads else tuple(layer.parameters())

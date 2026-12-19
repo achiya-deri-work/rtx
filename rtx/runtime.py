@@ -230,6 +230,11 @@ class BoundedCache(MutableMapping[KeyT, ValueT], Generic[KeyT, ValueT]):
             _retain_resource(value)
             return value
 
+    def peek(self, key: KeyT) -> ValueT | None:
+        """Inspect a resident entry without changing LRU, ownership or counters."""
+        with self._lock:
+            return self._values.get(key)
+
     def get(self, key: KeyT, default=None):
         try:
             return self[key]
@@ -446,7 +451,7 @@ def runtime_cache_stats() -> dict[str, dict[str, object]]:
     """
     import sys
     result = {}
-    for name in ('fp8', 'fp8_bwd', 'fp4', 'glu', 'mlp', '_mlp_autotune',
+    for name in ('fp8', 'fp8_bwd', 'fp4', 'glu', '_glu_autotune', 'mlp', '_mlp_autotune',
                  'fp4_mlp', '_nvfp4_mlp_autotune', '_routing_hard', '_routing_autotune',
                  '_moe_execution', '_routing_execution', '_routing_metadata', '_routing_varlen', '_routing_varlen_autotune'):
         module = sys.modules.get(f'rtx.{name}')

@@ -40,6 +40,21 @@ def run_runtime_tuner(tuner, *args, **kwargs):
                                tuning_evidence={"timing_fallback": True})
 
 
+def tune_with_seed_validation(tuner, adapter, store):
+    """Allow a runtime caller to recheck a seed after exhausting noisy history.
+
+    Only use with evaluators supporting validate_only. Explicit callers still
+    get the original exception, without running a fallback or writing a winner.
+    """
+    from .orchestrator import NoEligibleTimingError
+    try:
+        return tuner.tune()
+    except NoEligibleTimingError as exc:
+        if exc.fallback_config is None:
+            exc.fallback_validation = checked_seed_validator(adapter, adapter.evaluator, store)
+        raise
+
+
 def checked_seed_validator(adapter, evaluator, store):
     """Lazy fresh validation after noisy history exhausts search.
 

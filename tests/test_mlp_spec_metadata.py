@@ -26,7 +26,7 @@ def test_warm_dynamic_selection_does_not_parse_spec(monkeypatch):
     down=torch.empty(3,4)
     identity=(tuple(x.shape),tuple(gu.shape),tuple(down.shape),str(x.device),
               'silu',spec,True,False)
-    selection.SELECTIONS[identity]='chosen'
+    selection.SELECTIONS[identity]=selection._Selection('chosen', 'tuned')
     from contextlib import nullcontext
     monkeypatch.setattr(torch.cuda,'device',lambda *a:nullcontext())
     with patch.object(selection.json,'loads',side_effect=AssertionError('warm JSON parse')):

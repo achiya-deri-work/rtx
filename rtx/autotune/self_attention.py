@@ -9,7 +9,8 @@ from pathlib import Path
 
 import torch
 
-from .._qk_mxfp8_schedule import PANELS, candidates, panel_bucket
+from .._qk_mxfp8_schedule import PANELS, panel_bucket
+from ..self_attention import MXFP8AttentionPlan, _DEFAULT, _packed_args, _plan_choices, _plan_key, _validate_residual
 from . import attention_plans
 
 
@@ -60,7 +61,7 @@ def _cross_profile(samples, tq, tk, batch, bounds):
     return pairs
 
 
-def _example(args, mask, lengths, checkpoint_norm=None, residual=None):
+def _example(args, mask, lengths, checkpoint_norm=None, residual=None, compile_options=None):
     from ..self_attention import _run
 
     tensors, cu, *options = args
@@ -78,9 +79,24 @@ def _example(args, mask, lengths, checkpoint_norm=None, residual=None):
             t, cu = sum(lengths), offsets(lengths)
     # Only token-indexed leaves vary. Q and KV can shrink independently.
     extents = {0: t, 7: t, 8: t, 9: tk, 10: tk, 11: tk}
-    inputs = tuple(None if x is None else (x[:extents[i]] if i in extents else x).detach().requires_grad_(grad)
-                   for i, (x, grad) in enumerate(zip(tensors, mask[:len(tensors)], strict=True)))
-    leaves = tuple(x for x in inputs if x is not None and x.requires_grad)
+    inputs = []
+    leaves = []
+    weights = {}
+    for i, (x, grad) in enumerate(zip(tensors, mask[:len(tensors)], strict=True)):
+        if x is None:
+            inputs.append(None)
+            continue
+        # Preserve tied projection parameters and their gradient accumulation.
+        if 1 <= i <= 4 and id(x) in weights:
+            inputs.append(weights[id(x)])
+            continue
+        value = (x[:extents[i]] if i in extents else x).detach().requires_grad_(grad)
+        inputs.append(value)
+        if 1 <= i <= 4:
+            weights[id(x)] = value
+        if grad:
+            leaves.append(value)
+    inputs, leaves = tuple(inputs), tuple(leaves)
     if residual is not None:
         if residual is tensors[0]:
             residual = inputs[0]
@@ -104,51 +120,100 @@ def _example(args, mask, lengths, checkpoint_norm=None, residual=None):
         gen = torch.Generator(device=x.device).manual_seed(7319)
         dy = torch.randn(x.shape, generator=gen, device=x.device, dtype=x.dtype)
 
+    def forward(plan):
+        return _run(inputs, cu, *options, PANELS, plan, checkpoint_norm=checkpoint_norm, residual=residual)
+
+    compiled, active = None, None
+
     def run(plan):
-        y = _run(inputs, cu, *options, PANELS, plan, checkpoint_norm=checkpoint_norm, residual=residual)
+        nonlocal compiled, active
+        if compile_options is not None and plan != active:
+            # A search can exceed Dynamo's per-code specialization limit.
+            # Isolate each trial without resetting any model's compilation cache.
+            def trial():
+                return forward(plan)
+            trial.__code__ = trial.__code__.replace()
+            compiled = torch.compile(trial, dynamic=False, fullgraph=True, options=compile_options)
+            active = plan
+        y = forward(plan) if compiled is None else compiled()
         grads = torch.autograd.grad(y, leaves, dy) if leaves else ()
         return (y.detach(), *grads)
 
     return run
 
 
-def _measure(args, mask, profile, choices, policy, checkpoint_norm=None, residual=None):
+def _measure(args, mask, profile, choices, policy, checkpoint_norm=None, residual=None, compile_options=None):
     # Repeated packs encode frequency without retaining duplicate graph inputs.
     def key(row):
         return tuple(map(tuple, row)) if len(args[0]) > 9 else tuple(row)
     counts = Counter(map(key, profile)) if profile else {None: 1}
-    examples = [(weight, _example(args, mask, row, checkpoint_norm, residual)) for row, weight in counts.items()]
+    examples = [(weight, _example(args, mask, row, checkpoint_norm, residual, compile_options))
+                for row, weight in counts.items()]
     return attention_plans.measure(examples, choices, policy)
 
 
-def select_plan(args, key, mask, root, policy, samples, cache_only, *, checkpoint_norm=None, residual=None):
-    from ..self_attention import _can_combine
+def _compiler_options(options):
+    if options is None:
+        return None
+    if not isinstance(options, dict) or any(type(k) is not str or type(v) not in (bool, int, float, str)
+                                            for k, v in options.items()):
+        raise TypeError("compile_options must be a dict of scalar Inductor settings")
+    if options.get("triton.cudagraphs", False) is not False:
+        raise ValueError("leave triton.cudagraphs disabled during attention calibration")
+    return {**options, "triton.cudagraphs": False}
 
-    tensors, cu, bound, d, causal, _, config = args
+
+def select_plan(args, key, mask, root, policy, samples, cache_only, *, checkpoint_norm=None,
+                residual=None, compile_options=None):
+    tensors, cu, bound, d, *_ = args
     x = tensors[0]
     cross = len(tensors) > 9
     if cross:
         batch = cu[0].numel() - 1
         tk = tensors[9].size(0)
         profile = _cross_profile(samples, x.size(0), tk, batch, bound)
-        kv_extent = tk, bound[1]
         bound = bound[0]
     else:
         batch = cu.numel() - 1
         profile = _profile(samples, x.size(0), batch, bound)
-        kv_extent = None
     capacity, _, _ = panel_bucket(x.size(0), batch, bound)
     policy = attention_plans.effort(policy, any(mask))
-    choices = candidates(x.size(0), batch, bound, d, tensors[2].size(0) // d, causal,
-                         any(mask), config.max_extra_scratch_bytes,
-                         kv_extent=kv_extent, combined=config.qkv_projection == "auto" and _can_combine(tensors, config),
-                         mx_backward=config.output_backward == "mxfp8",
-                         native_dw=config.output_backward == "bf16" and mask[4]
-                         and config.output_storage in ("mxfp8", "mxfp8_square"))
+    choices = _plan_choices(args, mask)
+    options = _compiler_options(compile_options)
+    context = key[1:] if options is None else (*key[1:], "inductor", tuple(sorted(options.items())))
     with torch.cuda.device(x.device):
         return attention_plans.select(
             "mxfp8_cross_attention" if cross else "mxfp8_self_attention",
-            (capacity, 8*d, x.size(1)), key[1:], _revision(),
-            choices, policy, root, lambda: _measure(args, mask, profile, choices, policy, checkpoint_norm, residual),
+            (capacity, 8*d, x.size(1)), context, _revision(),
+            choices, policy, root, lambda: _measure(args, mask, profile, choices, policy, checkpoint_norm, residual, options),
             cache_only=cache_only, profile=profile,
         )
+
+
+def tune_mxfp8_attention(
+    x, q_weight, k_weight, v_weight, out_weight, *, head_dim, cu_seqlens, max_seqlen,
+    memory=None, cu_seqlens_k=None, max_seqlen_k=None, qk_weight=None, log_gain=None,
+    sin=None, cos=None, sin_k=None, cos_k=None, causal=False, eps=1e-5, config=_DEFAULT,
+    residual=None, workload_samples=None, tuning_policy=None, autotune_cache_dir=None, cache_only=False,
+    compile_options=None,
+) -> MXFP8AttentionPlan:
+    """Prepare a projected MXFP8 plan before compilation or capture.
+
+    Match mxfp8_attention arguments and gradient requirements. Supply host
+    length vectors for self-attention or pairs of vectors for cross-attention.
+    Repeating a pack increases its weight. Cache-only misses return the seed.
+    Pass compile_options={} or scalar Inductor options for static fullgraph
+    calibration. The default measures eager CUDA graph replays.
+    """
+    if torch.compiler.is_compiling():
+        raise RuntimeError("tune_mxfp8_attention runs outside compilation")
+    if type(cache_only) is not bool:
+        raise TypeError("cache_only must be a bool")
+    tensors = (x, q_weight, k_weight, v_weight, out_weight, qk_weight, log_gain, sin, cos)
+    args = _packed_args(tensors, memory, cu_seqlens, max_seqlen, sin_k, cos_k,
+                        cu_seqlens_k, max_seqlen_k, head_dim, causal, eps, config)
+    _validate_residual(x, residual)
+    key, mask = _plan_key(args, residual=residual)
+    index = select_plan(args, key, mask, autotune_cache_dir, tuning_policy,
+                        workload_samples, cache_only, residual=residual, compile_options=compile_options)
+    return MXFP8AttentionPlan(key, index)

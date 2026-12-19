@@ -11,12 +11,14 @@ import torch
 
 from .kernels.mxfp8 import MXFP8FwdConfig, fwd_config_to_dict
 
-from .configs.glu import DEFAULT_GLU_CONFIG, MXFP8GLUPrequantConfig
+from .configs.glu import DEFAULT_GLU_CONFIG, GLUTrainingConfig, MXFP8GLUPrequantConfig
 
 
 @torch.compiler.assume_constant_result
 def _config_key(config):
     from ._glu_autotune import DeferredGLUConfig
+    if isinstance(config,GLUTrainingConfig):
+        config = config.forward
     if isinstance(config,DeferredGLUConfig):
         return config.key
     # Include frontend lowering revision in the FX cache key: registering a new
@@ -76,7 +78,7 @@ def _glu_fake(x, weight, activation, output_format, config_key):
 
 
 def mxfp8_glu(x: torch.Tensor, weight: torch.Tensor, *, activation: str = "silu",
-               output_format: str = "bf16", config: MXFP8FwdConfig | MXFP8GLUPrequantConfig = DEFAULT_GLU_CONFIG,
+               output_format: str = "bf16", config: MXFP8FwdConfig | MXFP8GLUPrequantConfig | GLUTrainingConfig = DEFAULT_GLU_CONFIG,
                backward_state: str | None = None):
     """Compute ``act(X @ W_gate.T) * (X @ W_up.T)`` without a 2H output.
 
@@ -90,8 +92,8 @@ def mxfp8_glu(x: torch.Tensor, weight: torch.Tensor, *, activation: str = "silu"
     For training set backward_state to "bf16" or "mxfp8". The fused kernel
     also emits gate and up projections for the two activation derivatives.
     Training with MXFP8 output requires H divisible by 32. Pass a configuration
-    selected by ``rtx.autotune.glu.tune_mxfp8_glu``; tuning never runs implicitly
-    in a compiled graph. This is a gate/up projection, not a complete FFN.
+    selected by ``rtx.autotune.glu.tune_mxfp8_glu`` with the same backward_state.
+    The training config pairs forward with a shape-specific dX and dW schedule.
     MXFP8GLUConfig selects CTA-local quantization; MXFP8GLUPrequantConfig selects
     quantize-once operand reuse. Neither backend caches a quantized weight
     across invocations.
@@ -105,7 +107,14 @@ def mxfp8_glu(x: torch.Tensor, weight: torch.Tensor, *, activation: str = "silu"
         if output_format == "mxfp8" and weight.size(0) % 64:
             raise ValueError("MXFP8 training output requires hidden_features divisible by 32")
         from ._glu_saved import saved_glu
-        return saved_glu(x, weight, activation, output_format, _config_key(config), backward_state)
+        from ._glu_autotune import DeferredGLUConfig
+        backward = None
+        if isinstance(config, GLUTrainingConfig):
+            if config.shape == (x.numel() // x.size(-1), weight.size(0), x.size(-1)):
+                from .fp8_bwd import _intern_bwd_config
+                backward = _intern_bwd_config(config.backward)
+        return saved_glu(x, weight, activation, output_format, _config_key(config), backward_state,
+                         backward, isinstance(config, DeferredGLUConfig))
     key = _config_key(config)
     out, scales = _glu_op(x, weight, activation, output_format, key)
     shape = (*x.shape[:-1], weight.shape[0]//2)
@@ -149,8 +158,9 @@ class MXFP8GLU(torch.nn.Module):
     shared revisioned winner/evidence location. Warm each required shape/stream
     before CUDA graph capture. Hot calls use cached launchers, not searches.
 
-    ``autotune_(example_x, ...)`` remains the explicit cross-backend option;
-    it installs one config and disables implicit selection on this module.
+    ``autotune_(example_x, ...)`` installs one config across backends and
+    disables implicit selection. With backward_state set, it measures
+    forward and both gradients for that saved representation.
     State dicts contain weights, not hardware-specific tuning decisions;
     reconstruct automatic-selection options separately when loading weights.
     """
@@ -168,7 +178,7 @@ class MXFP8GLU(torch.nn.Module):
             raise ValueError("output_format must be bf16 or mxfp8")
         if packed_output and output_format!="mxfp8":
             raise ValueError("packed_output requires output_format='mxfp8'")
-        if not isinstance(config,(MXFP8FwdConfig,MXFP8GLUPrequantConfig)):
+        if not isinstance(config,(MXFP8FwdConfig, MXFP8GLUPrequantConfig, GLUTrainingConfig)):
             raise TypeError("config must be MXFP8GLUConfig or MXFP8GLUPrequantConfig")
         if dtype != torch.bfloat16:
             raise TypeError("MXFP8GLU parameters must be BF16")
@@ -203,7 +213,7 @@ class MXFP8GLU(torch.nn.Module):
             raise RuntimeError("autotune_ must run before compilation and CUDA graph capture")
         from .autotune.glu import tune_mxfp8_glu
         result = tune_mxfp8_glu(example_x,self.weight,activation=self.activation,
-                                output_format=self.output_format,**kwargs)
+                                output_format=self.output_format,backward_state=self.backward_state,**kwargs)
         self.config, self.tuning_result = result.config, result
         self._first_hit_config = None
         return self
@@ -239,6 +249,9 @@ _register_inductor()
 
 def _clear_runtime_caches(*, preserve_compiled=False):
     from ._glu_inductor import LAUNCHERS
+    if not preserve_compiled:
+        from ._glu_autotune import SELECTIONS
+        SELECTIONS.clear()
     count=0
     for launcher in LAUNCHERS.values():
         count+=len(launcher.runners)

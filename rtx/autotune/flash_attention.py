@@ -7,7 +7,7 @@ from pathlib import Path
 
 import torch
 
-from ..attention import FlashAttentionPlan, _normalize, _plan_signature, flash_attention
+from ..attention import FlashAttentionPlan, _interleaved_gqa, _normalize, _plan_signature, flash_attention
 from . import attention_plans
 
 
@@ -55,7 +55,7 @@ def _profile(samples, packed, tq, tk, batch, nq, nk):
 
 # (forward tile, backward tile). The dense and packed BF16 paths can
 # profit from changing both sides at D64. Keep the search linear in size.
-_TILES = ((0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (0, 2), (1, 2), (4, 0))
+_TILES = ((0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (0, 2), (1, 2), (4, 0), (0, 3), (1, 3), (2, 3))
 
 
 def _choices(family, d, nq, nk, batch, heads, causal, backward):
@@ -123,6 +123,9 @@ def tune_flash_attention(
     layout = tuple((tuple(t.payload.stride()), tuple(t.scales.stride())) for t in (q, k)) if mx else None
     policy = attention_plans.effort(tuning_policy, any(mask))
     choices = _choices(family, q.size(-1), nq, nk, batch, q.size(-2), causal, any(mask))
+
+    if any(mask) and _interleaved_gqa(mx, q, k, batch, nq, nk, causal):
+        choices = (0, 8, 9, 10, *choices[1:])
 
     def evaluate():
         def leaf(i, t):

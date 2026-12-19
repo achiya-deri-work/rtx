@@ -6,13 +6,14 @@ from torch import Tensor
 from torch.library import triton_op, wrap_triton
 
 from ._qk_mxfp8_schedule import PAIRED, WIDE_DQ
+from .kernels.qk_mxfp8_packed import _store_gain
 from .kernels.qk_mxfp8_ds import _square_mx, _square_row_scales
 from .qk_prologue import _apply_branch, _encode_policy
 
 
 @triton.jit
 def _produce(X, W, SIN, COS, GAIN, CU, OUT, CODES, RSTD, H: tl.constexpr, D: tl.constexpr,
-             EPS: tl.constexpr, WH: tl.constexpr, UNIFORM: tl.constexpr, MAX_Q: tl.constexpr, STRIDE: tl.constexpr):
+             EPS: tl.constexpr, WH: tl.constexpr, UNIFORM: tl.constexpr, MAX_Q: tl.constexpr, STRIDE: tl.constexpr, FIT=None):
     block, head, b = tl.program_id(0), tl.program_id(1), tl.program_id(2)
     if UNIFORM:
         start, end = b * MAX_Q, (b + 1) * MAX_Q
@@ -38,6 +39,8 @@ def _produce(X, W, SIN, COS, GAIN, CU, OUT, CODES, RSTD, H: tl.constexpr, D: tl.
     cos = tl.load(COS + pos, valid[:, None], 0.)
     rotated = tl.join(lo * cos - hi * sin, hi * cos + lo * sin).permute(0, 2, 1).reshape(32, D)
     payload, codes = _square_mx(rotated, 32, D)
+    if FIT is not None:
+        _store_gain(rotated, payload, _square_row_scales(codes, 32, D), FIT, row, valid, 32, D)
     tl.store(OUT + row[:, None] * D + d[None, :], payload, valid[:, None])
     tl.store(CODES + row[:, None] * (D // 32) + tl.arange(0, D // 32)[None, :],
              _square_row_scales(codes, 32, D), valid[:, None])
@@ -52,6 +55,10 @@ def _outputs(x):
 @triton_op("rtx::qk_mxfp8_square_prologue", mutates_args={})
 def square_forward(x: Tensor, affine: Tensor, sin: Tensor, cos: Tensor, eps: float,
                    gain: Tensor | None, cu: Tensor, bound: int) -> tuple[Tensor, Tensor, Tensor]:
+    return _launch_square(x, affine, sin, cos, eps, gain, cu, bound)
+
+
+def _launch_square(x, affine, sin, cos, eps, gain, cu, bound, fit=None):
     if (x.ndim != 3 or x.size(-1) not in (32, 64, 128) or x.stride(2) != 1
             or x.stride(1) != x.size(2) or x.stride(0) < x.size(1) * x.size(2)
             or affine.shape != x.shape[1:] or affine.stride(-1) != 1
@@ -69,7 +76,7 @@ def square_forward(x: Tensor, affine: Tensor, sin: Tensor, cos: Tensor, eps: flo
         with torch.cuda.device(x.device.index):
             wrap_triton(_produce)[(triton.cdiv(bound, 32), x.size(1), batch)](
                 x, affine, sin, cos, gain, cu, data, scales, rstd, x.size(1), x.size(2), eps,
-                affine.stride(0), x.size(0) == batch * bound, bound, x.stride(0), num_warps=4,
+                affine.stride(0), x.size(0) == batch * bound, bound, x.stride(0), fit, num_warps=4,
             )
     return data, scales, rstd
 

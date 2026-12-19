@@ -248,6 +248,16 @@ def load_runtime_winner(
     if rejection is not None and rejection(config) is not None:
         return None
     metadata = document.get('metadata', {})
+    if key.family == 'mxfp8_recompute_mlp' and isinstance(metadata, dict):
+        # Older MLP qualification misclassified noisy pairs as runtime
+        # errors and persisted the fallback. Leave clean winners usable.
+        decision = metadata.get('deployment_decision')
+        qualification = decision.get('deployment_qualification') if isinstance(decision, dict) else None
+        failures = qualification.get('failures') if isinstance(qualification, dict) else None
+        if isinstance(failures, list) and any(
+                isinstance(f, dict) and f.get('error') == 'nonstationary deployment timing'
+                for f in failures):
+            return None
     evidence = metadata.get('tuning_evidence', {}) if isinstance(metadata, dict) else {}
     from .paired_promotion import PROMOTION_REVISION
     # Reject previously confirmed winners under the unsafe confirmation ABI,

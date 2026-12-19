@@ -16,7 +16,7 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
                    V_MX=None, V_S=None, VM_DESC=None, CAUSAL: tl.constexpr = True, SQUARE_CODES: tl.constexpr = False,
                    STAT_STRIDE=None, DENSE_Q=None, DENSE_K=None, QB=None, QT=None, QH=None,
                    LSE=None, LONG_FIRST: tl.constexpr = False, OS=None, CORR=None,
-                   SQUARE_O: tl.constexpr = False):
+                   SQUARE_O: tl.constexpr = False, GQ=None, GK=None):
     if LONG_FIRST:
         # Start the most expensive causal query tiles across all heads and
         # sequences first. Inactive tiles still return before touching Q/K/V.
@@ -38,6 +38,8 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
     d = tl.arange(0, D)
     g = tl.arange(0, D // 32)
     qr = (q0 + i) * HEADS + head
+    if GQ is not None:
+        gq = tl.load(GQ + qr, i < nq, 1.).to(tl.float32)
     kv_head = head // (HEADS // KV_HEADS)
     if QS is None:
         base = batch.to(tl.int64) * QB if CUQ is None else q0.to(tl.int64) * QT
@@ -103,6 +105,11 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
                 else:
                     v = tl.load(V + kr[:, None] * D + d[None, :], mask, 0.)
             s = tl.dot_scaled(q, qs, "e4m3", tl.trans(k), ks, "e4m3") * SCALE
+            if GK is not None:
+                gk = tl.load(GK + kr, j < nk, 1.).to(tl.float32)
+                s *= gk[None, :]
+            if GQ is not None:
+                s *= gq[:, None]
             if stage == 1:
                 visible = j[None, :] < nk
                 if CAUSAL:
@@ -150,8 +157,18 @@ def packed_forward(Q, QS, K, KS, V, O, MAXIMUM, INV, CUQ, CUK, K_DESC, V_DESC,
 
 
 @triton.jit
+def _store_gain(X, DATA, CODES, GAIN, rows, valid, M: tl.constexpr, D: tl.constexpr):
+    # Fit one multiplier per head and token to the actual stored E4M3 bytes.
+    scale = (CODES.to(tl.int32) << 23).to(tl.float32, bitcast=True)
+    decoded = (DATA.to(tl.float32).reshape(M, D // 32, 32) * scale[:, :, None]).reshape(M, D)
+    dot = tl.sum(X * decoded, 1)
+    norm2 = tl.sum(decoded * decoded, 1)
+    tl.store(GAIN + rows, tl.where(norm2 > 0., dot / norm2, 1.), valid)
+
+
+@triton.jit
 def pack_square_pv_value(V, DATA, SCALES, CUK, HEADS: tl.constexpr, D: tl.constexpr,
-                         BLOCK: tl.constexpr, STRIDE: tl.constexpr):
+                         BLOCK: tl.constexpr, STRIDE: tl.constexpr, GAIN=None):
     tile, head, batch = tl.program_id(0), tl.program_id(1), tl.program_id(2)
     k0 = tl.load(CUK + batch)
     nk = tl.load(CUK + batch + 1) - k0
@@ -168,10 +185,13 @@ def pack_square_pv_value(V, DATA, SCALES, CUK, HEADS: tl.constexpr, D: tl.conste
     amax_bits = tl.max(tl.max(abs_bits, 3), 1)
     reciprocal, codes = _mxfp8_scale(amax_bits)
     encoded = (groups * reciprocal[:, None, :, None]).reshape(BLOCK, D)
-    tl.store(DATA + offset, encoded.to(tl.float8e4nv), k[:, None] < nk)
+    packed = encoded.to(tl.float8e4nv)
+    tl.store(DATA + offset, packed, k[:, None] < nk)
     # Use the standard feature-scale addressing for dP. PV reads one code
     # per 32-token group using the same storage.
     repeated = tl.broadcast_to(codes[:, None, :], (BLOCK // 32, 32, D // 32))
+    if GAIN is not None:
+        _store_gain(values, packed, repeated.reshape(BLOCK, D // 32), GAIN, r, k < nk, BLOCK, D)
     g = tl.arange(0, D // 32)
     tl.store(SCALES + r[:, None] * (D // 32) + g[None, :],
              repeated.reshape(BLOCK, D // 32), k[:, None] < nk)
@@ -275,7 +295,7 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
                     CAUSAL: tl.constexpr = True, ENCODER: tl.constexpr = False, MAX_K: tl.constexpr = 0,
                     STAT_STRIDE=None, GROUP_SEQS: tl.constexpr = 0,
                     FLIP_DV: tl.constexpr = False, FLIP_ORDER: tl.constexpr = False,
-                    LOCAL_DKV: tl.constexpr = False, DV_HEADS: tl.constexpr = 0):
+                    LOCAL_DKV: tl.constexpr = False, DV_HEADS: tl.constexpr = 0, GQ=None, GK=None):
     worker = tl.program_id(0)
     if UNIFORM_LEN:
         # Nearby panels share the same Q, dO and dQ working set in L2.
@@ -320,6 +340,9 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
     g = tl.arange(0, D // 32)
     kr = (k0 + j) * KV_HEADS + kv_head
     valid_k = tl.full((N,), True, tl.int1) if UNIFORM_LEN else j < nk
+    if GK is not None:
+        tl.static_assert(ENCODER and MX_DS)
+        gk = tl.load(GK + kr, valid_k, 1.).to(tl.float32)
     k = tl.load(K + kr[:, None] * D + d[None, :], valid_k[:, None], 0.)
     if REUSE_CODES:
         ks_tile = _square_codes(KS, k0 + tile * N, k0 + nk, kv_head, KV_HEADS, N, D)
@@ -442,12 +465,23 @@ def packed_backward(Q, QS, K, KS, V, DO, MAXIMUM, INV, DELTA, DQ, DK, DV, CUQ, C
         else:
             # KV-by-query score fragments feed both local gradient products directly.
             s = tl.dot_scaled(k, ks, "e4m3", tl.trans(q), qs, "e4m3") * SCALE
+            if GK is not None:
+                s *= gk[:, None]
+            if GQ is not None:
+                gq = tl.load(GQ + qr, valid_q, 1.).to(tl.float32)
+                s *= gq[None, :]
             p = tl.exp(tl.where(tl.trans(visible), s - maximum[None, :], -float("inf"))) * inv[None, :]
             if DO_MX is None:
                 dp = tl.dot(v, tl.trans(do))
             else:
                 dp = tl.dot_scaled(v, vs, "e4m3", tl.trans(do_mx), dos, "e4m3")
             ds = p * (dp - delta[None, :])
+            # Treat the fitted gains as constants. Apply their product once
+            # before the shared dS round used for dQ and dK. dV uses p alone.
+            if GK is not None:
+                ds *= gk[:, None]
+            if GQ is not None:
+                ds *= gq[None, :]
             if MX_DS:
                 if REUSE_CODES:
                     qm, qms = q, _square_row_scales(tl.trans(qs_tile), D, M)

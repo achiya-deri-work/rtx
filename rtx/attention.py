@@ -235,6 +235,11 @@ def _plan_signature(q, k, v, batch, max_q, max_k, causal, scale, inference_preci
             torch.are_deterministic_algorithms_enabled(), sink, mx)
 
 
+def _interleaved_gqa(mx, q, k, batch, mq, mk, causal):
+    return (mx and q.ndim == 3 and causal and q.shape[1:] == (8, 128) and k.size(1) == 2
+            and 1 <= batch <= 64 and 0 < mq <= 8192 and 0 < mk <= 8192)
+
+
 def flash_attention(
     q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None = None,
     cu_seqlens_k: Tensor | None = None, max_seqlen_q: int | None = None,
@@ -280,7 +285,9 @@ def flash_attention(
         tile, backward_tile = plan.tile, plan.backward_tile
         if type(tile) is not int or type(backward_tile) is not int:
             raise ValueError("attention tiles must be integer IDs")
-        if backward_tile not in (0, 1, 2) or not 0 <= tile <= (4 if inference_precision else 3):
+        if backward_tile == 3 and not _interleaved_gqa(mx, q, k, batch, max_q, max_k, causal):
+            raise ValueError("interleaved backward requires packed causal MXFP8 QK GQA128")
+        if backward_tile not in (0, 1, 2, 3) or not 0 <= tile <= (4 if inference_precision else 3):
             raise ValueError("invalid attention tile")
         if inference_precision is not None and backward_tile:
             raise ValueError("inference has no backward tile")

@@ -130,7 +130,8 @@ def _backward(Q, QS, K, KS, V, DO, MAXIMUM, INV_SUM, DELTA, DQ, DK, DV, CUQ, CUK
              sv_b, sv_t, sv_h, sv_d, sdo_b, sdo_t, sdo_h, sdo_d,
              sdq_b, sdq_t, sdq_h, sdq_d, sdk_b, sdk_t, sdk_h, sdk_d,
              GROUP: tl.constexpr, D: tl.constexpr, MAX_Q, MAX_K,
-              CAUSAL: tl.constexpr, QUERY_OWNER: tl.constexpr, M: tl.constexpr, N: tl.constexpr):
+              CAUSAL: tl.constexpr, QUERY_OWNER: tl.constexpr, M: tl.constexpr, N: tl.constexpr,
+              INTERLEAVE: tl.constexpr = False):
     SQ = (sq_b, sq_t, sq_h, sq_d)
     SQS = (sqs_b, sqs_t, sqs_h, sqs_d)
     SK = (sk_b, sk_t, sk_h, sk_d)
@@ -139,13 +140,22 @@ def _backward(Q, QS, K, KS, V, DO, MAXIMUM, INV_SUM, DELTA, DQ, DK, DV, CUQ, CUK
     SDO = (sdo_b, sdo_t, sdo_h, sdo_d)
     SDQ = (sdq_b, sdq_t, sdq_h, sdq_d)
     SDK = (sdk_b, sdk_t, sdk_h, sdk_d)
-    tile, owner_head, b = tl.program_id(0), tl.program_id(1), tl.program_id(2)
+    if INTERLEAVE:
+        # Visit all heads and sequences at a given tile before advancing.
+        tile, owner_head, b = tl.program_id(2), tl.program_id(0), tl.program_id(1)
+    else:
+        tile, owner_head, b = tl.program_id(0), tl.program_id(1), tl.program_id(2)
     alpha = tl.cast(alpha, tl.float32)
     q0, nq = _segment(CUQ, b, MAX_Q)
     k0, nk = _segment(CUK, b, MAX_K)
     d = tl.arange(0, D)
     g = tl.arange(0, D // 32)
     if QUERY_OWNER:
+        if INTERLEAVE:
+            # Last causal queries and first keys own the longest loops.
+            tile = tl.cdiv(nq, M) - 1 - tile
+            if tile < 0:
+                return
         if tile * M >= nq:
             return
         i = tile * M + tl.arange(0, M)

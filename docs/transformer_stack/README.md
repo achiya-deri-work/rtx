@@ -2,6 +2,35 @@
 
 18 December 2026 · two local RTX 5090s · Torch 2.14.1+cu132 · SM120
 
+The [training review](training_review.md) compares constructor defaults,
+tuned layers, functional attention and full Imagenette updates.
+The [bidirectional precision study](bidi_numerics.md) isolates K rounding
+and tests BF16 attention in the final three layers of packed encoders.
+The [K-centering study](bidi_center.md) measures how much of that error
+can be removed before quantizing the post-RoPE keys.
+The [gain correction study](bidi_gain.md) tests per-token K and QK
+corrections in packed training and the fused RMSNorm–RoPE prologue.
+The [CuTe training study](cute_panels.md) compares native and mixed
+backends and reports the longer two-seed K-fit results.
+The [CuTe tuning follow-up](cute_tuning.md) measures 20 matched training
+pairs and documents the SM120 compiler and scheduling choices.
+The [K correction and CuTe saved-state study](cute_gain_cost.md) measures
+the incremental cost of K fitting and checks the GLU, MLP and expert ports.
+The [packed attention and saved activation follow-up](cute_scale_groups.md)
+checks backward prefetch and grouped scale stores against those controls.
+The [batch-size replay](bidi_batch.md) measures gradient and AdamW errors
+from 16,384 to 524,288 tokens per update.
+The [GQA128 and saved-state study](state_tuning.md) profiles packed causal
+attention and tests full training schedules for saved SiTU and standalone gates.
+The [SwiGLU follow-up](mlp_defaults.md) measures the improved untuned
+training schedule and recovery of a previously rejected shared-expert plan.
+
+[MXFP8 attention with caller-owned projections](mxfp8_flash_attention.md)
+measures packed Q/K/V training alone and inside a compiled attention sublayer.
+
+The [portable plan study](projected_plans.md) compares eager and compiled
+calibration on held-out packs with caller-owned weights.
+
 [The unified attention study](unified.md) covers full-block profiling, projection gradients,
 matched BF16 and MXFP8 training, and cached inference.
 

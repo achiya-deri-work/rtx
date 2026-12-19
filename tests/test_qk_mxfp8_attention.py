@@ -63,7 +63,7 @@ def _close(actual, expected):
 
 @pytest.mark.parametrize("packed,causal,d,group,scale", [
     (False, False, 64, 1, None), (False, True, 128, 2, -.08),
-    (True, False, 128, 1, 0.), (True, True, 64, 4, None), (False, False, 128, 2, .8),
+    (True, True, 128, 4, None), (True, False, 128, 1, 0.), (True, True, 64, 4, None), (False, False, 128, 2, .8),
 ])
 @requires_sm120
 def test_forward_and_ste(packed, causal, d, group, scale):
@@ -85,7 +85,12 @@ def test_forward_and_ste(packed, causal, d, group, scale):
     pieces = (zip(qr.split(qlens), kr.split(klens), vr.split(klens)) if packed else zip(qr, kr, vr))
     refs = [_reference(a, b, c, causal, alpha) for a, b, c in pieces]
     ref = torch.cat(refs) if packed else torch.stack(refs)
-    out = rtx.flash_attention(q, k, v, causal=causal, scale=scale, **opts)
+    plan = None
+    if packed and causal and d == 128 and group == 4:
+        from rtx.attention import FlashAttentionPlan, _plan_signature
+        signature = _plan_signature(q, k, v, len(qlens), max(qlens), max(klens), causal, alpha, None, mx=True)
+        plan = FlashAttentionPlan(signature, 0, 3)
+    out = rtx.flash_attention(q, k, v, causal=causal, scale=scale, plan=plan, **opts)
     grad = torch.randn((*out.shape, 2), device="cuda", dtype=out.dtype)[..., 1]
     _close(out, ref)
     for x, y in zip(torch.autograd.grad(out, (q, k, v), grad),

@@ -3,7 +3,7 @@ import math
 
 
 def measure_cuda_batches(call, *, samples, calls_per_sample, device=None,
-                         min_batch_ms=2.0, max_calls=4096):
+                         min_batch_ms=2.0, max_calls=4096, queued=False):
     """Amortize event/host jitter without changing the requested sample count.
 
     Calibration is excluded from timings. This preserves host-launch semantics:
@@ -29,9 +29,44 @@ def measure_cuda_batches(call, *, samples, calls_per_sample, device=None,
                 break
             calls = min(max_calls, max(calls*2, math.ceil(calls*min_batch_ms/max(elapsed, 1e-6))))
         # The calibration has warmed the actual selected launch sequence.
-        timings = [batch(calls)/calls for _ in range(samples)]
+        if queued:
+            # For a captured graph, queue the entire sample series before
+            # waiting. Per-sample host round trips can idle a WDDM stream.
+            events = [torch.cuda.Event(enable_timing=True) for _ in range(samples+1)]
+            events[0].record()
+            for i in range(samples):
+                for _ in range(calls):
+                    call()
+                events[i+1].record()
+            events[-1].synchronize()
+            timings = [a.elapsed_time(b)/calls for a,b in zip(events,events[1:])]
+        else:
+            timings = [batch(calls)/calls for _ in range(samples)]
     return timings, dict(timing_batch_revision=1, requested_calls_per_sample=calls_per_sample,
                         actual_calls_per_sample=calls, min_batch_ms=min_batch_ms)
+
+
+def measure_graph_batches(graph, *, samples, calls_per_sample, device, min_batch_ms=2.0,
+                          steps_per_replay=1):
+    """Retry a short noisy replay series at most twice, retaining rejected data."""
+    rejected = []
+    for factor in (1, 4, 16):
+        times, batch = measure_cuda_batches(graph.replay, samples=samples, device=device,
+            calls_per_sample=math.ceil(calls_per_sample/steps_per_replay),
+            min_batch_ms=min_batch_ms*factor, queued=True)
+        values = [ms/steps_per_replay for ms in times]
+        replays = batch["actual_calls_per_sample"]
+        batch.update(timing_batch_revision=2, requested_calls_per_sample=calls_per_sample,
+                     actual_calls_per_sample=replays*steps_per_replay,
+                     captured_steps_per_replay=steps_per_replay, queued=True)
+        quality = runtime_timing_metadata(values)
+        collection = quality["sampling"]["collection"]
+        if (collection["stationary"] or factor == 16 or samples < 3
+                or collection["quality"].get("reason") == "invalid_timing_samples"
+                or replays >= 4096):
+            break
+        rejected.append(dict(**batch, timings_ms=values, quality=collection["quality"]))
+    return values, {**batch, **quality, "rejected_batches": rejected}
 
 
 def runtime_timing_metadata(timings):

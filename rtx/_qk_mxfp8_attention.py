@@ -121,7 +121,7 @@ def _forward_op(
                 cu_q, cu_k, None, None, q.shape[1], k.shape[1], d, scale, 64, 64, None, None, None,
                 CAUSAL=True, SQUARE_CODES=False, STAT_STRIDE=None,
                 DENSE_Q=None, DENSE_K=None, QB=None, QT=None, QH=None, LSE=None, LONG_FIRST=False,
-                OS=None, CORR=None, SQUARE_O=False, num_stages=1,
+                OS=None, CORR=None, SQUARE_O=False, GQ=None, GK=None, num_stages=1,
             )
         return out, maximum, inv
     if q.numel() and batch:
@@ -159,16 +159,22 @@ def _backward_op(
     batch = q.shape[0] if cu_q is None else cu_q.shape[0] - 1
     m = 64 if backward_tile == 1 else 32
     n = 64 if backward_tile == 2 else 32
+    interleave = backward_tile == 3
     for query_owner in (True, False):
         operand, bound = (q, max_q) if query_owner else (k, max_k)
         if operand.numel() and batch:
             grid = (triton.cdiv(bound, m if query_owner else n), operand.shape[-2], batch)
+            if interleave:
+                grid = grid[1], grid[2], grid[0]
+            # Four Q heads share one KV owner. Its two FP32 accumulators
+            # spill with the ordinary three-stage pipeline at D128.
+            stages = 1 if interleave and not query_owner else 3
             with torch.cuda.device(q.device.index):
                 wrap_triton(_backward)[grid](
                     q, qs, k, ks, v, dout, maximum, inv, delta, dq, dk, dv, cu_q, cu_k, scale,
                     *_strides(q), *_strides(qs), *_strides(k), *_strides(ks), *_strides(v),
                     *_strides(dout), *_strides(dq), *_strides(dk), q.shape[-2] // k.shape[-2],
-                    q.shape[-1], max_q, max_k, causal, query_owner, m, n,
+                    q.shape[-1], max_q, max_k, causal, query_owner, m, n, interleave, num_stages=stages,
                 )
     return dq, dk, dv
 
@@ -204,8 +210,10 @@ def _launch_packed_backward(
     mx_ds=False, mx_dv=False, qk_square=False, prepared_delta=None, compact_kv=False,
     match_delta=False, directional_ds=False, schedule=0, half_dq=False, projection_grad=None,
     projection_weight=None, causal=True, plan=0, *, direct_dv=False, combined_kv=False, out_scales=None, out_corr=None,
-    projection_state=None,
+    projection_state=None, gain_q=None, gain_k=None,
 ):
+    if (gain_q is not None or gain_k is not None) and (schedule != PANELS or gain_k is None or match_delta):
+        raise ValueError("gain correction requires the square panel schedule and a key gain")
     # The wide allocation is private to the combined backward op until Q/K
     # fill the other slices. No partially initialized buffer crosses dispatch.
     if (out_scales is not None or out_corr is not None) and (schedule != PANELS or out.shape != q.shape):
@@ -394,7 +402,7 @@ def _launch_packed_backward(
             h, hk, d, scale, m, n, batch, max_k if uniform else 0,
             vs, do_mx, dos, do_dv, do_dvs, do_square, MX_DS=mx_ds, QK_SQUARE=qk_square, COMPACT_KV=compact_kv,
             DIRECTIONAL=directional_ds, ALTERNATE=stagger or schedule == 3 or (kv_score and max_k == 8192),
-            KV_SCORE=kv_score, REUSE_CODES=schedule != 0, HALF_DQ=half_dq,
+            GQ=gain_q, GK=gain_k, KV_SCORE=kv_score, REUSE_CODES=schedule != 0, HALF_DQ=half_dq,
             CAUSAL=causal, ENCODER=encoder, MAX_K=max_k if encoder else 0,
             STAT_STRIDE=q.size(0) if encoder else None,
             DV_HEADS=dv_heads if h == hk else 0, LOCAL_DKV=choice.local_dkv, GROUP_SEQS=group, FLIP_DV=choice.flip_dv, FLIP_ORDER=choice.flip_order,

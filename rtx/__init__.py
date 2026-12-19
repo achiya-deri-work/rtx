@@ -9,9 +9,11 @@ _LAZY_EXPORTS = {
     "MXFP8CrossAttention": ("self_attention", "MXFP8CrossAttention"),
     "mxfp8_cross_attention": ("self_attention", "mxfp8_cross_attention"),
     "MXFP8SelfAttention": ("self_attention", "MXFP8SelfAttention"),
+    "MXFP8AttentionPlan": ("self_attention", "MXFP8AttentionPlan"),
     "MXFP8AttentionConfig": ("self_attention", "MXFP8AttentionConfig"),
     "mxfp8_self_attention": ("self_attention", "mxfp8_self_attention"),
     "flash_attention": ("attention", "flash_attention"),
+    "mxfp8_flash_attention": ("_mxfp8_flash_attention", "mxfp8_flash_attention"),
     "qknorm_rope_scale": ("qk_prologue", "qknorm_rope_scale"),
     "RMSNormRoPEScale": ("qk_prologue", "RMSNormRoPEScale"),
     "VirtualLayer": ("virtual", "VirtualLayer"),
@@ -142,8 +144,8 @@ _LAZY_EXPORTS = {
 # new integrations should import them from ``rtx.autotune``.
 _STABLE_EXPORTS = (
     "MXFP8Attention", "mxfp8_attention", "MXFP8CrossAttention", "mxfp8_cross_attention",
-    "MXFP8SelfAttention", "MXFP8AttentionConfig", "mxfp8_self_attention",
-    "flash_attention", "qknorm_rope_scale", "RMSNormRoPEScale",
+    "MXFP8SelfAttention", "MXFP8AttentionPlan", "MXFP8AttentionConfig", "mxfp8_self_attention",
+    "flash_attention", "mxfp8_flash_attention", "qknorm_rope_scale", "RMSNormRoPEScale",
     "VirtualLayer",
     "WorkspacePolicy", "configure_workspace", "workspace_report", "ExecutionResources",
     "retire_runtime_contexts", "runtime_memory_report",

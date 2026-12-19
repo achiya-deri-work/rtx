@@ -8,6 +8,22 @@ this is not yet a production performance recommendation.**
 ## Public contract
 
 `backward_state="recompute"` is the default throughout this guide.
+The constructor also defaults to `autotune="off"`. For repeated training
+use `autotune="balanced"` or calibrate with `autotune_` before compiling.
+The [matched training measurements](transformer_stack/mlp_defaults.md)
+compare the current schedule with the previous on-chip default and compiled BF16.
+
+With tuning off, both `rtx.MXFP8MLP` and `rtx.mxfp8_mlp` choose a static
+schedule when you omit `config`. Recomputed MXFP8 SwiGLU training prepares
+operands once per projection when the flattened token count is at least
+2,048, all three widths are at least 256, and these four dimensions are
+multiples of 128. RTX checks the kernel constraints before using TMA stores
+and split FP32 weight gradients. Each split reduction can use up to 16 MiB
+of temporary FP32 partials. The choice requires no timing or device query.
+Inference, other activations, saved products and smaller or irregular shapes
+retain their prior schedules. Pass `config=rtx.MXFP8MLPConfig()` for the
+original on-chip schedule. Automatic searches retain their original anchor.
+
 `"mxfp8"` retains the forward product and its scales for the down weight
 gradient. `"bf16"` retains the decoded product. Both still recompute
 gate and up for their derivatives. See the [storage trade-offs and matched
@@ -127,16 +143,37 @@ gradients are handled by the compiler-visible backward graph.
 
 ### Checkpoints and tuning policies
 
+Inspect the plan in the same gradient context as the call. For automatic
+selection, warm the exact shape first. Pass `replay=True` to inspect private
+Inductor replay. Saved products always use direct selection. Inspection
+reads resident metadata without running search, warming the cache or
+loading disk winners. Save the activation and `backward_state` separately.
+
 ```python
 from pathlib import Path
 
 torch.save(mlp.state_dict(), "mlp_weights.pt")
-selected_config, precision = mlp.policy_for(example_x)
+selected_config, precision, source = mlp.policy_for(example_x, with_source=True)
+if source == "initial":
+    raise RuntimeError("Warm this shape and execution mode before exporting")
 Path("mlp_policy.json").write_text(selected_config.to_json())
 policy = rtx.MXFP8MLPConfig.from_json(Path("mlp_policy.json").read_text())
 restored = rtx.MXFP8MLP(768, 1536, device="cuda", config=policy, precision=precision)
 restored.load_state_dict(torch.load("mlp_weights.pt", weights_only=True))
 ```
+
+The two-value form `config, precision = mlp.policy_for(x)` remains supported.
+For automatic plans, `tuned` and `disk` describe how the resident selection
+was obtained. `cache_miss` indicates an initial fallback and `timing_fallback`
+indicates inconclusive timing. `initial` means no resident entry, including
+after eviction. Fixed policies report `default`, `explicit`, `shape` or `bound`.
+
+During final deployment qualification, an unstable timing can trigger up
+to two extra pairs total. Both arms repeat in the same order with longer
+timing batches. The original number of valid pairs and the two speedup
+thresholds still apply. A noisy challenger that exhausts the retry budget
+leaves the verified incumbent in process only. A failed incumbent blocks
+promotion. Numerical and execution errors receive no timing retry.
 
 Save architecture/activation alongside the checkpoint in your application.
 JSON policies reject stale revisions and unknown top-level fields. A raw
@@ -170,7 +207,7 @@ compiled = torch.compile(mlp, fullgraph=True, dynamic=False)
 The map retains at most 128 entries, oldest first, and holds no tensors. Unseen
 shapes retain constructor settings. Entries are process-local, not state_dict
 state; reinstall on another device and recompile/recapture after mutation.
-Use `policy_for(example_x)` to inspect the effective configuration and precision.
+Use `policy_for(example_x)` to inspect the installed shape configuration and precision.
 Persist architecture, activation and precision separately from configuration JSON.
 
 Hybrid/BF16 recomputation uses `checkpoint(use_reentrant=True)`: eager training
@@ -207,8 +244,8 @@ weights, followed by packed GEMM with the on-chip GLU/MXFP8-output epilogue.
 supports `down_backend="onchip"` or `"prequant"`. It adds quantization launches and transient
 packed operands but avoids repeatedly quantizing the same inputs per GEMM tile.
 It retains the MXFP8 hidden boundary and existing backward recipe; weights are
-requantized on every invocation. It is an autotuner choice, not a default
-replacement or a guarantee of improvement on small shapes.
+requantized on every invocation. This family is available to the tuner
+and to the aligned training default above.
 
 Prepared forward exposes its output, MXFP8 hidden and typed scratch allocation
 to the caller's compiled graph. One private mutation operator performs only

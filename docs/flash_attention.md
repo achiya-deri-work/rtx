@@ -2,6 +2,84 @@
 
 Use `rtx.flash_attention` for BF16 self-attention or cross-attention with first-order autograd. It returns a BF16 tensor with the shape of Q. The two supported environments are Torch 2.15.0+cu132 and 2.14.1+cu132 with CuTe DSL 4.7.0. Install the corresponding RTX requirements. The package includes a private copy of the FA4 runtime. [Installation](installation.md) · [Source provenance and license](../rtx/_fa4/UPSTREAM.md)
 
+## Keep your projections
+
+For self-attention and cross-attention, the same function accepts your
+projected Q, K and V and returns the attention result before the output
+projection. Use dense BF16 tensors in `[batch, sequence, heads, head_dim]`
+order or concatenate sequences in `[tokens, heads, head_dim]` order.
+
+```python
+# Dense. K and V can come from another stream.
+y = rtx.flash_attention(q, k, v, causal=False)
+
+# Packed self-attention. Reuse the offsets on both sides.
+y = rtx.flash_attention(q, k, v, cu_seqlens_q=cu, cu_seqlens_k=cu,
+                        max_seqlen_q=bound, max_seqlen_k=bound)
+
+# Packed cross-attention. Each query sequence attends to its own memory.
+y = rtx.flash_attention(q, memory_k, memory_v,
+                        cu_seqlens_q=cu, cu_seqlens_k=memory_cu,
+                        max_seqlen_q=bound, max_seqlen_k=memory_bound)
+y = out_proj(y.flatten(-2))
+```
+
+Use host length bounds that hold for every replay. Keep offsets on CUDA.
+For dense inputs from PyTorch SDPA, transpose axes 1 and 2 before and after
+the call. If using the RTX prologue on dense BSHD tensors, specify
+`dense_layout="BSHD"` there. Rectangular causal masks use bottom-right
+alignment here, whereas PyTorch SDPA uses upper-left alignment.
+
+For packed MXFP8 training with your own **weights**, the
+[functional projected call](#functional-call) computes the four linear
+projections too. Give it the original activations. Passing precomputed
+MXFP8 Q/K to `flash_attention` uses a different arithmetic path.
+See the [matched training profiles](transformer_stack/training_review.md).
+
+## Packed MXFP8 training with your projections
+
+Use `rtx.mxfp8_flash_attention` when your model already produces BF16 Q, K
+and V. Apply any normalization, RoPE or head gain first. You keep control
+of the output projection and any operations between attention and that
+projection.
+
+```python
+# Self-attention shares the query offsets and length bound.
+o = rtx.mxfp8_flash_attention(q, k, v, cu_seqlens_q=cu, max_seqlen_q=bound)
+y = out_proj(o.flatten(1))
+
+# Cross-attention pairs slot i with memory slot i.
+o = rtx.mxfp8_flash_attention(
+    q, memory_k, memory_v,
+    cu_seqlens_q=cu, max_seqlen_q=bound,
+    cu_seqlens_k=memory_cu, max_seqlen_k=memory_bound,
+)
+```
+
+* Use packed `[Tq, 8, D]` queries and `[Tk, Hkv, D]` keys and values on
+  SM120. Hkv is 8 or 2 and D is 64 or 128. The head and channel axes must
+  be contiguous. Token strides from a split QKV projection work directly.
+  The BF16 output has Q's shape.
+* Each pack has 1–64 slots and at least one token overall. CUDA int32
+  offsets start at zero, never decrease and end at the token count.
+  Repeated offsets mark empty slots. Supply host length bounds in
+  1–8192. Keep offsets and bounds valid on every replay. The function
+  checks shapes without reading offset values back to the CPU.
+* Set `causal=True` for a bottom-right causal mask. Fully masked rows
+  return zero. The score multiplier `scale` defaults to `1 / sqrt(D)`.
+* The fixed schedule packs Q, K and V in sequence-local 32×32 blocks.
+  Autograd takes the caller's dO, computes all three gradients together,
+  accumulates dQ in FP32 and returns requested gradients in BF16.
+  First-order gradients use a straight-through approximation. Atomic
+  reductions preclude deterministic training.
+
+Use [BF16 attention](#keep-your-projections) for dense inputs, sinks or
+other head counts. Use [projected attention](#projected-mxfp8-training)
+if RTX should also run the projections. The
+[paired measurements](transformer_stack/mxfp8_flash_attention.md)
+cover packing costs, gradient differences and peak memory with and
+without the surrounding projections.
+
 ## Use PyTorch SDPA and varlen_attn
 
 If a model already calls PyTorch's `scaled_dot_product_attention` or `torch.nn.attention.varlen.varlen_attn`, it can use RTX without changing the model. Register the [FlashAttention providers](https://docs.pytorch.org/docs/2.15/generated/torch.nn.attention.register_flash_attention_impl.html) once per process. Registration leaves the active implementation unchanged.
@@ -192,7 +270,13 @@ y = rtx.mxfp8_attention(
 )
 ```
 
-The module and function share the same implementation. Q/K/V projections
+Without `plan=`, the function uses the seed schedule. To use a calibrated
+schedule, pass `plan=attn.plan_for(x, **batch)` after warming the module.
+For explicit weights alone, prepare the plan with
+`rtx.autotune.tune_mxfp8_attention`. Both support independent memory packs.
+[Plan sharing and compiled calibration](attention_autotuning/plans.md#share-a-plan-between-the-function-and-module)
+
+Q/K/V projections
 and view operations stay visible to Inductor. Attention backward coordinates
 with the output projection to pack its input gradient. Both score and value
 products use MXFP8. Backward uses MXFP8 operands for dP, dV, dQ and dK,

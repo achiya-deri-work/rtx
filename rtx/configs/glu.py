@@ -1,4 +1,9 @@
 """CPU-safe configuration/legality for the experimental paired projection."""
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..kernels.mxfp8_bwd import MXFP8BwdConfig
+
 from dataclasses import dataclass, asdict, replace
 from ..kernels.mxfp8 import MXFP8Problem, MXFP8FwdConfig, normalize_fwd_config
 from .mxfp8 import MXFP8GemmConfig, MXFP8QuantConfig
@@ -223,3 +228,18 @@ def glu_rejection(problem: MXFP8Problem, config: MXFP8FwdConfig, output_format="
     if operand + scales + staged + 4 * exchange + output_bytes + reserve > 101376:
         return "GLU accumulator exchange exceeds shared-memory capacity"
     return None
+
+
+@dataclass(frozen=True, slots=True)
+class GLUTrainingConfig:
+    """A measured gate/up forward paired with its dX and dW schedule."""
+    forward: MXFP8FwdConfig | MXFP8GLUPrequantConfig
+    backward: "MXFP8BwdConfig"
+    shape: tuple[int, int, int]
+
+    @classmethod
+    def from_dict(cls, data):
+        from ..bwd_autotune import bwd_config_from_dict
+        fwd = data["forward"]
+        decode = prequant_glu_config_from_dict if fwd.get("backend") == "prequant" else glu_config_from_dict
+        return cls(decode(fwd), bwd_config_from_dict(data["backward"]), tuple(data["shape"]))

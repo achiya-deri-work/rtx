@@ -68,7 +68,6 @@ def main():
 def qualify(args,report):
     from torch._inductor.compile_fx import compile_fx
     from rtx.autotune.mlp import reference,tune_mxfp8_mlp
-    from rtx._mlp_autotune import SELECTIONS
     report["gpu"]=torch.cuda.get_device_name()
     torch.manual_seed(report["seed"])
     m,k,h,o=report["shape"]
@@ -106,7 +105,11 @@ def qualify(args,report):
             report["first_backward_seconds"]=time.perf_counter()-start
         else:grads=()
         actual=(y,*grads)
-        with torch.no_grad():expected=reference(*inputs,dy,"silu")
+        config, _, source = layer.policy_for(x, with_source=True)
+        assert source in ("disk", "tuned"), source
+        bf16_dw = tuple(plan is not None and plan.dw.backend == "cublas_bf16"
+                        for plan in (config.gate_backward, config.down_backward))
+        with torch.no_grad():expected=reference(*inputs,dy,"silu",bf16_dw=bf16_dw)
         numerics={}
         for name,a,b in zip(("y","dx","dgu","ddown"),actual,expected):
             delta=a.detach().float()-b.float()
@@ -116,9 +119,8 @@ def qualify(args,report):
                 rms=rms,reference_rms=ref,normalized_rms=rms/max(ref,1e-12))
             assert numerics[name]["finite"] and numerics[name]["normalized_rms"]<.025,numerics
         report["numerics"]=numerics
-        selected=list(SELECTIONS.values())
-        assert len(selected)==1
-        report["selected_config"]=json.loads(selected[0])
+        report["selected_config"]=config.to_dict()
+        report["selection_source"]=source
         after=inventory(args.cache_root)
         report["after_search"]=after
         # Dedicated roots keep the coverage assertion unambiguous.

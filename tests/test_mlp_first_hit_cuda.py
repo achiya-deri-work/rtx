@@ -84,8 +84,13 @@ def test_compiled_mlp_selection_and_refinement(tmp_path, mode, monkeypatch):
     def journals():
         return {str(p):p.read_bytes() for p in Path(tmp_path).rglob("observations.jsonl")}
     actual=run()
+    selected, _, source = layer.policy_for(x, with_source=True)
+    assert source == ("tuned" if mode == "balanced" else "cache_miss")
+    assert rtx.MXFP8MLPConfig.from_json(selected.to_json()) == selected
+    bf16_dw = tuple(plan is not None and plan.dw.backend == "cublas_bf16"
+                    for plan in (selected.gate_backward, selected.down_backward))
     with torch.no_grad():
-        expected_y,expected_grads=reference(*inputs,dy,"silu")
+        expected_y,expected_grads=reference(*inputs,dy,"silu",bf16_dw=bf16_dw)
     for name,a,b in zip(("y","dx","dgu","ddown"),actual,(expected_y,*expected_grads)):
         assert a.isfinite().all()
         delta=a.float()-b.float()
@@ -105,6 +110,13 @@ def test_compiled_mlp_selection_and_refinement(tmp_path, mode, monkeypatch):
     SELECTIONS.clear()
     with patch("rtx.autotune.mlp.tune_mxfp8_mlp",side_effect=AssertionError("cache hit retuned")):
         run()
+    # The compiled owner can restore its original selection after eviction.
+    assert layer.policy_for(x, with_source=True) == (selected, "mxfp8", source)
+    SELECTIONS.clear()
+    with patch("rtx.autotune.mlp.tune_mxfp8_mlp",side_effect=AssertionError("eager hit retuned")):
+        layer(x)
+    assert layer.policy_for(x, with_source=True) == (
+        selected, "mxfp8", "disk" if mode == "balanced" else "cache_miss")
     assert len(graphs)==1 and journals()==before
     stream=torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())

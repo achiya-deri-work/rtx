@@ -76,11 +76,18 @@ def make_glu_adapter(x, weight, *, activation="silu", output_format="bf16",
     problem = MXFP8Problem(x.shape[0], weight.shape[0], x.shape[1])
     h = problem.n // 2
     width = h if output_format == "bf16" else (h+31)//32*32
-    expected = _reference(x, weight, activation)
-    out = torch.empty((problem.m,width), device=x.device, dtype=torch.bfloat16 if output_format=="bf16" else torch.float8_e4m3fn)
-    scales = torch.empty((problem.m,0 if output_format == "bf16" else (h+31)//32), device=x.device, dtype=torch.uint8)
+    # A joint training adapter reuses the forward coordinates and validators.
+    # Allocate the forward-only oracle and output buffers on first evaluation.
+    expected = out = scales = None
 
     def evaluate(config):
+        nonlocal expected, out, scales
+        if expected is None:
+            expected = _reference(x, weight, activation)
+            dtype = torch.bfloat16 if output_format=="bf16" else torch.float8_e4m3fn
+            out = torch.empty((problem.m, width), device=x.device, dtype=dtype)
+            scales = torch.empty((problem.m, 0 if output_format=="bf16" else (h+31)//32),
+                                 device=x.device, dtype=torch.uint8)
         start = time.monotonic()
         try:
             if backend == "prequant":
@@ -170,18 +177,25 @@ def make_glu_adapter(x, weight, *, activation="silu", output_format="bf16",
 def tune_mxfp8_glu(x, weight, *, activation="silu", output_format="bf16",
                     output_dir="autotune_results/glu", max_trials=32,
                     time_budget_s=120, seed=0, progress=print, backend="auto", seed_history=None,tuning_policy=None,
-                    initial=None):
+                    initial=None,backward_state=None):
     """Run/resume a bounded bandit portfolio; return its persistent winner.
 
     Explicitly call before torch.compile, then pass ``result.config`` to GLU.
     All evaluations are saved by the standard TuningStore. This experimental
     family does not share cache entries with ordinary linear projections.
+    With backward_state="bf16" or "mxfp8", tune the full saved training
+    pair including dX and dW. Leave it unset for forward-only calibration.
     """
+    if backward_state not in (None, "bf16", "mxfp8"):
+        raise ValueError("backward_state must be None, bf16 or mxfp8")
+    training = backward_state is not None
+    if training and output_format=="mxfp8" and weight.size(0)%64:
+        raise ValueError("MXFP8 training output requires hidden_features divisible by 32")
     tuning_started=time.monotonic()
     from .effort import AutotunePolicy
     if tuning_policy is not None:
         if not isinstance(tuning_policy,AutotunePolicy):raise TypeError('tuning_policy must be AutotunePolicy')
-        tuning_policy=tuning_policy.for_pass()
+        tuning_policy=tuning_policy.for_pass(training)
         max_trials,time_budget_s,seed=tuning_policy.max_trials,tuning_policy.max_seconds,tuning_policy.seed
     if backend=="auto":
         if initial is not None:
@@ -196,10 +210,10 @@ def tune_mxfp8_glu(x, weight, *, activation="silu", output_format="bf16",
                 x,weight,activation=activation,output_format=output_format,output_dir=output_dir,
                 max_trials=max_trials//2+(max_trials%2 if index else 0),
                 time_budget_s=remaining/(2-index),seed=seed,progress=progress,
-                backend=family,seed_history=seed_history,
+                backend=family,seed_history=seed_history,backward_state=backward_state,
                 tuning_policy=None if tuning_policy is None else replace(tuning_policy,
                     max_trials=max_trials//2+(max_trials%2 if index else 0),
-                    max_seconds=remaining/(2-index),forward_trials=None)))
+                    max_seconds=remaining/(2-index),forward_trials=None,backward_trials=None)))
         return min(results,key=lambda result:result.median_ms)
     with torch.cuda.device(x.device):
         measurement = {} if tuning_policy is None else {
@@ -233,6 +247,10 @@ def tune_mxfp8_glu(x, weight, *, activation="silu", output_format="bf16",
             if candidates:
                 adapter.initial_config=min(candidates,key=lambda item:item[0])[1]
                 if progress: progress("SEED prior winner; timing discarded and candidate revalidated")
+        if training:
+            from .glu_training import tune_training
+            effort = tuning_policy or AutotunePolicy(max_trials=max_trials, max_seconds=time_budget_s, seed=seed)
+            return tune_training(adapter,x,weight,backward_state,effort,output_dir,progress,tuning_started)
         policy = HybridTuningPolicy(orchestration="bandit", max_trials=max_trials,
                                     time_budget_s=time_budget_s, seed=seed,
                                     confirmation_repeats=2, confirm_initial=True,
@@ -259,6 +277,7 @@ def main():
     parser.add_argument("--k", type=int, default=768)
     parser.add_argument("--activation", choices=("silu","gelu","relu"), default="silu")
     parser.add_argument("--output-format", choices=("bf16","mxfp8"), default="bf16")
+    parser.add_argument("--backward-state", choices=("bf16","mxfp8"))
     parser.add_argument("--trials", type=int, default=32)
     parser.add_argument("--seconds", type=float, default=120)
     parser.add_argument("--output-dir", default="autotune_results/glu")
@@ -274,7 +293,7 @@ def main():
         result = tune_mxfp8_glu(x,w,activation=args.activation,output_format=args.output_format,
                                max_trials=args.trials,time_budget_s=args.seconds,
                                output_dir=args.output_dir,seed=args.seed,backend=args.backend,
-                               seed_history=args.seed_history,
+                               seed_history=args.seed_history,backward_state=args.backward_state,
                                progress=lambda text:print(text,flush=True))
     print(json.dumps(asdict(result), indent=2, default=str))
 

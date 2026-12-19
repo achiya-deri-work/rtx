@@ -1,0 +1,509 @@
+"""Private SM120 candidates for the packed square attention studies.
+
+One schedule per component. Index zero retains its Triton control. The
+numerical policy (none, K fit, QK fit) is independent of scheduling.
+"""
+
+from typing import NamedTuple
+
+import torch
+from torch import Tensor
+from torch.library import custom_op
+
+from . import _mxfp8_gain as control
+from ._mxfp8_flash_attention import _launch_backward
+from ._qk_mxfp8_attention import _launch_packed_backward
+from ._qk_mxfp8_pv import _forward_outputs, _launch_pv
+from ._qk_mxfp8_schedule import PANELS
+from .attention import _check_arch
+from .kernels.mx_attention_cute import (
+    COMPILERS,
+    Backward,
+    Finish,
+    Forward,
+    Inverse,
+    Pack,
+    launch,
+)
+
+
+class Plan(NamedTuple):
+    pack: int = 2
+    forward: int = 9
+    prepare: int = 2
+    backward: int = 8
+    inverse: int = 1
+
+
+class Fwd(NamedTuple):
+    warps: int
+    stages: int
+    rows: int
+    defer_value: bool = False
+    compiler: int = 0
+    raster: int = 0
+    prefetch: bool = True
+
+
+class Bwd(NamedTuple):
+    warps: int
+    stages: int
+    reload_mask: int = 0
+    compiler: int = 0
+    raster: int = 0
+    group: int = 1
+    vector_kv: bool = False
+    prefetch_stats: bool = False
+
+
+class Packing(NamedTuple):
+    warps: int
+    interleave: bool = False
+    compiler: int = 0
+
+
+class Reconstruction(NamedTuple):
+    rows: int
+    unroll: int = 2
+
+
+# The first seven forward and backward entries preserve the original
+# experiment IDs. Table entries change scheduling, never the gain policy.
+PACK = (None, Packing(4), Packing(8), Packing(2), Packing(8, True), Packing(8, True, 4))
+FWD = (
+    None,
+    Fwd(4, 2, 16),
+    Fwd(2, 2, 32),
+    Fwd(4, 2, 32),
+    Fwd(4, 3, 16),
+    Fwd(2, 3, 32),
+    Fwd(4, 1, 16),
+    Fwd(8, 2, 16),
+    Fwd(4, 2, 16, True),
+    Fwd(4, 2, 32, True),
+    Fwd(4, 3, 16, True),
+    Fwd(4, 2, 16, True, 1),
+    Fwd(4, 2, 32, True, 1),
+    Fwd(4, 2, 16, True, 2),
+    Fwd(4, 2, 16, True, 3),
+    Fwd(4, 2, 16, True, 5),
+    Fwd(4, 3, 32, True),
+    Fwd(4, 2, 16, False, 1),
+    Fwd(4, 2, 16, True, raster=1),
+    Fwd(4, 2, 32, True, raster=1),
+    Fwd(4, 2, 16, True, raster=4),
+    Fwd(4, 2, 32, True, raster=4),
+    Fwd(4, 2, 16, True, prefetch=False),
+    Fwd(4, 2, 32, True, prefetch=False),
+)
+BWD = (
+    None,
+    Bwd(4, 2),
+    Bwd(2, 2),
+    Bwd(4, 3),
+    Bwd(2, 3),
+    Bwd(4, 1),
+    Bwd(8, 2),
+    Bwd(8, 3),
+    Bwd(8, 2, 1),
+    Bwd(8, 2, 3, 1),
+    Bwd(8, 2, 3),
+    Bwd(8, 2, 1, 1),
+    Bwd(8, 3, 1),
+    Bwd(8, 2, 7, 1),
+    Bwd(8, 2, 5),
+    Bwd(8, 2, 6),
+    Bwd(8, 3, 3, 1),
+    Bwd(8, 2, 1, 2),
+    Bwd(8, 2, 1, 5),
+    Bwd(8, 2, 1, raster=1, group=4),
+    Bwd(8, 2, 3, 1, raster=1, group=4),
+    Bwd(8, 2, 1, raster=1),
+    Bwd(8, 2, 3, 1, raster=1),
+    Bwd(8, 2, 1, raster=4, vector_kv=True),
+    Bwd(8, 2, 3, 1, raster=4, vector_kv=True),
+    Bwd(8, 2, 1, vector_kv=True),
+    Bwd(8, 2, 3, 1, vector_kv=True),
+    Bwd(8, 3, 1, raster=1, group=4),
+    Bwd(8, 3, 3, 1, raster=1, group=4),
+    Bwd(8, 2, 1, prefetch_stats=True),
+    Bwd(8, 2, 3, 1, prefetch_stats=True),
+)
+ROWS = (
+    None,
+    Reconstruction(8),
+    Reconstruction(16),
+    Reconstruction(4),
+    Reconstruction(8, 8),
+    Reconstruction(8, 4),
+)
+CONTROL = Plan(0, 0, 0, 0, 0)
+NATIVE = Plan()
+
+
+def native_plan(d, rotary=True, *, hk=8, causal=False, bound=0, batch=1):
+    # Seed the offline search only where there are enough independent
+    # KV tiles to fill the GPU after grouping four heads into each CTA.
+    if causal and 0 < bound <= 1024 and batch >= 16:
+        if hk == 2:
+            return Plan(2, 18 if d == 128 else 19, 2, 20 if d == 128 else 19, int(rotary))
+        return Plan(2, 20 if d == 128 else 19, 2, 24 if d == 128 else 21, int(rotary))
+    if hk == 8 and not causal:
+        return Plan(2, 8, 2, 30, int(rotary)) if d == 128 else Plan(2, 9, 2, 29, int(rotary))
+    return Plan(2, 8, 2, 9, int(rotary)) if d == 128 else Plan(2, 9, 2, 8, int(rotary))
+
+
+def describe(plan):
+    """Record the exact geometry and compiler options behind an index."""
+    result = {}
+    for name, idx, choices in zip(Plan._fields, plan, (PACK, FWD, PACK, BWD, ROWS), strict=True):
+        item = choices[idx]
+        result[name] = (
+            None
+            if item is None
+            else {**item._asdict(), "options": COMPILERS[getattr(item, "compiler", 0)].options()}
+        )
+    return result
+
+
+def _check(plan):
+    if len(plan) != 5 or any(not 0 <= i < len(opts) for i, opts in zip(plan, (PACK, FWD, PACK, BWD, ROWS))):
+        raise ValueError("invalid CuTe attention schedule")
+    return Plan(*plan)
+
+
+def _pack(x, cu, bound, fit, warps, rotary=None):
+    t, h, d = x.shape
+    if x.data_ptr() % 8 or x.stride(0) % 4 or (rotary and any(a.data_ptr() % 16 for a in rotary[:3])):
+        warps = 0
+    if not warps:
+        if rotary is None:
+            result = control.pack_gain(x, cu, bound) if fit else control.pack_mx_pv_value(x, cu, bound)
+        else:
+            w, s, c, eps, g = rotary
+            fn = control._prologue if fit else control.square_forward
+            result = fn(x, w.expand(h, d), s, c, eps, g, cu, bound)
+        return (result[0].view(torch.uint8), *result[1:])
+    spec = Packing(warps) if isinstance(warps, int) else warps
+    data = x.new_empty(x.shape, dtype=torch.uint8)
+    codes = data.new_empty((t, h, d // 32))
+    extra = ()
+    saved = ()
+    eps = 1.0e-6
+    query = False
+    if rotary is not None:
+        w, s, c, eps, g = rotary
+        rstd = w.new_empty((t, h))
+        saved = (rstd,)
+        extra = (w, s, c, rstd)
+        if g is not None:
+            extra += (g,)
+            query = True
+    if fit:
+        gain = x.new_empty((t, h), dtype=torch.float16)
+        extra += (gain,)
+        saved += (gain,)
+    # Keep a view into interleaved QKV storage. No dense Q/K/V copies.
+    src = x.as_strided(((t - 1) * x.stride(0) + h * d,), (1,))
+    launch(
+        Pack(
+            h,
+            d,
+            x.stride(0),
+            spec.warps,
+            fit,
+            rotary is not None,
+            query,
+            eps,
+            compiler=spec.compiler,
+            interleave=spec.interleave,
+        ),
+        t,
+        bound,
+        cu.numel() - 1,
+        src,
+        cu,
+        data,
+        codes,
+        *extra,
+    )
+    return data, codes, *saved
+
+
+def _attention(args, bound, causal, mode, schedule, gains):
+    q, qs, k, ks, v, vs, cu = args
+    if not schedule:
+        return _launch_pv(
+            q,
+            qs,
+            k,
+            ks,
+            v,
+            vs,
+            cu,
+            cu,
+            bound,
+            q.size(-1) ** -0.5,
+            causal,
+            True,
+            0,
+            0,
+            False,
+            "bf16",
+            gain_k=gains[0] if mode else None,
+            gain_q=gains[1] if mode == 2 else None,
+        )
+    op = Forward(k.size(1), q.size(2), causal, mode, **FWD[schedule]._asdict())
+    out = _forward_outputs(q, True)
+    launch(op, q.size(0), bound, cu.numel() - 1, *args, *out, *gains)
+    return out
+
+
+def _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan):
+    if type(mode) is not int or mode not in (0, 1, 2):
+        raise ValueError("expected no fit (0), K fit (1) or QK fit (2)")
+    if len(tables) not in (0, 4):
+        raise ValueError("expected affine, log gain, sine and cosine")
+    if tables:
+        control._validate_prologue(q, tables[0], tables[1], tables[2], tables[3], eps)
+    cu = control._validate(q, k, v, cu, bound, causal)
+    plan = _check(plan)
+    if plan.backward and BWD[plan.backward].group * k.size(1) > 8:
+        raise ValueError("grouped backward requires GQA")
+    return cu, plan
+
+
+@custom_op("rtx::study_cute_panels", mutates_args=(), device_types="cuda")
+def _forward(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    cu: Tensor,
+    bound: int,
+    mode: int,
+    causal: bool,
+    tables: list[Tensor],
+    eps: float,
+    plan: list[int],
+) -> list[Tensor]:
+    _check_arch(q.device)
+    cu, plan = _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan)
+    qr = kr = None
+    if tables:
+        w, g, s, c = tables
+        qr = (w[0], s, c, eps, g.flatten())
+        kr = (w[1], s, c, eps, None)
+    warps = PACK[plan.pack]
+    a = _pack(q, cu, bound, mode == 2, warps, qr)
+    b = _pack(k, cu, bound, mode > 0, warps, kr)
+    data = (*a[:2], *b[:2], *_pack(v, cu, bound, False, warps))
+    gains = ([b[-1]] if mode else []) + ([a[-1]] if mode == 2 else [])
+    out = _attention((*data, cu), bound, causal, mode, plan.forward, gains)
+    return [*out, *data, *gains, *([a[2], b[2]] if tables else [])]
+
+
+@_forward.register_fake
+def _fake(q, k, v, cu, bound, mode, causal, tables, eps, plan):
+    out = list(_forward_outputs(q, True))
+    for x in (q, k, v):
+        out.extend(
+            (
+                x.new_empty(x.shape, dtype=torch.uint8),
+                x.new_empty((*x.shape[:2], x.size(2) // 32), dtype=torch.uint8),
+            )
+        )
+    out.extend(x.new_empty(x.shape[:2], dtype=torch.float16) for x in (k, q)[:mode])
+    if tables:
+        out.extend(x.new_empty(x.shape[:2], dtype=torch.float32) for x in (q, k))
+    return out
+
+
+def _prepare(dy, cu, state, bound, schedule):
+    out, mx, _, q, qs = state[:5]
+    t, h, d = q.shape
+    y, ys = torch.empty_like(q), torch.empty_like(qs)
+    delta, dq = torch.empty_like(mx), torch.empty_like(q, dtype=torch.float32)
+    if schedule:
+        spec = PACK[schedule]
+        dy = dy.contiguous()
+        if dy.data_ptr() % 8:
+            dy = dy.clone()
+        launch(
+            Pack(h, d, h * d, spec.warps, grad=True, compiler=spec.compiler, interleave=spec.interleave),
+            t,
+            bound,
+            cu.numel() - 1,
+            dy,
+            cu,
+            y,
+            ys,
+            out,
+            delta,
+            dq,
+        )
+    else:
+        from ._mxfp8_flash_attention import _pack_dout
+
+        _pack_dout[((bound + 63) // 64, h, cu.numel() - 1)](
+            dy, out, cu, y.view(torch.float8_e4m3fn), ys, delta, dq, t, *dy.stride(), h, d, 64, num_warps=4
+        )
+    return y, ys, delta, dq
+
+
+def _grad(dy, cu, state, bound, mode, causal, plan):
+    out, mx, inv, q, qs, k, ks, v, vs = state[:9]
+    gains = state[9 : 9 + mode]
+    gk = gains[0] if mode else None
+    gq = gains[1] if mode == 2 else None
+    t, _, d = q.shape
+    if not plan.prepare and not plan.backward:
+        return _launch_backward(
+            dy, out, mx, inv, cu, cu, q, qs, k, ks, v, vs, bound, bound, causal, d**-0.5, gain_q=gq, gain_k=gk
+        )
+    y, ys, delta, dq = _prepare(dy, cu, state, bound, plan.prepare)
+    if not plan.backward:
+        return _launch_packed_backward(
+            q,
+            qs,
+            k,
+            ks,
+            None,
+            None,
+            out,
+            mx,
+            inv,
+            cu,
+            cu,
+            bound,
+            d**-0.5,
+            bound,
+            mx_dp=True,
+            do_square=True,
+            v_payload=v.view(torch.float8_e4m3fn),
+            v_scales=vs,
+            mx_ds=True,
+            mx_dv=True,
+            qk_square=True,
+            schedule=PANELS,
+            causal=causal,
+            projection_state=(y.view(torch.float8_e4m3fn), ys, delta, dq),
+            gain_q=gq,
+            gain_k=gk,
+        )
+    op = Backward(k.size(1), d, causal, mode, **BWD[plan.backward]._asdict())
+
+    def write():
+        return (
+            torch.empty_like(k, dtype=torch.bfloat16)
+            if k.size(1) * op.group == 8
+            else torch.zeros_like(k, dtype=torch.float32)
+        )
+
+    dk, dv = write(), write()
+    launch(op, t, bound, cu.numel() - 1, q, qs, k, ks, v, vs, cu, mx, inv, y, ys, delta, dq, dk, dv, *gains)
+    return dq, dk.bfloat16(), dv.bfloat16()
+
+
+def _inverse(dq, dk, tables, state, schedule):
+    w, g, s, c = tables
+    q, qs, k, ks = state[3:7]
+    qr, kr = state[-2:]
+    args = (dq, dk, w, g, s, c, q, qs, qr, k, ks, kr)
+    if not schedule:
+        return control._pair_backward(*args)
+    t, hk, d = k.shape
+    rows, unroll = ROWS[schedule]
+    dxq, dxk = torch.empty_like(dq, dtype=torch.bfloat16), torch.empty_like(dk)
+    dw, dg = torch.empty_like(w), torch.empty_like(g)
+    partial = w.new_empty(((t + rows - 1) // rows, 8 + hk, d))
+    launch(Inverse(hk, d, rows, unroll=unroll), t, 1, 1, *args, dxq, dxk, partial)
+    launch(Finish(hk, d), t, 1, 1, partial.sum(0), w, g, dw, dg)
+    return dxq, dxk, dw, dg
+
+
+@custom_op("rtx::study_cute_panels_backward", mutates_args=(), device_types="cuda")
+def _backward(
+    dy: Tensor,
+    cu: Tensor,
+    state: list[Tensor],
+    tables: list[Tensor],
+    bound: int,
+    mode: int,
+    causal: bool,
+    plan: list[int],
+) -> list[Tensor]:
+    plan = _check(plan)
+    _check_arch(dy.device)
+    if mode not in (0, 1, 2) or len(tables) not in (0, 4) or len(state) != 9 + mode + 2 * bool(tables):
+        raise ValueError("invalid saved state length")
+    out, mx, inv, q, qs, k, ks, v, vs = state[:9]
+    if (
+        not control.projected_layout(q, k, cu.numel() - 1, bound, bound)
+        or cu.ndim != 1
+        or cu.dtype != torch.int32
+        or dy.shape != q.shape
+        or dy.dtype != torch.bfloat16
+        or out.shape != dy.shape
+        or out.dtype != dy.dtype
+        or k.shape != v.shape
+        or mx.shape != (8, q.size(0))
+        or mx.shape != inv.shape
+        or mx.dtype != torch.float32
+        or inv.dtype != mx.dtype
+        or qs.shape != (*q.shape[:2], q.size(2) // 32)
+        or ks.shape != (*k.shape[:2], k.size(2) // 32)
+        or ks.shape != vs.shape
+        or any(x.dtype != torch.uint8 for x in (q, qs, k, ks, v, vs))
+        or any(x.device != dy.device or not x.is_contiguous() for x in (*state, cu, *tables))
+        or any(
+            f.shape != x.shape[:2] or f.dtype != torch.float16 for x, f in zip((k, q), state[9 : 9 + mode])
+        )
+    ):
+        raise ValueError("invalid saved CuTe state")
+    if tables:
+        control._validate_prologue(q, *tables, 1.0)
+        if any(r.shape != x.shape[:2] or r.dtype != torch.float32 for r, x in zip(state[-2:], (q, k))):
+            raise ValueError("invalid inverse RMS state")
+    with torch.cuda.device(dy.device):
+        dq, dk, dv = _grad(dy, cu, state, bound, mode, causal, plan)
+        if tables:
+            dxq, dxk, dw, dg = _inverse(dq, dk, tables, state, plan.inverse)
+            return [dxq, dxk, dv, dw, dg]
+        return [dq.bfloat16(), dk, dv]
+
+
+@_backward.register_fake
+def _fake_backward(dy, cu, state, tables, bound, mode, causal, plan):
+    return [dy.new_empty(x.shape) for x in state[3:9:2]] + [torch.empty_like(x) for x in tables[:2]]
+
+
+class _Study(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, q, k, v, cu, bound, mode, causal, eps, plan, *tables):
+        state = _forward(q, k, v, cu, bound, mode, causal, list(tables), eps, list(plan))
+        ctx.save_for_backward(cu, *tables, *state)
+        ctx.opts = bound, mode, causal, list(plan)
+        ctx.nt = len(tables)
+        return state[0]
+
+    @staticmethod
+    @torch.autograd.function.once_differentiable
+    def backward(ctx, dy):
+        cu, *tensors = ctx.saved_tensors
+        grads = _backward(dy, cu, tensors[ctx.nt :], tensors[: ctx.nt], *ctx.opts)
+        return (*grads[:3], None, None, None, None, None, None, *grads[3:], *((None, None) if ctx.nt else ()))
+
+
+@torch.compiler.allow_in_graph
+def _apply(*args):
+    return _Study.apply(*args)
+
+
+def attention(q, k, v, cu, bound, *, mode=1, causal=False, tables=(), eps=1.0e-6, plan=None):
+    """Private packed self-attention. Optional tables are affine, log gain, sin, cos."""
+    if plan is None:
+        plan = native_plan(
+            q.size(-1), bool(tables), hk=k.size(1), causal=causal, bound=bound, batch=cu.numel() - 1
+        )
+    cu, plan = _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan)
+    return _apply(q, k, v, cu, bound, mode, causal, eps, tuple(plan), *tables)

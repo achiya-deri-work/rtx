@@ -6,6 +6,9 @@ import torch
 from torch import Tensor
 
 from ._execution_plan_token import PLAN_TOKEN_BYTES, read_plan_token, write_plan_token
+# Cached SiTU backwards can run without retracing _grad. Register the shared
+# dequant op and its Inductor launcher when the saved operators are loaded.
+from .mlp import _dequant_op
 
 
 def check_state(state):
@@ -34,7 +37,6 @@ def _storage(hidden, codes, h, state):
     if state == "mxfp8":
         return _pack(hidden) if codes is None else (hidden, codes)
     if codes is not None:
-        from .mlp import _dequant_op
         hidden = _dequant_op(hidden, codes, h)
     return hidden, hidden.new_empty((0,), dtype=torch.uint8)
 
@@ -49,7 +51,7 @@ def _forward(x: Tensor, gu: Tensor, down: Tensor, activation: str, key: str, sta
             from .fp4_mlp import _parse, _run_forward, _validate
             if selected:
                 from ._nvfp4_mlp_autotune import _select
-                key = _select(x, gu, down, key, True)
+                key = _select(x, gu, down, key, True, backward_state=state)
             config = _parse(key)
             _validate(x, gu, down, config)
             hidden, codes = _run_forward(x, gu, down, config, y, return_hidden=True)
@@ -201,7 +203,7 @@ def _saved_backward(x, gu, down, dy, hidden, codes, token, activation, key, need
     if token.is_cpu:
         key = read_plan_token(token)
     if codes is not None:
-        from .mlp import _parse, _backward_keys, _validate, _dequant_op
+        from .mlp import _parse, _backward_keys, _validate
         from .fp8_bwd import _CONFIGS
         from .kernels.mxfp8_saved_dw import eligible
         _validate(x, gu, down, activation)
@@ -280,7 +282,6 @@ def _setup(ctx, inputs, output):
 
 
 def _grad(ctx, dy, _data, _scales, _token):
-    from .mlp import _dequant_op
     x, gu, down, data, scales, token = ctx.saved_tensors
     from .mlp import _parse
     packed = (ctx.state == "mxfp8" and ctx.activation != "situ" and all(ctx.needs_input_grad[:3])

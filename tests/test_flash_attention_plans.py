@@ -89,7 +89,7 @@ def test_length_pairs_and_choices():
     ("bf16", True, 64, 2), ("bf16", False, 128, 8),
     ("inference", True, 64, 8), ("inference", False, 128, 2),
     ("zero", False, 64, 2), ("tensor", True, 128, 8),
-    ("qk", True, 64, 8), ("qk", False, 128, 2),
+    ("qk", True, 64, 8), ("qk", False, 128, 2), ("qk", True, 128, 2),
 ])
 def test_cross_attention_calibration(tmp_path, mode, causal, d, hk):
     from rtx.autotune.flash_attention import _plan
@@ -125,6 +125,8 @@ def test_cross_attention_calibration(tmp_path, mode, causal, d, hk):
     assert all(t.grad is None for t in leaves)
     data = json.loads(next(tmp_path.rglob("*.json")).read_text())
     assert data["metadata"]["trials"]
+    if mode == "qk" and causal and d == 128:
+        assert "8" in data["metadata"]["trials"]
     if mode == "bf16":
         assert "4" in data["metadata"]["trials"]
     if mode in ("zero", "tensor"):

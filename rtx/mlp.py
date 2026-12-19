@@ -749,7 +749,18 @@ def _backward(ctx,grad_output,*,independent_outputs=False,saved_hidden=None):
 torch.library.register_autograd("rtx::mxfp8_mlp",_backward,setup_context=_setup_context)
 
 
-def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=DEFAULT_MLP_CONFIG,
+@torch.compiler.assume_constant_result
+def _training_default_key(m, k, h, o):
+    from ._mlp_schedules import training_default_key
+    return training_default_key(m, k, h, o)
+
+
+def _implicit_training(x, gu, down, activation, precision, state):
+    return (precision == "mxfp8" and activation == "silu" and state == "recompute"
+            and torch.is_grad_enabled() and (x.requires_grad or gu.requires_grad or down.requires_grad))
+
+
+def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=None,
               precision="mxfp8",backward_state="recompute"):
     """BF16 -> MXFP8 GLU -> MXFP8 down -> BF16 with first-order backward.
 
@@ -758,7 +769,8 @@ def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=DEFAULT_ML
     This keeps the forward precision policy unchanged. Quantization uses
     the linear layers' straight-through convention.
     Bias, dropout, residual addition, and higher-order gradients are not part
-    of this operator. Configurations are explicit; no tuning during forward.
+    of this operator. Omit config for shape-aware SwiGLU training defaults.
+    An explicit MXFP8MLPConfig pins the schedule. Neither runs a search.
 
     ``precision='bf16_gate'`` instead uses BF16 gate forward with MXFP8 up/down
     and combined MXFP8 gate/up backward. ``'bf16'`` explicitly selects BF16
@@ -769,6 +781,13 @@ def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=DEFAULT_ML
     """
     if precision not in ("mxfp8","bf16_gate","bf16"):
         raise ValueError("precision must be mxfp8, bf16_gate, or bf16")
+    if config is None:
+        if _implicit_training(x,gate_up_weight,down_weight,activation,precision,backward_state):
+            _validate(x,gate_up_weight,down_weight,activation)
+            key = _training_default_key(x.numel()//x.shape[-1], x.shape[-1],
+                                        down_weight.shape[1], down_weight.shape[0])
+            return _static_mlp(x,gate_up_weight,down_weight,activation,key)
+        config = DEFAULT_MLP_CONFIG
     if backward_state != "recompute":
         from ._saved_mlp import check_state, saved_mlp
         check_state(backward_state)
@@ -819,6 +838,10 @@ def _clear_runtime_caches(*, preserve_compiled=False):
         return before
     LAUNCHERS.clear()
     _parse.cache_clear()
+    schedules = sys.modules.get("rtx._mlp_schedules")
+    if schedules is not None:
+        schedules.training_default.cache_clear()
+        schedules.training_default_key.cache_clear()
     _overlap_stream.cache_clear()
     kernels=sys.modules.get("rtx.kernels.mxfp8_mlp")
     if kernels is not None:
@@ -850,7 +873,8 @@ class MXFP8MLP(torch.nn.Module):
     storage mode and caches each mode separately. MXFP8 saved products can
     use fused decode and token-axis quantization. Private replay and preflight
     export require recomputation.
-    By default ``autotune='off'`` keeps explicit configuration; call
+    With ``autotune='off'``, omitted configs use shape-aware schedules for
+    recomputed MXFP8 SwiGLU training. Explicit configs take precedence. Call
     ``autotune_`` before compilation to install a shape policy. Experimental
     ``autotune='balanced'`` selects on the first real input, using the shared
     ``tuning_policy`` (AutotunePolicy) and durable ``autotune_cache_dir``.
@@ -885,7 +909,7 @@ class MXFP8MLP(torch.nn.Module):
     new optimizer after conversion: parameters are new objects.
     """
     def __init__(self,in_features,hidden_features,out_features=None,*,activation="silu",
-                 config=DEFAULT_MLP_CONFIG,precision="mxfp8",device=None,dtype=torch.bfloat16,
+                 config=None,precision="mxfp8",device=None,dtype=torch.bfloat16,
                  autotune="off",tuning_policy=None,autotune_cache_dir=None,
                  training_mix=None,inference_mix=None,backward_state="recompute"):
         super().__init__()
@@ -896,7 +920,7 @@ class MXFP8MLP(torch.nn.Module):
             raise TypeError("MXFP8MLP parameters must be BF16")
         if activation not in ("silu","gelu","relu"):
             raise ValueError("activation must be silu, gelu, or relu")
-        if not isinstance(config,MXFP8MLPConfig):
+        if config is not None and not isinstance(config,MXFP8MLPConfig):
             raise TypeError("config must be MXFP8MLPConfig")
         if precision not in ("mxfp8","bf16_gate","bf16"):
             raise ValueError("precision must be mxfp8, bf16_gate, or bf16")
@@ -907,7 +931,7 @@ class MXFP8MLP(torch.nn.Module):
         check_state(backward_state)
         self.backward_state=backward_state
         from ._mlp_autotune import deferred_spec
-        self._first_hit_spec=deferred_spec(config,precision,autotune,tuning_policy,autotune_cache_dir,
+        self._first_hit_spec=deferred_spec(self.config,precision,autotune,tuning_policy,autotune_cache_dir,
                                            training_mix=training_mix,inference_mix=inference_mix)
         self._shape_configs={}
         self._bound_plans=False
@@ -915,12 +939,21 @@ class MXFP8MLP(torch.nn.Module):
         self.down_weight=torch.nn.Parameter(torch.empty((out_features,hidden_features),device=device,dtype=dtype))
         self.reset_parameters()
 
+    @property
+    def config(self):
+        """Explicit configuration or the base policy before shape resolution."""
+        return DEFAULT_MLP_CONFIG if self._config is None else self._config
+
+    @config.setter
+    def config(self, value):
+        self._config = value
+
     def reset_parameters(self):
         for weight in (self.gate_up_weight,self.down_weight):
             torch.nn.init.trunc_normal_(weight,std=.02,a=-.04,b=.04)
 
     @classmethod
-    def from_linears(cls, gate, up, down, *, activation="silu", config=DEFAULT_MLP_CONFIG,
+    def from_linears(cls, gate, up, down, *, activation="silu", config=None,
                      precision="mxfp8",backward_state="recompute"):
         """Copy three bias-free BF16 ``nn.Linear`` projections into a fused MLP.
 
@@ -969,7 +1002,7 @@ class MXFP8MLP(torch.nn.Module):
                 return selected_saved_mlp(x,self.gate_up_weight,self.down_weight,self.activation,
                                  self._first_hit_spec,self.backward_state,True)[0]
             return selected_mlp(x,self.gate_up_weight,self.down_weight,self.activation,self._first_hit_spec,training)[0]
-        config,precision=self._shape_configs.get(self._shape_key(x),(self.config,self.precision))
+        config,precision=self._shape_configs.get(self._shape_key(x),(self._config,self.precision))
         return mxfp8_mlp(x,self.gate_up_weight,self.down_weight,activation=self.activation,
                          config=config,precision=precision,backward_state=self.backward_state)
 
@@ -1008,17 +1041,44 @@ class MXFP8MLP(torch.nn.Module):
             self._shape_configs.pop(next(iter(self._shape_configs)))
         return self
 
-    def policy_for(self,example_x):
-        """Return the effective ``(config, precision)`` without searching or mutating."""
+    def policy_for(self,example_x,*,replay=False,with_source=False):
+        """Inspect the current grad context's (config, precision) without tuning.
+
+        Automatic plans are visible while resident in the first-hit cache.
+        Before warmup or after eviction this returns the initial policy.
+        Use replay=True for private Inductor replay of recomputed plans.
+        Saved products always use direct selection. No disk access.
+        Set with_source=True for a third field indicating where the
+        configuration came from. "initial" means no resident selection.
+        """
+        def report(config, precision, source):
+            return (config, precision, source) if with_source else (config, precision)
+        training = torch.is_grad_enabled() and (example_x.requires_grad or
+            self.gate_up_weight.requires_grad or self.down_weight.requires_grad)
         if self._bound_plans:
             from ._mlp_autotune import _bound_plan
-            training = torch.is_grad_enabled() and (example_x.requires_grad or
-                self.gate_up_weight.requires_grad or self.down_weight.requires_grad)
             key = _bound_plan(self._first_hit_spec, tuple(example_x.shape),
                 tuple(self.gate_up_weight.shape), tuple(self.down_weight.shape),
-                str(example_x.device), str(example_x.dtype), self.activation, training, False)
-            return _parse(key), 'mxfp8'
-        return self._shape_configs.get(self._shape_key(example_x),(self.config,self.precision))
+                str(example_x.device), str(example_x.dtype), self.activation, training, replay)
+            return report(_parse(key), 'mxfp8', 'bound')
+        override = self._shape_configs.get(self._shape_key(example_x))
+        if override is not None:
+            return report(*override, 'shape')
+        if self._first_hit_spec is not None:
+            from ._mlp_autotune import SELECTIONS, _selection_key
+            state = self.backward_state if training and self.down_weight.requires_grad else "recompute"
+            selection = SELECTIONS.peek(_selection_key(example_x,self.gate_up_weight,self.down_weight,
+                self.activation,self._first_hit_spec,training,replay and state=="recompute",state))
+            if selection is not None:
+                return report(_parse(selection.key), 'mxfp8', selection.source)
+            return report(self.config, self.precision, 'initial')
+        elif self._config is None and _implicit_training(example_x, self.gate_up_weight,
+                self.down_weight, self.activation, self.precision, self.backward_state):
+            from ._mlp_schedules import training_default
+            config = training_default(example_x.numel()//self.in_features, self.in_features,
+                                      self.hidden_features, self.out_features)
+            return report(config, self.precision, 'default')
+        return report(self.config, self.precision, 'default' if self._config is None else 'explicit')
 
     def autotune_(self,example_x,**kwargs):
         """Tune before compilation/capture and install the winner on this module.

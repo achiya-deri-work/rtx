@@ -72,7 +72,7 @@ def situ(gate,up,config):
 
 
 @torch.no_grad()
-def reference(x,gu,down,dy,config):
+def reference(x,gu,down,dy,config,*,backward_state="recompute"):
     """Return output, dX, dGateUp, dDown using analytic SiTU and FP32 GEMMs."""
     x2=x.reshape(-1,x.shape[-1])
     c=config.gate_up
@@ -89,5 +89,9 @@ def reference(x,gu,down,dy,config):
     dp=torch.cat((dh*dg,dh*du),-1).bfloat16()
     dx=(quant8(dp)@quant8(gu.T).T).bfloat16().reshape_as(x)
     dgu=(quant8(dp.T)@quant8(x2.T).T).bfloat16()
+    # Saving a BF16 product in MXFP8 rounds along features before the
+    # distinct token-axis quantization for the down weight gradient.
+    if backward_state == "mxfp8" and config.hidden_dtype == "bf16":
+        hidden=quant8(hidden).bfloat16()
     ddown=(quant8(dy.T)@quant8(hidden.T).T).bfloat16()
     return output.reshape(*x.shape[:-1],down.shape[0]),dx,dgu,ddown

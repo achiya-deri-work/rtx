@@ -1,27 +1,16 @@
 """Whole-SiTU-MLP adapter for the shared durable, UCB effort portfolio."""
 from dataclasses import asdict,replace
-from functools import lru_cache
 from pathlib import Path
-import hashlib
-import statistics
-import time
 
 import torch
 
+from ._compiled_training import compiled_evaluator, source_identity
 from .core import DiscreteKernelAdapter, KernelContext, stable_id
 from .effort import AutotunePolicy, make_effort_autotuner, effort_residual_root
 from .legacy import DeviceFingerprint
-from .outcomes import TrialOutcome, raise_if_fatal_device_context_error
 from .store import ResidualTuningStore
 from .._managed import tuning_resources
 from ..configs.nvfp4_mlp import NVFP4MLPConfig, NVFP4_MLP_REVISION
-
-
-@lru_cache(maxsize=1)
-def source_identity():
-    root=Path(__file__).resolve().parents[1]
-    return stable_id({str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest()
-                      for p in sorted(root.rglob('*.py'))})
 
 
 def resolved(config,m,k,h,o):
@@ -123,14 +112,18 @@ def active_schedule(config,training=True):
     return data
 
 
-def make_adapter(x,gu,down,*,initial,phase="train",policy=None,execution_mix=None):
+def make_adapter(x,gu,down,*,initial,phase="train",policy=None,execution_mix=None,backward_state="recompute"):
     from ..fp4_mlp import _key,_validate,nvfp4_mlp
     from .._nvfp4_mlp_reference import reference
     from .execution_mix import MLPExecutionMix
     policy=policy or AutotunePolicy()
     if phase not in ("train","forward"):
         raise ValueError("phase must be train or forward")
+    from .._saved_mlp import check_state
+    check_state(backward_state)
     training=phase=="train"
+    if not training:
+        backward_state="recompute"
     m,k=x.numel()//x.shape[-1],x.shape[-1]
     h,o=gu.shape[0]//2,down.shape[0]
     initial=resolved(initial,m,k,h,o)
@@ -140,75 +133,12 @@ def make_adapter(x,gu,down,*,initial,phase="train",policy=None,execution_mix=Non
     values=tuple(t.detach().clone().requires_grad_(training) for t in (x,gu,down))
     generator=torch.Generator(device=x.device).manual_seed(1729)
     dy=torch.randn((*x.shape[:-1],o),device=x.device,dtype=x.dtype,generator=generator)
-    oracle=reference(*values,dy,initial)
-    held={}
-    def evaluate(c):
-        stage="compile"
-        started=time.monotonic()
-        try:
-            held.clear()
-            def forward(a,b,d):
-                return nvfp4_mlp(a,b,d,config=c)
-            # Reset only this disposable benchmark closure, never the user's
-            # compiled model or global Dynamo state as the budget increases.
-            torch._dynamo.reset_code(forward.__code__)
-            function=torch.compile(forward,fullgraph=True,dynamic=False)
-            @torch.enable_grad()
-            def run():
-                result=None
-                for _ in range(mix.inference_forwards):
-                    with torch.no_grad():
-                        result=(function(*values),)
-                for _ in range(mix.grad_forwards):
-                    result=(function(*values),)
-                for _ in range(mix.training_pairs):
-                    y=function(*values)
-                    result=(y,*torch.autograd.grad(y,values,dy))
-                return result
-            actual=run()
-            metrics=[]
-            for a,r in zip(actual,oracle):
-                delta=a.detach().float()-r.float()
-                rms=float(delta.square().mean().sqrt())
-                rr=float(r.float().square().mean().sqrt())
-                metrics.append(dict(finite=bool(a.isfinite().all()),rms=rms,reference_rms=rr,
-                    relative_l2=rms/max(rr,1e-12),max_abs=float(delta.abs().max())))
-            if any(not v['finite'] or v['relative_l2']>.03 for v in metrics):
-                return TrialOutcome("correctness_error",error=str(metrics),metadata={"numerics":metrics})
-            # Do not keep a default-stream grad_fn / AccumulateGrad alive
-            # while warming and capturing this candidate on its own stream.
-            del actual
-            for _ in range(policy.warmup):
-                run()
-            caller=torch.cuda.current_stream(x.device)
-            stream=torch.cuda.Stream(device=x.device)
-            stream.wait_stream(caller)
-            with torch.cuda.stream(stream):
-                run()
-            stream.synchronize()
-            graph=torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph,stream=stream):
-                outputs=run()
-            caller.wait_stream(stream)
-            compile_ms=(time.monotonic()-started)*1000
-            stage="runtime"
-            timings=[]
-            begin,end=torch.cuda.Event(enable_timing=True),torch.cuda.Event(enable_timing=True)
-            for _ in range(policy.samples):
-                begin.record()
-                for _ in range(policy.calls_per_sample):
-                    graph.replay()
-                end.record();end.synchronize()
-                timings.append(begin.elapsed_time(end)/policy.calls_per_sample)
-            held.update(function=function,graph=graph,outputs=outputs)
-            from .measurement import runtime_timing_metadata
-            return TrialOutcome("ok",median_ms=statistics.median(timings),timings_ms=timings,
-                compile_ms=compile_ms,metadata={"numerics":metrics,"measurement":"complete_default_compile_graph_replay",
-                                              **runtime_timing_metadata(timings)})
-        except Exception as exc:
-            raise_if_fatal_device_context_error(exc)
-            return TrialOutcome("compile_error" if stage=="compile" else "runtime_error",error=str(exc),
-                                compile_ms=(time.monotonic()-started)*1000)
+    oracle=reference(*values,dy,initial,backward_state=backward_state)
+    def bind(c):
+        def forward(a,b,d):
+            return nvfp4_mlp(a,b,d,config=c,backward_state=backward_state)
+        return forward
+    evaluate=compiled_evaluator(bind,values,dy,oracle,mix,policy)
     from .hardware import static_device_profile
     fingerprint=DeviceFingerprint.current(x.device)
     axes=search_space(m,k,h,o,training,initial.hidden_dtype)
@@ -217,10 +147,10 @@ def make_adapter(x,gu,down,*,initial,phase="train",policy=None,execution_mix=Non
         if openings:
             axes['backward_families']=tuple({name:asdict(getattr(c,name)) for name in ('gate_backward','down_backward')} for c in openings)
     return DiscreteKernelAdapter(
-        context=KernelContext("nvfp4_recompute_mlp",NVFP4_MLP_REVISION,
+        context=KernelContext("nvfp4_recompute_mlp" if backward_state=="recompute" else "nvfp4_saved_mlp",NVFP4_MLP_REVISION,
             {"input_shape":list(x.shape),"m":m,"k":k,"h":h,"o":o,"activation":"situ","phase":phase,
              "beta":initial.beta,"linear_beta":initial.linear_beta,
-             "hidden_dtype":initial.hidden_dtype,
+             "hidden_dtype":initial.hidden_dtype,"backward_state":backward_state,
              "numerical_policy":{name:{"x_rows":getattr(initial,name).x_scale_region_rows,
                 "w_rows":getattr(initial,name).weight_scale_region_rows,
                 "outer":getattr(initial,name).tensor_scale_mode,
@@ -239,7 +169,7 @@ def make_adapter(x,gu,down,*,initial,phase="train",policy=None,execution_mix=Non
 @tuning_resources
 def tune_nvfp4_mlp(x,gu,down,*,initial=None,phase="train",tuning_policy=None,
                    output_dir=None,execution_mix=None,progress=None,max_trials=None,
-                   time_budget_s=None,seed=None):
+                   time_budget_s=None,seed=None,backward_state="recompute"):
     """Tune the complete default-compiled workload using the shared UCB portfolio."""
     from .legacy import default_cache_dir
     if torch.compiler.is_compiling():
@@ -261,7 +191,7 @@ def tune_nvfp4_mlp(x,gu,down,*,initial=None,phase="train",tuning_policy=None,
         if torch.cuda.is_current_stream_capturing():
             raise RuntimeError("warm/tune NVFP4MLP before CUDA graph capture")
         adapter=make_adapter(x,gu,down,initial=initial or NVFP4MLPConfig(),phase=phase,
-                             policy=policy,execution_mix=execution_mix)
+                             policy=policy,execution_mix=execution_mix,backward_state=backward_state)
         store=ResidualTuningStore(effort_residual_root(root/adapter.context.identifier,policy),transfer_root=root)
         c=adapter.initial_config
         seeds=[]
@@ -289,4 +219,8 @@ def tune_nvfp4_mlp(x,gu,down,*,initial=None,phase="train",tuning_policy=None,
             # The shared effort layer admits only a bounded structural prefix.
             # Put complete paired families before cosmetic forward neighbors.
             seeds=backward_openings(c,x.numel()//x.shape[-1],x.shape[-1],down.shape[1],down.shape[0])+seeds
-        return make_effort_autotuner(adapter,store,policy,progress=progress,candidates=seeds).tune()
+            if backward_state != "recompute":
+                seeds.insert(0, replace(c, backward_overlap=not c.backward_overlap))
+        from .runtime import tune_with_seed_validation
+        tuner=make_effort_autotuner(adapter,store,policy,progress=progress,candidates=seeds)
+        return tune_with_seed_validation(tuner,adapter,store)

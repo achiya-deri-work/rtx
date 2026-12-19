@@ -32,7 +32,7 @@ _LOG=logging.getLogger('rtx.moe.autotune')
 @lru_cache(maxsize=1)
 def source_revision():
     root=Path(__file__).resolve().parents[1]
-    names=('kernels/mxfp8_moe_saved.py','kernels/mxfp8_saved_dw.py','moe.py','_moe_reference.py','_moe_saved.py','_cublas_dw.py','autotune/moe.py','kernels/mxfp8_moe.py',
+    names=('kernels/mxfp8_moe_saved.py','kernels/mxfp8_saved.py','kernels/mxfp8_saved_dw.py','moe.py','_moe_reference.py','_moe_saved.py','_cublas_dw.py','autotune/moe.py','kernels/mxfp8_moe.py',
            'kernels/mxfp8_fwd.py','kernels/mxfp8_glu.py','kernels/mxfp8_mlp.py',
            'kernels/mxfp8.py','kernels/mxfp8_moe_onchip.py','configs/glu.py',
            '_execution_plan_token.py','_moe_prepared.py','_moe_execution.py','_moe_selection.py','_moe_shared.py','configs/moe.py','configs/mxfp8.py',
@@ -689,9 +689,9 @@ class MoEEvaluator:
         y=_run_forward(*self.operands,config)
         return (y,*_run_backward(*self.operands,self.gradient,config)) if self.phase=='train' else (y,)
 
-    def evaluate(self,config):
+    def evaluate(self,config,*,validate_only=False):
         import torch
-        from .measurement import measure_cuda_batches,runtime_timing_metadata
+        from .measurement import measure_graph_batches
         started=time.monotonic();stage='compile';graph=None
         try:
             expected_outputs=self.expected
@@ -723,11 +723,14 @@ class MoEEvaluator:
             with torch.cuda.graph(graph,stream=stream):result=self.call(config)
             torch.cuda.current_stream(self.operands[0].device).wait_stream(stream)
             from .preparation_runtime import _warm_measurement_graph
-            _warm_measurement_graph(graph)
-            compile_ms=(time.monotonic()-started)*1000
-            stage='timing'
-            samples,metadata=measure_cuda_batches(graph.replay,samples=self.policy.samples,
-                calls_per_sample=self.policy.calls_per_sample,device=self.operands[0].device,min_batch_ms=3.)
+            if validate_only:
+                graph.replay()
+            else:
+                _warm_measurement_graph(graph)
+                compile_ms=(time.monotonic()-started)*1000
+                stage='timing'
+                samples,metadata=measure_graph_batches(graph,samples=self.policy.samples,
+                    calls_per_sample=self.policy.calls_per_sample,device=self.operands[0].device,min_batch_ms=3.)
             # Some pipeline hazards appear only after repeated fast replay,
             # not on the initial synchronized correctness call.
             stage='correctness';replay_errors={}
@@ -740,9 +743,14 @@ class MoEEvaluator:
                 if nrms>(.003 if name=='output' else .006) and maximum>2e-7:
                     raise AssertionError(f'{name}: replay NRMS {nrms}')
             del result
+            maximum=max(v['max_abs'] for checks in (errors,replay_errors) for v in checks.values())
+            if validate_only:
+                return TrialOutcome('ok',max_abs_error=maximum,
+                    metadata=dict(validation=errors,validation_after_replay=replay_errors))
             return TrialOutcome('ok',median_ms=statistics.median(samples),timings_ms=samples,
+                max_abs_error=maximum,
                 compile_ms=compile_ms,metadata=dict(validation=errors,validation_after_replay=replay_errors,
-                                                   **metadata,**runtime_timing_metadata(samples)))
+                                                   **metadata))
         except Exception as error:
             raise_if_fatal_device_context_error(error)
             return TrialOutcome('correctness_error' if stage=='correctness' else
@@ -1723,7 +1731,8 @@ def tune_moe(operands,spec,*,training=True,progress=None):
     store=ResidualTuningStore(effort_residual_root(residual_root/adapter.context.identifier,policy),transfer_root=residual_root)
     search_started=time.monotonic()
     if progress:progress(f'SETUP reference={reference_seconds:.3f}s context={search_started-cold_started:.3f}s; search admission cap={policy.max_seconds}s')
-    result=make_moe_tuner(adapter,store,policy,progress=progress).tune()
+    from .runtime import tune_with_seed_validation
+    result=tune_with_seed_validation(make_moe_tuner(adapter,store,policy,progress=progress),adapter,store)
     evidence=result.tuning_evidence or dict(schema=1,contract=policy.evidence_contract(),
         attempted_trials=len(list(store.records(adapter.context))))
     evidence={**evidence,'wall_time':dict(reference_setup_s=reference_seconds,
@@ -1751,7 +1760,7 @@ def remember_config(operands,spec,training,config):
 def resolve_config(operands,spec,training):
     import torch
     from .winners import load_runtime_winner,runtime_tuning_lock
-    from .orchestrator import NoEligibleTimingError
+    from .runtime import run_runtime_tuner
     from ..moe import _parse_spec
     identity=_selection_identity(operands,spec,training)
     with _lock:
@@ -1774,14 +1783,10 @@ def resolve_config(operands,spec,training):
                         @tuning_resources
                         def run():
                             with torch.cuda.device(operands[0].device),torch.cuda.stream(stream):
-                                return tune_moe(operands,spec,training=training,progress=_LOG.info).config
+                                return run_runtime_tuner(tune_moe,operands,spec,training=training,progress=_LOG.info).config
                         return run()
-                    try:
-                        with ThreadPoolExecutor(max_workers=1,thread_name_prefix='rtx-moe-first-hit') as pool:
-                            selected=pool.submit(execute).result()
-                    except NoEligibleTimingError as error:
-                        if error.fallback_config is None:raise
-                        selected=error.fallback_config
+                    with ThreadPoolExecutor(max_workers=1,thread_name_prefix='rtx-moe-first-hit') as pool:
+                        selected=pool.submit(execute).result()
         selected=selected or MXFP8MoEConfig.from_dict(spec['initial'])
         _choices[identity]=selected
         return selected

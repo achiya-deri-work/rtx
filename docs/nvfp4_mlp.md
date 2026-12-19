@@ -122,7 +122,7 @@ be warmed first; cold tuning/capture is rejected explicitly.
 
 The implementation uses `rtx.autotune`'s discrete adapter, persistent residual
 store, budgeted UCB portfolio and coordinate/model-guided search. It measures
-complete default-compiled forward/backward workloads, including recomputation,
+complete default-compiled forward/backward workloads with the requested saved state or recomputation,
 against an independent quantization-aware FP32 oracle before admitting latency.
 
 Independent forward schedules expose existing GEMM geometry, buffering, TMA and
@@ -151,7 +151,10 @@ starting_or_explicit_config = mlp.policy_for(example_x)
 Shape policies are bounded, retain metadata only and do not belong in the
 state_dict. First-hit identities distinguish input batch/leading dimensions,
 hidden/output widths, device/runtime/source, numerical policy, inference versus
-training, and optional `MLPExecutionMix` workloads. Runtime winner writes are
+training, the saved product format and optional `MLPExecutionMix` workloads.
+Saved training also tries changing backward overlap early in the search.
+The oracle includes the extra rounding before dDown when a BF16 hidden
+product is saved in MXFP8. See [measurements](transformer_stack/state_tuning.md). Runtime winner writes are
 atomic and trial evidence is written as independent residual records.
 
 `autotune="cache"` loads compatible winners without searching and otherwise uses

@@ -27,7 +27,7 @@ def pack_mx_pv_value(v: Tensor, cu_k: Tensor, max_k: int) -> tuple[Tensor, Tenso
         batch = cu_k.numel() - 1
         with torch.cuda.device(v.device.index):
             wrap_triton(pack_square_pv_value)[(triton.cdiv(max_k, 64), heads, batch)](
-                v, data, scales, cu_k, heads, d, 64, v.stride(0), num_warps=4,
+                v, data, scales, cu_k, heads, d, 64, v.stride(0), None, num_warps=4,
             )
     return data, scales
 
@@ -87,7 +87,7 @@ def _pv_residual_fake(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal, pai
     return _forward_outputs(q, paired, "mxfp8_residual")
 
 
-def _launch_pv(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first, storage):
+def _launch_pv(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal, paired, rows, stages, long_first, storage, *, gain_q=None, gain_k=None):
     _check_arch(q.device)
     q, k = q.view(torch.float8_e4m3fn), k.view(torch.float8_e4m3fn)
     v = v.view(torch.float8_e4m3fn)
@@ -124,7 +124,7 @@ def _launch_pv(q, qs, k, ks, v, vs, cu_q, cu_k, max_q, scale, causal, paired, ro
             packed_forward[grid](
                 q, qs, k, ks, None, out, maximum, inv, cu_q, cu_k, k_desc, None,
                 heads, kv_heads, d, scale, m, 64, v, vs, v_desc, CAUSAL=causal,
-                SQUARE_CODES=paired and d == 128, LONG_FIRST=long_first,
+                SQUARE_CODES=paired and d == 128, LONG_FIRST=long_first, GQ=gain_q, GK=gain_k,
                 STAT_STRIDE=q.size(0) if paired else None, OS=os, CORR=corr, SQUARE_O=storage == "square",
                 num_warps=warps, num_stages=(stages or 2) if k_desc is not None else 1,
             )

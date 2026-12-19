@@ -315,7 +315,7 @@ def test_measured_long_shared_strict_runtime_cache(tmp_path,monkeypatch):
         return y,*torch.autograd.grad(y,leaves,dy)
     SELECTIONS.clear()
     actual=run()
-    assert loads==[key] and [json.loads(v) for v in SELECTIONS.values()]==[measured.to_dict()]
+    assert loads==[key] and layer.policy_for(x, with_source=True)==(measured, "mxfp8", "disk")
     replay=run()
     assert loads==[key]
     errors=metrics(actual,oracle(*[v.detach() for v in leaves],dy))

@@ -17,6 +17,7 @@ linear input or constructor combination.
 | API | Purpose |
 |---|---|
 | `flash_attention` | Dense and packed BF16 attention with sinks, native MXFP8 Q/K training and [MXFP8 inference](attention_inference/README.md) on SM120. [Guide](flash_attention.md) |
+| `mxfp8_flash_attention` | Packed BF16 Q/K/V to per-head BF16 output with MXFP8 self- or cross-attention training on SM120. [Guide](flash_attention.md#packed-mxfp8-training-with-your-projections) |
 | `MXFP8Attention`, `mxfp8_attention`, `MXFP8AttentionConfig` | Packed SM120 self- and cross-attention with BF16 inputs, optional MXFP8 output projection and [cached inference](flash_attention.md#projected-inference-with-cached-kv). [Guide](flash_attention.md#projected-mxfp8-training) |
 | `RMSNormRoPEScale`, `qknorm_rope_scale` | Fused Q/K prologue at head widths 32, 64 and 128. Select dense or MXFP8 output at construction. [Guide](qk_prologue.md) |
 | `MXFP8Linear`, `mxfp8_linear` | Dynamic/AOT-weight/fully packed MXFP8; [guide](mxfp8_linear.md) |
@@ -30,6 +31,7 @@ linear input or constructor combination.
 | `quantize_` | In-place selected-module PTQ; always use returned root |
 | `NVFP4CalibrationConfig`, `NVFP4CalibrationCollector` | Offline weight calibration and bounded activation moments |
 | `calibrate_nvfp4_weight`, `NVFP4SecondMomentCollector` | Lower-level native packed calibration and streaming statistics |
+| `rtx.autotune.tune_mxfp8_attention`, `MXFP8AttentionPlan` | [Share a projected attention plan](attention_autotuning/plans.md#share-a-plan-between-the-function-and-module) between explicit weights and the module. Optional fullgraph calibration. |
 | `rtx.autotune.tune_flash_attention` | [Prepare an attention plan](attention_autotuning/plans.md) for BF16, sinks, MXFP8 Q/K or MXFP8 inference before compilation |
 | `rtx.autotune.select_accuracy_policy` | Offline full-model policy search with an independent guard |
 | `mxfp8_linear_backward` | Advanced explicit dX/dW API; ordinary users use autograd |
@@ -55,7 +57,8 @@ training precision policy or run inside compiled forwards.
 | Frontend | Default | First-hit boundary |
 |---|---|---|
 | `MXFP8Linear`, `NVFP4Linear` | Environment override, otherwise balanced | Forward/backward and operand states have separate contexts |
-| `MXFP8GLU` | Off | Opt-in balanced search times forward on the configured backend |
+| `MXFP8GLU` | Off | Balanced search measures inference or a full saved training pair on the configured backend |
+| `NVFP4MLP` | Off | SiTU training separates recomputation, saved BF16 and saved MXFP8 products |
 | `MXFP8Attention` | Off | Balanced times complete plans on first eager use or across representative packs. Cache mode only reuses winners. [Calibration](attention_autotuning/plans.md) |
 | `MXFP8MLP` | Off | Opt-in balanced; automatic selection requires MXFP8 precision |
 | `BalancedRouter` | Balanced unless a config is explicit | Training/inference routing contexts; joint forward/backward execution search |

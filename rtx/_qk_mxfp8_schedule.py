@@ -60,6 +60,9 @@ PLANS = (
     PanelPlan("combined_local_dkv", combined=True, local_dkv=True),
     PanelPlan("restore_local_dkv", restore_o=True, local_dkv=True),
     PanelPlan("combined_restore_local_dkv", combined=True, restore_o=True, local_dkv=True),
+    PanelPlan("combined_long_first", combined=True, long_first=True),
+    PanelPlan("combined_traversal", combined=True, flip_order=True),
+    PanelPlan("combined_single", combined=True, group=1),
 )
 
 
@@ -99,7 +102,15 @@ def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, 
     restore = backward and native_dw and 2 * capacity * 8 * d <= extra_bytes
     local_dkv = backward and not causal and d == 64 and max_k >= 2048
     result = [0]
+    partial = None
     for index, plan in enumerate(PLANS[1:], 1):
+        # Pair projection reuse with one complementary attention change.
+        # Keep the standalone alternatives so a losing combination is harmless.
+        if plan.combined and (plan.long_first or plan.flip_order or plan.group):
+            if combined and (plan.long_first if causal else
+                             backward and (plan.group == 1 if group != 1 else plan.flip_order)):
+                result.insert(4, index)
+            continue
         if plan.projection_tile:
             if backward and mx_backward and (combined or not plan.combined):
                 result.insert(3, index)
@@ -136,9 +147,14 @@ def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, 
             continue
         elif plan.group and (plan.group == group or batch % plan.group):
             continue
-        elif plan.partial_kv and (hk == 8 or partial_bytes > extra_bytes):
+        elif plan.partial_kv:
+            if hk != 8 and partial_bytes <= extra_bytes:
+                # Put an explicitly budgeted scratch option in the quick prefix.
+                partial = index
             continue
         result.append(index)
+    if partial is not None:
+        result.insert(6, partial)
     return tuple(result)
 
 

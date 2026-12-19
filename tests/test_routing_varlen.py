@@ -326,24 +326,16 @@ def test_fake_cold_packed_selection_transitions_to_static_without_cpu_outputs():
     finally:startup._clear_runtime_caches()
 
 
-@cuda
-@pytest.mark.parametrize('lengths,e,k',[( (5,0,11,3),8,2),((14,7,1),7,2),((4,3),4,4),((65,0,129),64,8)])
-def test_cuda_native_pools_all_gradients_and_sequence_isolation(lengths,e,k):
-    torch.manual_seed(1739)
-    model=router('cuda',e=e,k=k)
-    cpu=router(e=e,k=k);cpu.load_state_dict(model.state_dict())
-    x=torch.randn(sum(lengths),16,device='cuda',requires_grad=True)
-    cu=torch.tensor([0,*torch.tensor(lengths).cumsum(0).tolist()],device='cuda',dtype=torch.int32)
-    native=model(x,cu_seqlens=cu)
+def _check_packed_gradients(model,x,lengths,native,dy,gradients):
+    e,k=model.num_experts,model.top_k
     # Use actual discrete choices with independent double normalization; never
     # bless a different Sinkhorn derivative because QB made a different choice.
-    from rtx._routing_reference import log_sinkhorn
     oracle=x.detach().cpu().double().requires_grad_()
     params=[p.detach().cpu().double().requires_grad_() for p in model.parameters()]
     from rtx._routing_reference import sigmoid_router_log_affinities
     scores=sigmoid_router_log_affinities(oracle,*params,rms_epsilon=model.rms_epsilon)
     expected_parts=[];real=0;cap=native.route_weights.shape[1]
-    selected=(native.inverse//cap).cpu();dy=torch.randn_like(native.route_weights)
+    selected=(native.inverse//cap).cpu()
     for length in lengths:
         if length:
             n=(length+e//__import__('math').gcd(e,k)-1)//(e//__import__('math').gcd(e,k))*(e//__import__('math').gcd(e,k))
@@ -357,10 +349,24 @@ def test_cuda_native_pools_all_gradients_and_sequence_isolation(lengths,e,k):
     chosen=native.route_weights.flatten()[native.inverse]
     torch.testing.assert_close(chosen.cpu().double(),expected,rtol=5e-5,atol=1e-6)
     expected_dy=dy.flatten()[native.inverse].cpu().double()
-    a=torch.autograd.grad(native.route_weights,(x,*model.parameters()),dy)
     b=torch.autograd.grad(expected,(oracle,*params),expected_dy)
-    for value,reference in zip(a,b):
+    for value,reference in zip(gradients,b,strict=True):
         torch.testing.assert_close(value.cpu().double(),reference,rtol=.003,atol=2e-5)
+    return chosen
+
+
+@cuda
+@pytest.mark.parametrize('lengths,e,k',[( (5,0,11,3),8,2),((14,7,1),7,2),((4,3),4,4),((65,0,129),64,8)])
+def test_cuda_native_pools_all_gradients_and_sequence_isolation(lengths,e,k):
+    torch.manual_seed(1739)
+    model=router('cuda',e=e,k=k)
+    cpu=router(e=e,k=k);cpu.load_state_dict(model.state_dict())
+    x=torch.randn(sum(lengths),16,device='cuda',requires_grad=True)
+    cu=torch.tensor([0,*torch.tensor(lengths).cumsum(0).tolist()],device='cuda',dtype=torch.int32)
+    native=model(x,cu_seqlens=cu)
+    dy=torch.randn_like(native.route_weights)
+    gradients=torch.autograd.grad(native.route_weights,(x,*model.parameters()),dy)
+    chosen=_check_packed_gradients(model,x,lengths,native,dy,gradients)
     # A companion sequence's values must not alter this sequence's routes.
     if len(lengths)>1 and lengths[0]>0:
         mutated=x.detach().clone()
@@ -534,10 +540,14 @@ def test_cuda_compiled_graph_accepts_mutable_boundaries_without_recompile(shards
             with torch.no_grad():
                 cu.copy_(torch.tensor(boundaries,device='cuda',dtype=torch.int32));x.add_(.01)
             graph.replay();torch.cuda.synchronize()
-            expected=model(x,cu_seqlens=cu)
-            for a,b in zip(result,expected):torch.testing.assert_close(a,b,rtol=5e-5,atol=2e-6)
-            expected_grad=torch.autograd.grad(expected.route_weights,(x,*model.parameters()),dy)
+            # Compare replay with an uncaptured execution of the same compiled
+            # router. Eager FP32 affinity rounding can flip a hard QB near-tie.
+            expected,expected_grad=step()
+            for a,b in zip(result,expected,strict=True):
+                torch.testing.assert_close(a,b,rtol=5e-5,atol=2e-6)
             for a,b in zip(gradients,expected_grad):torch.testing.assert_close(a,b,rtol=.003,atol=1e-5)
+            lengths=[b-a for a,b in zip(boundaries,boundaries[1:])]
+            _check_packed_gradients(model,x,lengths,result,dy,gradients)
         assert counter.frame_count==1
     finally:graph.reset()
 

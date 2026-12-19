@@ -1,6 +1,8 @@
 """Whole-MLP tuning using the shared persistent search portfolio."""
 from dataclasses import asdict,replace
 from .._managed import tuning_resources
+from .._mlp_schedules import (_materialized_pair, _prepared_split_base, materialized_dw_config,
+                              materialized_dx_config, split_weight_gradient)
 import json
 from pathlib import Path
 from functools import lru_cache
@@ -454,18 +456,7 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                         reduction_chunk(m,current.dw.split_reduction,current.dw.gemm.tile_k))
             return replace(c,**{group:replace(current,dw=dw)})
         if name=="dw_split_count":
-            current=getattr(c,group)
-            from .._bwd_search import reduction_chunk
-            tile=reduction_chunk(m,value,current.dw.gemm.tile_k if current.dw.backend=='decomposed'
-                                 else current.dw.fused.bf16_tile_k)
-            dw=replace(current.dw,
-                       reduction="full_fp32" if value==1 else "split_fp32_workspace",
-                       split_reduction=value,reduction_tile=0 if value==1 or current.dw.split_partition=='balanced' else tile,
-                       split_partition='uniform' if value==1 else current.dw.split_partition,
-                       workspace_epilogue="none" if value==1 else "tree",
-                       gemm=replace(current.dw.gemm,epilogue="direct",store_vec=1,
-                                    epilogue_stages=1,tiles_per_cta=1,tile_locality="raster"))
-            return replace(c,**{group:replace(current,dw=dw)})
+            return replace(c, **{group: split_weight_gradient(getattr(c,group), m, value)})
         if group=="cooperative_gemm":
             updates={name:value} if name in ("glu_quant_vec","glu_scratch_swizzle") else value["gemm"]
             return replace(c,gate_prequant=replace(c.gate_prequant,gemm=replace(c.gate_prequant.gemm,**updates)))
@@ -539,7 +530,7 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
     # stream-keyed runner scratch and allocator blocks to be reused across
     # candidates instead of accumulating one working set per proposal.
     evaluation_stream=torch.cuda.Stream(device=x.device)
-    def measure(graph,errors,compile_ms,reused):
+    def measure(graph,errors,compile_ms,reused,*,retry=False):
         graph_warmup=None
         with torch.cuda.stream(prepared['stream']):
             if measurement_mode == 'outer_capture':
@@ -556,8 +547,10 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
             from .measurement import measure_cuda_batches,runtime_timing_metadata
             with torch.cuda.stream(prepared['stream']):
                 captured=measurement_mode=='outer_capture'
+                calls = 1 if captured else calls_per_sample
                 timings,batching=measure_cuda_batches(graph.replay if captured else graph,
-                    device=x.device,samples=samples,calls_per_sample=1 if captured else calls_per_sample)
+                    device=x.device,samples=max(3, samples) if retry else samples,
+                    calls_per_sample=2*calls if retry else calls, min_batch_ms=4. if retry else 2.)
             if captured:
                 # A single replay contains the requested number of steps.
                 timings=[v/calls_per_sample for v in timings]
@@ -586,14 +579,14 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                                           **timing_metadata,
                                           "prepared_benchmark_reused":reused})
 
-    def evaluate(c):
+    def evaluate(c, *, retry=False):
         started=time.monotonic()
         stage="compile"
         try:
             from .._mlp_forward import uses_prepared_forward
             if prepared.get("config")==c:
                 stage="runtime"
-                return measure(prepared["graph"],prepared["errors"],0.0,True)
+                return measure(prepared["graph"],prepared["errors"],0.0,True,retry=retry)
             prepared.clear()
             # AccumulateGrad belongs to the leaf, not just to the temporary
             # loss. Use fresh leaves even though candidates share this
@@ -674,7 +667,7 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
     return DiscreteKernelAdapter(
         context=KernelContext("mxfp8_recompute_mlp",MLP_AUTOTUNE_REVISION,{"m":m,"k":k,"h":h,"o":o,"activation":activation,"phase":phase,
                                                       "precision":precision,"silu_math":initial.gate_up.glu_silu_math,
-                                                      **({"backward_state":backward_state,"saved_recipe":2 if backward_state == "mxfp8" else 1} if saved else {})},
+                                                      **({"backward_state":backward_state,"saved_recipe":5 if backward_state == "mxfp8" else 3} if saved else {})},
                               device=hardware,
                               tags={"warmup":warmup,"samples":samples,"calls_per_sample":calls_per_sample,
                                     "capture_warmup":"candidate_leaves_evaluator_stream_v3","compile":"fullgraph_static",
@@ -693,51 +686,6 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
         deserialize_fn=lambda v:_parse(json.dumps({"revision":MLP_CONFIG_REVISION,**v},sort_keys=True)),update_fn=update,
         rejection_fn=reject,evaluator=evaluate,
         extra_features_fn=lambda c:mlp_geometry_features(c,m,k,h,o,hardware,precision,phase))
-
-
-def _materialized_backward_leg(current, leg, rows):
-    """Preserve arithmetic/tiles while coupling compatible scale transport."""
-    from math import gcd
-    original=getattr(current,leg)
-    quant=replace(original.quant_a,scale_layout="row_major",
-                  transposed_tile_rows=rows)
-    quant_b=(None if original.quant_b is None else
-             replace(original.quant_b,scale_layout="row_major",
-                     transposed_tile_rows=rows))
-    scale_vec=gcd(original.gemm.scale_load_vec,original.gemm.tile_k//32)
-    gemm=replace(original.gemm,scale_layout="row_major",
-                 scale_role="consumers",scale_load_vec=scale_vec)
-    if gemm.tile_m==64 and gemm.stages==1:
-        # A native one-stage/TMA schedule cannot switch to the quarantined
-        # row-major consumer variant. Preserve its tile/stage count and use
-        # the supported producer owner; both owners/stages remain tuneable.
-        gemm=replace(gemm,scale_role='producer')
-    if leg=="dx":
-        # Token rows may not fill an M tile; TMA stores require full tiles.
-        gemm=replace(gemm,epilogue="direct",store_vec=1)
-    changed=replace(original,backend="decomposed",quant_a=quant,
-                    quant_b=quant_b,gemm=gemm)
-    return replace(current,quant_schedule="per_matmul",**{leg:changed})
-
-
-def materialized_dw_config(current, rows=128):
-    """Reach dW materialization for 32-aligned ragged reductions.
-
-    A bare backend switch can inherit mma128/TMA scale transport, rejecting
-    useful reductions such as M=11296 before they are ever benchmarked.
-    """
-    return _materialized_backward_leg(current,"dw",rows)
-
-
-def materialized_dx_config(current, rows=128):
-    """Materialize dX operands while retaining the current GEMM tile choice."""
-    return _materialized_backward_leg(current,"dx",rows)
-
-
-def _materialized_pair(current, n, k):
-    from math import gcd
-    return materialized_dx_config(materialized_dw_config(current, max(32, gcd(128, n, k))),
-                                  max(32, gcd(128, k)))
 
 
 def _small_forward_opening(adapter):
@@ -887,15 +835,6 @@ def mlp_independent_dw_seeds(adapter, anchor):
         if adapter.rejection(c) is None:
             moves.append((ctas, c))
     return tuple(c for _, c in sorted(moves, key=lambda x:x[0]))
-
-
-def _prepared_split_base(base, w):
-    """Complete preparation and legal transpose tiles for both projections."""
-    return replace(base, gate_backend="prequant", down_backend="prequant", recompute_backend="prequant",
-        gate_backward=_materialized_pair(base.gate_backward,2*w["h"],w["k"]),
-        down_backward=_materialized_pair(base.down_backward,w["o"],w["h"]),
-        recompute=replace(base.recompute,gemm=replace(base.recompute.gemm,
-            tile_m=128,tile_n=64,atom_layout_m=4,atom_layout_n=2,glu_grad_load="prefetch")))
 
 
 def _saved_gate_candidate(config, m):
@@ -1320,13 +1259,12 @@ def tune_mxfp8_mlp(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_M
                     _reference_cache=reference_cache,execution_mix=execution_mix,_calibrated_timing=calibrated,
                     backward_state=backward_state)
             def evaluate(c):
-                outcome=contenders[c].evaluate(c)
-                if calibrated and outcome.successful and not outcome.timing_eligible:
-                    return replace(outcome,status='runtime_error',error='nonstationary deployment timing')
-                return outcome
+                return contenders[c].evaluate(c)
+            def remeasure(c):
+                return contenders[c].evaluator(c, retry=True)
             try:
                 selected,decision=qualify_pair(baseline,result.config,evaluate,
-                    rounds=qualification_rounds,margin=qualification_margin)
+                    rounds=qualification_rounds,margin=qualification_margin,remeasure=remeasure)
             except DeploymentQualificationError as error:
                 import uuid
                 path=store_root/f'deployment-qualification-failed-{uuid.uuid4().hex}.json'
@@ -1342,11 +1280,14 @@ def tune_mxfp8_mlp(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_M
             result.elapsed_s+=decision['elapsed_s']
             result.winner_decision={**(result.winner_decision or {}),
                                    'config_id':adapter.config_id(selected),'median_ms':result.median_ms,
-                                   'reason':'deployment_improvement' if decision['promoted'] else 'deployment_incumbent_retained',
+                                   'reason':('deployment_timing_fallback' if decision['timing_fallback'] else
+                                             'deployment_improvement' if decision['promoted'] else 'deployment_incumbent_retained'),
                                    'deployment_qualification':decision,
                                    'measurement_mode':measurement_mode}
             if result.tuning_evidence is not None:
                 result.tuning_evidence={**result.tuning_evidence,'winner_decision':result.winner_decision}
+            if decision['timing_fallback']:
+                result.tuning_evidence={**(result.tuning_evidence or {}),'timing_fallback':True}
             # Immutable reports preserve previous qualification/rollback evidence.
             import uuid
             path=store_root/f'deployment-qualification-{uuid.uuid4().hex}.json'

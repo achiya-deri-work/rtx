@@ -36,7 +36,7 @@ def quantized(t):
     return (q.float()*s.float().repeat_interleave(32,-1))[:,:t.shape[1]]
 
 
-def reference(x,gu,down,dy,activation):
+def reference(x,gu,down,dy,activation,*,bf16_dw=(False,False)):
     shape=x.shape
     x=x.reshape(-1,x.shape[-1]);dy=dy.reshape(-1,dy.shape[-1])
     p=quantized(x)@quantized(gu).T
@@ -45,7 +45,7 @@ def reference(x,gu,down,dy,activation):
     h=quantized(a*u).bfloat16()
     y=(h.float()@quantized(down).T).bfloat16().view(*shape[:-1],down.shape[0])
     dh=(quantized(dy)@quantized(down.T).T).bfloat16().float()
-    dd=(quantized(dy.T)@quantized(h.T).T).bfloat16()
+    dd=(dy.float().T@h.float() if bf16_dw[1] else quantized(dy.T)@quantized(h.T).T).bfloat16()
     if activation=="silu":
         s=torch.sigmoid(g);derivative=s*(1+g*(1-s))
     elif activation=="gelu":
@@ -54,7 +54,7 @@ def reference(x,gu,down,dy,activation):
         derivative=(g>0).float()
     dp=torch.cat((dh*u*derivative,dh*a),-1).bfloat16()
     dx=(quantized(dp)@quantized(gu.T).T).bfloat16().view(shape)
-    dg=(quantized(dp.T)@quantized(x.T).T).bfloat16()
+    dg=(dp.float().T@x.float() if bf16_dw[0] else quantized(dp.T)@quantized(x.T).T).bfloat16()
     return y,(dx,dg,dd)
 
 

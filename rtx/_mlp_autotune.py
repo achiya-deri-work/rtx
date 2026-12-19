@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 from threading import RLock
+from typing import NamedTuple
 
 import torch
 
@@ -21,6 +22,11 @@ _LOCK = RLock()
 _SELECTION_LOCK = RLock()
 _LOWERINGS_REGISTERED = False
 _LOG = logging.getLogger('rtx.autotune.mlp')
+
+
+class _Selection(NamedTuple):
+    key: str
+    source: str
 
 
 @lru_cache(maxsize=64)
@@ -63,7 +69,7 @@ def _runtime_variant(out_features,activation,training,initial,replay,mix=None,*,
     return stable_id(dict(out_features=out_features,activation=activation,
         training=training,initial=initial,frontend_revision=2,
         measurement_mode='private_replay' if replay else 'selected_direct',
-        **({"backward_state":backward_state,"saved_recipe":2 if backward_state == "mxfp8" else 1} if training and backward_state!="recompute" else {}),
+        **({"backward_state":backward_state,"saved_recipe":5 if backward_state == "mxfp8" else 3} if training and backward_state!="recompute" else {}),
         **({'bf16_dw_final_trial':1} if training and allow_bf16_dw else {}),
         **({'independent_dw_opening_revision':dw_opening} if dw_opening is not None else {}),
         **({'execution_mix':mix.contract()} if mix is not None else {})))
@@ -105,6 +111,14 @@ def _bound_plan(spec_key, shape, gate_shape, down_shape, device, dtype, activati
     raise RuntimeError(f'undeclared bound MLP context: shape={shape}, training={training}; tuning is disabled')
 
 
+def _selection_key(x, gu, down, activation, spec_key, training, replay, backward_state):
+    identity = (tuple(x.shape), tuple(gu.shape), tuple(down.shape), str(x.device),
+                activation, spec_key, training, replay)
+    if training and backward_state != "recompute":
+        identity += (backward_state,)
+    return identity
+
+
 def _select(x, gu, down, activation, spec_key, training, *, replay=False, backward_state="recompute"):
     from .mlp import MXFP8MLPConfig
     from .kernels.mxfp8 import MXFP8Problem
@@ -113,10 +127,7 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
     from .autotune.legacy import default_cache_dir
     from .autotune.winners import (load_runtime_winner,
                                   save_runtime_winner, runtime_tuning_lock)
-    identity = (tuple(x.shape), tuple(gu.shape), tuple(down.shape), str(x.device),
-                activation, spec_key, training, replay)
-    if training and backward_state != "recompute":
-        identity += (backward_state,)
+    identity = _selection_key(x, gu, down, activation, spec_key, training, replay, backward_state)
     mode, fixed_key = _spec_mode_and_fixed_key(spec_key)
     if mode == 'bound':
         if not x.is_contiguous():
@@ -130,7 +141,11 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
     with _SELECTION_LOCK, torch.cuda.device(x.device):
         found = SELECTIONS.get(identity)
         if found is not None:
-            return found
+            # A compiled owner can outlive LRU eviction. Make its selection
+            # visible again after this call without touching disk or tuning.
+            if SELECTIONS.peek(identity) is None:
+                SELECTIONS[identity] = found
+            return found.key
         if torch.cuda.is_current_stream_capturing():
             raise RuntimeError("warm MLP first-hit selection before CUDA graph capture")
         # Parsing/mutating the policy is cold-path work. Warm cache hits above
@@ -154,6 +169,7 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
             return load_runtime_winner(key, MXFP8MLPConfig.from_dict, root=root,
                 tuning_policy=policy if spec["mode"] == "balanced" else None)
         selected = cached()
+        source = 'disk'
         _LOG.info('cache_decision shape=%s training=%s replay=%s hit=%s mode=%s',
                   tuple(x.shape),training,replay,selected is not None,spec['mode'])
         if selected is None and spec["mode"] == "balanced":
@@ -194,6 +210,8 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
                             from .runtime import clear_runtime_caches
                             clear_runtime_caches(device=x.device,preserve_compiled=True)
                     selected = result.config
+                    source = ('timing_fallback' if (result.tuning_evidence or {}).get('timing_fallback')
+                              else 'tuned')
                     _LOG.info('selection_complete elapsed_s=%s decision=%s',result.elapsed_s,result.winner_decision)
                     save_runtime_winner(key, selected.to_dict(), root=root,
                         config_id=stable_id(selected.to_dict()), median_ms=result.median_ms,
@@ -209,8 +227,9 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
                     'Prepare this exact context before full-model allocation; live tuning is disabled.')
             _LOG.info('cache_miss_fallback shape=%s using=initial',tuple(x.shape))
             selected = initial
+            source = 'cache_miss'
         selected_key = json.dumps(selected.to_dict(), sort_keys=True)
-        SELECTIONS[identity] = selected_key
+        SELECTIONS[identity] = _Selection(selected_key, source)
         return selected_key
 
 
