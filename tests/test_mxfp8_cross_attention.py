@@ -69,10 +69,10 @@ def _reference(m, x, memory, kw, qs, ks):
 
     q = rotate(project(m.q_proj, x), "q", 0)
     if m.learnable_scale:
-        q = q * m.log_gain.exp().view(1, 8, 1)
+        q = q * m.log_gain.exp().view(1, m.num_heads, 1)
     k = rotate(project(m.k_proj, memory), "k", 1)
     v = project(m.v_proj, memory)
-    group = 8 // m.num_kv_heads
+    group = m.num_heads // m.num_kv_heads
     parts = []
     for a, b, c in zip(q.split(qs), k.split(ks), v.split(ks), strict=True):
         if not len(b):

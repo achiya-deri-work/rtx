@@ -4,7 +4,7 @@ Start with ordinary dispatch. For repeated training on the same GPU, calibrate o
 
 ## Packed self-attention with your own projections
 
-Use this path with post-RoPE BF16 Q/K/V, shared offsets and the standard
+Use this path with post-RoPE BF16 Q/K/V and the standard
 score scale. For example, take 4,096 tokens in four slots with a maximum
 of 2,048 per sequence. Create the plan eagerly with gradients enabled
 before compilation or graph capture.
@@ -20,24 +20,43 @@ y = rtx.mxfp8_flash_attention(q, k, v, **opts, plan=plan)
 ```
 
 The default quick search allows eight schedules including native CuTe.
-Challengers include Triton and CuTe variants with different packing,
+Challengers include CuTe variants with different packing,
 traversal, staging and compiler settings. The tuner checks the output
 and Q/K/V gradients and times forward and backward together. All trials
-keep the same numerical policy. K gain and the fused prologue remain
-separate experiments.
+keep the same numerical policy. The original 8:8 and 8:2 self-attention
+layouts can also try Triton. For 8:8 and 8:2 independent packs, Triton
+is the baseline and CuTe must earn promotion. For cross-attention pass `cu_seqlens_k` and
+`max_seqlen_k` to both calls. Each sample is then a pair of host vectors
+`(query_lengths, memory_lengths)` with matching slot counts. The tuner
+keeps aligned pairs together, including repeats and empty slots.
 
 Each sample must match the number of slots and total tokens exactly.
 Repeat a sample to increase its weight. Reordering whole samples reuses
 the cache. Changing lengths within a sample, frequency, tensor layout,
 precision policy, device class, code revision or tuning budget can change
 the key. Without samples the tuner uses live offsets for a transient
-search. `cache_only=True` returns the native schedule on a miss. The
+search. `cache_only=True` returns the layout default on a miss. The
 plan checks tensor geometry, device, strides, mask, bound and gradient
 requirements. Offset values may change between calls.
 
-See the [CuTe calibration checks](cute_training.md) for results. For
-independent Q/K packs or custom score scales, omit `plan` to use the
-existing Triton implementation.
+Under the reuse policy with at most eight trials the raw tuner stops
+after two consecutive measured challengers fail the promotion rule.
+For causal D128 with a multiple of four queries per KV head, it tries
+grouped backward early, before that stopping rule can skip it.
+Each search uses one CUDA stream and separate graph memory pools for
+the baseline and challenger. Later trials reuse those pools once the
+previous graphs finish. Allow room for two graphs plus warmup buffers.
+An in-process hint from a similar profile changes trial order only.
+The hinted schedule still has to qualify on the new samples. To spend
+more time on a profile, use a larger budget or `cache_behavior="refine"`.
+With a custom score scale omit `plan` and use 8:8 or 8:2 heads.
+
+Set `RTX_MXFP8_CUTE_CACHE_DIR` to a trusted private directory to reuse
+compiled CuTe objects across processes. The directory holds executable
+code. The opt-in object cache is separate from the profile and
+winner JSON selected by `autotune_cache_dir`. See the [setup costs and
+cross-attention measurements](../transformer_stack/cute_packed.md)
+and [earlier calibration checks](cute_training.md).
 
 ## Packed MXFP8 training
 
@@ -63,11 +82,34 @@ compiled = torch.compile(layer, fullgraph=True, dynamic=False)
 y = compiled(x, **batch)
 ```
 
-* Without an explicit plan, `autotune="off"` (default) and the functional `rtx.mxfp8_attention` use the original panel plan. With `"balanced"`, the first eager call on an unseen bucket can tune on that call alone. Warm all balanced buckets before compilation or CUDA graph capture. With `"cache"`, warm from disk outside capture. An unseen bucket falls back to the original plan without searching.
+* Without an explicit plan, `autotune="off"` (default) and the functional `rtx.mxfp8_attention` use the default plan for the head layout. With `"balanced"`, the first eager call on an unseen bucket can tune on that call alone. Warm all balanced buckets before compilation or CUDA graph capture. With `"cache"`, warm from disk outside capture. An unseen bucket falls back to the original plan without searching.
 * For [projection checkpointing](../flash_attention.md#saved-state-and-tuning), pass the same `checkpoint_norm` and pre-normalization input to `autotune_` and forward. The search includes normalization and its requested parameter gradients. It distinguishes norm classes, epsilon, parameter dtypes and gradient masks. The caller chooses whether to checkpoint.
 * Explicit `workload_samples` replace the current offsets for calibration. Repeat a sample to give it more weight. Each list must have one integer per slot, including empty slots, within the declared bound. Its token sum must be positive, fit the input and stay in the same bucket. Shorter examples use prefixes of the provided activations and RoPE tables. The timing study changes boundaries on synthetic tensors. For model accuracy, evaluate real examples with their own positions.
 * The selector uses host metadata. It never reads live CUDA offsets back. The [bucket](../../rtx/_qk_mxfp8_schedule.py) rounds total tokens up by 256 below 4,096 and 1,024 thereafter. It rounds bounds up by 256 and separates the 1,024 threshold. Proven uniform packs keep exact geometry. The default uniform shortcut requires `T == B * max_seqlen`, a multiple of four slots and a bound divisible by 64. The local dK/dV schedule can also prove uniformity for other slot counts because it groups two sequences for even batches and one for odd batches. The launch always uses actual tensor extents and bounds. A shared plan does not make compiled graph shapes dynamic.
 * The [module](../../rtx/self_attention.py) retains up to 64 plans. Compatible layers share persistent winners through the RTX cache or `autotune_cache_dir`. Device, source, software, geometry, mask, requested gradients, layer options and timing budget distinguish searches. Length lists are saved with the timing evidence. A different explicit profile replaces the winner for the bucket after a successful search. Ordinary calls can reuse the most recent compatible winner without a profile. Use different cache directories to keep distinct distributions separate.
+
+### CuTe plans for projected self-attention and cross-attention
+
+The projected tuner can select [CuTe training plans](../transformer_stack/projected_cute.md)
+for normalized Q/K, fixed compact RoPE tables or no RoPE, output-based
+prologue backward and BF16 attention output storage. Both masks support
+4, 8, 12, 16, 24 or 32 query heads, any positive KV divisor and head dimensions 64 or 128.
+The plan named `cute` respects the configured QKV projection layout.
+With automatic projection selection, `combined_cute` also tries one
+joint QKV linear for self-attention or a joint KV linear for cross-attention.
+Causal packs can try a second query traversal. Bidirectional D64 cross-attention
+can also try 64-row query tiles to improve occupancy on ragged packs. These trials
+share the existing search budget. No calibration changes the projection
+precision or enables gain correction.
+
+Quick calibration screens CuTe over the full projected step first when
+there is no extra scratch budget. If a candidate qualifies on the supplied
+profile, it can skip the remaining trials. Trainable position tables,
+unnormalized Q/K, input-based prologue backward and packed attention
+outputs remain specific to 8:8 and 8:2 and use the original schedules.
+For the other head layouts, the seed is already CuTe. Refresh the tuning
+cache by calibrating with the updated code. Pass `compile_options={}` to
+calibrate the same full-graph training path used for compiled deployment.
 
 ### Projected cross-attention
 

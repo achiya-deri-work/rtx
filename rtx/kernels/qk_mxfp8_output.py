@@ -166,7 +166,8 @@ def output_linear(o: torch.Tensor, scales: torch.Tensor | None, corr: torch.Tens
     if scales is None and corr is None:
         # An explicit skip uses identical FP32 accumulation and addition
         # in both storage modes, independent of cuBLAS reduction settings.
-        if (dw or residual is None or o.ndim != 3 or o.size(1) != 8 or o.size(2) not in (64, 128)
+        from .._qk_mxfp8_schedule import QUERY_HEADS
+        if (dw or residual is None or o.ndim != 3 or o.size(1) not in QUERY_HEADS or o.size(2) not in (64, 128)
                 or o.dtype != torch.bfloat16 or not o.is_contiguous()):
             raise ValueError("expected dense BF16 O for the fused residual projection")
     else:

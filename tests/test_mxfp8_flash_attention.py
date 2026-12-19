@@ -37,7 +37,7 @@ def test_reject_invalid_metadata_and_layout():
                   dict(cu_seqlens_k=cu[:2], max_seqlen_k=96)]:
         with pytest.raises(ValueError):
             attention(q, q, q, **(kw | extra))
-    for bad in (q[:, :4], q.unsqueeze(0), q.transpose(0, 1), q[:0]):
+    for bad in (q[:, :3], q.unsqueeze(0), q.transpose(0, 1), q[:0]):
         with pytest.raises(ValueError):
             attention(bad, bad, bad, **kw)
     with pytest.raises(ValueError, match="different token"):

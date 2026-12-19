@@ -1,4 +1,4 @@
-"""SM120 schedules for packed square MXFP8 self-attention.
+"""SM120 schedules for packed square MXFP8 attention.
 
 One schedule per component. Index zero retains its Triton control. The
 numerical policy (none, K fit, QK fit) is independent of scheduling.
@@ -141,14 +141,14 @@ CONTROL = Plan(0, 0, 0, 0, 0)
 NATIVE = Plan()
 
 
-def native_plan(d, rotary=True, *, hk=8, causal=False, bound=0, batch=1):
+def native_plan(d, rotary=True, *, hk=8, hq=8, causal=False, bound=0, batch=1):
     # Seed the offline search only where there are enough independent
     # KV tiles to fill the GPU after grouping four heads into each CTA.
     if causal and 0 < bound <= 1024 and batch >= 16:
-        if hk == 2:
+        if hq % (4 * hk) == 0:
             return Plan(2, 18 if d == 128 else 19, 2, 20 if d == 128 else 19, int(rotary))
         return Plan(2, 20 if d == 128 else 19, 2, 24 if d == 128 else 21, int(rotary))
-    if hk == 8 and not causal:
+    if hk == hq and not causal:
         return Plan(2, 8, 2, 30, int(rotary)) if d == 128 else Plan(2, 9, 2, 29, int(rotary))
     return Plan(2, 8, 2, 9, int(rotary)) if d == 128 else Plan(2, 9, 2, 8, int(rotary))
 
@@ -236,7 +236,7 @@ def _pack(x, cu, bound, fit, warps, rotary=None):
     return data, codes, *saved
 
 
-def _attention(args, bound, causal, mode, schedule, gains):
+def _attention(args, bound, causal, mode, schedule, gains, cu_k=None):
     q, qs, k, ks, v, vs, cu = args
     if not schedule:
         return _launch_pv(
@@ -259,23 +259,60 @@ def _attention(args, bound, causal, mode, schedule, gains):
             gain_k=gains[0] if mode else None,
             gain_q=gains[1] if mode == 2 else None,
         )
-    op = Forward(k.size(1), q.size(2), causal, mode, **FWD[schedule]._asdict())
+    op = Forward(
+        k.size(1), q.size(2), causal, mode, hq=q.size(1), cross=cu_k is not None, **FWD[schedule]._asdict()
+    )
     out = _forward_outputs(q, True)
-    launch(op, q.size(0), bound, cu.numel() - 1, *args, *out, *gains)
+    launch(op, q.size(0), bound, cu.numel() - 1, *args, *out, *gains, *((cu_k,) if cu_k is not None else ()))
     return out
 
 
-def _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan):
+def _check_heads(q, k, plan, mode, tables):
+    h, hk = q.size(1), k.size(1)
+    if plan.backward and h % (BWD[plan.backward].group * hk):
+        raise ValueError("grouped backward requires GQA")
+    if (h != 8 or hk not in (2, 8)) and (mode or not all(plan[:4]) or (tables and not plan.inverse)):
+        raise ValueError("this head geometry requires native CuTe schedules")
+
+
+def _validate_cross(cu, cu_k, bound_k, plan, mode):
+    if (
+        cu_k.shape != cu.shape
+        or cu_k.dtype != torch.int32
+        or cu_k.device != cu.device
+        or not cu_k.is_contiguous()
+        or not 0 < bound_k <= 8192
+        or mode
+        or not (plan.forward and plan.backward and plan.pack and plan.prepare)
+    ):
+        raise ValueError("expected independent packed offsets and native CuTe schedules")
+
+
+def _tables(q, k, tables, eps, cross):
+    if len(tables) != (6 if cross else 4):
+        raise ValueError("expected affine, log gain and compact position tables")
+    control._validate_prologue(q, *tables[:4], eps)
+    if cross and any(
+        x.shape != (k.size(0), k.size(2) // 2)
+        or x.device != k.device
+        or x.dtype != torch.float32
+        or not x.is_contiguous()
+        or x.requires_grad
+        for x in tables[4:]
+    ):
+        raise ValueError("invalid memory RoPE tables")
+
+
+def _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k=None, bound_k=0):
     if type(mode) is not int or mode not in (0, 1, 2):
         raise ValueError("expected no fit (0), K fit (1) or QK fit (2)")
-    if len(tables) not in (0, 4):
-        raise ValueError("expected affine, log gain, sine and cosine")
-    if tables:
-        control._validate_prologue(q, tables[0], tables[1], tables[2], tables[3], eps)
-    cu = control._validate(q, k, v, cu, bound, causal)
     plan = _check(plan)
-    if plan.backward and BWD[plan.backward].group * k.size(1) > 8:
-        raise ValueError("grouped backward requires GQA")
+    if tables:
+        _tables(q, k, tables, eps, cu_k is not None)
+    if cu_k is not None:
+        _validate_cross(cu, cu_k, bound_k, plan, mode)
+    cu = control._validate(q, k, v, cu, bound, causal, cute=True, cu_k=cu_k, bound_k=bound_k)
+    _check_heads(q, k, plan, mode, tables)
     return cu, plan
 
 
@@ -291,25 +328,28 @@ def _forward(
     tables: list[Tensor],
     eps: float,
     plan: list[int],
+    cu_k: Tensor | None = None,
+    bound_k: int = 0,
 ) -> list[Tensor]:
     _check_arch(q.device)
-    cu, plan = _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan)
+    cu, plan = _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k, bound_k)
     qr = kr = None
     if tables:
-        w, g, s, c = tables
+        w, g, s, c = tables[:4]
         qr = (w[0], s, c, eps, g.flatten())
-        kr = (w[1], s, c, eps, None)
+        kr = (w[1], *tables[-2:], eps, None)
     warps = PACK[plan.pack]
     a = _pack(q, cu, bound, mode == 2, warps, qr)
-    b = _pack(k, cu, bound, mode > 0, warps, kr)
-    data = (*a[:2], *b[:2], *_pack(v, cu, bound, False, warps))
+    offsets, extent = (cu_k, bound_k) if cu_k is not None else (cu, bound)
+    b = _pack(k, offsets, extent, mode > 0, warps, kr)
+    data = (*a[:2], *b[:2], *_pack(v, offsets, extent, False, warps))
     gains = ([b[-1]] if mode else []) + ([a[-1]] if mode == 2 else [])
-    out = _attention((*data, cu), bound, causal, mode, plan.forward, gains)
+    out = _attention((*data, cu), bound, causal, mode, plan.forward, gains, cu_k)
     return [*out, *data, *gains, *([a[2], b[2]] if tables else [])]
 
 
 @_forward.register_fake
-def _fake(q, k, v, cu, bound, mode, causal, tables, eps, plan):
+def _fake(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k=None, bound_k=0):
     out = list(_forward_outputs(q, True))
     for x in (q, k, v):
         out.extend(
@@ -356,7 +396,7 @@ def _prepare(dy, cu, state, bound, schedule):
     return y, ys, delta, dq
 
 
-def _grad(dy, cu, state, bound, mode, causal, plan):
+def _grad(dy, cu, state, bound, mode, causal, plan, *, prepared=None, combined=False, cu_k=None, bound_k=0):
     out, mx, inv, q, qs, k, ks, v, vs = state[:9]
     gains = state[9 : 9 + mode]
     gk = gains[0] if mode else None
@@ -366,7 +406,7 @@ def _grad(dy, cu, state, bound, mode, causal, plan):
         return _launch_backward(
             dy, out, mx, inv, cu, cu, q, qs, k, ks, v, vs, bound, bound, causal, d**-0.5, gain_q=gq, gain_k=gk
         )
-    y, ys, delta, dq = _prepare(dy, cu, state, bound, plan.prepare)
+    y, ys, delta, dq = _prepare(dy, cu, state, bound, plan.prepare) if prepared is None else prepared
     if not plan.backward:
         return _launch_packed_backward(
             q,
@@ -396,21 +436,58 @@ def _grad(dy, cu, state, bound, mode, causal, plan):
             gain_q=gq,
             gain_k=gk,
         )
-    op = Backward(k.size(1), d, causal, mode, **BWD[plan.backward]._asdict())
+    cross = cu_k is not None
+    spec = BWD[plan.backward]
+    direct = k.size(1) * spec.group == q.size(1)
+    op = Backward(
+        k.size(1), d, causal, mode, hq=q.size(1), cross=cross, combined=combined and direct, **spec._asdict()
+    )
 
     def write():
         return (
-            torch.empty_like(k, dtype=torch.bfloat16)
-            if k.size(1) * op.group == 8
-            else torch.zeros_like(k, dtype=torch.float32)
+            torch.empty_like(k, dtype=torch.bfloat16) if direct else torch.zeros_like(k, dtype=torch.float32)
         )
 
-    dk, dv = write(), write()
-    launch(op, t, bound, cu.numel() - 1, q, qs, k, ks, v, vs, cu, mx, inv, y, ys, delta, dq, dk, dv, *gains)
+    prefix = 0 if cross else q.size(1)
+    if combined and direct:
+        dk = dv = q.new_empty((k.size(0), prefix + 2 * k.size(1), d), dtype=torch.bfloat16)
+    else:
+        dk, dv = write(), write()
+    launch(
+        op,
+        t,
+        bound_k if cross else bound,
+        cu.numel() - 1,
+        q,
+        qs,
+        k,
+        ks,
+        v,
+        vs,
+        cu,
+        mx,
+        inv,
+        y,
+        ys,
+        delta,
+        dq,
+        dk,
+        dv,
+        *gains,
+        *((cu_k,) if cross else ()),
+    )
+    if combined:
+        if direct:
+            return dq, dk, None
+        # Ungrouped GQA must finish the FP32 atomic reductions first.
+        joint = q.new_empty((k.size(0), prefix + 2 * k.size(1), d), dtype=torch.bfloat16)
+        joint[:, prefix : prefix + k.size(1)].copy_(dk)
+        joint[:, prefix + k.size(1) :].copy_(dv)
+        return dq, joint, None
     return dq, dk.bfloat16(), dv.bfloat16()
 
 
-def _inverse(dq, dk, tables, state, schedule):
+def _inverse(dq, dk, tables, state, schedule, *, combined=False, projected=False):
     w, g, s, c = tables
     q, qs, k, ks = state[3:7]
     qr, kr = state[-2:]
@@ -419,12 +496,73 @@ def _inverse(dq, dk, tables, state, schedule):
         return control._pair_backward(*args)
     t, hk, d = k.shape
     rows, unroll = ROWS[schedule]
-    dxq, dxk = torch.empty_like(dq, dtype=torch.bfloat16), torch.empty_like(dk)
+    dxq = dk if combined else torch.empty_like(dq, dtype=torch.bfloat16)
+    dxk = dk if projected else torch.empty_like(dk)
+    partial = w.new_empty(((t + rows - 1) // rows, q.size(1) + hk, d))
+    launch(
+        Inverse(hk, d, rows, hq=q.size(1), unroll=unroll, combined=combined),
+        t,
+        1,
+        1,
+        *args,
+        dxq,
+        dxk,
+        partial,
+    )
+    if projected:
+        return dxq, dxk, partial
     dw, dg = torch.empty_like(w), torch.empty_like(g)
-    partial = w.new_empty(((t + rows - 1) // rows, 8 + hk, d))
-    launch(Inverse(hk, d, rows, unroll=unroll), t, 1, 1, *args, dxq, dxk, partial)
-    launch(Finish(hk, d), t, 1, 1, partial.sum(0), w, g, dw, dg)
+    launch(Finish(hk, d, hq=q.size(1)), t, 1, 1, partial.sum(0), w, g, dw, dg)
     return dxq, dxk, dw, dg
+
+
+def _check_backward(dy, cu, state, tables, bound, mode, plan, *, prepared=False, cu_k=None, bound_k=0):
+    plan = _check(plan)
+    _check_arch(dy.device)
+    if cu_k is not None:
+        _validate_cross(cu, cu_k, bound_k, plan, mode)
+    if mode not in (0, 1, 2) or len(state) != 9 + mode + 2 * bool(tables):
+        raise ValueError("invalid saved state length")
+    out, mx, inv, q, qs, k, ks, v, vs = state[:9]
+    if (
+        not control.projected_layout(
+            q,
+            k,
+            cu.numel() - 1,
+            bound,
+            bound_k if cu_k is not None else bound,
+            independent=cu_k is not None,
+            cute=True,
+        )
+        or cu.ndim != 1
+        or cu.dtype != torch.int32
+        or dy.shape != q.shape
+        or dy.dtype != (torch.float32 if prepared else torch.bfloat16)
+        or (not prepared and (out.shape != dy.shape or out.dtype != dy.dtype))
+        or k.shape != v.shape
+        or mx.shape != (q.size(1), q.size(0))
+        or mx.shape != inv.shape
+        or mx.dtype != torch.float32
+        or inv.dtype != mx.dtype
+        or qs.shape != (*q.shape[:2], q.size(2) // 32)
+        or ks.shape != (*k.shape[:2], k.size(2) // 32)
+        or ks.shape != vs.shape
+        or any(x.dtype != torch.uint8 for x in (q, qs, k, ks, v, vs))
+        or any(
+            x.device != dy.device or not x.is_contiguous()
+            for x in (*state[1 if prepared else 0 :], cu, *tables)
+        )
+        or any(
+            f.shape != x.shape[:2] or f.dtype != torch.float16 for x, f in zip((k, q), state[9 : 9 + mode])
+        )
+    ):
+        raise ValueError("invalid saved CuTe state")
+    _check_heads(q, k, plan, mode, tables)
+    if tables:
+        _tables(q, k, tables, 1.0, cu_k is not None)
+        if any(r.shape != x.shape[:2] or r.dtype != torch.float32 for r, x in zip(state[-2:], (q, k))):
+            raise ValueError("invalid inverse RMS state")
+    return plan
 
 
 @custom_op("rtx::study_cute_panels_backward", mutates_args=(), device_types="cuda")
@@ -437,41 +575,14 @@ def _backward(
     mode: int,
     causal: bool,
     plan: list[int],
+    cu_k: Tensor | None = None,
+    bound_k: int = 0,
 ) -> list[Tensor]:
-    plan = _check(plan)
-    _check_arch(dy.device)
-    if mode not in (0, 1, 2) or len(tables) not in (0, 4) or len(state) != 9 + mode + 2 * bool(tables):
-        raise ValueError("invalid saved state length")
-    out, mx, inv, q, qs, k, ks, v, vs = state[:9]
-    if (
-        not control.projected_layout(q, k, cu.numel() - 1, bound, bound)
-        or cu.ndim != 1
-        or cu.dtype != torch.int32
-        or dy.shape != q.shape
-        or dy.dtype != torch.bfloat16
-        or out.shape != dy.shape
-        or out.dtype != dy.dtype
-        or k.shape != v.shape
-        or mx.shape != (8, q.size(0))
-        or mx.shape != inv.shape
-        or mx.dtype != torch.float32
-        or inv.dtype != mx.dtype
-        or qs.shape != (*q.shape[:2], q.size(2) // 32)
-        or ks.shape != (*k.shape[:2], k.size(2) // 32)
-        or ks.shape != vs.shape
-        or any(x.dtype != torch.uint8 for x in (q, qs, k, ks, v, vs))
-        or any(x.device != dy.device or not x.is_contiguous() for x in (*state, cu, *tables))
-        or any(
-            f.shape != x.shape[:2] or f.dtype != torch.float16 for x, f in zip((k, q), state[9 : 9 + mode])
-        )
-    ):
-        raise ValueError("invalid saved CuTe state")
-    if tables:
-        control._validate_prologue(q, *tables, 1.0)
-        if any(r.shape != x.shape[:2] or r.dtype != torch.float32 for r, x in zip(state[-2:], (q, k))):
-            raise ValueError("invalid inverse RMS state")
+    plan = _check_backward(dy, cu, state, tables, bound, mode, plan, cu_k=cu_k, bound_k=bound_k)
+    if cu_k is not None and tables:
+        raise ValueError("independent RoPE requires projected backward")
     with torch.cuda.device(dy.device):
-        dq, dk, dv = _grad(dy, cu, state, bound, mode, causal, plan)
+        dq, dk, dv = _grad(dy, cu, state, bound, mode, causal, plan, cu_k=cu_k, bound_k=bound_k)
         if tables:
             dxq, dxk, dw, dg = _inverse(dq, dk, tables, state, plan.inverse)
             return [dxq, dxk, dv, dw, dg]
@@ -479,25 +590,38 @@ def _backward(
 
 
 @_backward.register_fake
-def _fake_backward(dy, cu, state, tables, bound, mode, causal, plan):
+def _fake_backward(dy, cu, state, tables, bound, mode, causal, plan, cu_k=None, bound_k=0):
     return [dy.new_empty(x.shape) for x in state[3:9:2]] + [torch.empty_like(x) for x in tables[:2]]
 
 
 class _Study(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, q, k, v, cu, bound, mode, causal, eps, plan, *tables):
-        state = _forward(q, k, v, cu, bound, mode, causal, list(tables), eps, list(plan))
-        ctx.save_for_backward(cu, *tables, *state)
+    def forward(ctx, q, k, v, cu, bound, mode, causal, eps, plan, cu_k, bound_k, *tables):
+        state = _forward(q, k, v, cu, bound, mode, causal, list(tables), eps, list(plan), cu_k, bound_k)
+        ctx.save_for_backward(cu, cu_k, *tables, *state)
         ctx.opts = bound, mode, causal, list(plan)
+        ctx.bound_k = bound_k
         ctx.nt = len(tables)
         return state[0]
 
     @staticmethod
     @torch.autograd.function.once_differentiable
     def backward(ctx, dy):
-        cu, *tensors = ctx.saved_tensors
-        grads = _backward(dy, cu, tensors[ctx.nt :], tensors[: ctx.nt], *ctx.opts)
-        return (*grads[:3], None, None, None, None, None, None, *grads[3:], *((None, None) if ctx.nt else ()))
+        cu, cu_k, *tensors = ctx.saved_tensors
+        grads = _backward(dy, cu, tensors[ctx.nt :], tensors[: ctx.nt], *ctx.opts, cu_k, ctx.bound_k)
+        return (
+            *grads[:3],
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            *grads[3:],
+            *((None, None) if ctx.nt else ()),
+        )
 
 
 @torch.compiler.allow_in_graph
@@ -505,11 +629,29 @@ def _apply(*args):
     return _Study.apply(*args)
 
 
-def attention(q, k, v, cu, bound, *, mode=0, causal=False, tables=(), eps=1.0e-6, plan=None):
-    """Private packed self-attention. Optional tables are affine, log gain, sin, cos."""
+def attention(
+    q, k, v, cu, bound, *, mode=0, causal=False, tables=(), eps=1.0e-6, plan=None, cu_k=None, bound_k=0
+):
+    """Packed attention with optional affine, log gain and fixed self-attention RoPE."""
+    if cu_k is not None:
+        if tables or mode:
+            raise ValueError("independent RoPE requires the projected attention path")
+        if plan is not None and _check(plan) == CONTROL:
+            import math
+
+            from ._mxfp8_flash_attention import panels
+
+            cu = control._validate(q, k, v, cu, bound, causal, cu_k=cu_k, bound_k=bound_k)
+            return panels(q, k, v, cu, cu_k.contiguous(), bound, bound_k, causal, 1 / math.sqrt(q.size(2)))
     if plan is None:
         plan = native_plan(
-            q.size(-1), bool(tables), hk=k.size(1), causal=causal, bound=bound, batch=cu.numel() - 1
+            q.size(-1),
+            bool(tables),
+            hk=k.size(1),
+            hq=q.size(1),
+            causal=causal,
+            bound=max(bound, bound_k),
+            batch=cu.numel() - 1,
         )
-    cu, plan = _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan)
-    return _apply(q, k, v, cu, bound, mode, causal, eps, tuple(plan), *tables)
+    cu, plan = _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k, bound_k)
+    return _apply(q, k, v, cu, bound, mode, causal, eps, tuple(plan), cu_k, bound_k, *tables)

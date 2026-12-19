@@ -41,13 +41,15 @@ def test_live_policy_is_phase_and_execution_specific(monkeypatch, state):
 
 @pytest.mark.parametrize("m,k,h,o", [(2048,256,512,384), (4096,512,1024,512),
                                     (16384,512,256,512), (8192,1024,2048,1024)])
-def test_untuned_training_schedule_and_explicit_overrides(m,k,h,o):
+@pytest.mark.parametrize("state", ["recompute", "mxfp8"])
+def test_untuned_training_schedule_and_explicit_overrides(m,k,h,o,state):
     from rtx.kernels.mxfp8 import MXFP8Problem
 
-    layer = rtx.MXFP8MLP(k, h, o, device="meta")
+    layer = rtx.MXFP8MLP(k, h, o, device="meta", backward_state=state)
     x = torch.empty(2, m//2, k, dtype=torch.bfloat16, device="meta")
     config, precision, source = layer.policy_for(x, with_source=True)
-    assert (precision, source, layer.backward_state) == ("mxfp8", "default", "recompute")
+    assert (precision, source, layer.backward_state) == ("mxfp8", "default", state)
+    assert config.saved_reblock == (state == "mxfp8")
     assert config.gate_backend == config.down_backend == config.recompute_backend == "prequant"
     assert config == rtx.MXFP8MLPConfig.from_json(config.to_json())
     for plan, n, width in ((config.gate_backward, 2*h, k), (config.down_backward, o, h)):
@@ -65,7 +67,8 @@ def test_untuned_training_schedule_and_explicit_overrides(m,k,h,o):
 
 
 @pytest.mark.parametrize("m,options", [(128,{}),(4097,{}),(4096,dict(activation="gelu")),
-                                      (4096,dict(backward_state="mxfp8")),
+                                      (4096,dict(backward_state="bf16")),
+                                      (4097,{"backward_state": "mxfp8"}),
                                       (4096,dict(precision="bf16_gate")),
                                       (4096,dict(config=rtx.MXFP8MLPConfig()))])
 def test_preserve_existing_paths(m, options):
@@ -75,11 +78,12 @@ def test_preserve_existing_paths(m, options):
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires SM12x")
-def test_training_default_fullgraph_gradients_and_pinned_replay():
+@pytest.mark.parametrize("state", ["recompute", "mxfp8"])
+def test_training_default_fullgraph_gradients_and_pinned_replay(state):
     from tests.test_mxfp8_mlp import reference
 
     torch.manual_seed(1731)
-    layer = rtx.MXFP8MLP(256,512,384,device="cuda")
+    layer = rtx.MXFP8MLP(256,512,384,device="cuda",backward_state=state)
     x = torch.randn(2,1024,256,device="cuda",dtype=torch.bfloat16,requires_grad=True)
     dy = torch.randn(2,1024,384,device="cuda",dtype=torch.bfloat16)
     leaves = (x, *layer.parameters())
@@ -88,10 +92,10 @@ def test_training_default_fullgraph_gradients_and_pinned_replay():
         y_ref, grads = reference(*leaves,dy,"silu")
     compiled = torch.compile(layer, fullgraph=True, dynamic=False)
     first, second = compiled(x), compiled(x)
-    for y in (second, first, rtx.mxfp8_mlp(*leaves,config=config)):
+    for y in (second, first, rtx.mxfp8_mlp(*leaves,config=config,backward_state=state)):
         for actual, expected in zip((y,*torch.autograd.grad(y,leaves,dy)),(y_ref,*grads),strict=True):
             error = (actual.float()-expected.float()).norm()/expected.float().norm()
             assert error < .025
     layer.down_weight.requires_grad_(False)
-    y = rtx.mxfp8_mlp(*leaves)
+    y = rtx.mxfp8_mlp(*leaves,backward_state=state)
     torch.testing.assert_close(torch.autograd.grad(y, x, dy)[0], grads[0], atol=.01, rtol=.025)

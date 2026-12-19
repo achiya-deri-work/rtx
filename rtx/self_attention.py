@@ -10,7 +10,7 @@ from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 from ._qk_mxfp8_projected import _projected_qkv
-from ._qk_mxfp8_schedule import PANELS, candidates, panel_bucket, panel_plan, supports_panels
+from ._qk_mxfp8_schedule import PANELS, QUERY_HEADS, candidates, panel_bucket, panel_plan, supports_cute
 
 
 @dataclass(frozen=True)
@@ -78,11 +78,11 @@ def _can_combine(tensors, config):
             and not any(t is not None and t.requires_grad for t in (*tensors[7:9], *tensors[10:])))
 
 
-def _validate_pack(x, sin, cos, cu, bound, d, hk):
+def _validate_pack(x, sin, cos, cu, bound, d, hq, hk):
     if type(bound) is not int:
         raise TypeError("max_seqlen must be a host int")
-    if (cu.ndim != 1 or cu.dtype != torch.int32 or not supports_panels(
-            8, hk, d, cu.numel() - 1, bound, x.size(0))):
+    if (cu.ndim != 1 or cu.dtype != torch.int32 or not supports_cute(
+            hq, hk, d, cu.numel() - 1, bound, x.size(0))):
         raise ValueError("invalid int32 cu_seqlens, token count or max_seqlen")
     if (sin is None) != (cos is None) or (sin is not None and (
             sin.shape != (x.size(0), d // 2) or cos.shape != sin.shape)):
@@ -98,23 +98,34 @@ def _validate(tensors, cu, bound, d, causal, eps, config):
     width = x.size(1)
     if config.output_backward == "mxfp8" and width % 128:
         raise ValueError("MXFP8 output_backward requires embed_dim divisible by 128")
-    if (wq.shape != (8*d, width) or wk.shape not in ((2*d, memory.size(1)), (8*d, memory.size(1)))
-            or wv.shape != wk.shape or wo.shape != (width, 8*d)):
-        raise ValueError("invalid projection shapes for 8 query heads and 2 or 8 KV heads")
-    hk = wk.size(0) // d
+    if wq.ndim != 2 or wk.ndim != 2:
+        raise ValueError("invalid projection shapes")
+    hq, hk = wq.size(0) // d, wk.size(0) // d
+    if (wq.shape != (hq*d, width) or wk.shape != (hk*d, memory.size(1))
+            or wv.shape != wk.shape or wo.shape != (width, hq*d)
+            or hq not in QUERY_HEADS or hk < 1 or hq % hk):
+        raise ValueError("invalid projection shapes or query/KV head grouping")
+    if hq != 8 or hk not in (2, 8):
+        if config.output_storage != "bf16" or not _can_combine(tensors, config):
+            raise ValueError("this head geometry requires Q/K normalization, fixed tables, output state and BF16 O")
+    # Both the joint projection and its gradient use signed 32-bit row indices.
+    if config.qkv_projection != "separate" and _can_combine(tensors, config):
+        if (x.size(0) * (hq if context else hq+2*hk) * d > 2**31
+                or (context and memory.size(0) * 2*hk * d > 2**31)):
+            raise ValueError("combined projection exceeds int32 indexing, use separate projections")
     if context:
         cu, cu_k = cu
         bound, bound_k = bound
         if cu.shape != cu_k.shape:
             raise ValueError("query and memory need the same number of sequence slots")
-        _validate_pack(*context, cu_k, bound_k, d, hk)
+        _validate_pack(*context, cu_k, bound_k, d, hq, hk)
         if cu_k.device != x.device or not cu_k.is_contiguous():
             raise ValueError("expected contiguous KV offsets on the query device")
-    _validate_pack(x, sin, cos, cu, bound, d, hk)
+    _validate_pack(x, sin, cos, cu, bound, d, hq, hk)
     if affine is not None and affine.shape != (2, 1, d):
         raise ValueError("qk_weight must be [2, 1, head_dim]")
-    if gain is not None and gain.shape != (8, 1, 1):
-        raise ValueError("log_gain must be [8, 1, 1]")
+    if gain is not None and gain.shape != (hq, 1, 1):
+        raise ValueError("log_gain must be [num_heads, 1, 1]")
     if any(t.dtype != torch.bfloat16 for t in (*tensors[:5], memory)):
         raise ValueError("expected BF16 activations and projection weights")
     if any(t is not None and t.dtype != torch.float32 for t in (*tensors[5:9], *tensors[10:])):
@@ -167,7 +178,8 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
     pack_o = "square" if config.output_storage == "mxfp8_square" else config.output_storage
     if config.output_backward == "mxfp8":
         pack_o = "mx_" + pack_o
-    combined = config.qkv_projection == "combined" or panel_plan(plan, schedule, cu.numel() - 1).combined
+    choice = panel_plan(plan, schedule, cu.numel() - 1)
+    combined = config.qkv_projection == "combined" or choice.combined
 
     def project(value, *other):
         if other:
@@ -197,13 +209,30 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
             projected = project(x, *context[:1])
         if affine is not None:
             if gain is None:
-                gain = affine.new_zeros((8, 1, 1))
+                gain = affine.new_zeros((wq.size(0) // d, 1, 1))
             if sin is None:
                 sin = affine.new_zeros((x.size(0), d // 2))
                 cos = torch.ones_like(sin)
             if context and sin_k is None:
                 sin_k = affine.new_zeros((memory.size(0), d // 2))
                 cos_k = torch.ones_like(sin_k)
+        if choice.cute or wq.size(0) != 8*d or wk.size(0) not in (2*d, 8*d):
+            from ._mxfp8_cute_projected import projected_cute
+
+            if combined and context:
+                q, k = (value.unflatten(-1, (-1, d)) for value in projected)
+                v = None
+            elif combined:
+                q = projected.view(x.size(0), -1, d)
+                k = v = None
+            else:
+                q, k, v = (value.unflatten(-1, (-1, d)) for value in projected)
+            forward = 8 if choice.rows == 64 else 0
+            if choice.long_first:
+                forward = 19 if d == 64 else 18
+            return projected_cute(q, k, v, wo, affine, gain, sin, cos, cu, bound, causal, eps,
+                                  residual, forward, cu_k if context else None, bound_k if context else 0,
+                                  sin_k if context else None, cos_k if context else None)
         if combined:
             from ._qk_mxfp8_encoder import combined_attention
             if context:
@@ -274,7 +303,7 @@ def _plan_key(args, checkpoint_norm=None, residual=None):
            bool(context and tensors[10] is not None), ties,
            # The rounded 2048 bucket also includes smaller KV bounds.
            d == 64 and not causal and bound_k >= 2048)
-    return key, mask
+    return (*key, tensors[1].size(0) // d), mask
 
 
 def _plan_choices(args, mask):
@@ -284,8 +313,9 @@ def _plan_choices(args, mask):
         kv_extent = tensors[9].size(0), bound[1]
         cu, bound = cu[0], bound[0]
     return candidates(tensors[0].size(0), cu.numel()-1, bound, d, tensors[2].size(0) // d, causal,
-                      any(mask), config.max_extra_scratch_bytes, kv_extent=kv_extent,
+                      any(mask), config.max_extra_scratch_bytes, kv_extent=kv_extent, hq=tensors[1].size(0) // d,
                       combined=config.qkv_projection == "auto" and _can_combine(tensors, config),
+                      cute=config.output_storage == "bf16" and _can_combine(tensors, config),
                       mx_backward=config.output_backward == "mxfp8",
                       native_dw=config.output_backward == "bf16" and mask[4]
                       and config.output_storage in ("mxfp8", "mxfp8_square"))
@@ -344,9 +374,9 @@ class MXFP8Attention(nn.Module):
         if type(embed_dim) is not int or embed_dim <= 0:
             raise ValueError("embed_dim must be a positive integer")
         num_kv_heads = num_heads if num_kv_heads is None else num_kv_heads
-        if (type(num_heads) is not int or num_heads != 8 or
-                type(num_kv_heads) is not int or num_kv_heads not in (2, 8)):
-            raise ValueError("expected 8 query heads and 2 or 8 KV heads")
+        if (type(num_heads) is not int or num_heads not in QUERY_HEADS or
+                type(num_kv_heads) is not int or num_kv_heads < 1 or num_heads % num_kv_heads):
+            raise ValueError("expected 4/8/12/16/24/32 query heads and a KV head count dividing it")
         if head_dim is None:
             if embed_dim % num_heads:
                 raise ValueError("provide head_dim when embed_dim is not divisible by num_heads")
@@ -354,6 +384,9 @@ class MXFP8Attention(nn.Module):
         _validate_options(head_dim, causal, eps, config)
         if any(type(flag) is not bool for flag in (qk_norm, rope, learnable_scale)):
             raise TypeError("qk_norm, rope and learnable_scale must be bool")
+        if (num_heads != 8 or num_kv_heads not in (2, 8)) and (
+                not qk_norm or config.output_storage != "bf16" or config.backward_state != "output"):
+            raise ValueError("this head geometry requires Q/K normalization, output state and BF16 O")
         if precision != "mxfp8" or dtype != torch.bfloat16:
             raise ValueError("expected precision='mxfp8' and dtype=torch.bfloat16")
         if autotune not in ("off", "balanced", "cache"):
@@ -500,7 +533,7 @@ def mxfp8_self_attention(
     """Packed SM120 self-attention with explicit weights and BF16 input and output.
 
     Weight matrices follow F.linear. Pass FP32 qk_weight [2,1,D] for RMSNorm,
-    log_gain [8,1,1] for exp-scaled queries and sin/cos [T,D/2] for split-half
+    log_gain [num_heads,1,1] for exp-scaled queries and sin/cos [T,D/2] for split-half
     RoPE. Omitted transformations are identities. The attention scale is 1/sqrt(D).
     CUDA int32 offsets must start at zero, end at T and be nondecreasing with
     each length <= max_seqlen on every replay. Backward is first-order.

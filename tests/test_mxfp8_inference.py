@@ -18,12 +18,13 @@ def _check(actual, expected, tolerance=.003):
 
 
 @cuda
-@pytest.mark.parametrize("storage,d,hk", [("mxfp8", 64, 8), ("bf16", 128, 2),
-                                          ("mxfp8_square", 128, 8), ("mxfp8_residual", 64, 2)])
+@pytest.mark.parametrize("storage,d,hk,hq", [("mxfp8", 64, 8, 8), ("bf16", 128, 2, 8),
+                                             ("mxfp8_square", 128, 8, 8), ("mxfp8_residual", 64, 2, 8),
+                                             ("bf16", 64, 3, 12), ("bf16", 128, 16, 16)])
 @torch.no_grad()
-def test_frozen_memory(storage, d, hk):
+def test_frozen_memory(storage, d, hk, hq):
     torch.manual_seed(71)
-    layer = rtx.MXFP8Attention(512, head_dim=d, num_kv_heads=hk, device="cuda",
+    layer = rtx.MXFP8Attention(512, num_heads=hq, head_dim=d, num_kv_heads=hk, device="cuda",
                                config=rtx.MXFP8AttentionConfig(output_storage=storage))
     with pytest.raises(ValueError, match="eval"):
         layer.prepare_inference()
@@ -54,14 +55,15 @@ def _unpack(data, scales):
 
 
 @cuda
-@pytest.mark.parametrize("storage,d,hk", [("bf16", 64, 8), ("bf16", 128, 2),
-                                          ("mxfp8", 64, 2), ("mxfp8_residual", 128, 8),
-                                          ("mxfp8_square", 128, 2)])
+@pytest.mark.parametrize("storage,d,hk,hq", [("bf16", 64, 8, 8), ("bf16", 128, 2, 8),
+                                             ("mxfp8", 64, 2, 8), ("mxfp8_residual", 128, 8, 8),
+                                             ("mxfp8_square", 128, 2, 8), ("bf16", 64, 1, 4),
+                                             ("bf16", 128, 4, 12), ("bf16", 64, 8, 24), ("bf16", 64, 32, 32)])
 @torch.no_grad()
-def test_decode(storage, d, hk):
+def test_decode(storage, d, hk, hq):
     torch.manual_seed(372)
     b, n = 2, 127
-    layer = rtx.MXFP8Attention(512, head_dim=d, num_kv_heads=hk, causal=True, device="cuda",
+    layer = rtx.MXFP8Attention(512, num_heads=hq, head_dim=d, num_kv_heads=hk, causal=True, device="cuda",
                                config=rtx.MXFP8AttentionConfig(output_storage=storage)).eval()
     p = layer.prepare_inference()
     x, kw = _inputs([n] * b, 512, d)
@@ -78,8 +80,8 @@ def test_decode(storage, d, hk):
         q, _ = p._self(token, sin, cos, cache.cu, 1)
         q = _unpack(*q)
         k, ks, v, vs = [t[:, :length] for t in cache.kv]
-        k = _unpack(k, ks).repeat_interleave(8 // hk, 2)
-        v = _unpack(v, vs).repeat_interleave(8 // hk, 2)
+        k = _unpack(k, ks).repeat_interleave(hq // hk, 2)
+        v = _unpack(v, vs).repeat_interleave(hq // hk, 2)
         prob = ((q[:, None] * k).sum(-1) / d**.5).softmax(1)
         o = (prob[..., None] * v).sum(1)
         if storage == "bf16":

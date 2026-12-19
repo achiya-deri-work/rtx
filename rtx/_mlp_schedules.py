@@ -72,13 +72,13 @@ def split_weight_gradient(current, m, value):
 
 
 @lru_cache(maxsize=128)
-def training_default_key(m, k, h, o):
+def training_default_key(m, k, h, o, saved=False):
     from .mlp import _config_key
-    return _config_key(training_default(m, k, h, o))
+    return _config_key(training_default(m, k, h, o, saved))
 
 
 @lru_cache(maxsize=128)
-def training_default(m, k, h, o):
+def training_default(m, k, h, o, saved=False):
     """Prepare high-reuse operands once. No device queries, timing or disk I/O."""
     from .mlp import DEFAULT_MLP_CONFIG as base
     from .configs.glu import prequant_recompute_rejection
@@ -120,4 +120,4 @@ def training_default(m, k, h, o):
             or c.gate_backward.implementation_rejection(gate)
             or c.down_backward.implementation_rejection(down)):
         return base
-    return c
+    return replace(c, saved_reblock=True) if saved else c

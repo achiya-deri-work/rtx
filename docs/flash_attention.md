@@ -56,8 +56,9 @@ o = rtx.mxfp8_flash_attention(
 )
 ```
 
-* Use packed `[Tq, 8, D]` queries and `[Tk, Hkv, D]` keys and values on
-  SM120. Hkv is 8 or 2 and D is 64 or 128. The head and channel axes must
+* Use packed `[Tq, Hq, D]` queries and `[Tk, Hkv, D]` keys and values on
+  SM120. Hq can be 4, 8, 12, 16, 24 or 32. Hkv must divide Hq. D is
+  64 or 128. The head and channel axes must
   be contiguous. Token strides from a split QKV projection work directly.
   The BF16 output has Q's shape.
 * Each pack has 1–64 slots and at least one token overall. CUDA int32
@@ -68,14 +69,17 @@ o = rtx.mxfp8_flash_attention(
 * Set `causal=True` for a bottom-right causal mask. Fully masked rows
   return zero. The score multiplier `scale` defaults to `1 / sqrt(D)`.
 * Shared offsets and bounds with the default scale use CuTe self-attention
-  without K gain. Independent offset tensors or other scales use Triton.
+  without K gain. With 8:8 or 8:2 heads, independent packs default to
+  Triton and accept a calibrated CuTe plan. Only these two layouts accept
+  a custom score scale, which uses Triton. All additional head layouts
+  use CuTe at the standard scale for both self- and cross-attention.
   Both paths pack Q, K and V in sequence-local 32×32 blocks.
   Autograd takes the caller's dO, computes all three gradients together,
   accumulates dQ in FP32 and returns requested gradients in BF16.
   First-order gradients use a straight-through approximation. Atomic
   reductions preclude deterministic training.
 
-For repeated self-attention training, [calibrate a plan](attention_autotuning/plans.md#packed-self-attention-with-your-own-projections)
+For repeated training, [calibrate a plan](attention_autotuning/plans.md#packed-self-attention-with-your-own-projections)
 with `rtx.autotune.tune_mxfp8_flash_attention`. Pass it as `plan=` on
 the forward call. Without a plan there is no timing search.
 
@@ -151,6 +155,13 @@ y = x + compiled(x, **batch)
 y.float().square().mean().backward()
 ```
 
+For example, `rtx.MXFP8SelfAttention(768, num_heads=12, num_kv_heads=3)`
+uses four queries per KV head and a head dimension of 64. The new layouts
+require Q/K RMSNorm, fixed compact position tables or no RoPE, output-based
+prologue backward and BF16 attention output storage. Both separate and
+combined projections work. The following optional precision and
+normalization variants remain available with 8:8 and 8:2 heads.
+
 For causal GQA, construct the module with `num_kv_heads=2, causal=True`.
 The default is bidirectional MHA. Set `qk_norm=False`, `rope=False` or
 `learnable_scale=False` independently to disable each transformation.
@@ -162,7 +173,7 @@ square packing. These variants can have different memory and runtime costs.
 | Input | Contract |
 |---|---|
 | Activations and result | BF16 `[T, embed_dim]`. T is positive |
-| Head layout | 8 query heads and 2 or 8 KV heads. D is 64 or 128. It defaults to `embed_dim / 8` |
+| Head layout | 4, 8, 12, 16, 24 or 32 query heads with any positive KV divisor. D is 64 or 128 and defaults to `embed_dim / num_heads` |
 | Sin and cos | Compact split-half FP32 `[T,D/2]`. Reset positions per sequence as appropriate |
 | `cu_seqlens` | CUDA int32 vector of 2–65 entries, nondecreasing from 0 to T. Repeated entries represent empty sequences |
 | `max_seqlen` | Host integer from 1 to 8,192 covering each segment on every replay |

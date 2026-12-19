@@ -54,7 +54,7 @@ class PreparedMXFP8Attention:
             raise ValueError("expected BF16 projection weights on one CUDA device")
         _check_arch(q.device)
         self._owner = object()
-        self._d, self._hk = layer.head_dim, layer.num_kv_heads
+        self._d, self._hq, self._hk = layer.head_dim, layer.num_heads, layer.num_kv_heads
         self._rope, self._causal, self._eps = layer.rope, layer.causal, layer.eps
         self._affine = None if layer.qk_weight is None else layer.qk_weight.clone()
         self._gain = None if layer.log_gain is None else layer.log_gain.flatten().clone()
@@ -77,7 +77,7 @@ class PreparedMXFP8Attention:
     def _validate(self, x, sin, cos, cu, bound, weight):
         if x.ndim != 2 or x.size(1) != weight.size(1) or x.dtype != torch.bfloat16:
             raise ValueError("expected packed BF16 input with matching projection width")
-        _validate_pack(x, sin, cos, cu, bound, self._d, self._hk)
+        _validate_pack(x, sin, cos, cu, bound, self._d, self._hq, self._hk)
         if (sin is not None) != self._rope or (sin is not None and
                 (sin.dtype != torch.float32 or cos.dtype != torch.float32)):
             raise ValueError("pass compact FP32 sin and cos exactly when rope=True")
@@ -104,7 +104,7 @@ class PreparedMXFP8Attention:
         return data.view(torch.uint8), scales
 
     def _project_kv(self, memory):
-        if self._combined:
+        if self._combined and memory.size(0) * self._kv.size(0) <= 2**31:
             return F.linear(memory, self._kv).chunk(2, -1)
         k, v = self._kv.chunk(2)
         return F.linear(memory, k), F.linear(memory, v)
@@ -117,13 +117,13 @@ class PreparedMXFP8Attention:
     def _self(self, x, sin, cos, cu, bound):
         if self._kv.size(1) != x.size(1):
             raise ValueError("memory is required when kv_dim differs from embed_dim")
-        if self._qkv is None:
+        if self._qkv is None or x.size(0) * self._qkv.size(0) > 2**31:
             q = F.linear(x, self._q)
             k, v = self._project_kv(x)
         else:
             h = self._hk * self._d
-            q, k, v = F.linear(x, self._qkv).split((8 * self._d, h, h), -1)
-        return (self._encode(q.unflatten(-1, (8, self._d)), sin, cos, cu, bound, True),
+            q, k, v = F.linear(x, self._qkv).split((self._hq * self._d, h, h), -1)
+        return (self._encode(q.unflatten(-1, (self._hq, self._d)), sin, cos, cu, bound, True),
                 self._pack_kv(k, v, sin, cos, cu, bound))
 
     def _finish(self, out, extra, residual):
@@ -160,7 +160,7 @@ class PreparedMXFP8Attention:
             raise ValueError("expected memory from this inference snapshot")
         if cu.shape != memory.cu.shape:
             raise ValueError("query and memory need the same number of sequence slots")
-        q = F.linear(x, self._q).unflatten(-1, (8, self._d))
+        q = F.linear(x, self._q).unflatten(-1, (self._hq, self._d))
         return self._attend(self._encode(q, sin, cos, cu, bound, True), memory.kv,
                             cu, bound, memory.cu, memory.bound, residual)
 

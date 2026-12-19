@@ -12,6 +12,15 @@ FUSED_ZERO = (6, *PAIRED)
 WIDE_DQ = (5, *FUSED_ZERO)
 
 
+QUERY_HEADS = (4, 8, 12, 16, 24, 32)
+
+
+def supports_cute(heads, kv_heads, width, batch, bound, tokens):
+    return (heads in QUERY_HEADS and kv_heads > 0 and heads % kv_heads == 0
+            and width in (64, 128) and 1 <= batch <= 64 and 1 <= bound <= 8192
+            and 0 < tokens <= batch * bound)
+
+
 def supports_panels(heads, kv_heads, width, batch, bound, tokens):
     """Only scalar metadata. Offsets stay on device and may change on replay."""
     return (heads == 8 and kv_heads in (2, 8) and width in (64, 128)
@@ -34,6 +43,7 @@ class PanelPlan(NamedTuple):
     combined: bool = False
     restore_o: bool = False
     projection_tile: int = 0
+    cute: bool = False
 
 
 PLANS = (
@@ -63,6 +73,12 @@ PLANS = (
     PanelPlan("combined_long_first", combined=True, long_first=True),
     PanelPlan("combined_traversal", combined=True, flip_order=True),
     PanelPlan("combined_single", combined=True, group=1),
+    PanelPlan("cute", cute=True),
+    PanelPlan("combined_cute", combined=True, cute=True),
+    PanelPlan("cute_long_first", cute=True, long_first=True),
+    PanelPlan("combined_cute_long_first", combined=True, cute=True, long_first=True),
+    PanelPlan("cute_small_query", cute=True, rows=64),
+    PanelPlan("combined_cute_small_query", combined=True, cute=True, rows=64),
 )
 
 
@@ -83,7 +99,7 @@ def uniform_panels(tokens, batch, bound):
 
 
 def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, combined=False, native_dw=False,
-               kv_extent=None, mx_backward=False):
+               kv_extent=None, mx_backward=False, cute=False, hq=8):
     """Distinct, legal panel alternatives in search order, including the seed."""
     tk, max_k = kv_extent if kv_extent is not None else (tokens, bound)
     uniform = tk == tokens and max_k == bound and uniform_panels(tokens, batch, bound)
@@ -101,9 +117,24 @@ def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, 
     # Retain the full-bucket scratch check even for a short calibration pack.
     restore = backward and native_dw and 2 * capacity * 8 * d <= extra_bytes
     local_dkv = backward and not causal and d == 64 and max_k >= 2048
+    # The native short causal seed already uses this traversal.
+    cute_long = causal and not (batch >= 16 and max(bound,max_k) <= 1024 and (d == 64 or hq % (4 * hk) == 0))
+    small = kv_extent is not None and d == 64 and not causal
+    def eligible(plan):
+        return ((not plan.combined or combined) and (not plan.long_first or cute_long)
+                and (not plan.rows or small))
+
+    if hq != 8 or hk not in (2, 8):
+        # Plan zero is native CuTe. Avoid duplicate separate projections.
+        return (0, *(i for i, p in enumerate(PLANS) if p.cute and eligible(p)
+                     and (p.combined or p.long_first or p.rows)))
     result = [0]
     partial = None
     for index, plan in enumerate(PLANS[1:], 1):
+        if plan.cute:
+            if cute and eligible(plan):
+                result.insert(3 if plan.long_first or plan.rows else 1, index)
+            continue
         # Pair projection reuse with one complementary attention change.
         # Keep the standalone alternatives so a losing combination is harmless.
         if plan.combined and (plan.long_first or plan.flip_order or plan.group):

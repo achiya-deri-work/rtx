@@ -8,7 +8,7 @@ from torch import Tensor
 from torch.library import triton_op, wrap_triton
 from triton.tools.tensor_descriptor import TensorDescriptor
 
-from ._qk_mxfp8_schedule import ENCODER, FUSED_ZERO, PAIRED, PANELS, SCHEDULES, WIDE_DQ, panel_plan, supports_panels, uniform_panels
+from ._qk_mxfp8_schedule import ENCODER, FUSED_ZERO, PAIRED, PANELS, SCHEDULES, WIDE_DQ, panel_plan, supports_cute, supports_panels, uniform_panels
 from .attention import _check_arch
 from .kernels.qk_mxfp8_attention import _backward, _forward
 from .kernels.qk_mxfp8_packed import (
@@ -39,11 +39,12 @@ def _long_uniform_mha(q, k, batch, max_q, max_k):
             and q.shape == k.shape == (batch * max_q, 8, 128))
 
 
-def projected_layout(q, k, batch, max_q, max_k, *, independent=False):
+def projected_layout(q, k, batch, max_q, max_k, *, independent=False, cute=False):
+    supports = supports_cute if cute else supports_panels
     return (q.ndim == k.ndim == 3 and q.shape[2] == k.shape[2]
             and (independent or (q.size(0) == k.size(0) and max_q == max_k))
-            and supports_panels(q.shape[1], k.shape[1], q.shape[2], batch, max_q, q.size(0))
-            and supports_panels(q.shape[1], k.shape[1], q.shape[2], batch, max_k, k.size(0)))
+            and supports(q.shape[1], k.shape[1], q.shape[2], batch, max_q, q.size(0))
+            and supports(q.shape[1], k.shape[1], q.shape[2], batch, max_k, k.size(0)))
 
 
 def _use_packed_schedule(q, qs, k, ks, v, cu_q, max_q, max_k, causal, scale):

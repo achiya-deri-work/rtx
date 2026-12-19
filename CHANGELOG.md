@@ -5,6 +5,12 @@ project follows semantic versioning while it is in active alpha development.
 
 ## Unreleased
 
+- Extend [packed MXFP8 attention](docs/flash_attention.md#projected-mxfp8-training)
+  to 4, 8, 12, 16, 24 and 32 query heads with any positive KV divisor.
+  Add CuTe projected self- and cross-attention, bounded quick tuning,
+  optional compiled object reuse and new saved SwiGLU defaults.
+  [Workloads and restrictions](docs/transformer_stack/cute_packed.md)
+
 - Extend [lossless FP32 scratch compression](docs/fa4_midrange_training_5070.md)
   to selected packed causal backward workloads on 36-SM SM120 GPUs.
   Add a supplemental midrange benchmark and a [profiling guide](docs/fa4_workload_profiles_5070.md).

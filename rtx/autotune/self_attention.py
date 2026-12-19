@@ -2,14 +2,17 @@
 
 import copy
 import hashlib
+import time
 from collections import Counter
+from dataclasses import replace
 from functools import lru_cache
+from importlib.metadata import version
 from itertools import accumulate
 from pathlib import Path
 
 import torch
 
-from .._qk_mxfp8_schedule import PANELS, panel_bucket
+from .._qk_mxfp8_schedule import PANELS, PLANS, panel_bucket
 from ..self_attention import MXFP8AttentionPlan, _DEFAULT, _packed_args, _plan_choices, _plan_key, _validate_residual
 from . import attention_plans
 
@@ -17,8 +20,10 @@ from . import attention_plans
 @lru_cache(maxsize=1)
 def _revision():
     root = Path(__file__).resolve().parents[1]
-    source = hashlib.sha256()
+    source = hashlib.sha256(version("nvidia-cutlass-dsl").encode())
     for path in sorted([Path(__file__), root / "self_attention.py", root / "qk_prologue.py",
+                        root / "_mxfp8_cute.py", root / "_mxfp8_cute_projected.py",
+                        root / "_mxfp8_gain.py", root / "kernels/mx_attention_cute.py",
                         root / "kernels/qk_prologue.py", *root.glob("_qk_mxfp8*.py"),
                         *root.glob("kernels/qk_mxfp8*.py"), root / "autotune/mxfp8_attention.py", root / "autotune/attention_plans.py"]):
         source.update(path.read_bytes())
@@ -149,6 +154,25 @@ def _measure(args, mask, profile, choices, policy, checkpoint_norm=None, residua
     counts = Counter(map(key, profile)) if profile else {None: 1}
     examples = [(weight, _example(args, mask, row, checkpoint_norm, residual, compile_options))
                 for row, weight in counts.items()]
+    # Screen paired projections and attention first. A clear win on every
+    # pack can avoid compiling the remaining Triton alternatives. Always
+    # honor explicitly budgeted scratch trials and refinement requests.
+    opening = tuple(i for i in choices[1:] if PLANS[i].cute)
+    if (opening and 1 + len(opening) < policy.max_trials <= 8
+            and policy.cache_behavior == "reuse" and not args[-1].max_extra_scratch_bytes):
+        start = time.monotonic()
+        workspace = attention_plans.TrialWorkspace()
+        winner, results = attention_plans.measure(examples, (0, *opening), policy, workspace=workspace)
+        remaining = policy.max_seconds - (time.monotonic() - start)
+        if winner or remaining <= 0:
+            return winner, results
+        rest = tuple(i for i in choices[:policy.max_trials] if i not in opening)
+        if len(rest) > 1:
+            winner, later = attention_plans.measure(
+                examples, rest, replace(policy, max_seconds=remaining), workspace=workspace
+            )
+            results.update(later)
+        return winner, results
     return attention_plans.measure(examples, choices, policy)
 
 
@@ -184,7 +208,7 @@ def select_plan(args, key, mask, root, policy, samples, cache_only, *, checkpoin
     with torch.cuda.device(x.device):
         return attention_plans.select(
             "mxfp8_cross_attention" if cross else "mxfp8_self_attention",
-            (capacity, 8*d, x.size(1)), context, _revision(),
+            (capacity, tensors[1].size(0), x.size(1)), context, _revision(),
             choices, policy, root, lambda: _measure(args, mask, profile, choices, policy, checkpoint_norm, residual, options),
             cache_only=cache_only, profile=profile,
         )

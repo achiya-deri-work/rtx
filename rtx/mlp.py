@@ -750,13 +750,14 @@ torch.library.register_autograd("rtx::mxfp8_mlp",_backward,setup_context=_setup_
 
 
 @torch.compiler.assume_constant_result
-def _training_default_key(m, k, h, o):
+def _training_default_key(m, k, h, o, saved):
     from ._mlp_schedules import training_default_key
-    return training_default_key(m, k, h, o)
+    return training_default_key(m, k, h, o, saved)
 
 
 def _implicit_training(x, gu, down, activation, precision, state):
-    return (precision == "mxfp8" and activation == "silu" and state == "recompute"
+    return (precision == "mxfp8" and activation == "silu"
+            and (state == "recompute" or (state == "mxfp8" and down.requires_grad))
             and torch.is_grad_enabled() and (x.requires_grad or gu.requires_grad or down.requires_grad))
 
 
@@ -785,7 +786,10 @@ def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=None,
         if _implicit_training(x,gate_up_weight,down_weight,activation,precision,backward_state):
             _validate(x,gate_up_weight,down_weight,activation)
             key = _training_default_key(x.numel()//x.shape[-1], x.shape[-1],
-                                        down_weight.shape[1], down_weight.shape[0])
+                                        down_weight.shape[1], down_weight.shape[0], backward_state=="mxfp8")
+            if backward_state == "mxfp8":
+                from ._saved_mlp import saved_mlp
+                return saved_mlp(x,gate_up_weight,down_weight,activation,key,backward_state,False)[0]
             return _static_mlp(x,gate_up_weight,down_weight,activation,key)
         config = DEFAULT_MLP_CONFIG
     if backward_state != "recompute":
@@ -874,7 +878,7 @@ class MXFP8MLP(torch.nn.Module):
     use fused decode and token-axis quantization. Private replay and preflight
     export require recomputation.
     With ``autotune='off'``, omitted configs use shape-aware schedules for
-    recomputed MXFP8 SwiGLU training. Explicit configs take precedence. Call
+    recomputed and MXFP8-saved SwiGLU training. Explicit configs take precedence. Call
     ``autotune_`` before compilation to install a shape policy. Experimental
     ``autotune='balanced'`` selects on the first real input, using the shared
     ``tuning_policy`` (AutotunePolicy) and durable ``autotune_cache_dir``.
@@ -1076,7 +1080,7 @@ class MXFP8MLP(torch.nn.Module):
                 self.down_weight, self.activation, self.precision, self.backward_state):
             from ._mlp_schedules import training_default
             config = training_default(example_x.numel()//self.in_features, self.in_features,
-                                      self.hidden_features, self.out_features)
+                                      self.hidden_features, self.out_features, self.backward_state=="mxfp8")
             return report(config, self.precision, 'default')
         return report(self.config, self.precision, 'default' if self._config is None else 'explicit')
 

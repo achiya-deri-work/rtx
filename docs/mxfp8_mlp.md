@@ -14,13 +14,17 @@ The [matched training measurements](transformer_stack/mlp_defaults.md)
 compare the current schedule with the previous on-chip default and compiled BF16.
 
 With tuning off, both `rtx.MXFP8MLP` and `rtx.mxfp8_mlp` choose a static
-schedule when you omit `config`. Recomputed MXFP8 SwiGLU training prepares
+schedule when you omit `config`. MXFP8 SwiGLU training with recomputation
+or a [saved MXFP8 product](transformer_stack/projected_cute.md) prepares
 operands once per projection when the flattened token count is at least
 2,048, all three widths are at least 256, and these four dimensions are
 multiples of 128. RTX checks the kernel constraints before using TMA stores
 and split FP32 weight gradients. Each split reduction can use up to 16 MiB
 of temporary FP32 partials. The choice requires no timing or device query.
-Inference, other activations, saved products and smaller or irregular shapes
+The saved MXFP8 path requires a trainable down weight and requests fused
+reblocking for its gradient where supported. This keeps the same saved
+product and scales. Inference, other activations, saved BF16 products
+and smaller or irregular shapes
 retain their prior schedules. Pass `config=rtx.MXFP8MLPConfig()` for the
 original on-chip schedule. Automatic searches retain their original anchor.
 

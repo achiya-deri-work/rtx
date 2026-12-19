@@ -184,15 +184,17 @@ def _apply(*args):
     return _Gain.apply(*args)
 
 
-def _validate(q, k, v, cu, bound, causal):
-    """Study only. Same packed offsets for Q/K/V and standard softmax scale."""
+def _validate(q, k, v, cu, bound, causal, *, cu_k=None, bound_k=0, cute=False):
+    """Validate packed BF16 rows at standard score scale."""
     from .attention import _normalize
 
-    mx, cu, _, batch, mq, mk, _ = _normalize(q, k, v, cu, cu, bound, bound, causal, None)
+    mx, cu, _, batch, mq, mk, _ = _normalize(
+        q, k, v, cu, cu if cu_k is None else cu_k, bound, bound if cu_k is None else bound_k, causal, None
+    )
     if (
         mx
         or bound > 8192
-        or not projected_layout(q, k, batch, mq, mk)
+        or not projected_layout(q, k, batch, mq, mk, independent=cu_k is not None, cute=cute)
         or any(
             t.stride(2) != 1
             or t.stride(1) != t.size(2)
@@ -275,7 +277,7 @@ def prologue_gain_attention(q, k, v, w, log_gain, sin, cos, eps, cu, bound, *, b
 def _validate_prologue(q, w, log_gain, sin, cos, eps):
     if (
         w.shape != (2, 1, q.size(2))
-        or log_gain.shape != (8, 1, 1)
+        or log_gain.shape != (q.size(1), 1, 1)
         or sin.shape != (q.size(0), q.size(2) // 2)
         or cos.shape != sin.shape
         or sin.requires_grad

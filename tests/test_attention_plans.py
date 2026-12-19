@@ -146,6 +146,30 @@ def test_explicit_plan_compiled_and_replayed(plan):
 
 
 @cuda
+def test_search_reuses_distinct_graph_pools_across_trials():
+    from rtx.autotune import attention_plans as plans
+
+    workspace = plans.TrialWorkspace()
+    policy = rtx.AutotunePolicy.preset("quick")
+    x = torch.ones(4096, device="cuda")
+
+    def run(plan):
+        return (x + (2 if plan == 2 else 1),)
+
+    first = None
+    for plan in (1, 2, 1):
+        x.add_(1)
+        _, results = plans.measure([(1, run)], (0, plan), policy, workspace=workspace)
+        # Aliasing the live reference with the challenger would admit plan 2.
+        assert (plan in results) == (plan == 1)
+        pools = workspace.baseline.pool(), workspace.challenger.pool()
+        assert pools[0] != pools[1]
+        if first is None:
+            first = pools
+        assert pools == first
+
+
+@cuda
 def test_seed_only_capture_finishes_before_return():
     from rtx.autotune.attention_plans import _capture
 

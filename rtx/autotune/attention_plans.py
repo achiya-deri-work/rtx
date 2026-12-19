@@ -2,6 +2,7 @@
 import hashlib
 import math
 import time
+from dataclasses import dataclass
 
 import torch
 import triton
@@ -20,14 +21,26 @@ def effort(policy, backward):
     return policy.for_pass(backward)
 
 
-def _capture(run, plan, warmup):
+@dataclass
+class TrialWorkspace:
+    """Private to one serial search on one device. Never cache across searches."""
+
+    stream: torch.cuda.Stream | None = None
+    baseline: torch.cuda.CUDAGraph | None = None
+    challenger: torch.cuda.CUDAGraph | None = None
+
+
+def _capture(run, plan, warmup, previous=None):
     for _ in range(max(1, warmup)):
         run(plan)
     graph = torch.cuda.CUDAGraph()
     # As in the Q/K prologue tuner, keep the allocator cache intact while
     # other trial graphs are live. torch.cuda.graph clears it at every entry.
     torch.cuda.current_stream().synchronize()
-    graph.capture_begin(capture_error_mode="thread_local")
+    # Keep the retired owner alive through capture_end. A bare pool ID is
+    # invalid once its last graph is released. Never replay the old graph
+    # after lending its memory to the next trial on this stream.
+    graph.capture_begin(pool=None if previous is None else previous.pool(), capture_error_mode="thread_local")
     try:
         values = run(plan)
     finally:
@@ -77,23 +90,29 @@ def _score(rows, margin):
     return a / b
 
 
-def measure(examples, choices, policy, tolerance=.005):
-    """Each example is (frequency, callable). Keep at most two graphs alive."""
+def measure(examples, choices, policy, tolerance=.005, *, workspace=None):
+    """Each example is (frequency, callable). Use separate pools for the two arms."""
     started = time.monotonic()
     results = {}
-    stream = torch.cuda.Stream()
+    if workspace is None:
+        workspace = TrialWorkspace()
+    if workspace.stream is None:
+        workspace.stream = torch.cuda.Stream()
+    stream = workspace.stream
     stream.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(stream):
         for weight, run in examples:
             if time.monotonic() - started >= policy.max_seconds:
                 break
-            seed, reference = _capture(run, 0, policy.warmup)
+            seed, reference = _capture(run, 0, policy.warmup, workspace.baseline)
+            workspace.baseline = seed
             for plan in choices[1:policy.max_trials]:
                 if time.monotonic() - started >= policy.max_seconds:
                     break
                 if plan in results and results[plan] is None:
                     continue
-                graph, actual = _capture(run, plan, policy.warmup)
+                graph, actual = _capture(run, plan, policy.warmup, workspace.challenger)
+                workspace.challenger = graph
                 errors = _errors(reference, actual, tolerance)
                 if errors is None:
                     results[plan] = None

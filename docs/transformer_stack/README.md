@@ -2,6 +2,12 @@
 
 18 December 2026 · two local RTX 5090s · Torch 2.14.1+cu132 · SM120
 
+The [wider-head qualification](qualification.md) covers FA2 and FA4,
+matched encoder and decoder training, and graph memory during tuning.
+The [packed CuTe follow-up](cute_packed.md) covers setup costs, asymmetric
+cross-attention and head layouts from 4 to 32 query heads.
+The [projected CuTe and saved SwiGLU study](projected_cute.md) measures
+compiled packed training blocks at widths 512, 1024 and 2048.
 The [training review](training_review.md) compares constructor defaults,
 tuned layers, functional attention and full Imagenette updates.
 The [bidirectional precision study](bidi_numerics.md) isolates K rounding

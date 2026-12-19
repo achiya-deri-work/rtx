@@ -124,9 +124,10 @@ class MXFP8FlashAttentionPlan(NamedTuple):
     schedule: tuple[int, ...]
 
 
-def _signature(q, k, v, batch, bound, causal):
+def _signature(q, k, v, batch, bound, causal, bound_k=None):
     from .attention import _plan_signature
-    return _plan_signature(q, k, v, batch, bound, bound, causal, None, None)
+    base = _plan_signature(q, k, v, batch, bound, bound, causal, None, None)
+    return base if bound_k is None else (*base, "cross", bound_k)
 
 
 def mxfp8_flash_attention(
@@ -136,8 +137,9 @@ def mxfp8_flash_attention(
 ) -> Tensor:
     """Packed SM120 training attention from post-RoPE BF16 Q, K and V.
 
-    Return BF16 [Tq, 8, D] before the output projection. K and V have
-    shape [Tk, Hkv, D] with Hkv=8 or 2 and D=64 or 128. Pass both K
+    Return BF16 [Tq, Hq, D], with Hq in {4,8,12,16,24,32}. K and V have
+    shape [Tk, Hkv, D] with Hkv dividing Hq and D=64 or 128. Custom
+    score scales require 8:8 or 8:2 heads. Pass both K
     metadata arguments for independent packs. Omitting both shares Q's
     offsets and bound. Each int32 CUDA prefix sum starts at zero, ends
     at its token count and is nondecreasing. Empty slots are allowed.
@@ -145,7 +147,7 @@ def mxfp8_flash_attention(
     Offset values and length bounds must be valid on every replay.
 
     Use rtx.autotune.tune_mxfp8_flash_attention before compilation for
-    an optional training plan with shared offsets and standard scaling.
+    an optional training plan with shared or independent offsets and standard scaling.
 
     Scores use scale (default 1/sqrt(D)). Causal masking aligns bottom
     right. Fully masked rows return zero. Uses sequence-local 32x32 MXFP8
@@ -167,8 +169,9 @@ def mxfp8_flash_attention(
     if mx:
         raise TypeError("supply ordinary BF16 Q/K after any normalization and RoPE")
     if (max_seqlen_q > 8192 or max_seqlen_k > 8192
-            or not projected_layout(q, k, batch, mq, mk, independent=True)):
-        raise ValueError("expected nonempty packs, 8:8 or 8:2 heads, 1–64 slots and bounds in [1,8192]")
+            or not projected_layout(q, k, batch, mq, mk, independent=True, cute=True)):
+        raise ValueError("expected nonempty packs, 4/8/12/16/24/32 query heads with divisible grouping, "
+                         "1–64 slots and bounds in [1,8192]")
     if any(t.stride(2) != 1 or t.stride(1) != t.size(2)
            or t.stride(0) < t.size(1) * t.size(2) for t in (q, k, v)):
         raise ValueError("expected contiguous head rows, including views split from packed QKV")
@@ -178,13 +181,17 @@ def mxfp8_flash_attention(
     if torch.are_deterministic_algorithms_enabled() and torch.is_grad_enabled() and any(
             t.requires_grad for t in (q, k, v)):
         raise RuntimeError("MXFP8 attention backward uses atomic gradient accumulation")
-    if shared and q.size(0) == k.size(0) and scale == 1.0 / math.sqrt(q.size(2)):
+    standard = scale == 1.0 / math.sqrt(q.size(2))
+    if plan is not None and (not standard or not isinstance(plan, MXFP8FlashAttentionPlan)
+                             or plan.signature != _signature(q, k, v, batch, max_seqlen_q, causal,
+                                                              None if shared else max_seqlen_k)):
+        raise ValueError("MXFP8 flash plan does not match the packed training call")
+    extended = q.size(1) != 8 or k.size(1) not in (2, 8)
+    if extended and not standard:
+        raise ValueError("this head geometry requires the standard score scale")
+    if standard and (shared or plan is not None or extended):
         from ._mxfp8_cute import attention
-        if plan is not None and (not isinstance(plan, MXFP8FlashAttentionPlan)
-                                 or plan.signature != _signature(q, k, v, batch, max_seqlen_q, causal)):
-            raise ValueError("MXFP8 flash plan does not match the packed training call")
         return attention(q, k, v, cu_q, mq, causal=causal, mode=0,
-                         plan=None if plan is None else plan.schedule)
-    if plan is not None:
-        raise ValueError("MXFP8 flash plans require shared offsets, bounds and the standard scale")
+                         plan=None if plan is None else plan.schedule,
+                         cu_k=None if shared else cu_k, bound_k=0 if shared else mk)
     return panels(q, k, v, cu_q, cu_k, mq, mk, causal, scale)

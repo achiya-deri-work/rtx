@@ -5,6 +5,7 @@ import triton
 import triton.language as tl
 from torch.library import triton_op, wrap_triton
 
+from .._qk_mxfp8_schedule import QUERY_HEADS
 from .qk_mxfp8_output import store_output
 from .qk_mxfp8_packed import _store_feature_mx
 
@@ -19,13 +20,13 @@ def _rows(X, S, row, valid, D: tl.constexpr):
 
 @triton.jit
 def _partial(Q, QS, K, KS, V, VS, PART, STATS, length, capacity, chunks,
-             H: tl.constexpr, D: tl.constexpr, N: tl.constexpr):
+             HQ: tl.constexpr, H: tl.constexpr, D: tl.constexpr, N: tl.constexpr):
     chunk, head = tl.program_id(0), tl.program_id(1)
     pos = chunk * N + tl.arange(0, N)
     valid = pos < length
     # A prefill square and later single-token appends can have different
     # exponents even inside one tile. Always use the stored row's scale.
-    row = ((head // 8) * capacity + pos) * H + (head % 8) // (8 // H)
+    row = ((head // HQ) * capacity + pos) * H + (head % HQ) // (HQ // H)
     idx = head + tl.arange(0, 1)
     q = _rows(Q, QS, idx, idx >= 0, D)
     k = _rows(K, KS, row, valid, D)
@@ -65,7 +66,7 @@ def cached_decode(q: torch.Tensor, qs: torch.Tensor, k: torch.Tensor, ks: torch.
                   v: torch.Tensor, vs: torch.Tensor, length: int, storage: str) -> list[torch.Tensor]:
     b, heads, d = q.shape
     _, capacity, hk, _ = k.shape
-    if (heads != 8 or hk not in (2, 8) or d not in (64, 128) or not 1 <= b <= 64
+    if (heads not in QUERY_HEADS or hk < 1 or heads % hk or d not in (64, 128) or not 1 <= b <= 64
             or not 1 <= length <= capacity <= 8192 or not q.is_cuda
             or k.shape != (b, capacity, hk, d) or v.shape != k.shape
             or qs.shape != (b, heads, d // 32) or ks.shape != (b, capacity, hk, d // 32)
@@ -83,7 +84,7 @@ def cached_decode(q: torch.Tensor, qs: torch.Tensor, k: torch.Tensor, ks: torch.
     with torch.cuda.device(q.device.index):
         wrap_triton(_partial)[(chunks, b * heads)](
             q.view(fp8), qs, k.view(fp8), ks, v.view(fp8), vs, partial, stats, length,
-            capacity, chunks, hk, d, 128, num_warps=4,
+            capacity, chunks, heads, hk, d, 128, num_warps=4,
         )
         wrap_triton(_merge)[(b * heads,)](
             partial, stats, o.view(fp8) if storage in ("mxfp8", "square") else o,

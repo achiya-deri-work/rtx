@@ -35,7 +35,7 @@ def test_parameters_and_checkpoint():
 
 
 @pytest.mark.parametrize("kwargs", [
-    dict(num_heads=4), dict(num_kv_heads=4), dict(head_dim=32), dict(eps=0),
+    dict(num_heads=5), dict(num_kv_heads=3), dict(head_dim=32), dict(eps=0),
     dict(autotune="on"), dict(precision="bf16"), dict(dtype=torch.float16), dict(rope=1),
 ])
 def test_reject_architecture(kwargs):
@@ -198,14 +198,17 @@ def test_balanced_first_hit_reuse_and_inference(tmp_path, monkeypatch):
     y = m(x, **kw)
     assert len(m._plans) == 1
     with torch.inference_mode():
-        torch.testing.assert_close(m(x, **kw), y.detach(), atol=.005, rtol=.01)
+        # Training and inference can choose different arithmetic schedules.
+        # Reloading the same phase must reproduce its own exact result.
+        inference = m(x, **kw)
+        torch.testing.assert_close(inference, y.detach(), atol=.005, rtol=.01)
     assert len(m._plans) == 2 and len(list(tmp_path.rglob("*.json"))) == 2
     m2, x2, kw2 = _case(2, 128, True, autotune="balanced", autotune_cache_dir=tmp_path)
     monkeypatch.setattr(tuner, "_measure", lambda *a: pytest.fail("missed disk winner"))
     y2 = m2(x2, **kw2)
     assert torch.equal(y, y2)
     with torch.inference_mode():
-        assert torch.equal(m2(x2, **kw2), y.detach())
+        assert torch.equal(m2(x2, **kw2), inference)
     assert m._plans == m2._plans
 
 

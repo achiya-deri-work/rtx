@@ -285,7 +285,7 @@ def test_native_baseline_and_trial_budget(monkeypatch, trials):
 
     seen = []
 
-    def measure(examples, choices, policy):
+    def measure(examples, choices, policy, *, workspace):
         assert choices[0] == 0 and len(choices) == 2
         seen.append(choices[1])
         return 0, {}

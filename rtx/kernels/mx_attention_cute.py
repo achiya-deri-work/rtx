@@ -1,7 +1,13 @@
 """SM120 square MXFP8 attention. All tile coordinates are sequence-local."""
 
+import hashlib
+import os
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from pathlib import Path
+
+# CuTe snapshots its target on import, including during offline compilation.
+os.environ.setdefault("CUTE_DSL_ARCH", "sm_120a")
 
 import cutlass
 import torch
@@ -45,6 +51,11 @@ COMPILERS = (
 )
 
 
+@lru_cache(maxsize=1)
+def _source_digest():
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
+
 @lru_cache(maxsize=128)
 def _compile(op, types, device):
     # Symbolic vector lengths and runtime launch bounds allow consecutive
@@ -53,7 +64,31 @@ def _compile(op, types, device):
         cute.runtime.make_fake_tensor(t, (cute.sym_int(),), stride=(1,), assumed_align=t.width // 8)
         for t in types
     )
-    return cute.compile(
+    # Reuse FA4's locked, atomic object store. Only an explicitly configured
+    # trusted directory holds executable modules. Winner JSON is separate.
+    cache = None
+    directory = os.environ.get("RTX_MXFP8_CUTE_CACHE_DIR")
+    if directory:
+        from .._fa4.cache_utils import JITPersistentCache, _compute_source_fingerprint
+
+        key = (
+            _source_digest(),
+            _compute_source_fingerprint(),
+            torch.__version__,
+            torch.version.cuda,
+            torch.cuda.get_device_capability(device),
+            op,
+            tuple(str(t) for t in types),
+            COMPILERS[op.compiler].options(),
+        )
+        try:
+            cache = JITPersistentCache(Path(directory))
+            fn = cache.get(key)
+            if fn is not None:
+                return fn
+        except (OSError, TimeoutError):
+            cache = None
+    fn = cute.compile(
         op,
         args[0],
         args[1:],
@@ -64,6 +99,13 @@ def _compile(op, types, device):
         options=COMPILERS[op.compiler].options(),
     )
 
+    if cache is not None:
+        try:
+            cache[key] = fn
+        except (OSError, TimeoutError):
+            pass
+    return fn
+
 
 def launch(op, tokens, bound, batch, *args):
     if isinstance(op, (Forward, Backward)):
@@ -71,11 +113,11 @@ def launch(op, tokens, bound, batch, *args):
         # constructing the grid, including calls made with an explicit plan.
         if op.raster == 4 and batch % 4:
             op = replace(op, raster=1)
-        if isinstance(op, Backward) and (op.group not in (1, 4) or op.hk * op.group > 8):
+        if isinstance(op, Backward) and (op.group not in (1, 4) or op.hq % (op.hk * op.group)):
             raise ValueError("a CTA cannot span unrelated KV heads")
         tile = op.warps * (op.rows if isinstance(op, Forward) else 16)
         # Under the packed contract, equality proves every sequence fills its slot.
-        if tokens == batch * bound and bound % max(64, tile) == 0:
+        if not op.cross and tokens == batch * bound and bound % max(64, tile) == 0:
             op = replace(op, full=True)
             # Full tiles begin on even tokens. Sliced FP32 buffers can
             # still violate the alignment required by ld.global.v2.
@@ -489,15 +531,18 @@ class Forward:
     prefetch: bool = True
     raster: int = 0  # Tile first, costliest tile first (1) or four sequences at once (4).
 
+    cross: bool = False
+    hq: int = 8
+
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
         tiles = cute.ceil_div(bound, self.warps * self.rows)
-        grid = (tiles, 8, batch)
+        grid = (tiles, self.hq, batch)
         if cutlass.const_expr(self.raster == 1):
-            grid = (8, batch, tiles)
+            grid = (self.hq, batch, tiles)
         if cutlass.const_expr(self.raster == 4):
             group = cutlass.const_expr(4)
-            grid = (group * 8, tiles, cute.ceil_div(batch, group))
+            grid = (group * self.hq, tiles, cute.ceil_div(batch, group))
         self.kernel((x, *args), t, bound).launch(
             grid=grid,
             block=(self.warps * 32, 1, 1),
@@ -514,8 +559,8 @@ class Forward:
             block = tiles - 1 - panel
         if cutlass.const_expr(self.raster == 4):
             flat, panel, group_id = cute.arch.block_idx()
-            h = flat % 8
-            b = group_id * 4 + flat // 8
+            h = flat % self.hq
+            b = group_id * 4 + flat // self.hq
             block = tiles - 1 - panel
         lane = cute.arch.lane_idx()
         warp = cute.arch.make_warp_uniform(cute.arch.warp_idx())
@@ -525,28 +570,33 @@ class Forward:
             first, end = b * bound, (b + 1) * bound
         else:
             first, end = cu[b], cu[b + 1]
+        q_end = end
         start = first + block * m
-        kh = h // (8 // self.hk)
+        if cutlass.const_expr(self.cross):
+            memory = args[10]
+            first, end = memory[b], memory[b + 1]
+        shift = end - q_end
+        kh = h // (self.hq // self.hk)
         sm = cutlass.utils.SmemAllocator().allocate_tensor(
             Uint32, cute.make_layout((self.stages * 32 * d,)), byte_alignment=128
         )
-        if start < end:
-            _stage(q, sm, 0, start, end, h, 8, m, d, self.warps, self.full)
+        if start < q_end:
+            _stage(q, sm, 0, start, q_end, h, self.hq, m, d, self.warps, self.full)
             cute.arch.cp_async_commit_group()
             row = start + warp * self.rows
-            sq = _codes(qs, row, end, h, 8, self.rows, d)
+            sq = _codes(qs, row, q_end, h, self.hq, self.rows, d)
             gq = cute.make_rmem_tensor((self.rows // 8,), Float32)
             gq.fill(1.0)
             for i in cutlass.range_constexpr(self.rows // 8):
                 if cutlass.const_expr(self.mode == 2):
-                    gq[i] = Float32(args[11][cutlass.min(row + lane // 4 + i * 8, end - 1) * 8 + h])
+                    gq[i] = Float32(args[11][cutlass.min(row + lane // 4 + i * 8, end - 1) * self.hq + h])
             cute.arch.cp_async_wait_group(0)
             cute.arch.sync_threads()
             a = _fragment(sm, warp * (self.rows * d // 4), self.rows, d, False)
             cute.arch.sync_threads()
             stop = end
             if cutlass.const_expr(self.causal):
-                stop = cutlass.min(end, start + m)
+                stop = cutlass.max(first, cutlass.min(end, start + m + shift))
             for z in cutlass.range_constexpr(self.stages - 1):
                 _stage_pair(k, v, sm, z, first + z * 64, end, kh, self.hk, 64, d, self.warps, self.full)
             maximum = cute.make_rmem_tensor((self.rows // 8,), Float32)
@@ -642,12 +692,16 @@ class Forward:
                             token = col + j * 8 + lane % 4 * 2 + l
                             s = scores[i, j, l] * key_scale[j, l] * gq[i]
                             if cutlass.const_expr(self.causal):  # noqa: SIM102
-                                if token > row + i * 8 + lane // 4:
+                                if token > row + i * 8 + lane // 4 + shift:
                                     s = Float32(float("-inf"))
                             scores[i, j, l] = s
                             high = cutlass.max(high, s)
                     high = cutlass.max(high, cute.arch.shuffle_sync_bfly(high, 1))
                     high = cutlass.max(high, cute.arch.shuffle_sync_bfly(high, 2))
+                    if cutlass.const_expr(self.cross and self.causal):  # noqa: SIM102
+                        # Entire rows can precede the first bottom-right key.
+                        if high == Float32(float("-inf")):
+                            high = Float32(0.0)
                     corr = _exp(maximum[i] - high)
                     maximum[i] = high
                     total = Float32(0.0)
@@ -671,12 +725,15 @@ class Forward:
             for i in cutlass.range_constexpr(self.rows // 8):
                 token = row + lane // 4 + i * 8
                 r = Float32(1.0) / _sum(denom[i], 4)
-                if self.full or token < end:
+                if cutlass.const_expr(self.cross):  # noqa: SIM102
+                    if end == first or (self.causal and token + shift < first):
+                        r = Float32(0.0)
+                if self.full or token < q_end:
                     if lane % 4 == 0:
                         mx[h * t + token] = maximum[i]
                         inv[h * t + token] = r
                     for j in cutlass.range_constexpr(d // 8):
-                        idx = (token * 8 + h) * d + j * 8 + lane % 4 * 2
+                        idx = (token * self.hq + h) * d + j * 8 + lane % 4 * 2
                         _store_pair(out, idx, acc[i, j, 0] * r, acc[i, j, 1] * r)
 
 
@@ -695,16 +752,19 @@ class Backward:
     group: int = 1
     reload_mask: int = 0  # K transpose, V, K in bits 0, 1 and 2.
     prefetch_stats: bool = False
+    combined: bool = False
+    cross: bool = False
+    hq: int = 8
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
         tiles = cute.ceil_div(bound, self.warps * 16)
-        grid = (tiles, 8 // self.group, batch)
+        grid = (tiles, self.hq // self.group, batch)
         if cutlass.const_expr(self.raster == 1):
-            grid = (8 // self.group, batch, tiles)
+            grid = (self.hq // self.group, batch, tiles)
         if cutlass.const_expr(self.raster == 4):
             group = cutlass.const_expr(4)
-            grid = (group * (8 // self.group), tiles, cute.ceil_div(batch, group))
+            grid = (group * (self.hq // self.group), tiles, cute.ceil_div(batch, group))
         self.kernel((x, *args), t, bound).launch(
             grid=grid,
             block=(self.warps * 32, 1, 1),
@@ -720,8 +780,8 @@ class Backward:
             block = panel
         if cutlass.const_expr(self.raster == 4):
             flat, panel, group_id = cute.arch.block_idx()
-            h = flat % (8 // self.group)
-            b = group_id * 4 + flat // (8 // self.group)
+            h = flat % (self.hq // self.group)
+            b = group_id * 4 + flat // (self.hq // self.group)
             block = panel
         lane = cute.arch.lane_idx()
         warp = cute.arch.make_warp_uniform(cute.arch.warp_idx())
@@ -732,9 +792,14 @@ class Backward:
             first, end = b * bound, (b + 1) * bound
         else:
             first, end = cu[b], cu[b + 1]
+        q_first, q_end = first, end
+        if cutlass.const_expr(self.cross):
+            memory = args[15]
+            first, end = memory[b], memory[b + 1]
+        shift = end - q_end
         start = first + block * n
         h0 = h * self.group
-        kh = h0 // (8 // self.hk)
+        kh = h0 // (self.hq // self.hk)
         size = cutlass.const_expr(max(n * d // 4, self.stages * 16 * d))
         # The K tile remains live throughout replay. Optionally retain V as
         # well and fetch fragments just before use to shorten live ranges.
@@ -779,9 +844,13 @@ class Backward:
             if cutlass.const_expr(not (self.reload_mask & 2)):
                 vals_cache = _fragment(pipe, warp * 4 * d, 16, d, False)
             cute.arch.sync_threads()
-            lo = first
+            lo = q_first
             if cutlass.const_expr(self.causal):
                 lo = start
+                if cutlass.const_expr(self.cross):
+                    # Keep dS scale groups aligned to the query sequence origin.
+                    skip = cutlass.max(0, start - shift - q_first)
+                    lo = cutlass.min(q_end, q_first + (skip // 32) * 32)
             for z in cutlass.range_constexpr(self.stages - 1):
                 _stage_pair(
                     q,
@@ -789,9 +858,9 @@ class Backward:
                     pipe,
                     z,
                     lo + (z // self.group) * 32,
-                    end,
+                    q_end,
                     h0 + z % self.group,
-                    8,
+                    self.hq,
                     32,
                     d,
                     self.warps,
@@ -804,7 +873,7 @@ class Backward:
             # Consecutive query heads share one KV tile. When the entire
             # group is local the FP32 dK/dV accumulators are final, so only
             # dQ needs a global reduction. Keep every head's dS square separate.
-            for tile in cutlass.range(cute.ceil_div(end - lo, 32) * self.group, unroll=1):
+            for tile in cutlass.range(cute.ceil_div(q_end - lo, 32) * self.group, unroll=1):
                 query_head = h0 + tile % self.group
                 col = lo + (tile // self.group) * 32
                 new = tile + self.stages - 1
@@ -814,20 +883,20 @@ class Backward:
                     pipe,
                     new % self.stages,
                     lo + (new // self.group) * 32,
-                    end,
+                    q_end,
                     h0 + new % self.group,
-                    8,
+                    self.hq,
                     32,
                     d,
                     self.warps,
                     self.full,
                 )
-                sq = _codes(qs, col, end, query_head, 8, 32, d)
-                sy = _codes(dys, col, end, query_head, 8, 32, d)
+                sq = _codes(qs, col, q_end, query_head, self.hq, 32, d)
+                sy = _codes(dys, col, q_end, query_head, self.hq, 32, d)
                 # Fetch softmax state while the next Q/dO panel is in flight.
                 # On ragged panels each lane owns a single clamped token.
                 if cutlass.const_expr(self.prefetch_stats and not self.full):
-                    where = query_head * t + cutlass.min(col + lane, end - 1)
+                    where = query_head * t + cutlass.min(col + lane, q_end - 1)
                     row_max, row_inv, row_delta = mx[where], inv[where], delta[where]
                 if cutlass.const_expr(self.prefetch_stats and self.full):
                     stats = cute.make_rmem_tensor((4, 2, 3), Float32)
@@ -864,7 +933,7 @@ class Backward:
                 for j in cutlass.range_constexpr(4):
                     for l in cutlass.range_constexpr(2):
                         token = col + j * 8 + lane % 4 * 2 + l
-                        safe = token if cutlass.const_expr(self.full) else cutlass.min(token, end - 1)
+                        safe = token if cutlass.const_expr(self.full) else cutlass.min(token, q_end - 1)
                         if cutlass.const_expr(self.prefetch_stats and not self.full):
                             owner = j * 8 + lane % 4 * 2 + l
                             maximum = cute.arch.shuffle_sync(row_max, owner)
@@ -877,7 +946,7 @@ class Backward:
                             maximum, reciprocal, correction = mx[stat], inv[stat], delta[stat]
                         gq = Float32(1.0)
                         if cutlass.const_expr(self.mode == 2):
-                            gq = Float32(args[16][safe * 8 + query_head])
+                            gq = Float32(args[16][safe * self.hq + query_head])
                         for i in cutlass.range_constexpr(2):
                             key = row + i * 8 + lane // 4
                             if cutlass.const_expr(d == 64):
@@ -885,10 +954,10 @@ class Backward:
                             else:
                                 s = scores[i, j, l] * (d**-0.5) * gk[i] * gq
                             p = _exp(s - maximum) * reciprocal
-                            if not self.full and (key >= end or token >= end):
+                            if not self.full and (key >= end or token >= q_end):
                                 p = Float32(0.0)
                             if cutlass.const_expr(self.causal):  # noqa: SIM102
-                                if key > token:
+                                if key > token + shift:
                                     p = Float32(0.0)
                             scores[i, j, l] = p
                             diff = p * (ds[i, j, l] - correction) * gk[i] * gq
@@ -931,9 +1000,9 @@ class Backward:
                 _gemm(dst, kt, sdqt, st, grad_q)
                 for i in cutlass.range_constexpr(2):
                     token = col + warp % 2 * 16 + i * 8 + lane // 4
-                    if self.full or token < end:
+                    if self.full or token < q_end:
                         for j in cutlass.range_constexpr(width // 8):
-                            idx = (token * 8 + query_head) * d + feature + j * 8 + lane % 4 * 2
+                            idx = (token * self.hq + query_head) * d + feature + j * 8 + lane % 4 * 2
                             nvvm.inline_ptx_hl(
                                 "red.relaxed.gpu.global.add.v2.f32 [{$r0}], { {$r1}, {$r2} };",
                                 read_only_args=[
@@ -948,8 +1017,13 @@ class Backward:
                 if self.full or key < end:
                     for j in cutlass.range_constexpr(d // 8):
                         idx = (key * self.hk + kh) * d + j * 8 + lane % 4 * 2
-                        if cutlass.const_expr(self.hk * self.group == 8):
+                        if cutlass.const_expr(self.hk * self.group == self.hq):
+                            if cutlass.const_expr(self.combined):
+                                prefix = cutlass.const_expr(self.hq * (1 - int(self.cross)))
+                                idx = (key * (prefix + 2 * self.hk) + prefix + kh) * d + j * 8 + lane % 4 * 2
                             _store_pair(dk, idx, grad_k[i, j, 0] * (d**-0.5), grad_k[i, j, 1] * (d**-0.5))
+                            if cutlass.const_expr(self.combined):
+                                idx += self.hk * d
                             _store_pair(dv, idx, grad_v[i, j, 0], grad_v[i, j, 1])
                         elif cutlass.const_expr(self.vector_kv):
                             nvvm.inline_ptx_hl(
@@ -980,13 +1054,42 @@ class Inverse:
     compiler: int = 0
     interleave: bool = False
     unroll: int = 2
+    combined: bool = False
+    hq: int = 8
+    cross: bool = False
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
-        grid = (cute.ceil_div(t, self.rows * 4), 8 + self.hk, 1)
-        if cutlass.const_expr(self.interleave):
-            grid = (8 + self.hk, cute.ceil_div(t, self.rows * 4), 1)
-        self.kernel((x, *args), t).launch(grid=grid, block=(128, 1, 1), stream=stream)
+        if cutlass.const_expr(self.cross):
+            # The second extent is Tk. Consecutive CTAs cover actual row
+            # tiles, so the shorter side does not launch any padding CTAs.
+            query_blocks = cute.ceil_div(t, self.rows * 4) * self.hq
+            blocks = query_blocks + cute.ceil_div(bound, self.rows * 4) * self.hk
+            self.independent((x, *args), t, bound, query_blocks).launch(
+                grid=(blocks, 1, 1), block=(128, 1, 1), stream=stream
+            )
+        else:
+            heads = cutlass.const_expr(self.hq + self.hk)
+            grid = (cute.ceil_div(t, self.rows * 4), heads, 1)
+            if cutlass.const_expr(self.interleave):
+                grid = (heads, cute.ceil_div(t, self.rows * 4), 1)
+            self.kernel((x, *args), t).launch(grid=grid, block=(128, 1, 1), stream=stream)
+
+    @cute.kernel
+    def independent(self, args, t: Int32, tk: Int32, query_blocks: Int32):
+        block, _, _ = cute.arch.block_idx()
+        if block < query_blocks:
+            h = block % self.hq
+            tile = (block // self.hq) * 4 + cute.arch.warp_idx()
+            if tile * self.rows < t:
+                self.branch(args[0], args[6], args[7], args[8], args[12], args, h, h, tile, t, self.hq, True)
+        else:
+            h = (block - query_blocks) % self.hk
+            tile = ((block - query_blocks) // self.hk) * 4 + cute.arch.warp_idx()
+            if tile * self.rows < tk:
+                self.branch(
+                    args[1], args[9], args[10], args[11], args[13], args, h, h, tile, tk, self.hk, False
+                )
 
     @cute.kernel
     def kernel(self, args, t: Int32):
@@ -995,11 +1098,22 @@ class Inverse:
             block, h = h, block
         tile = block * 4 + cute.arch.warp_idx()
         if tile * self.rows < t:
-            if h < 8:
-                self.branch(args[0], args[6], args[7], args[8], args[12], args, h, h, tile, t, 8, True)
+            if h < self.hq:
+                self.branch(args[0], args[6], args[7], args[8], args[12], args, h, h, tile, t, self.hq, True)
             else:
                 self.branch(
-                    args[1], args[9], args[10], args[11], args[13], args, h - 8, h, tile, t, self.hk, False
+                    args[1],
+                    args[9],
+                    args[10],
+                    args[11],
+                    args[13],
+                    args,
+                    h - self.hq,
+                    h,
+                    tile,
+                    t,
+                    self.hk,
+                    False,
                 )
 
     @cute.jit
@@ -1019,6 +1133,9 @@ class Inverse:
         query: cutlass.Constexpr,
     ):
         w, gain, sin, cos = args[2:6]
+        partial = args[14]
+        if cutlass.const_expr(self.cross and not query):
+            sin, cos, partial = args[15:18]
         lane = cute.arch.lane_idx()
         d = cutlass.const_expr(self.d)
         half = cutlass.const_expr(d // 2)
@@ -1036,6 +1153,10 @@ class Inverse:
             token = tile * self.rows + i
             if token < t:
                 row = token * heads + head
+                dest = row
+                if cutlass.const_expr(self.combined and not (self.cross and query)):
+                    prefix = cutlass.const_expr(self.hq * (1 - int(self.cross)))
+                    dest = token * (prefix + 2 * self.hk) + h
                 dot = Float32(0.0)
                 norm = cute.make_rmem_tensor((d // 32,), Float32)
                 grad = cute.make_rmem_tensor((d // 32,), Float32)
@@ -1047,8 +1168,12 @@ class Inverse:
                     if not (det > 0.0):
                         nvvm.inline_ptx_hl("trap;")
                     idx = row * d + j * 32 + lane
-                    u = Float32(BFloat16(dy[idx]))
-                    v = Float32(BFloat16(dy[idx + half]))
+                    src = idx
+                    if cutlass.const_expr(self.combined and not query):
+                        # K already occupies its final row. This warp owns both halves.
+                        src = dest * d + j * 32 + lane
+                    u = Float32(BFloat16(dy[src]))
+                    v = Float32(BFloat16(dy[src + half]))
                     a = u * cs + v * sn
                     z = v * cs - u * sn
                     sc = row * (d // 32) + j
@@ -1067,9 +1192,10 @@ class Inverse:
                     dot += u * low + v * high
                 mean = _sum(dot, 32) * (1.0 / d)
                 for j in cutlass.range_constexpr(d // 32):
-                    dx[row * d + j * 32 + lane] = BFloat16((grad[j] - norm[j] * mean) * rstd[row])
+                    dx[dest * d + j * 32 + lane] = BFloat16((grad[j] - norm[j] * mean) * rstd[row])
+        stride = cutlass.const_expr((self.hq + self.hk, heads)[int(self.cross)])
         for j in cutlass.range_constexpr(d // 32):
-            args[14][(tile * (8 + self.hk) + h) * d + j * 32 + lane] = parts[j]
+            partial[(tile * stride + h) * d + j * 32 + lane] = parts[j]
 
 
 @dataclass(frozen=True)
@@ -1077,10 +1203,11 @@ class Finish:
     hk: int
     d: int
     compiler: int = 0
+    hq: int = 8
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
-        self.kernel(x, args).launch(grid=(1, 1, 1), block=(256, 1, 1), stream=stream)
+        self.kernel(x, args).launch(grid=(1, 1, 1), block=(self.hq * 32, 1, 1), stream=stream)
 
     @cute.kernel
     def kernel(self, x, args):
@@ -1097,9 +1224,9 @@ class Finish:
         idx = cute.arch.thread_idx()[0]
         if idx < d:
             u, v = Float32(0.0), Float32(0.0)
-            for h in cutlass.range_constexpr(8):
+            for h in cutlass.range_constexpr(self.hq):
                 u += x[h * d + idx] * _exp(gain[h])
             for h in cutlass.range_constexpr(self.hk):
-                v += x[(8 + h) * d + idx]
+                v += x[(self.hq + h) * d + idx]
             dw[idx] = u
             dw[d + idx] = v
