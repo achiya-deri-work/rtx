@@ -1,4 +1,4 @@
-"""Explicit private training tuner for packed gain and uncorrected MXFP8."""
+"""Preflight training tuner for packed CuTe self-attention."""
 
 import hashlib
 import time
@@ -113,7 +113,7 @@ def candidates(rotary, d=64, allow_mixed=False, *, hk=8, causal=False, batch=1, 
     )
 
 
-def _distinct_trials(order, plans, full_d128):
+def _distinct_trials(order, plans, full_d128, batch=4, *, pack_active=True):
     # Full D128 panels legalize plan 30 to direct loads. Keep the first
     # occurrence so the remaining budget goes to a different kernel.
     seen = set()
@@ -121,39 +121,77 @@ def _distinct_trials(order, plans, full_d128):
         plan = plans[i]
         if full_d128 and plan.backward == 30:
             plan = plan._replace(backward=9)
+        if batch % 4 and plan.forward in (20, 21):
+            # launch() converts four-sequence grids to the single-sequence raster.
+            plan = plan._replace(forward=plan.forward - 2)
+        if not pack_active:
+            plan = plan._replace(pack=0)
         if plan not in seen:
             seen.add(plan)
             yield i
 
 
-def _search(examples, plans, policy, d, rotary, allow_mixed, hk, causal, batch, bound, mode, full_d128):
+def _search(
+    examples,
+    plans,
+    policy,
+    d,
+    rotary,
+    allow_mixed,
+    hk,
+    causal,
+    batch,
+    bound,
+    mode,
+    full_d128,
+    *,
+    pack_active=True,
+):
     start = time.monotonic()
-    opening = tuple(range(min(1 + len(_opening(d, rotary, hk, causal, batch, bound)), policy.max_trials)))
-    winner, results = attention_plans.measure(examples, opening, policy)
-    remaining = policy.max_trials - len(opening)
-    seconds = policy.max_seconds - (time.monotonic() - start)
-    if remaining > 0 and seconds > 0:
-        # Search only measured complete calls. A stage win can be lost
-        # when the neighboring kernels and the gradient reductions run.
-        anchor = plans[winner or 1]
-        order = dict.fromkeys(
-            [
-                *(plans.index(p) for p in _neighbors(anchor, d, rotary, allow_mixed, hk, causal, mode)),
-                *range(len(plans)),
-            ]
-        )
-        trials = _distinct_trials((*opening, *order), plans, full_d128)
-        extra = [i for i in trials if i not in opening][:remaining]
-        if extra:
-            _, trials = attention_plans.measure(examples, (0, *extra), replace(policy, max_seconds=seconds))
-            results.update(trials)
-    scores = [
-        (attention_plans._score(rows, policy.finalist_margin) or 0.0, -i) for i, rows in results.items()
+    if policy.max_trials < 2:
+        return 0, {}
+
+    def measure(indices):
+        # Complete the full profile for a challenger before admitting the
+        # next one. Cold JIT on a later trial cannot strand every profile.
+        results = {}
+        for index in indices:
+            seconds = policy.max_seconds - (time.monotonic() - start)
+            if seconds <= 0:
+                break
+            _, trial = attention_plans.measure(examples, (0, index), replace(policy, max_seconds=seconds))
+            results.update(trial)
+        return results
+
+    def best():
+        scored = [
+            (attention_plans._score(rows, policy.finalist_margin) or 0.0, -i) for i, rows in results.items()
+        ]
+        return -max([(1.0, 0), *scored])[1]
+
+    # Index zero is always the public default. Triton is a challenger,
+    # so a tie, failed validation or timeout preserves native CuTe.
+    count = 1 + len(_opening(d, rotary, hk, causal, batch, bound))
+    opening = tuple(_distinct_trials(range(count), plans, full_d128, batch, pack_active=pack_active))[
+        : policy.max_trials
     ]
-    winner = -max([(1.0, 0), *scores])[1]
+    results = measure(opening[1:])
+    remaining = policy.max_trials - len(opening)
+    if remaining > 0 and time.monotonic() - start < policy.max_seconds:
+        anchor = plans[best()]
+        if anchor == mx.CONTROL:
+            anchor = plans[0]
+        indices = {p: i for i, p in enumerate(plans)}
+        neighbors = _neighbors(anchor, d, rotary, allow_mixed, hk, causal, mode)
+        order = (*opening, *(indices[p] for p in neighbors), *range(len(plans)))
+        trials = _distinct_trials(order, plans, full_d128, batch, pack_active=pack_active)
+        extra = [i for i in trials if i not in opening][:remaining]
+        results.update(measure(extra))
+    winner = best()
     # Save IDs and the actual command-line options. A cache hit must
     # still be explainable after experiments change the schedule tables.
     for i, rows in results.items():
+        rows[0]["baseline_indices"] = tuple(plans[0])
         rows[0]["schedule"] = mx.describe(plans[i])
         rows[0]["indices"] = tuple(plans[i])
     return winner, results
@@ -178,28 +216,39 @@ def tune(
 ):
     """Prepare a private fixed-policy training plan before compilation.
 
-    By default compare complete CuTe schedules to the all-Triton control.
+    Compare complete schedules to the native CuTe default.
     Set allow_mixed=True to include partial replacements.
     Pass host length vectors to represent repeated packs of the same shape.
     With no profile the live offsets are evaluated without persisting their winner.
     """
     if torch.compiler.is_compiling() or not torch.is_grad_enabled():
         raise RuntimeError("prepare training plans eagerly with gradients enabled")
+    if type(cache_only) is not bool or type(allow_mixed) is not bool:
+        raise TypeError("cache_only and allow_mixed must be bool")
+    if q.ndim != 3 or bound is None:
+        raise ValueError("expected packed [T,H,D] inputs and a host length bound")
     cu, _ = mx._validate(q, k, v, cu, bound, mode, causal, tables, eps, mx.CONTROL)
     if not q.is_cuda:
         raise ValueError("tuning requires SM120 CUDA tensors")
+    mx._check_arch(q.device)
     t, h, d = q.shape
     batch = cu.numel() - 1
     plans = candidates(
         bool(tables), d, allow_mixed, hk=k.size(1), causal=causal, batch=batch, bound=bound, mode=mode
     )
+    plans = (plans[1], plans[0], *plans[2:])
     profile = _profile(workload_samples, True, t, t, batch, bound, bound)
     if profile and any(a != b for a, b in profile):
         raise ValueError("expected self-attention length profiles")
+    if profile:
+        # Only whole sample order is immaterial. Slot order and counts matter.
+        profile.sort()
     policy = attention_plans.effort(tuning_policy, True)
     choices = tuple(range(len(plans)))
     inputs = (q, k, v, *tables)
     layout = tuple((tuple(x.shape), tuple(x.stride()), x.data_ptr() % 16) for x in inputs)
+    pack_tables = (*tables[:1], *tables[2:])  # affine and rotary tables use vector loads
+    pack_active = any(mx._can_pack(x, pack_tables) for x in (q, k)) or mx._can_pack(v)
     context = (
         layout,
         batch,
@@ -255,6 +304,7 @@ def tune(
             batch,
             bound,
             mode,
+            pack_active=pack_active,
             full_d128=d == 128 and t == batch * bound and bound % 128 == 0,
         )
 
@@ -264,7 +314,7 @@ def tune(
         if profile is None:
             return plans[0 if cache_only else evaluate()[0]]
         index = attention_plans.select(
-            "study_cute_panels",
+            "mxfp8_cute_panels",
             (t * h, k.size(1), d),
             context,
             _sources(),
@@ -276,3 +326,47 @@ def tune(
             profile=profile,
         )
     return plans[index]
+
+
+def tune_mxfp8_flash_attention(
+    q,
+    k,
+    v,
+    *,
+    cu_seqlens_q,
+    max_seqlen_q,
+    causal=False,
+    workload_samples=None,
+    tuning_policy=None,
+    autotune_cache_dir=None,
+    cache_only=False,
+):
+    """Prepare a full training plan for rtx.mxfp8_flash_attention.
+
+    Use shared packed offsets and the default score scale. Prepare eagerly
+    before compilation or capture. Host length samples enable persistence.
+    Repetitions increase the weight of a sample. A cache-only miss returns
+    the native CuTe schedule.
+    """
+    from .._mxfp8_flash_attention import MXFP8FlashAttentionPlan, _signature
+    from ..attention import _max_length
+
+    if cu_seqlens_q is None or max_seqlen_q is None or q.ndim != 3:
+        raise ValueError("expected packed [T,H,D] inputs and a host length bound")
+    bound = _max_length(max_seqlen_q, q.size(0), cu_seqlens_q.numel() - 1, True, "max_seqlen_q")
+    if max_seqlen_q > 8192:
+        raise ValueError("maximum length exceeds 8192")
+    schedule = tune(
+        q,
+        k,
+        v,
+        cu_seqlens_q,
+        bound,
+        causal=causal,
+        workload_samples=workload_samples,
+        tuning_policy=tuning_policy,
+        autotune_cache_dir=autotune_cache_dir,
+        cache_only=cache_only,
+    )
+    signature = _signature(q, k, v, cu_seqlens_q.numel() - 1, max_seqlen_q, causal)
+    return MXFP8FlashAttentionPlan(signature, tuple(schedule))

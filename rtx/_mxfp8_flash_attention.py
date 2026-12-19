@@ -1,5 +1,6 @@
 """Projection-free square MXFP8 attention on packed BF16 operands."""
 import math
+from typing import NamedTuple
 
 import torch
 from torch import Tensor
@@ -116,10 +117,22 @@ def panels(*args):
     return _Panels.apply(*args)
 
 
+class MXFP8FlashAttentionPlan(NamedTuple):
+    """Immutable training plan returned by rtx.autotune.tune_mxfp8_flash_attention."""
+
+    signature: tuple
+    schedule: tuple[int, ...]
+
+
+def _signature(q, k, v, batch, bound, causal):
+    from .attention import _plan_signature
+    return _plan_signature(q, k, v, batch, bound, bound, causal, None, None)
+
+
 def mxfp8_flash_attention(
     q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor, max_seqlen_q: int,
     cu_seqlens_k: Tensor | None = None, max_seqlen_k: int | None = None,
-    causal: bool = False, scale: float | None = None,
+    causal: bool = False, scale: float | None = None, plan: MXFP8FlashAttentionPlan | None = None,
 ) -> Tensor:
     """Packed SM120 training attention from post-RoPE BF16 Q, K and V.
 
@@ -130,6 +143,9 @@ def mxfp8_flash_attention(
     at its token count and is nondecreasing. Empty slots are allowed.
     Supply 1–64 slots and a host upper bound of 1–8192 on each side.
     Offset values and length bounds must be valid on every replay.
+
+    Use rtx.autotune.tune_mxfp8_flash_attention before compilation for
+    an optional training plan with shared offsets and standard scaling.
 
     Scores use scale (default 1/sqrt(D)). Causal masking aligns bottom
     right. Fully masked rows return zero. Uses sequence-local 32x32 MXFP8
@@ -164,5 +180,11 @@ def mxfp8_flash_attention(
         raise RuntimeError("MXFP8 attention backward uses atomic gradient accumulation")
     if shared and q.size(0) == k.size(0) and scale == 1.0 / math.sqrt(q.size(2)):
         from ._mxfp8_cute import attention
-        return attention(q, k, v, cu_q, mq, causal=causal, mode=0)
+        if plan is not None and (not isinstance(plan, MXFP8FlashAttentionPlan)
+                                 or plan.signature != _signature(q, k, v, batch, max_seqlen_q, causal)):
+            raise ValueError("MXFP8 flash plan does not match the packed training call")
+        return attention(q, k, v, cu_q, mq, causal=causal, mode=0,
+                         plan=None if plan is None else plan.schedule)
+    if plan is not None:
+        raise ValueError("MXFP8 flash plans require shared offsets, bounds and the standard scale")
     return panels(q, k, v, cu_q, cu_k, mq, mk, causal, scale)

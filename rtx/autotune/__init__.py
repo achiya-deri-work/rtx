@@ -158,6 +158,9 @@ from .strategies import (
 
 
 def __getattr__(name: str):
+    if name == "tune_mxfp8_flash_attention":
+        from ._cute_panels import tune_mxfp8_flash_attention
+        return tune_mxfp8_flash_attention
     if name == "tune_mxfp8_attention":
         from .self_attention import tune_mxfp8_attention
         return tune_mxfp8_attention
@@ -195,6 +198,7 @@ def __getattr__(name: str):
 
 __all__ = [
     "tune_flash_attention",
+    "tune_mxfp8_flash_attention",
     "tune_mxfp8_attention",
     "MSEdenModelSchedule",
     "make_ms_eden_model_adapter",

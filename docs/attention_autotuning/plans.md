@@ -2,6 +2,43 @@
 
 Start with ordinary dispatch. For repeated training on the same GPU, calibrate once on a few representative packs, then reuse the winner across layers. See the [causal and bidirectional results](coverage.md) for D64 and D128, MHA and GQA, training and forward-only execution. The [original review](README.md) describes the earlier two-schedule experiment.
 
+## Packed self-attention with your own projections
+
+Use this path with post-RoPE BF16 Q/K/V, shared offsets and the standard
+score scale. For example, take 4,096 tokens in four slots with a maximum
+of 2,048 per sequence. Create the plan eagerly with gradients enabled
+before compilation or graph capture.
+
+```python
+import rtx
+from rtx.autotune import tune_mxfp8_flash_attention
+
+opts = dict(cu_seqlens_q=cu, max_seqlen_q=2048, causal=True)
+packs = [[1024] * 4, [0, 1536, 512, 2048]]
+plan = tune_mxfp8_flash_attention(q, k, v, **opts, workload_samples=packs)
+y = rtx.mxfp8_flash_attention(q, k, v, **opts, plan=plan)
+```
+
+The default quick search allows eight schedules including native CuTe.
+Challengers include Triton and CuTe variants with different packing,
+traversal, staging and compiler settings. The tuner checks the output
+and Q/K/V gradients and times forward and backward together. All trials
+keep the same numerical policy. K gain and the fused prologue remain
+separate experiments.
+
+Each sample must match the number of slots and total tokens exactly.
+Repeat a sample to increase its weight. Reordering whole samples reuses
+the cache. Changing lengths within a sample, frequency, tensor layout,
+precision policy, device class, code revision or tuning budget can change
+the key. Without samples the tuner uses live offsets for a transient
+search. `cache_only=True` returns the native schedule on a miss. The
+plan checks tensor geometry, device, strides, mask, bound and gradient
+requirements. Offset values may change between calls.
+
+See the [CuTe calibration checks](cute_training.md) for results. For
+independent Q/K packs or custom score scales, omit `plan` to use the
+existing Triton implementation.
+
 ## Packed MXFP8 training
 
 When only the sequence count varies, [reuse a fixed offset buffer](../transformer_stack/attention_scratch.md).

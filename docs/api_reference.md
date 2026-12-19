@@ -145,7 +145,7 @@ Stable runtime export; provider `rtx._mxfp8_flash_attention.mxfp8_flash_attentio
 Packed SM120 training attention from post-RoPE BF16 Q, K and V.
 
 ```python
-mxfp8_flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor, max_seqlen_q: int, cu_seqlens_k: Tensor | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None)
+mxfp8_flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor, max_seqlen_q: int, cu_seqlens_k: Tensor | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, plan: MXFP8FlashAttentionPlan | None=None)
 ```
 
 ## `rtx.qknorm_rope_scale`

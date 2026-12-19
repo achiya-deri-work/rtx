@@ -167,14 +167,20 @@ def describe(plan):
 
 
 def _check(plan):
-    if len(plan) != 5 or any(not 0 <= i < len(opts) for i, opts in zip(plan, (PACK, FWD, PACK, BWD, ROWS))):
+    if len(plan) != 5 or any(
+        type(i) is not int or not 0 <= i < len(opts) for i, opts in zip(plan, (PACK, FWD, PACK, BWD, ROWS))
+    ):
         raise ValueError("invalid CuTe attention schedule")
     return Plan(*plan)
 
 
+def _can_pack(x, tables=()):
+    return x.data_ptr() % 8 == 0 and x.stride(0) % 4 == 0 and all(a.data_ptr() % 16 == 0 for a in tables)
+
+
 def _pack(x, cu, bound, fit, warps, rotary=None):
     t, h, d = x.shape
-    if x.data_ptr() % 8 or x.stride(0) % 4 or (rotary and any(a.data_ptr() % 16 for a in rotary[:3])):
+    if not _can_pack(x, rotary[:3] if rotary else ()):
         warps = 0
     if not warps:
         if rotary is None:

@@ -131,7 +131,7 @@ def test_profile(tmp_path):
     assert plan in candidates(True)
     assert plan == tune(*args, **opts, cache_only=True)
     assert list(tmp_path.rglob("*.json"))
-    assert tune(*args, **dict(opts, workload_samples=[[65, 0, 136]]), cache_only=True) == CONTROL
+    assert tune(*args, **dict(opts, workload_samples=[[65, 0, 136]]), cache_only=True) == mx.native_plan(64)
     with pytest.raises(ValueError):
         tune(*args, workload_samples=[[1, 1, 1]])
 
@@ -266,3 +266,112 @@ def test_unique_full_panel_trials():
     assert list(_distinct_trials([0, 1, 2], plans, True)) == [0, 2]
     assert list(_distinct_trials([1, 0, 2], plans, True)) == [1, 2]
     assert list(_distinct_trials([0, 1, 2], plans, False)) == [0, 1, 2]
+
+
+def test_deduplicate_legalized_grid_and_pack():
+    from rtx.autotune._cute_panels import _distinct_trials
+
+    p = mx.native_plan(128, False, causal=True, batch=17, bound=512)
+    plans = (p, p._replace(forward=18), p._replace(pack=4))
+    assert list(_distinct_trials(range(3), plans, False, 17)) == [0, 2]
+    assert list(_distinct_trials(range(3), plans, False, 16)) == [0, 1, 2]
+    assert list(_distinct_trials(range(3), plans, False, 17, pack_active=False)) == [0]
+
+
+@pytest.mark.parametrize("trials", [1, 2, 8, 16, 32, 64])
+def test_native_baseline_and_trial_budget(monkeypatch, trials):
+    from rtx.autotune import AutotunePolicy
+    from rtx.autotune import _cute_panels as tuner
+
+    seen = []
+
+    def measure(examples, choices, policy):
+        assert choices[0] == 0 and len(choices) == 2
+        seen.append(choices[1])
+        return 0, {}
+
+    monkeypatch.setattr(tuner.attention_plans, "measure", measure)
+    for d, hk, batch, bound, causal in [(64, 8, 16, 1024, False), (128, 2, 17, 512, True)]:
+        plans = tuner.candidates(False, d, hk=hk, causal=causal, batch=batch, bound=bound)
+        plans = (plans[1], plans[0], *plans[2:])
+        seen.clear()
+        winner, results = tuner._search(
+            [], plans, AutotunePolicy(max_trials=trials), d, False, False, hk, causal, batch, bound, 0, False
+        )
+        assert winner == 0 and not results
+        assert len(set(seen)) == len(seen) == trials - 1
+        assert 0 not in seen
+
+
+@gpu
+def test_public_tuning_and_compiled_reuse(tmp_path, monkeypatch):
+    import json
+
+    import rtx
+    from rtx.autotune import AutotunePolicy, attention_plans, tune_mxfp8_flash_attention
+
+    x, cu, _ = inputs(2, 128, "cuda")
+    args = x.split([8, 2, 2], 1)
+    kw = {"cu_seqlens_q": cu, "max_seqlen_q": 136, "causal": True}
+    profiles = [[65, 0, 136], [40, 61, 100], [65, 0, 136]]
+    opts = {
+        "tuning_policy": AutotunePolicy.preset("quick", max_trials=3, max_seconds=60),
+        "autotune_cache_dir": tmp_path,
+        "workload_samples": profiles,
+    }
+
+    def prepare(**extra):
+        return tune_mxfp8_flash_attention(*args, **kw, **(opts | extra))
+
+    native = prepare(cache_only=True)
+    assert native.schedule == mx.native_plan(128, False, hk=2, causal=True)
+    assert not list(tmp_path.rglob("*.json"))
+    plan = prepare()
+    (file,) = tmp_path.rglob("*.json")
+    data = json.loads(file.read_text())
+    assert data["metadata"]["trials"]
+    for rows in data["metadata"]["trials"].values():
+        assert sorted(r["weight"] for r in rows) == [1, 2]
+        assert tuple(rows[0]["baseline_indices"]) == native.schedule
+    monkeypatch.setattr(attention_plans, "measure", lambda *a, **kw: pytest.fail("unexpected timing"))
+    assert prepare(workload_samples=profiles[1:] + profiles[:1]) == plan
+    assert prepare(workload_samples=profiles[:2], cache_only=True) == native
+    assert prepare(workload_samples=None, cache_only=True) == native
+    assert prepare(cache_only=True) == plan
+    data["config"]["plan"] = -1
+    file.write_text(json.dumps(data))
+    assert prepare(cache_only=True) == native
+
+    def call(x, cu):
+        q, k, v = x.split([8, 2, 2], 1)
+        return rtx.mxfp8_flash_attention(q, k, v, cu_seqlens_q=cu, max_seqlen_q=136, causal=True, plan=plan)
+
+    compiled = torch.compile(call, fullgraph=True, dynamic=False, options={"triton.cudagraphs": False})
+    for offsets in (cu, cu.new_tensor([0, 40, 101, 201])):
+        dy = torch.randn_like(args[0])
+
+        def gradients(y, dy=dy):
+            return y, torch.autograd.grad(y, x, dy)[0]
+
+        compare(gradients(compiled(x, offsets)), gradients(call(x, offsets)))
+
+    for change in (
+        {"causal": False},
+        {"scale": -1.0},
+        {"max_seqlen_q": 137},
+        {"cu_seqlens_k": cu.clone(), "max_seqlen_k": 136},
+    ):
+        with pytest.raises(ValueError, match="plan"):
+            rtx.mxfp8_flash_attention(*args, **(kw | change), plan=plan)
+    with pytest.raises(ValueError, match="schedule"):
+        rtx.mxfp8_flash_attention(*args, **kw, plan=plan._replace(schedule=(True, 0, 0, 0, 0)))
+    with torch.no_grad(), pytest.raises(RuntimeError, match="gradients enabled"):
+        prepare()
+
+
+def test_tuner_rejects_missing_offsets():
+    from rtx.autotune import tune_mxfp8_flash_attention
+
+    x, _, _ = inputs(8, 64, "meta")
+    with pytest.raises(ValueError, match="packed"):
+        tune_mxfp8_flash_attention(*x.chunk(3, 1), cu_seqlens_q=None, max_seqlen_q=136)

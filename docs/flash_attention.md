@@ -75,6 +75,10 @@ o = rtx.mxfp8_flash_attention(
   First-order gradients use a straight-through approximation. Atomic
   reductions preclude deterministic training.
 
+For repeated self-attention training, [calibrate a plan](attention_autotuning/plans.md#packed-self-attention-with-your-own-projections)
+with `rtx.autotune.tune_mxfp8_flash_attention`. Pass it as `plan=` on
+the forward call. Without a plan there is no timing search.
+
 Use [BF16 attention](#keep-your-projections) for dense inputs, sinks or
 other head counts. Use [projected attention](#projected-mxfp8-training)
 if RTX should also run the projections. The
