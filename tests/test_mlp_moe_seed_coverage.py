@@ -124,7 +124,7 @@ def test_real_shared_eight_trial_opening_precedes_generic_neighbors(monkeypatch,
 
 def test_seed_change_invalidates_disk_winners_missing_transport_coverage():
     from rtx.autotune.mlp import MLP_AUTOTUNE_REVISION
-    assert MLP_AUTOTUNE_REVISION==51
+    assert MLP_AUTOTUNE_REVISION==52
 
 
 @pytest.mark.parametrize('schedule',['legacy','progressive'])

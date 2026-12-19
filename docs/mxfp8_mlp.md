@@ -55,6 +55,12 @@ or MMA128 FP32 quantizers with infinity rounding. A native split reduction
 can write the final zero groups straight into its padded workspace.
 Other schedules fall back to separate decode.
 
+For this reblocking step, `saved_reblock_warps=0` keeps the shared-memory
+kernel. Values 4 and 8 request a register transpose with that many warps
+per block. Misaligned inputs fall back to the shared-memory implementation.
+The tuner can compare both paths. On the [RTX 5090 test cases](cute49/README.md)
+the register transpose helped large dense layers and lost on small experts.
+
 For saved MXFP8 training the tuner also tries `saved_gate_quant=True`
 with reblocking. The gate/up derivative kernel rounds each value to BF16
 in shared memory and packs it twice with independent scales across features

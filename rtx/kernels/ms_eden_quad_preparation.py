@@ -122,7 +122,7 @@ class QuadPreparation:
                 logical=lower+(physical-start)//len(roles)
                 for slot in cutlass.range_constexpr(len(roles)):
                     if (physical-start)%len(roles)==slot:role=Int32(roles[slot])
-        allocator=cutlass.utils.SmemAllocator()
+        allocator=cutlass.memory.SmemAllocator()
         shared=allocator.allocate_tensor(BFloat16,cute.make_layout((self.shared_elements,)),byte_alignment=16)
         if role==0:self.a.prepare(sa,ha,pa,ta,ma,logical,shared)
         elif role==1:self.b.prepare(sb,hb,pb,tb,mb,logical,shared)

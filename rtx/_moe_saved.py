@@ -12,6 +12,8 @@ def product_rejection(config, shape):
             or p.forward_row_layout!='original' or p.active_prefix or p.quant.scale_layout!='row_major'
             or shape[1]%32 or shape[5]%32 or p.quant.scale_rounding!='infinity'):
         return "Saved products require original static packed expert rows and block32 row-major MXFP8"
+    if config.gate_up_state and p.gate_up.mma_schedule=="pingpong":
+        return "ping-pong GLU cannot save gate/up preactivations"
     if config.gate_up_state and p.physical_capacity(shape[3])//32>65535:
         return "Saved gate/up requires at most 65535 block32 groups per expert"
     if config.gate_up_state and (p.physical_capacity(shape[3])%32 or p.forward_glu_engine!='legacy'

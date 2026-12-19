@@ -583,7 +583,7 @@ class FlashAttentionBackwardDKDVSm120(_ScoreModSm120, FlashAttentionBackwardSm80
         mTailCount: Optional[cute.Tensor] = None,
         mdQpart: Optional[cute.Tensor] = None,
         blocksparse_tensors: Optional[BlockSparseTensors] = None,
-        aux_data: AuxData = AuxData(),
+        aux_data: Optional[AuxData] = None,
         mBatchOrder: Optional[cute.Tensor] = None,
         mdQstripe: Optional[cute.Tensor] = None,
         mStripeCounts: Optional[cute.Tensor] = None,
@@ -600,6 +600,8 @@ class FlashAttentionBackwardDKDVSm120(_ScoreModSm120, FlashAttentionBackwardSm80
             TileSchedulerArguments,
         )
 
+        if const_expr(aux_data is None):
+            aux_data = AuxData()
         mQ, mK, mV, mdO, mLSE, mdPsum, mdQaccum, mdK, mdV = [
             assume_tensor_aligned(t) if t is not None else None
             for t in (mQ, mK, mV, mdO, mLSE, mdPsum, mdQaccum, mdK, mdV)
@@ -928,7 +930,7 @@ class FlashAttentionBackwardDKDVSm120(_ScoreModSm120, FlashAttentionBackwardSm80
             gK = cute.local_tile(mK_cur, (self.n_block_size, self.head_dim_padded), (n_block, 0))
             gV = cute.local_tile(mV_cur, (self.n_block_size, self.head_dim_v_padded), (n_block, 0))
 
-            smem = cutlass.utils.SmemAllocator()
+            smem = cutlass.memory.SmemAllocator()
             storage = smem.allocate(SharedStorage)
             if const_expr(self.tma_ws):
                 # TMA layouts: the swizzle acts on the byte address, as TMA writes it.
@@ -2566,7 +2568,7 @@ class FlashAttentionBackwardDQSm120(_ScoreModSm120, FlashAttentionBackwardSm80):
         window_size_left: Int32 | int | None = None,
         window_size_right: Int32 | int | None = None,
         dq_head_group: Int32 | int = 0,
-        aux_data: AuxData = AuxData(),
+        aux_data: Optional[AuxData] = None,
         # Always keep stream as the last parameter (EnvStream: obtained implicitly via TVM FFI).
         stream=None,
     ):
@@ -2577,6 +2579,8 @@ class FlashAttentionBackwardDQSm120(_ScoreModSm120, FlashAttentionBackwardSm80):
             TileSchedulerArguments,
         )
 
+        if const_expr(aux_data is None):
+            aux_data = AuxData()
         mQ, mK, mV, mdO, mLSE, mdPsum, mdQ = [
             assume_tensor_aligned(t) for t in (mQ, mK, mV, mdO, mLSE, mdPsum, mdQ)
         ]
@@ -2770,7 +2774,7 @@ class FlashAttentionBackwardDQSm120(_ScoreModSm120, FlashAttentionBackwardSm80):
             gLSE = cute.local_tile(mLSE_cur, (self.m_block_size,), (m_block,))
             gdPsum = cute.local_tile(mdPsum_cur, (self.m_block_size,), (m_block,))
 
-            smem = cutlass.utils.SmemAllocator()
+            smem = cutlass.memory.SmemAllocator()
             storage = smem.allocate(SharedStorage)
             sQ = storage.sQ.get_tensor(sQ_layout)
             sdO = storage.sdO.get_tensor(sdO_layout)

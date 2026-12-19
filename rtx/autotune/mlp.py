@@ -28,7 +28,7 @@ from ..mlp import DEFAULT_MLP_CONFIG,MLP_CONFIG_REVISION,_parse,_validate,mxfp8_
 # Revision 49 opens legal, backward-matched prepared forwards when dW has too
 # few reduction panels for the existing 4/8-way family. Arithmetic is unchanged.
 # Revision 50 deduplicates unused on-chip gate schedules in prepared execution.
-MLP_AUTOTUNE_REVISION = 51
+MLP_AUTOTUNE_REVISION = 52
 MLP_INDEPENDENT_DW_OPENING_REVISION = 1
 _PREPARED_DW_PARTITIONS = (4,8)
 from ..configs.glu import normalize_glu_config,glu_rejection,prequant_recompute_rejection
@@ -82,6 +82,8 @@ def _serialize(config):
     values = asdict(config)
     if not config.saved_reblock:
         values.pop("saved_reblock")
+    if not config.saved_reblock_warps:
+        values.pop("saved_reblock_warps")
     if not config.saved_gate_quant:
         values.pop("saved_gate_quant")
     return values
@@ -163,6 +165,8 @@ def active_schedule(config,precision,phase,backward_state="recompute"):
                     leg.pop("quant_launches")
             if group == "down_backward" and reblock:
                 result["saved_reblock"] = True
+                if config.saved_reblock_warps:
+                    result["saved_reblock_warps"] = config.saved_reblock_warps
                 for field in ("quant_a", "quant_b", "quant_launches"):
                     bwd["dw"].pop(field, None)
             result[group]=bwd
@@ -365,9 +369,12 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
             axes.pop(name, None)
         if can_reblock:
             axes["saved_reblock"] = (False, True)
+            axes["saved_reblock_warps"] = (0, 4, 8)
             axes["saved_gate_quant"] = (False, True)
 
     def update(c,axis,value):
+        if axis == "saved_reblock_warps":
+            return replace(c, saved_reblock=True, saved_reblock_warps=value)
         if axis=='gradient_transpose_path':
             c=update(c,'gradient_quantization_path','recompute_both')
             return replace(c,recompute=replace(c.recompute,
@@ -667,7 +674,7 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
     return DiscreteKernelAdapter(
         context=KernelContext("mxfp8_recompute_mlp",MLP_AUTOTUNE_REVISION,{"m":m,"k":k,"h":h,"o":o,"activation":activation,"phase":phase,
                                                       "precision":precision,"silu_math":initial.gate_up.glu_silu_math,
-                                                      **({"backward_state":backward_state,"saved_recipe":5 if backward_state == "mxfp8" else 3} if saved else {})},
+                                                      **({"backward_state":backward_state,"saved_recipe":6 if backward_state == "mxfp8" else 3} if saved else {})},
                               device=hardware,
                               tags={"warmup":warmup,"samples":samples,"calls_per_sample":calls_per_sample,
                                     "capture_warmup":"candidate_leaves_evaluator_stream_v3","compile":"fullgraph_static",
@@ -876,7 +883,8 @@ def _saved_seeds(adapter):
     """Compare split reductions, their decode controls and serial execution."""
     w = adapter.context.workload
     base = replace(adapter.initial_config, gate_backend="prequant", down_backend="prequant",
-                   recompute_backend="prequant", saved_reblock=False, saved_gate_quant=False, backward_overlap=True)
+                   recompute_backend="prequant", saved_reblock=False, saved_reblock_warps=0,
+                   saved_gate_quant=False, backward_overlap=True)
     materialized = _prepared_split_base(base, w)
     prepared = []
     for parts in _PREPARED_DW_PARTITIONS:
@@ -892,6 +900,10 @@ def _saved_seeds(adapter):
     n = len(_PREPARED_DW_PARTITIONS)
     paired = [_saved_gate_candidate(c, w["m"]) for c in fast[:n]] if fuse else []
     if paired:
+        # Give the quick budget an otherwise matched MOVM trial on longer
+        # token reductions. Keep the first two split controls and the trial cap.
+        if w["m"] >= 2048:
+            paired.append(replace(paired[0], saved_reblock_warps=4))
         paired.append(replace(paired[0], gate_prequant=fast[0].gate_prequant))
     candidates = [*paired, *fast[:n], *prepared[:n], *(replace(c, backward_overlap=False) for c in fast[:n]),
                   *fast[n:], *prepared[n:], *(replace(c, backward_overlap=False) for c in fast[n:]),
@@ -908,6 +920,20 @@ def _saved_seeds(adapter):
 
 
 def mlp_structural_seeds(adapter,precision,phase):
+    from .pingpong import mlp, supported
+    seeds = _mlp_seeds(adapter,precision,phase)
+    if precision=="mxfp8" and supported(getattr(adapter.context,"device",{})):
+        for control in seeds:
+            if control.down_backend != "prequant":
+                continue
+            candidate = mlp(control, training=phase=="train", gate=True)
+            if candidate != control and candidate not in seeds and adapter.rejection(candidate) is None:
+                seeds.insert(2,candidate)
+                break
+    return seeds
+
+
+def _mlp_seeds(adapter,precision,phase):
     """Cheap complete schedules shared by offline and first-hit portfolios."""
     if precision == "mxfp8" and getattr(adapter, "context", None) and adapter.context.workload.get("backward_state"):
         return _saved_seeds(adapter)

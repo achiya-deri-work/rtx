@@ -254,8 +254,8 @@ class MXFP8LinearFwdKernel:
         self.c_dtype = (
             Float32 if split_reduction > 1 and not cluster_output else BFloat16
         )
-        self.a_layout = utils.LayoutEnum.ROW_MAJOR
-        self.b_layout = utils.LayoutEnum.ROW_MAJOR
+        self.a_layout = cutlass.tensor_utils.LayoutEnum.ROW_MAJOR
+        self.b_layout = cutlass.tensor_utils.LayoutEnum.ROW_MAJOR
 
     @cute.jit
     def _cluster_broadcast(
@@ -1096,7 +1096,7 @@ class MXFP8LinearFwdKernel:
                 if cutlass.const_expr(cfg.weight_scale_region_rows == 0):
                     weight_quant_multiplier = Float32(weight_tensor_scale[2])
 
-        smem = cutlass.utils.SmemAllocator()
+        smem = cutlass.memory.SmemAllocator()
         storage = smem.allocate(self.shared_storage)
         if cutlass.const_expr(self.nvfp4 and cfg.jit_cta_scale):
             s_jit_scale = storage.delayed_scale.get_tensor(

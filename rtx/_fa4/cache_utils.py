@@ -18,6 +18,7 @@ import cutlass.cute as cute
 import tvm_ffi
 from cutlass.cutlass_dsl import JitCompiledFunction
 from rtx._fa4.fa_logging import fa_log
+from rtx.runtime import _cute_compiler
 
 # Pre-load cute DSL runtime libraries with RTLD_GLOBAL so that their symbols
 # (e.g. _cudaLibraryLoadData) are visible to .so modules loaded later via dlopen.
@@ -65,6 +66,7 @@ def _compute_source_fingerprint() -> str:
 
     h.update(f"py{sys.version_info.major}.{sys.version_info.minor}".encode())
     h.update(f"cutlass={cutlass.__version__}".encode())
+    h.update(f"compiler={_cute_compiler()}".encode())
     h.update(f"tvm_ffi={tvm_ffi.__version__}".encode())
 
     for src in sorted(cute_root.rglob("*.py")):

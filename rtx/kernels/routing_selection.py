@@ -8,7 +8,6 @@ import math
 import cuda.bindings.driver as cuda
 import cutlass
 import cutlass.cute as cute
-import cutlass.utils as utils
 from cutlass import Float32,Int32,Int64,Uint32,Uint64,Boolean
 from cutlass.experimental.primitives import nvvm_wrapper as nvvm
 
@@ -84,7 +83,7 @@ class QuantileKernel:
     def kernel(self,src,dst):
         tidx,_,_=cute.arch.thread_idx()
         vector,_,_=cute.arch.block_idx()
-        smem=utils.SmemAllocator()
+        smem=cutlass.memory.SmemAllocator()
         hist=smem.allocate_tensor(Int32,cute.make_layout((16,)))
         prefix=smem.allocate_tensor(Uint64,cute.make_layout((1,)))
         rank=smem.allocate_tensor(Int32,cute.make_layout((1,)))
@@ -237,7 +236,7 @@ class QuotaKernel:
             if self.active(groups,gains,quotas,source_mask,index):
                 cute.arch.atomic_add(counts.iterator+groups[index],Int32(1))
         elif cutlass.const_expr(self.mode=='prefix'):
-            smem=utils.SmemAllocator()
+            smem=cutlass.memory.SmemAllocator()
             scratch=smem.allocate_tensor(Int32,cute.make_layout((self.threads//32+1,)))
             if tidx==0:scratch[self.threads//32]=Int32(0)
             cute.arch.sync_threads()
@@ -268,7 +267,7 @@ class QuotaKernel:
             count=offsets[block+1]-offsets[block]
             take=Int32(quotas[block])
             if count>take and take>0:
-                smem=utils.SmemAllocator()
+                smem=cutlass.memory.SmemAllocator()
                 hist=smem.allocate_tensor(Int32,cute.make_layout((16,)))
                 prefix=smem.allocate_tensor(Uint64,cute.make_layout((1,)))
                 rank=smem.allocate_tensor(Int32,cute.make_layout((1,)))
@@ -367,7 +366,7 @@ class ConditionKernel:
     @cute.kernel
     def kernel(self,loads,phase,handle:Uint64):
         tidx,_,_=cute.arch.thread_idx()
-        smem=utils.SmemAllocator()
+        smem=cutlass.memory.SmemAllocator()
         scratch=smem.allocate_tensor(Int32,cute.make_layout((4,)))
         unfinished=Int32(0)
         for i in cutlass.range(tidx,self.e,128,unroll=1):

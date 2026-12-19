@@ -174,6 +174,12 @@ def _select_forward_runner(x, weight, request):
     adapter = make_preparation_adapter(adapters, numerical_policy=policy, policy_of=numerical_policy,
                                        equivalence_key=execution_signature)
     candidates = [PreparationCandidate(name, child.initial_config) for name, child in adapters.items()]
+    from .pingpong import supported, forward_choices
+    if supported(device) and problem.m*problem.n >= 128*128*64:
+        for c in forward_choices(request.initial):
+            if adapters["materialized"].rejection(c) is None:
+                candidates.append(PreparationCandidate("materialized", c))
+                break
     candidates.append(PreparationCandidate("materialized", replace(request.initial, quant_launches="separate")))
     candidates.extend(PreparationCandidate("fused", config) for config in fused_seeds)
     candidates = expand_preparation_candidates(adapter, candidates, per_seed=8)
@@ -288,6 +294,14 @@ def _select_backward_config(dy, x, weight, request, phase="backward"):
     if phase != "backward":
         inactive = "dw" if phase == "dx" else "dx"
         accept = lambda c: getattr(c.config, inactive) == getattr(adapters[c.implementation].initial_config, inactive)
+    from .pingpong import supported, backward
+    if supported(device):
+        initial = adapters["staged"].initial_config
+        candidate = backward(initial,include_dw=phase!="dx")
+        if phase=="dw":
+            candidate = replace(candidate,dx=initial.dx)
+        if candidate!=initial and adapters["staged"].rejection(candidate) is None:
+            seeds.insert(1, PreparationCandidate("staged", candidate))
     candidates = expand_preparation_candidates(adapter, seeds, per_seed=8, accept=accept)
     from .preparation_mxfp8 import execution_plan
     budget = request.policy

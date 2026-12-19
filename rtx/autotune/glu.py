@@ -20,7 +20,7 @@ from ..kernels.mxfp8 import (
     fwd_config_id, fwd_config_to_dict, fwd_config_from_dict,
 )
 
-GLU_KERNEL_REVISION = 8
+GLU_KERNEL_REVISION = 9
 # Inherit all projection coordinates, including compound TMA/role/reuse moves.
 # GLU has its own output schedule rather than pretending a plain GEMM store
 # writes the same tensor. Unsupported transport combinations remain rejected.
@@ -240,6 +240,8 @@ def tune_mxfp8_glu(x, weight, *, activation="silu", output_format="bf16",
                             and features.get(f"context.workload.activation={activation}")==1
                             and features.get(f"context.workload.output_format={output_format}")==1):
                             candidate=adapter.deserialize(record["config"])
+                            if training and backend == "prequant" and candidate.gemm.mma_schedule == "pingpong":
+                                continue  # Forward-only winner cannot emit training preactivations.
                             if adapter.rejection(candidate) is None:
                                 candidates.append((record["outcome"]["median_ms"],candidate))
                     except (ValueError,KeyError,TypeError):
@@ -248,6 +250,8 @@ def tune_mxfp8_glu(x, weight, *, activation="silu", output_format="bf16",
                 adapter.initial_config=min(candidates,key=lambda item:item[0])[1]
                 if progress: progress("SEED prior winner; timing discarded and candidate revalidated")
         if training:
+            if backend == "prequant" and adapter.initial_config.gemm.mma_schedule == "pingpong":
+                raise ValueError("standalone GLU training needs saved gate/up preactivations")
             from .glu_training import tune_training
             effort = tuning_policy or AutotunePolicy(max_trials=max_trials, max_seconds=time_budget_s, seed=seed)
             return tune_training(adapter,x,weight,backward_state,effort,output_dir,progress,tuning_started)
@@ -264,7 +268,18 @@ def tune_mxfp8_glu(x, weight, *, activation="silu", output_format="bf16",
             store_root=effort_residual_root(store_root,tuning_policy)
         store = ResidualTuningStore(store_root,
                                     transfer_root=output_dir)
-        return make_hybrid_autotuner(adapter, store,tuning_policy or policy, progress=progress,started_at=tuning_started).tune()
+        tuner = make_hybrid_autotuner(adapter, store, tuning_policy or policy,
+                                      progress=progress, started_at=tuning_started)
+        if backend == "prequant" and output_format == "mxfp8":
+            from .core import Proposal
+            from .pingpong import supported, pingpong_glu_config
+            base = adapter.initial_config
+            if supported(adapter.context.device) and base.gemm.scale_layout in ("row_major", "mma128"):
+                candidate = replace(base, gemm=pingpong_glu_config(
+                    layout=base.gemm.scale_layout, silu_math=base.gemm.glu_silu_math))
+                if adapter.rejection(candidate) is None and candidate != base:
+                    tuner.coverage_proposals = [Proposal(candidate, "structural"), *tuner.coverage_proposals]
+        return tuner.tune()
 
 
 def main():

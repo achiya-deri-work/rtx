@@ -1,0 +1,12 @@
+--- sm120_dense_block_scaled_gemm_persistent_pingpong.py
++++ rtx_mx_pingpong.py
+@@ -224,3 +224,3 @@
+     def _setup_attributes(self):
+-        mma_op = cute.nvgpu.warp.MmaMXF4NVF4Op(
++        mma_op = cute.nvgpu.warp.MmaMXF8Op(
+             self.a_dtype,
+@@ -232,3 +232,3 @@
+         permutation_mnk = sm120_utils.get_permutation_mnk(
+-            self.tile_shape_mnk, self.sf_vec_size, False
++            self.tile_shape_mnk, self.sf_vec_size, True
+         )

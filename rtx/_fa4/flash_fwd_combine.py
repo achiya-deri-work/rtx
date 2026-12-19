@@ -109,7 +109,7 @@ class FlashAttentionForwardCombine:
 
         # Async copy atom for O partial load
         atom_async_copy_partial = cute.make_copy_atom(
-            cpasync.CopyG2SOp(cache_mode=cpasync.LoadCacheMode.GLOBAL),
+            cpasync.CopyG2SOp(cache_mode=cute.nvgpu.LoadCacheMode.GLOBAL),
             self.dtype_partial,
             num_bits_per_copy=universal_copy_bits,
         )
@@ -150,7 +150,7 @@ class FlashAttentionForwardCombine:
 
         # Async copy atom for LSE load
         atom_async_copy_lse = cute.make_copy_atom(
-            cpasync.CopyG2SOp(cache_mode=cpasync.LoadCacheMode.ALWAYS),
+            cpasync.CopyG2SOp(cache_mode=cute.nvgpu.LoadCacheMode.ALWAYS),
             Float32,
             num_bits_per_copy=lse_copy_bits,
         )
@@ -395,7 +395,7 @@ class FlashAttentionForwardCombine:
         # ///////////////////////////////////////////////////////////////////////////////
         # Get shared memory buffer
         # ///////////////////////////////////////////////////////////////////////////////
-        smem = cutlass.utils.SmemAllocator()
+        smem = cutlass.memory.SmemAllocator()
         storage = smem.allocate(SharedStorage)
         sLSE = storage.sLSE.get_tensor(smem_layout_lse)
         sMaxValidSplit = storage.sMaxValidSplit.get_tensor((self.tile_m,))
@@ -725,7 +725,7 @@ class FlashAttentionForwardCombine:
         for m in cutlass.range(cute.size(tOcO, [1]), unroll_full=True):
             if tOhidx[m] >= 0:
                 o_gmem_ptr = cute.make_ptr(
-                    tOsO_partial.element_type, tOrOptr[m], cute.AddressSpace.gmem, assumed_align=16
+                    tOsO_partial.element_type, tOrOptr[m], cutlass.AddressSpace.gmem, assumed_align=16
                 )
                 mO_partial_cur = cute.make_tensor(
                     o_gmem_ptr, cute.slice_(mO_cur_partial_layout, (0, None, None, 0))

@@ -9,7 +9,6 @@ import math
 
 import cutlass
 import cutlass.cute as cute
-import cutlass.utils as utils
 from cutlass import Float32, Int32, Int64, Uint32, Uint64
 
 from .routing_sinkhorn import SinkhornKernel
@@ -126,7 +125,7 @@ class VarlenSinkhorn(SinkhornKernel):
                     out[index]=value
                     probabilities[index]=cute.exp(value)
         else:
-            smem=utils.SmemAllocator()
+            smem=cutlass.memory.SmemAllocator()
             scratch=smem.allocate_tensor(Float32,cute.make_layout((self.groups*(self.threads//32),)))
             vector=block*self.groups+tidx%self.groups
             first=tidx//self.groups;step=self.threads//self.groups
@@ -332,7 +331,7 @@ class PersistentPoolSinkhorn:
     def kernel(self,source,history,out,scheduled,rowmap,probabilities):
         tid,_,_=cute.arch.thread_idx();seq,_,_=cute.arch.block_idx()
         start=scheduled[seq];length=scheduled[seq+1]-start
-        smem=utils.SmemAllocator()
+        smem=cutlass.memory.SmemAllocator()
         matrix=smem.allocate_tensor(Float32,cute.make_layout((self.max_rows*self.pitch,)))
         if cutlass.const_expr(self.backward):
             sums=smem.allocate_tensor(Float32,cute.make_layout((max(self.max_rows,self.e),)))
@@ -432,7 +431,7 @@ class ShardedColumnSinkhorn(SinkhornKernel):
         tidx,_,_=cute.arch.thread_idx();block,_,_=cute.arch.block_idx()
         s,shard,expert,length,a,z=self.bounds(scheduled,tidx,block)
         if a<z:
-            smem=utils.SmemAllocator()
+            smem=cutlass.memory.SmemAllocator()
             scratch=smem.allocate_tensor(Float32,cute.make_layout((self.groups*(self.threads//32),)))
             first=a+tidx//self.groups
             total=Float32(0)
@@ -465,7 +464,7 @@ class ShardedColumnSinkhorn(SinkhornKernel):
         tidx,_,_=cute.arch.thread_idx();block,_,_=cute.arch.block_idx()
         s,shard,expert,length,a,z=self.bounds(scheduled,tidx,block)
         if a<z:
-            smem=utils.SmemAllocator()
+            smem=cutlass.memory.SmemAllocator()
             scratch=smem.allocate_tensor(Float32,cute.make_layout((self.groups*(self.threads//32),)))
             first=tidx//self.groups
             base=(2*iteration+1)*self.n*self.e
@@ -522,7 +521,7 @@ class ColumnQuantile:
         s=vector//self.e;expert=vector%self.e
         start=scheduled[s];length=scheduled[s+1]-start
         if length>0:
-            smem=utils.SmemAllocator()
+            smem=cutlass.memory.SmemAllocator()
             hist=smem.allocate_tensor(Int32,cute.make_layout((16,)))
             prefix=smem.allocate_tensor(Uint64,cute.make_layout((1,)))
             rank=smem.allocate_tensor(Int32,cute.make_layout((1,)))
@@ -578,7 +577,7 @@ class ExpertKeysColumnQuantile:
         tidx,_,_=cute.arch.thread_idx();block,_,_=cute.arch.block_idx()
         row_start=block//self.expert_tiles*32;expert_start=block%self.expert_tiles*32
         row=tidx//32;col=tidx%32
-        smem=utils.SmemAllocator()
+        smem=cutlass.memory.SmemAllocator()
         tile=smem.allocate_tensor(Uint32,cute.make_layout((32*33,)))
         # Both passes are contiguous within a warp. Padding removes shared
         # bank conflicts in the transposed read. Tokens never cross a pool;
@@ -687,7 +686,7 @@ class VarlenCondition:
     @cute.kernel
     def kernel(self,loads,phase,handle:Uint64):
         tidx,_,_=cute.arch.thread_idx()
-        smem=utils.SmemAllocator();scratch=smem.allocate_tensor(Int32,cute.make_layout((4,)))
+        smem=cutlass.memory.SmemAllocator();scratch=smem.allocate_tensor(Int32,cute.make_layout((4,)))
         active=Int32(0)
         for i in cutlass.range(tidx,self.groups,128,unroll=1):
             if loads[i]!=loads[self.groups+i]:active=Int32(1)

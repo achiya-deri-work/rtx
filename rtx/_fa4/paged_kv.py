@@ -102,7 +102,7 @@ class PagedKVManager(ParamsBase):
         gmem_threads_per_row = gmem_k_block_size // async_copy_elems
         assert cute.arch.WARP_SIZE % gmem_threads_per_row == 0
         atom_async_copy = cute.make_copy_atom(
-            cpasync.CopyG2SOp(cache_mode=cpasync.LoadCacheMode.GLOBAL),
+            cpasync.CopyG2SOp(cache_mode=cute.nvgpu.LoadCacheMode.GLOBAL),
             dtype,
             num_bits_per_copy=universal_copy_bits,
         )
@@ -268,7 +268,7 @@ class PagedKVManager(ParamsBase):
                 width=self.gmem_threads_per_row,
             )
             x_gmem_ptr = cute.make_ptr(
-                self.mK_paged.element_type, x_ptr_i64, cute.AddressSpace.gmem, assumed_align=16
+                self.mK_paged.element_type, x_ptr_i64, cutlass.AddressSpace.gmem, assumed_align=16
             )
             mX_paged_cur = cute.make_tensor(x_gmem_ptr, cute.make_layout((head_dim,)))
             mX_paged_cur_copy = cute.tiled_divide(mX_paged_cur, (self.async_copy_elems,))

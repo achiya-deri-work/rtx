@@ -56,6 +56,8 @@ class MXFP8GemmKernel:
         use_pdl: bool = False,
         split_partition: str = "uniform",
     ):
+        if config.mma_schedule == "pingpong":
+            raise ValueError("ping-pong requires the dedicated unsplit linear launcher")
         if problem.k % config.tile_k:
             # Qdata TMA naturally zero-fills a short K tile. Scale vectors are
             # byte-addressed separately, and a wide GMEM load would either
@@ -941,7 +943,7 @@ class MXFP8GemmKernel:
         cta_idx, _, _ = cute.arch.block_idx()
         n_tiles = cute.ceil_div(self.problem.n, cfg.tile_n)
 
-        storage = cutlass.utils.SmemAllocator().allocate(self.shared_storage)
+        storage = cutlass.memory.SmemAllocator().allocate(self.shared_storage)
         s_a = storage.a.get_tensor(a_layout.outer, swizzle=a_layout.inner)
         s_b = storage.b.get_tensor(b_layout.outer, swizzle=b_layout.inner)
         s_sfa = storage.sfa.get_tensor(sfa_layout)
@@ -2248,15 +2250,17 @@ def compile_mxfp8_gemm(
     split_partition: str = "uniform",
     _byte_scales: bool = False,
 ):
-    kernel = MXFP8GemmKernel(
-        problem,
-        config,
-        split_reduction=split_reduction,
-        reduction_tile=reduction_tile,
-        atomic_output=atomic_output,
-        cluster_output=cluster_output,
-        split_partition=split_partition,
-    )
+    if config.mma_schedule == "pingpong":
+        if split_reduction != 1 or reduction_tile or atomic_output or cluster_output or split_partition != "uniform":
+            raise ValueError("ping-pong needs unsplit BF16 output")
+        from .pingpong import PingPongGemm
+        kernel = PingPongGemm(problem, config)
+    else:
+        kernel = MXFP8GemmKernel(
+            problem, config, split_reduction=split_reduction,
+            reduction_tile=reduction_tile, atomic_output=atomic_output,
+            cluster_output=cluster_output, split_partition=split_partition,
+        )
     scale_dtype = Uint8 if _byte_scales else Float8E8M0FNU
     if _byte_scales:
         from ._mxfp8_byte_scales import ByteGemm

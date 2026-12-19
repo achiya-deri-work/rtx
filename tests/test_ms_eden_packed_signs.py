@@ -44,7 +44,6 @@ def test_packed_signs_occupancy_hint(monkeypatch, hint):
     import test_ms_eden_bank_layout as original
     import rtx.kernels.ms_eden_bank_layout as module
     from rtx.kernels.ms_eden_packed_signs import compile_packed_rademacher
-    def compiler(*args, **kwargs):
-        return compile_packed_rademacher(*args, min_blocks_hint=hint, **kwargs)
-    monkeypatch.setattr(module, 'compile_bank_layout', compiler)
-    original.test_exact_outputs_and_current_buffer_graph((4096, 1536), 1, True, False)
+    monkeypatch.setattr(module, 'compile_bank_layout', compile_packed_rademacher)
+    original.test_exact_outputs_and_current_buffer_graph(
+        (4096, 1536), 1, True, False, min_blocks_hint=hint)

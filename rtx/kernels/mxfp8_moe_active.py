@@ -26,7 +26,7 @@ class ActivePrefix:
     def kernel(self, inverse, prefix):
         thread = cute.arch.thread_idx()[0]
         lane = cute.arch.lane_idx()
-        maxima = cutlass.utils.SmemAllocator().allocate_tensor(
+        maxima = cutlass.memory.SmemAllocator().allocate_tensor(
             Int32, cute.make_layout(self.threads // 32), byte_alignment=4,
         )
         upper = Int32(0)

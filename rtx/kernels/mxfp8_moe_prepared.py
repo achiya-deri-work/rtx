@@ -74,7 +74,7 @@ class ExpertTransposeOperand(MXFP8TransposedQuantKernel):
         if cutlass.const_expr(self.scale_tile_rows==128):
             sf=_scale_tensor(sf.iterator,self.rows,self.storage_k)
         stride=cfg.transposed_tile_rows+cfg.transposed_smem_padding
-        allocator=cutlass.utils.SmemAllocator()
+        allocator=cutlass.memory.SmemAllocator()
         physical=allocator.allocate_tensor(BFloat16,
             cute.make_layout((cfg.transposed_tile_k,stride),stride=(stride,1)),byte_alignment=16)
         scratch=allocator.allocate_tensor(Float8E8M0FNU,
@@ -214,7 +214,20 @@ def compile_expert_packed_gemm(experts,problem,config,kind='linear',transport='t
         raise ValueError('Active-prefix GEMM requires byte-scale unsplit row-major TMA')
     if active_m_alignment and (config.tiles_per_cta!=1 or config.persistent_waves):
         raise ValueError('Active row GEMM requires a single tile per CTA')
-    if kind=='linear':
+    if config.mma_schedule == "pingpong" and kind == "glu":
+        if transport != "tma" or active or split != 1 or glu_engine != "legacy" or save_gu:
+            raise ValueError("expert ping-pong GLU requires static TMA without saved gate/up")
+        from .pingpong_glu import PingPongGLU
+        kernel = PingPongGLU(problem,config,experts=experts)
+        h = problem.n//2
+        shape, aux_shape = (problem.m,h),(problem.m,h//32)
+    elif config.mma_schedule == "pingpong":
+        if kind != "linear" or transport != "tma" or active or split != 1:
+            raise ValueError("expert ping-pong requires static, unsplit TMA linear")
+        from .pingpong import PingPongGemm
+        kernel = PingPongGemm(problem, config, experts=experts)
+        shape, aux_shape = (problem.m, problem.n), None
+    elif kind=='linear':
         cls=MXFP8GemmKernel
         if transport=='cooperative':
             if config.tile_k in (32,64):

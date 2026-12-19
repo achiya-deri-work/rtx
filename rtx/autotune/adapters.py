@@ -139,6 +139,8 @@ def _gemm_smem_bytes(config: object) -> int:
         if config.epilogue in ("tma", "hybrid")
         else 0
     )
+    if config.mma_schedule == "pingpong":
+        out_bytes = config.epilogue_stages * 64 * 32 * 2
     accumulator_handoff_bytes = (
         config.tile_m * config.tile_n * 4
         if getattr(config, "regional_epilogue_schedule", "mma")
@@ -166,6 +168,8 @@ def _gemm_smem_rejection(
         or profile_value(profile, "shared_memory_per_block", 0)
         or 0
     )
+    if config.mma_schedule == "pingpong" and profile.get("capability") and tuple(profile["capability"]) != (12, 0):
+        return "ping-pong requires SM120"
     required = _gemm_launch_smem_bytes(config)
     if smem_limit and required > smem_limit:
         return (
@@ -218,6 +222,8 @@ def _gemm_features(
             grid_ctas,
             min(total_work_ctas, sm_count * config.persistent_waves),
         )
+    if config.mma_schedule == "pingpong":
+        grid_ctas = min(total_work_ctas, sm_count)
     work_tiles_per_cta = (
         (total_work_ctas + grid_ctas - 1) // grid_ctas
         if config.persistent_waves
@@ -246,7 +252,7 @@ def _gemm_features(
     registers = _specialized_register_budget(
         consumer_warps=config.num_mma_warps,
         consumer_registers=config.consumer_registers,
-        producer_warps=1,
+        producer_warps=4 if config.mma_schedule == "pingpong" else 1,
         producer_registers=config.producer_registers,
     )
     epilogue_warps = int(getattr(config, "num_epilogue_warps", 0))
@@ -289,7 +295,9 @@ def _gemm_features(
         balanced_persistent_grid=float(bool(config.persistent_waves)),
         epilogue_stages=float(config.epilogue_stages),
         epilogue_smem_bytes=float(
-            config.tile_m * config.tile_n * 4
+            config.epilogue_stages * 64 * 32 * 2
+            if config.mma_schedule == "pingpong"
+            else config.tile_m * config.tile_n * 4
             if warp_specialized_epilogue
             else config.epilogue_stages * config.tile_m * config.tile_n * 2
             if config.epilogue in ("tma", "hybrid")

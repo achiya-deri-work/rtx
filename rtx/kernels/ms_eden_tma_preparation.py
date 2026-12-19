@@ -106,7 +106,7 @@ class TmaPreparationKernel(HadamardPreparationKernel):
         thread,_,_ = cute.arch.thread_idx()
         block,_,_ = cute.arch.block_idx()
         lane = cute.arch.lane_idx()
-        smem = cutlass.utils.SmemAllocator()
+        smem = cutlass.memory.SmemAllocator()
         staged = smem.allocate_tensor(BFloat16,layout.outer,byte_alignment=1024,swizzle=layout.inner)
         barriers = smem.allocate_tensor(Int64,cute.make_layout((self.stages,)),byte_alignment=8)
         warp_maxima = partials

@@ -24,6 +24,12 @@ replace the process-wide architecture override/cache and its parser with the
 capability of the current CUDA device. The RTX launcher selects the input
 tensor's device for each call.
 
+For CuTe DSL 4.9, RTX uses the new memory and tensor utility namespaces
+and records the compiler selection in the compiled object fingerprint.
+When both auxiliary fields are absent, SM120 launchers pass `None` at
+compile and call time. The JIT functions construct the empty `AuxData`
+internally so the compiler can resolve the signature.
+
 RTX also carries later SM120 schedule changes in its private copy. In
 `sm120/bwd_runtime.py` the short-GQA host bounds cover two longer packed
 sequences and a narrow tile serves short D64 MHA. In `sm120/flash_fwd.py`

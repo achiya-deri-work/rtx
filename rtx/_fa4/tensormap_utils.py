@@ -7,7 +7,8 @@ past the end then arrive zero-filled from a bounded footprint (#3071).
 
 import cutlass
 import cutlass.cute as cute
-from cutlass.utils import TensorMapManager, TensorMapUpdateMode
+from cutlass.tensor_utils import TensorMapUpdateMode
+from cutlass.utils import TensorMapManager
 
 
 @cute.jit
@@ -25,7 +26,7 @@ def cta_tensormap_slot(workspace: cute.Tensor):
         # An undersized workspace would silently corrupt memory: fail loudly instead.
         cute.arch.inline_ptx("trap;", read_only_args=[])
     gmem_ptr = manager.get_tensormap_ptr(workspace[(cta_linear_idx, None)].iterator)
-    desc_ptr = manager.get_tensormap_ptr(gmem_ptr, cute.AddressSpace.generic)
+    desc_ptr = manager.get_tensormap_ptr(gmem_ptr, cutlass.AddressSpace.generic)
     return manager, gmem_ptr, desc_ptr
 
 

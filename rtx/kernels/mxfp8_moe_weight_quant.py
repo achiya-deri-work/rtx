@@ -10,6 +10,7 @@ from functools import lru_cache
 import cutlass
 import cutlass.cute as cute
 from cutlass import BFloat16, Float8E4M3FN, Float8E8M0FNU, Int32, Uint8
+from cutlass.experimental import primitives as prims
 
 from ..configs.moe_backward import backward_weight_quant_rejection
 from .mxfp8_quant import MXFP8TransposedQuantKernel
@@ -86,8 +87,8 @@ class BackwardWeightQuant(MXFP8TransposedQuantKernel):
                 if cutlass.const_expr(cols % self.tile_cols):
                     valid = valid and gc + vec <= cols
                 if valid:
-                    cute.arch.cp_async_shared_global(tile.iterator + tile.layout((r, c)), gptr, 2 * vec,
-                                                    'cg' if cutlass.const_expr(vec == 8) else 'ca')
+                    prims.cp_async_shared_global(tile.iterator + tile.layout((r, c)), gptr, 2 * vec,
+                                                 'cg' if cutlass.const_expr(vec == 8) else 'ca')
                 else:
                     for i in cutlass.range_constexpr(vec):
                         value = BFloat16(0.0)
@@ -157,7 +158,7 @@ class BackwardWeightQuant(MXFP8TransposedQuantKernel):
         # so every 4/8/16-byte cp.async destination remains aligned.
         log_cols = tc.bit_length() - 1
         swizzle = cute.make_swizzle(min(3, log_cols - 3), 3, log_cols - 3)
-        allocator = cutlass.utils.SmemAllocator()
+        allocator = cutlass.memory.SmemAllocator()
         tile = allocator.allocate_tensor(BFloat16, cute.make_layout((tr * tc,)), byte_alignment=16)
         transposed = cute.make_tensor(tile.iterator, cute.make_composed_layout(
             swizzle, 0, cute.make_layout((tc, tr), stride=(1, tc))))

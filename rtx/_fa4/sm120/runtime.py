@@ -10,7 +10,6 @@ from functools import lru_cache, partial
 from typing import Callable, Optional
 
 import cutlass
-import cutlass.utils as utils_basic
 import torch
 
 from rtx._fa4.sm120.flash_fwd import (
@@ -954,7 +953,7 @@ class Sm120ForwardHost:
         smem = FlashAttentionForwardSm120.smem_bytes(
             dtype, head_dim, head_dim_v, tile_m, tile_n, num_stages, num_threads, paged_kv
         )
-        sm_smem = utils_basic.get_smem_capacity_in_bytes("sm_120") + 1024
+        sm_smem = cutlass.memory.get_smem_capacity_in_bytes("sm_120") + 1024
         return max(1, min(2, sm_smem // (smem + 1024)))
 
     @staticmethod

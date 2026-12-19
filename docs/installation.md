@@ -12,13 +12,21 @@ namespace is `rtx`. Install from the repository for the feature-branch APIs.
 | Python | Metadata requires >=3.11; documented qualification targets 3.11–3.13 |
 | Torch | 2.15.0+cu132 or 2.14.1+cu132 |
 | TorchAO | 0.18.0 |
-| CuTe DSL | `nvidia-cutlass-dsl[cu13]==4.7.0` |
+| CuTe DSL | `nvidia-cutlass-dsl[cu13]==4.9.0` |
 | FFI | `apache-tvm-ffi==0.1.13.post2` |
 | Other runtime dependencies | NumPy 2.x, CUDA Python 13.x, PyArrow >=16, Einops >=0.8,<0.9 |
 
 A compatible NVIDIA driver must expose CUDA to the process. Runtime validation
 checks the pinned Torch/CUDA, TorchAO, and DSL versions; importing `rtx` alone
 does not prove the native execution environment is usable.
+
+This branch pins CuTe DSL 4.9.0 for both Torch versions. Use a fresh
+environment when moving from 4.7. The [4.9 extension compiler](https://github.com/NVIDIA/cutlass/releases/tag/v4.9.0)
+is the default. For a compiler comparison, start a separate process with
+`CUTE_DSL_USE_EXTENSION_COMPILER=0` before importing RTX or CuTe. RTX
+separates persistent winners and compiled attention objects by compiler.
+Expect a cold first use after switching. Keep existing caches for reuse
+with their original toolchain. See the [migration checks and timings](cute_dsl_49.md).
 
 For an existing Torch 2.12.1 or 2.13.0 installation, use RTX commit
 `dd4568a` with the requirements file from that revision.

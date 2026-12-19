@@ -48,7 +48,7 @@ python -m pip install --no-deps -e .
 rtx-autotune probe
 ```
 
-The distribution is `rtx-blackwell`. Import it as `rtx`. The default stack uses Torch 2.15.0+cu132, TorchAO 0.18.0 and CuTe DSL 4.7.0. For Torch 2.14.1+cu132, substitute `requirements-torch214-cu132.txt` in a fresh environment. [Installation details](docs/installation.md)
+The distribution is `rtx-blackwell`. Import it as `rtx`. The default stack uses Torch 2.15.0+cu132, TorchAO 0.18.0 and CuTe DSL 4.9.0. For Torch 2.14.1+cu132, substitute `requirements-torch214-cu132.txt` in a fresh environment. [Installation details](docs/installation.md)
 
 ## Benchmark your GPU
 

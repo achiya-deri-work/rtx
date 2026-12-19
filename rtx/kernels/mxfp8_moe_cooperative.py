@@ -70,7 +70,7 @@ class CooperativeExpertGemm(MXFP8GemmKernel):
             count=cutlass.min(nt-group*cfg.grid_swizzle,cfg.grid_swizzle)
             bn=group*cfg.grid_swizzle+offset%count
             bm=offset//count
-        allocator=cutlass.utils.SmemAllocator()
+        allocator=cutlass.memory.SmemAllocator()
         qa=allocator.allocate_tensor(Float8E4M3FN,self.a_layout.outer,byte_alignment=1024,swizzle=self.a_layout.inner)
         qb=allocator.allocate_tensor(Float8E4M3FN,self.b_layout.outer,byte_alignment=1024,swizzle=self.b_layout.inner)
         sfa=allocator.allocate_tensor(Float8E8M0FNU,self.sfa_layout,byte_alignment=128)

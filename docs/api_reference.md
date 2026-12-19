@@ -751,6 +751,7 @@ class MXFP8MLPConfig:
     down_gemm: MXFP8GemmConfig = field(default_factory=lambda: MXFP8GemmConfig(epilogue='direct', store_vec=1))
     saved_reblock: bool = False
     saved_gate_quant: bool = False
+    saved_reblock_warps: int = 0
     def to_dict(self)
     def from_dict(cls, values)
     def to_json(self)
@@ -1232,7 +1233,7 @@ class MXFP8GemmConfig:
     b_swizzle: Literal['none', '32b', '64b', '128b'] = '64b'
     a_ldmatrix_matrices: int = 4
     b_ldmatrix_matrices: int = 4
-    mma_schedule: Literal['interleaved', 'preload'] = 'interleaved'
+    mma_schedule: Literal['interleaved', 'preload', 'pingpong'] = 'interleaved'
     sfa_s2r_bits: int = 8
     sfb_s2r_bits: int = 8
     scale_schedule: Literal['after_wait', 'before_wait'] = 'before_wait'

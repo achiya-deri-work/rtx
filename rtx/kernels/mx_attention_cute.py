@@ -142,14 +142,21 @@ def _store_pair(dst, idx, a, b):
 
 
 @cute.jit
-def _encode(a, b):
+def _encode(a, b, native: cutlass.Constexpr = False):
+    if cutlass.const_expr(native):
+        return nvvm.cvt_f32x2_to_f8x2(
+            b, a, cutlass.Float8E4M3FN, rnd=nvvm.FPRoundingMode.RN, sat=nvvm.SaturationMode.SATFINITE
+        ).bitcast(Uint16)
     return nvvm.inline_ptx_hl(
         "cvt.rn.satfinite.e4m3x2.f32 {$w0}, {$r0}, {$r1};", write_only_types=[Uint16], read_only_args=[b, a]
     )
 
 
 @cute.jit
-def _decode(pair):
+def _decode(pair, native: cutlass.Constexpr = False):
+    if cutlass.const_expr(native):
+        bits = nvvm.cvt_e4m3x2_to_bf16x2(pair.bitcast(cutlass.Int16))
+        return Float32(Uint16(bits).bitcast(BFloat16)), Float32(Uint16(bits >> 16).bitcast(BFloat16))
     bits = nvvm.inline_ptx_hl(
         "cvt.rn.f16x2.e4m3x2 {$w0}, {$r0};", write_only_types=[Uint32], read_only_args=[pair]
     )
@@ -222,6 +229,8 @@ class Pack:
     grad: bool = False
     compiler: int = 0
     interleave: bool = False
+    bf16_decode: bool = False
+    native_encode: bool = False
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
@@ -282,7 +291,7 @@ class Pack:
                                 z = values[i + groups // 2, j + l] * inv_rms * (wh[l] * gain)
                                 values[i, j + l] = a * cs[l] - z * sn[l]
                                 values[i + groups // 2, j + l] = z * cs[l] + a * sn[l]
-            sm = cutlass.utils.SmemAllocator().allocate_tensor(Int32, cute.make_layout((groups, self.warps)))
+            sm = cutlass.memory.SmemAllocator().allocate_tensor(Int32, cute.make_layout((groups, self.warps)))
             for i in cutlass.range_constexpr(groups):
                 peak = Int32(0)
                 for j in cutlass.range_constexpr(width):
@@ -316,10 +325,10 @@ class Pack:
                         word = Uint32(0)
                         for l in cutlass.range_constexpr(0, 4, 2):
                             a, z = values[i, j + l], values[i, j + l + 1]
-                            pair = _encode(a * inv, z * inv)
+                            pair = _encode(a * inv, z * inv, self.native_encode)
                             word |= Uint32(pair) << (8 * l)
                             if cutlass.const_expr(self.fit or self.grad):
-                                u, v = _decode(pair)
+                                u, v = _decode(pair, self.bf16_decode)
                                 u, v = u * scale, v * scale
                                 if cutlass.const_expr(self.grad):
                                     a, z = outs[l], outs[l + 1]
@@ -577,7 +586,7 @@ class Forward:
             first, end = memory[b], memory[b + 1]
         shift = end - q_end
         kh = h // (self.hq // self.hk)
-        sm = cutlass.utils.SmemAllocator().allocate_tensor(
+        sm = cutlass.memory.SmemAllocator().allocate_tensor(
             Uint32, cute.make_layout((self.stages * 32 * d,)), byte_alignment=128
         )
         if start < q_end:
@@ -804,14 +813,14 @@ class Backward:
         # The K tile remains live throughout replay. Optionally retain V as
         # well and fetch fragments just before use to shorten live ranges.
         offset = cutlass.const_expr(n * d // 2 if self.reload_mask & 2 else n * d // 4)
-        sm = cutlass.utils.SmemAllocator().allocate_tensor(
+        sm = cutlass.memory.SmemAllocator().allocate_tensor(
             Uint32, cute.make_layout((size + offset,)), byte_alignment=128
         )
         pipe = cute.make_tensor(sm.iterator + offset, cute.make_layout((size,)))
-        scratch = cutlass.utils.SmemAllocator().allocate_tensor(
+        scratch = cutlass.memory.SmemAllocator().allocate_tensor(
             Uint32, cute.make_layout((n * 8,)), byte_alignment=128
         )
-        peaks = cutlass.utils.SmemAllocator().allocate_tensor(
+        peaks = cutlass.memory.SmemAllocator().allocate_tensor(
             Int32, cute.make_layout((self.warps + self.warps // 2,))
         )
         if start < end:

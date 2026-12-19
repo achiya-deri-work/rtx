@@ -24,7 +24,7 @@ def cvt_copy(
     ip=None,
     **kwargs,
 ) -> None:
-    assert isinstance(src.iterator, cute.Pointer) and src.memspace == cute.AddressSpace.rmem
+    assert isinstance(src.iterator, cute.Pointer) and src.memspace == cutlass.AddressSpace.rmem
     if const_expr(src.element_type != dst.element_type):
         src_cvt = cute.make_fragment_like(src, dst.element_type, loc=loc, ip=ip)
         src_cvt.store(src.load().to(dst.element_type))
@@ -297,7 +297,7 @@ def cpasync_bulk_get_copy_fn(
 ) -> Callable:
     # src_is_smem = const_expr(
     #     isinstance(src_tensor.iterator, cute.Pointer)
-    #     and src_tensor.memspace == cute.AddressSpace.smem
+    #     and src_tensor.memspace == cutlass.AddressSpace.smem
     # )
     group_rank_src = const_expr(cute.rank(src_tensor) - (1 if not single_stage else 0))
     group_rank_dst = const_expr(cute.rank(dst_tensor) - (1 if not single_stage else 0))
@@ -334,7 +334,7 @@ def tma_get_copy_fn(
 ) -> Callable:
     src_is_smem = const_expr(
         isinstance(src_tensor.iterator, cute.Pointer)
-        and src_tensor.memspace == cute.AddressSpace.smem
+        and src_tensor.memspace == cutlass.AddressSpace.smem
     )
     smem_tensor, gmem_tensor = (src_tensor, dst_tensor) if src_is_smem else (dst_tensor, src_tensor)
     group_rank_smem = const_expr(cute.rank(smem_tensor) - (1 if not single_stage else 0))

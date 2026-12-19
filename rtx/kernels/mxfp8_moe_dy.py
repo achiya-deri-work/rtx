@@ -137,7 +137,7 @@ class RoutedDYQuant(MXFP8TransposedQuantKernel):
         cfg = self.config
         slots, features = cfg.transposed_tile_k, cfg.transposed_tile_rows
         pitch = features + cfg.transposed_smem_padding
-        allocator = cutlass.utils.SmemAllocator()
+        allocator = cutlass.memory.SmemAllocator()
         shared = allocator.allocate_tensor(BFloat16, cute.make_layout((slots, features), stride=(pitch, 1)),
                                            byte_alignment=16)
         transposed = cute.make_tensor(shared.iterator, cute.make_layout((features, slots), stride=(1, pitch)))

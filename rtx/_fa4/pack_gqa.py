@@ -222,7 +222,7 @@ class PackGQA:
                 tPrQPtr[m // threads_per_row], m % threads_per_row, width=threads_per_row
             )
             q_gmem_ptr = cute.make_ptr(
-                mQ.element_type, q_ptr_i64, cute.AddressSpace.gmem, assumed_align=16
+                mQ.element_type, q_ptr_i64, cutlass.AddressSpace.gmem, assumed_align=16
             )
             if (
                 t0QcQ[0, m, 0][0]
@@ -274,7 +274,7 @@ class PackGQA:
                 width=threads_per_row,
             )
             lse_gmem_ptr = cute.make_ptr(
-                mLSE.element_type, lse_ptr_i64, cute.AddressSpace.gmem, assumed_align=4
+                mLSE.element_type, lse_ptr_i64, cutlass.AddressSpace.gmem, assumed_align=4
             )
             row = block * self.m_block_size + taccOcO_row[m][0]
             # Only the thread corresponding to column 0 writes out the lse to gmem
@@ -307,7 +307,7 @@ class PackGQA:
                 tPrOPtr[m // threads_per_row], m % threads_per_row, width=threads_per_row
             )
             o_gmem_ptr = cute.make_ptr(
-                mO.element_type, o_ptr_i64, cute.AddressSpace.gmem, assumed_align=16
+                mO.element_type, o_ptr_i64, cutlass.AddressSpace.gmem, assumed_align=16
             )
             if (
                 t0OcO[0, m, 0][0]

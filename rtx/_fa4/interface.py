@@ -1488,7 +1488,9 @@ def _flash_attn_fwd(
                 compile_args.append(descale_tensors_tensor)
             compile_args.extend([
                 sparse_tensors,
-                AuxData(cute_aux_tensors, aux_scalars),
+                # CuTe 4.9 cannot infer a JIT signature from an empty named tuple.
+                None if arch // 10 == 12 and aux_tensors is None and aux_scalars is None
+                else AuxData(cute_aux_tensors, aux_scalars),
             ])
             if arch // 10 in [10, 11]:
                 compile_args.extend([
@@ -1589,7 +1591,8 @@ def _flash_attn_fwd(
                 )
                 if normalized_block_sparse_tensors is not None
                 else None,
-                AuxData(aux_tensors, aux_scalars),
+                None if arch // 10 == 12 and aux_tensors is None and aux_scalars is None
+                else AuxData(aux_tensors, aux_scalars),
             ])
             if arch // 10 in [10, 11]:
                 call_args.extend([

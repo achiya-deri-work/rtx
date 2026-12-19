@@ -133,6 +133,11 @@ class MXFP8GemmConfig:
     independently of pipeline ``stages``. It preserves accumulation order;
     larger factors may trade loop overhead for registers and compile time.
     Legacy configurations retain factor one.
+
+    The SM120 ping-pong schedule is a complete geometry. Build it with
+    ``rtx.configs.pingpong.pingpong_config`` or let the tuner propose it.
+    Its eight MMA warps form two alternating 2x2 groups. Four producer
+    warps reserve a register group, with one warp issuing the loads.
     """
     tile_m: int = 128
     tile_n: int = 128
@@ -145,7 +150,7 @@ class MXFP8GemmConfig:
     b_swizzle: Literal["none", "32b", "64b", "128b"] = "64b"
     a_ldmatrix_matrices: int = 4
     b_ldmatrix_matrices: int = 4
-    mma_schedule: Literal["interleaved", "preload"] = "interleaved"
+    mma_schedule: Literal["interleaved", "preload", "pingpong"] = "interleaved"
     sfa_s2r_bits: int = 8
     sfb_s2r_bits: int = 8
     scale_schedule: Literal["after_wait", "before_wait"] = "before_wait"
@@ -193,9 +198,12 @@ class MXFP8GemmConfig:
 
     @property
     def num_threads(self) -> int:
-        return (self.num_mma_warps + 1) * 32
+        return 384 if self.mma_schedule == "pingpong" else (self.num_mma_warps + 1) * 32
 
     def rejection(self, problem: MXFP8Problem) -> str | None:
+        if self.mma_schedule == "pingpong":
+            from .pingpong import pingpong_rejection
+            return pingpong_rejection(self, problem)
         if type(self.k_tile_unroll) is not int or self.k_tile_unroll not in (1, 2, 3, 4, 6, 8, 12):
             return "k_tile_unroll must be an integer in 1/2/3/4/6/8/12"
         try:

@@ -38,7 +38,13 @@ class MXFP8PrequantGLUKernel(MXFP8GemmKernel):
 
 @lru_cache(maxsize=128)
 def compile_prequant_glu(problem, config, activation="silu", output_format="bf16", *, _byte_scales=False, save_gu=False):
-    kernel = MXFP8PrequantGLUKernel(problem,config,activation,output_format)
+    if config.mma_schedule == "pingpong":
+        if save_gu:
+            raise ValueError("ping-pong requires recomputed gate/up preactivations")
+        from .pingpong_glu import PingPongGLU
+        kernel = PingPongGLU(problem,config,activation,output_format)
+    else:
+        kernel = MXFP8PrequantGLUKernel(problem,config,activation,output_format)
     kernel.save_gu = bool(save_gu)
     kernel.pack_gu = save_gu == "mxfp8"
     if kernel.pack_gu:

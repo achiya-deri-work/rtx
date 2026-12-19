@@ -69,7 +69,7 @@ def _runtime_variant(out_features,activation,training,initial,replay,mix=None,*,
     return stable_id(dict(out_features=out_features,activation=activation,
         training=training,initial=initial,frontend_revision=2,
         measurement_mode='private_replay' if replay else 'selected_direct',
-        **({"backward_state":backward_state,"saved_recipe":5 if backward_state == "mxfp8" else 3} if training and backward_state!="recompute" else {}),
+        **({"backward_state":backward_state,"saved_recipe":6 if backward_state == "mxfp8" else 3} if training and backward_state!="recompute" else {}),
         **({'bf16_dw_final_trial':1} if training and allow_bf16_dw else {}),
         **({'independent_dw_opening_revision':dw_opening} if dw_opening is not None else {}),
         **({'execution_mix':mix.contract()} if mix is not None else {})))

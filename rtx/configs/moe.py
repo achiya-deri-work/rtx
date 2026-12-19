@@ -442,6 +442,10 @@ class MXFP8PreparedMoEConfig:
             problem=MXFP8Problem(m,logical.n,k)
             config=getattr(self,name)
             transport=self.transports[STAGES.index(name)]
+            if config.mma_schedule == "pingpong" and (self.active_prefix or transport!="tma" or
+                    name=="recompute" or (name=="gate_up" and self.forward_glu_engine!="legacy") or
+                    (name in ("down_dw","gate_dw") and getattr(self,name+"_engine")!="packed")):
+                return f"{name}: ping-pong requires static packed TMA"
             if config.tile_k in (32,64):
                 if name not in ('down_dw','gate_dw') or transport!='cooperative' or getattr(self,name+'_splits')!=1:
                     return f'{name}: sub-128 K tiles require unsplit cooperative weight gradients'

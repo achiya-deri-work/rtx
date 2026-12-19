@@ -595,7 +595,7 @@ class HadamardPreparationKernel(ExtendedPreparationKernel):
             cached_signs=cute.make_rmem_tensor((self.values_per_lane,),Float32)
             for j in cutlass.range_constexpr(self.values_per_lane):
                 cached_signs[j]=signs[local_lane*self.values_per_lane+j]
-        smem=cutlass.utils.SmemAllocator()
+        smem=cutlass.memory.SmemAllocator()
         warp_maxima=partials
         if cutlass.const_expr(self.partial_max_scope=="cta"):
             warp_maxima=smem.allocate_tensor(Float32,cute.make_layout((self.config.threads//32,)),byte_alignment=4)
@@ -837,7 +837,7 @@ class HadamardPreparationKernel(ExtendedPreparationKernel):
                 cached_signs=cute.make_rmem_tensor((4,),Float32)
                 for j in cutlass.range_constexpr(4):
                     cached_signs[j]=signs[lane*4+j]
-        smem=cutlass.utils.SmemAllocator()
+        smem=cutlass.memory.SmemAllocator()
         warp_maxima=partials
         if cutlass.const_expr(self.partial_max_scope=="cta"):
             warp_maxima=smem.allocate_tensor(Float32,cute.make_layout((self.config.threads//32,)),byte_alignment=4)
@@ -898,7 +898,7 @@ class HadamardPreparationKernel(ExtendedPreparationKernel):
                 cached_signs=cute.make_rmem_tensor((4,),Float32)
                 for j in cutlass.range_constexpr(4):
                     cached_signs[j]=signs[lane*4+j]
-        smem=cutlass.utils.SmemAllocator()
+        smem=cutlass.memory.SmemAllocator()
         warp_maxima=partials
         if cutlass.const_expr(self.partial_max_scope=="cta"):
             warp_maxima=smem.allocate_tensor(Float32,cute.make_layout((self.config.threads//32,)),byte_alignment=4)

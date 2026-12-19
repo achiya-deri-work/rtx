@@ -12,6 +12,8 @@ from .core import ComposableTuningResult, Proposal, TuningBudget, stable_id
 from .orchestrator import AutotuneOrchestrator, ConfirmationPolicy, SequentialScheduler
 from .pretrained import ContextRankingModel, portable_features
 
+_TOOLCHAIN_FIELDS = ("torch_version", "torch_cuda_version", "cutlass_dsl_version", "cute_compiler")
+
 
 def contract(context):
     """Only timings for the same semantics/revision may train one ranker."""
@@ -22,8 +24,7 @@ def contract(context):
         "policy": {k: workload[k] for k in
                    ("precision", "activation", "phase", "silu_math", "scaling") if k in workload},
         "tags": dict(context.tags),
-        "toolchain":{k:context.device[k] for k in
-                     ("torch_version","torch_cuda_version","cutlass_dsl_version") if k in context.device},
+        "toolchain": {k: context.device[k] for k in _TOOLCHAIN_FIELDS if k in context.device},
     }
 
 
@@ -155,8 +156,7 @@ def retrieve_candidates(adapter, records, limit=8, max_records=4096, per_context
                 or k.startswith("context.environment.")
                 or k.startswith("context.workload.") and "=" in k
                 or k.startswith("context.device.") and any(
-                    k.startswith("context.device." + field + "=") for field in
-                    ("torch_version", "torch_cuda_version", "cutlass_dsl_version"))}
+                    k.startswith("context.device." + field + "=") for field in _TOOLCHAIN_FIELDS)}
     semantics=semantic_features(target)
     recent=deque(maxlen=max_records)
     for record in records:

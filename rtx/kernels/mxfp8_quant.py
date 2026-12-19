@@ -771,7 +771,7 @@ class MXFP8TransposedQuantKernel(MXFP8QuantKernel):
         warp_idx = cute.arch.make_warp_uniform(cute.arch.warp_idx())
         block_idx, _, _ = cute.arch.block_idx()
         physical_stride = cfg.transposed_tile_rows + cfg.transposed_smem_padding
-        smem_allocator = cutlass.utils.SmemAllocator()
+        smem_allocator = cutlass.memory.SmemAllocator()
         physical_smem = smem_allocator.allocate_tensor(
             BFloat16,
             cute.make_layout(
@@ -861,12 +861,11 @@ class MXFP8TransposedQuantKernel(MXFP8QuantKernel):
                 BFloat16,
                 num_bits_per_copy=128,
             )
-            # Half a producer warp is sufficient for this 2--16 KiB staging
-            # tile and gives the TV algebra a simple, provably aligned map.
-            # Remaining lanes proceed to quantization after the CTA barrier.
-            copy_threads = 16
-            partition_values = values_per_load * 4
+            # Each lane issues whole 128-bit copies. The widest tiles can
+            # require all 32 lanes to cover one row.
+            partition_values = max(8, values_per_load * 4)
             row_threads = cfg.transposed_tile_rows // partition_values
+            copy_threads = max(16, row_threads)
             cp_thread_layout = cute.make_layout(
                 (copy_threads // row_threads, row_threads),
                 stride=(row_threads, 1),
@@ -885,7 +884,10 @@ class MXFP8TransposedQuantKernel(MXFP8QuantKernel):
             if tidx < copy_threads:
                 cp_thread = cp_tiled_copy.get_slice(tidx)
                 thread_src = cp_thread.partition_S(src_physical)
-                thread_dst = cp_thread.partition_D(physical_smem)
+                # Padding changes the pitch, never the number of copied values.
+                dst = cute.make_tensor(physical_smem.iterator, cute.make_layout(
+                    (cfg.transposed_tile_k, cfg.transposed_tile_rows), stride=(physical_stride, 1)))
+                thread_dst = cp_thread.partition_D(dst)
                 cute.copy(
                     cp_tiled_copy,
                     thread_src,
@@ -1215,7 +1217,7 @@ class MXFP8OrientedDualQuantKernel(MXFP8TransposedQuantKernel):
     ):
         cfg = self.config
         physical_stride = cfg.transposed_tile_rows + cfg.transposed_smem_padding
-        smem_allocator = cutlass.utils.SmemAllocator()
+        smem_allocator = cutlass.memory.SmemAllocator()
         physical_smem = smem_allocator.allocate_tensor(
             BFloat16,
             cute.make_layout(
@@ -1451,7 +1453,7 @@ class MXFP8BackwardQuadQuantKernel(MXFP8OrientedDualQuantKernel):
     ):
         cfg = self.config
         physical_stride = cfg.transposed_tile_rows + cfg.transposed_smem_padding
-        smem_allocator = cutlass.utils.SmemAllocator()
+        smem_allocator = cutlass.memory.SmemAllocator()
         physical_smem = smem_allocator.allocate_tensor(
             BFloat16,
             cute.make_layout(
@@ -1649,9 +1651,9 @@ class MXFP8SharedGBackwardQuadQuantKernel(MXFP8BackwardQuadQuantKernel):
                 BFloat16,
                 num_bits_per_copy=128,
             )
-            copy_threads = 16
-            partition_values = values_per_load * 4
+            partition_values = max(8, values_per_load * 4)
             row_threads = tile // partition_values
+            copy_threads = max(16, row_threads)
             cp_thread_layout = cute.make_layout(
                 (copy_threads // row_threads, row_threads),
                 stride=(row_threads, 1),
@@ -1669,10 +1671,12 @@ class MXFP8SharedGBackwardQuadQuantKernel(MXFP8BackwardQuadQuantKernel):
             )
             if tidx < copy_threads:
                 cp_thread = cp_tiled_copy.get_slice(tidx)
+                dst = cute.make_tensor(physical_smem.iterator, cute.make_layout(
+                    (tile, tile), stride=(physical_smem.layout.stride[0], 1)))
                 cute.copy(
                     cp_tiled_copy,
                     cp_thread.partition_S(src_tile),
-                    cp_thread.partition_D(physical_smem),
+                    cp_thread.partition_D(dst),
                 )
                 cute.arch.cp_async_commit_group()
                 cute.arch.cp_async_wait_group(0)
@@ -1750,7 +1754,7 @@ class MXFP8SharedGBackwardQuadQuantKernel(MXFP8BackwardQuadQuantKernel):
         # the shared-G implementation deliberately never loads it.
         cfg = self.config
         physical_stride = cfg.transposed_tile_rows + cfg.transposed_smem_padding
-        smem_allocator = cutlass.utils.SmemAllocator()
+        smem_allocator = cutlass.memory.SmemAllocator()
         physical_smem = smem_allocator.allocate_tensor(
             BFloat16,
             cute.make_layout(

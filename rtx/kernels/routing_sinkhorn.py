@@ -8,7 +8,6 @@ os.environ.setdefault('CUTE_DSL_ARCH', 'sm_120a')
 import cuda.bindings.driver as cuda
 import cutlass
 import cutlass.cute as cute
-import cutlass.utils as utils
 from cutlass import Float32
 
 
@@ -69,7 +68,7 @@ class SinkhornKernel:
             if index<self.n*self.e:
                 out[index]=source[index]+shift[index//self.e]+other[index%self.e]
         else:
-            smem=utils.SmemAllocator()
+            smem=cutlass.memory.SmemAllocator()
             scratch=smem.allocate_tensor(Float32,cute.make_layout((self.groups*(self.threads//32),)))
             vector=block*self.groups+tidx%self.groups
             first=tidx//self.groups

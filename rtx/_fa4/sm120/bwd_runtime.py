@@ -987,11 +987,13 @@ def flash_attn_bwd(
     )
     # Compile-time aux tensors carry the static layout facts that key the cache; launches
     # pass the torch tensors.
-    aux_compile = AuxData(
-        [to_cute_aux_tensor(t) for t in aux_tensors] if aux_tensors is not None else None,
-        aux_scalars,
-    )
-    aux_call = AuxData(aux_tensors, aux_scalars)
+    aux_compile = aux_call = None
+    if aux_tensors is not None or aux_scalars is not None:
+        aux_compile = AuxData(
+            [to_cute_aux_tensor(t) for t in aux_tensors] if aux_tensors is not None else None,
+            aux_scalars,
+        )
+        aux_call = AuxData(aux_tensors, aux_scalars)
     tail_args = (None,) * 4
     # A KV-sweep CTA meets the other parts of its Q range once per KV tile.
     fixups = tail_tiles * (n_kv if kv_sweep else 1)

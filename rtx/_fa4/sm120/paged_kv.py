@@ -69,7 +69,7 @@ class Sm120PagedKVManager(ParamsBase):
         assert cute.arch.WARP_SIZE % gmem_threads_per_row == 0
 
         atom_async_copy = cute.make_copy_atom(
-            cpasync.CopyG2SOp(cache_mode=cpasync.LoadCacheMode.GLOBAL),
+            cpasync.CopyG2SOp(cache_mode=cute.nvgpu.LoadCacheMode.GLOBAL),
             dtype,
             num_bits_per_copy=universal_copy_bits,
         )
@@ -195,7 +195,7 @@ class Sm120PagedKVManager(ParamsBase):
             x_gmem_ptr = cute.make_ptr(
                 self.mK_paged.element_type,
                 x_ptr_i64,
-                cute.AddressSpace.gmem,
+                cutlass.AddressSpace.gmem,
                 assumed_align=16,
             )
             mX_paged_cur = cute.make_tensor(x_gmem_ptr, cute.make_layout((head_dim,)))

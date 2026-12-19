@@ -16,6 +16,7 @@ from rtx.kernels.mxfp8_quant import (
     MXFP8QuantConfig,
     compile_mxfp8_dual_quant,
     compile_mxfp8_quant,
+    compile_mxfp8_transposed_quant,
 )
 from rtx.kernels.mxfp8 import MXFP8Problem
 from rtx.kernels.mxfp8_gemm import MXFP8GemmConfig, compile_mxfp8_gemm
@@ -111,6 +112,19 @@ class MXFP8QuantConfigTests(unittest.TestCase):
 
 @unittest.skipUnless(torch.cuda.is_available(), "CUDA is required")
 class MXFP8QuantCudaTests(unittest.TestCase):
+    def test_padded_async_transpose(self):
+        for rows, bits in ((128, 32), (256, 16), (64, 64), (128, 128)):
+            with self.subTest(rows=rows, bits=bits):
+                x = torch.randn(256, rows, device="cuda", dtype=torch.bfloat16)
+                cfg = MXFP8QuantConfig(quant_vec=8, quant_math="fp32", quant_amax="fp32",
+                    load_bits=bits, transposed_load_engine="cp_async",
+                    transposed_tile_rows=rows, transposed_smem_padding=8)
+                q, s = _reference(x.T.contiguous())
+                actual_q, actual_s = torch.empty_like(q), torch.empty_like(s)
+                compile_mxfp8_transposed_quant(rows, 256, cfg)(x, actual_q, actual_s)
+                torch.testing.assert_close(actual_q, q, rtol=0, atol=0)
+                torch.testing.assert_close(actual_s, s, rtol=0, atol=0)
+
     def _assert_native_scales(
         self,
         native: torch.Tensor,

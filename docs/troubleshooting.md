@@ -9,7 +9,7 @@ python -c 'import rtx; print(rtx.validate_runtime_environment())'
 rtx-autotune probe
 ```
 
-Check that PyTorch uses CUDA 13.2, CUTLASS DSL is 4.7.0 with the `cu13` extra,
+Check that PyTorch uses CUDA 13.2, CUTLASS DSL is 4.9.0 with the `cu13` extra,
 and the target GPU reports compute capability 12.0 or 12.1. `CUDA_TOOLKIT_PATH`
 must point to a toolkit whose NVVM backend supports `sm_120a`.
 

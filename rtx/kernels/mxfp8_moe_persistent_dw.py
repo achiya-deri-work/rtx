@@ -11,7 +11,6 @@ from functools import lru_cache
 import cutlass
 import cutlass.cute as cute
 import cutlass.pipeline as pipeline
-import cutlass.utils as utils
 import cutlass.utils.blackwell_helpers as sm120_utils
 from cutlass import BFloat16, Float8E4M3FN, Float8E8M0FNU, Float32, Int32, Int64, Uint8
 from cutlass.cute.nvgpu import cpasync, warp
@@ -142,7 +141,7 @@ class PersistentExpertDW:
             # and MMA schedule with the caller's scrubbed operand tail.
             active = cutlass.min(self.problem.k, cutlass.max(active_capacity[0], 0))
             k_tiles = cute.ceil_div(active, cfg.tile_k)
-        storage = utils.SmemAllocator().allocate(self.storage)
+        storage = cutlass.memory.SmemAllocator().allocate(self.storage)
         a = storage.a.get_tensor(a_layout.outer, swizzle=a_layout.inner)
         b = storage.b.get_tensor(b_layout.outer, swizzle=b_layout.inner)
         sfa = storage.sa.get_tensor(sfa_layout)

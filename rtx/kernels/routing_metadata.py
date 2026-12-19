@@ -7,7 +7,6 @@ from functools import lru_cache
 
 import cutlass
 import cutlass.cute as cute
-import cutlass.utils as utils
 from cutlass import Float32,Int32,Int64,Uint32,Boolean
 
 
@@ -37,7 +36,7 @@ class StableMetadataKernel:
             if index<self.m:match=assignments[index]==expert
             ballot=Uint32(cute.arch.vote_ballot_sync(match))
             local=Int32(cute.arch.popc(ballot&((Uint32(1)<<Uint32(lane))-Uint32(1))))
-            smem=utils.SmemAllocator()
+            smem=cutlass.memory.SmemAllocator()
             totals=smem.allocate_tensor(Int32,cute.make_layout((self.warps,)))
             if lane==0:totals[warp]=Int32(cute.arch.popc(ballot))
             cute.arch.sync_threads()
@@ -49,7 +48,7 @@ class StableMetadataKernel:
                 for prior in cutlass.range_constexpr(self.warps):total+=totals[prior]
                 counts[expert*self.chunks+block]=total
         elif cutlass.const_expr(self.mode=='prefix'):
-            smem=utils.SmemAllocator()
+            smem=cutlass.memory.SmemAllocator()
             scratch=smem.allocate_tensor(Int32,cute.make_layout((self.warps+1,)))
             if tidx==0:scratch[self.warps]=Int32(0)
             cute.arch.sync_threads()

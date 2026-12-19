@@ -48,11 +48,23 @@ def test_reblock_bytes(layout, m):
     values = [t.view(torch.uint8) for t in (runner.quantized_a,runner.quantized_b,
                                             runner.scales_a,runner.scales_b)]
     expected = [t.clone() for t in values]
-    for t in values:
-        t.fill_(255)
-    reblock(dy, data.view(torch.uint8), scales, runner)
-    for a, b in zip(values, expected, strict=True):
-        torch.testing.assert_close(a, b, rtol=0, atol=0)
+    for warps in (0, 4, 8):
+        for t in values:
+            t.fill_(255)
+        reblock(dy, data.view(torch.uint8), scales, runner, warps)
+        for a, b in zip(values, expected, strict=True):
+            torch.testing.assert_close(a, b, rtol=0, atol=0)
+    if layout == "mma128":
+        # Contiguous views can have an offset incompatible with the vector loads.
+        payload = data.view(torch.uint8)
+        def shifted(t):
+            return t.new_empty(t.numel() + 1)[1:].view_as(t).copy_(t)
+        for grad, saved in ((shifted(dy), payload), (dy, shifted(payload))):
+            for t in values:
+                t.fill_(255)
+            reblock(grad, saved, scales, runner, 4)
+            for a, b in zip(values, expected, strict=True):
+                torch.testing.assert_close(a, b, rtol=0, atol=0)
 
 
 @cuda
@@ -78,6 +90,9 @@ def test_training_cache_identity_and_config(tmp_path):
     base = rtx.MXFP8MLPConfig()
     fused = replace(base, saved_reblock=True)
     assert "saved_reblock" not in base.to_dict()
+    assert "saved_reblock_warps" not in base.to_dict()
+    with pytest.raises(ValueError, match="saved_reblock_warps"):
+        replace(fused, saved_reblock_warps=2)
     assert type(base).from_dict(fused.to_dict()) == fused
     with pytest.raises(TypeError, match="saved_reblock"):
         replace(base, saved_reblock=1)
@@ -114,6 +129,11 @@ def test_saved_search_space(monkeypatch, m, state, fused):
     assert len({adapter.config_id(c) for c in seeds}) == len(seeds)
     assert all(c.gate_backend == c.down_backend == c.recompute_backend == "prequant" for c in seeds)
     if fused:
+        warp = adapter.update_fn(seeds[0], "saved_reblock_warps", 4)
+        assert warp in seeds and adapter.config_id(warp) != adapter.config_id(seeds[0])
+        assert adapter.deserialize(adapter.serialize(warp)) == warp
+        assert adapter.config_id(replace(base, saved_reblock=False, saved_reblock_warps=4)) == adapter.config_id(
+            replace(base, saved_reblock=False))
         assert [c.gate_backward.dw.split_reduction for c in seeds[:2]] == [4, 8]
         assert all(c.saved_reblock for c in seeds[:2])
         assert all(c.saved_gate_quant for c in seeds[:2])
@@ -270,3 +290,29 @@ def test_reblock_multiple_forwards_and_changed_graph_inputs():
         graph.replay()
         torch.testing.assert_close(actual, reference, rtol=0, atol=0)
     torch.cuda.current_stream().wait_stream(stream)
+
+
+@cuda
+@pytest.mark.parametrize("native,m", [(True, 160), (False, 512)])
+def test_warp_reblock_boundaries(native, m):
+    """Every finite E4M3 payload, signed zero, subnormal scales and partial MMA128 groups."""
+    from rtx.kernels.mxfp8_saved import launch
+    from rtx.kernels.mxfp8_saved_dw import Reblock, scale_groups
+    from rtx.kernels.mxfp8_warp_reblock import WarpReblock
+
+    h = 512
+    count = m*h
+    capacity = (m+127)//128*128 if native else m
+    data = torch.arange(count, device="cuda").byte()
+    data[(data & 127) == 127] = 0
+    s = (torch.arange(count//32,device="cuda") // 8 % 255).byte()
+    dy = torch.randn(count, device="cuda", dtype=torch.bfloat16)
+    outputs = [data.new_empty(capacity*h//div) for div in (1,1,32,32)]
+    launch(Reblock(native,h,groups=scale_groups(capacity)),m,h,dy,data,s,*outputs)
+    expected = [t.clone() for t in outputs]
+    for w in (4,8):
+        for t in outputs:
+            t.fill_(127)
+        launch(WarpReblock(native,h,warps=w),m,h,dy,data,s,*outputs)
+        for actual, ref in zip(outputs, expected, strict=True):
+            torch.testing.assert_close(actual,ref,rtol=0,atol=0)

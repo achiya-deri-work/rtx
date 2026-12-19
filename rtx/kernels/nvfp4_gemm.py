@@ -501,7 +501,13 @@ def compile_nvfp4_gemm(
 ):
     """Compile one shape/config-specific native SM120 NVFP4 GEMM."""
 
-    kernel = NVFP4GemmKernel(problem, config,outer_factor_mode=outer_factor_mode)
+    if config.mma_schedule == "pingpong":
+        if outer_factor_mode not in ("product_kernel", "pair"):
+            raise ValueError("use the block-only compiler for unit factors")
+        from .pingpong import PingPongGemm
+        kernel = PingPongGemm(problem, config, outer_factor_mode=outer_factor_mode)
+    else:
+        kernel = NVFP4GemmKernel(problem, config,outer_factor_mode=outer_factor_mode)
     qx = cute.runtime.make_fake_tensor(
         Float4E2M1FN,
         preserve_tma_singletons((problem.m, problem.k)),
@@ -612,7 +618,11 @@ def compile_nvfp4_block_gemm(
 ):
     """Compile block-only NVFP4 GEMM with a five-tensor host ABI."""
 
-    kernel = NVFP4BlockGemmKernel(problem, config)
+    if config.mma_schedule == "pingpong":
+        from .pingpong import PingPongGemm
+        kernel = PingPongGemm(problem, config, outer_factor_mode="unit")
+    else:
+        kernel = NVFP4BlockGemmKernel(problem, config)
     qx = cute.runtime.make_fake_tensor(
         Float4E2M1FN,
         preserve_tma_singletons((problem.m, problem.k)),
@@ -662,9 +672,15 @@ def compile_nvfp4_jit_region_gemm(
 ):
     """Compile native NVFP4 GEMM with local-current outer-scale fusion."""
 
-    kernel = NVFP4JITRegionGemmKernel(
-        problem, config, x_region_rows, weight_region_rows, use_pdl
-    )
+    if config.mma_schedule == "pingpong":
+        if use_pdl:
+            raise ValueError("ping-pong does not support PDL")
+        from .pingpong import PingPongGemm
+        kernel = PingPongGemm(problem, config, regions=(x_region_rows, weight_region_rows))
+    else:
+        kernel = NVFP4JITRegionGemmKernel(
+            problem, config, x_region_rows, weight_region_rows, use_pdl
+        )
     qx = cute.runtime.make_fake_tensor(
         Float4E2M1FN,
         preserve_tma_singletons((problem.m, problem.k)),

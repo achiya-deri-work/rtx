@@ -360,6 +360,25 @@ def make_effort_autotuner(adapter,store,policy,*,progress=None,candidates=(),sta
             seen.add(cid);selected.append(proposal)
             if len(selected)==5:break
         coverage=selected
+    from .pingpong import linear_opening
+    if policy.max_trials >= 4:
+        ids = {adapter.config_id(adapter.initial_config)}
+        additions = []
+        for config in linear_opening(adapter, backward_seeds):
+            if adapter.rejection(config) is not None:
+                continue
+            key = adapter.config_id(config)
+            if key not in ids:
+                additions.append(Proposal(config, 'structural_family'))
+                ids.add(key)
+            if len(additions) >= (2 if progressive or policy.max_trials >= 16 else 1):
+                break
+        if additions:
+            coverage = [p for p in coverage if adapter.config_id(p.config) not in ids]
+            # Keep the first protected backward family, then compare the new
+            # schedule before local moves. No change to the trial limit.
+            offset = 1 if backward_seeds else 0
+            coverage[offset:offset] = additions
     if prior is None and predictor is None and policy.max_trials>=16 and not progressive:
         from .cost_model import GradientBoostedCostModel
         strategies.append(CostModelGuidedSearch(model=GradientBoostedCostModel(n_estimators=16,ensembles=2),

@@ -84,3 +84,18 @@ def test_vector_store_public_compiled_forward_backward():
         results.append((y,dx,dw))
     for a,b in zip(*results):
         torch.testing.assert_close(a,b,rtol=0,atol=0)
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("policy", ["amax", "four_over_six"])
+def test_native_scale_quantizer_round_trip(policy):
+    import rtx
+    from rtx.formats.nvfp4 import nvfp4_scale_layout
+
+    x = torch.randn(256,384,device="cuda",dtype=torch.bfloat16)
+    outer = torch.tensor([0.0137],device=x.device)
+    row = rtx.NVFP4QuantConfig(block_scale_selection=policy)
+    a = rtx.quantize_nvfp4(x,tensor_scale=outer,config=row)
+    b = rtx.quantize_nvfp4(x,tensor_scale=outer,config=replace(row,scale_layout="mma128"))
+    assert nvfp4_scale_layout(b) == "mma128"
+    assert torch.equal(a.qdata.view(torch.uint8), b.qdata.view(torch.uint8))
+    torch.testing.assert_close(a.dequantize(torch.float32), b.dequantize(torch.float32),rtol=0,atol=0)

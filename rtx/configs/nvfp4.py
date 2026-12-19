@@ -213,6 +213,8 @@ class NVFP4GemmConfig(MXFP8GemmConfig):
 
     @property
     def num_threads(self) -> int:
+        if self.mma_schedule == "pingpong":
+            return 384
         return (self.num_mma_warps + 1 + self.num_epilogue_warps) * 32
 
     @property
@@ -228,6 +230,9 @@ class NVFP4GemmConfig(MXFP8GemmConfig):
         return 64
 
     def rejection(self, problem: NVFP4Problem) -> str | None:
+        if self.mma_schedule == "pingpong":
+            from .pingpong import pingpong_rejection
+            return pingpong_rejection(self, problem)
         try:
             problem.validate()
         except ValueError as exc:
@@ -337,6 +342,8 @@ class NVFP4WeightPrequantConfig:
     l2_fetch_granularity: int | None = None
 
     def rejection(self, problem: NVFP4Problem) -> str | None:
+        if self.gemm.mma_schedule == "pingpong":
+            return "packed NVFP4 inference uses row-major scales"
         # This path's public contract uses TorchAO tensor-current packing.
         # Reassociating the outer/block reciprocal changes E2M1 tie rounding
         # for non-power-of-two outer scales. Do not autotune numerical policy
@@ -365,6 +372,8 @@ class NVFP4FullyPrequantConfig:
     l2_fetch_granularity: int | None = None
 
     def rejection(self, problem: NVFP4Problem) -> str | None:
+        if self.gemm.mma_schedule == "pingpong":
+            return "packed NVFP4 inference uses row-major scales"
         for label, rows in (("activation", problem.m), ("weight", problem.n)):
             reason = NVFP4QuantConfig().rejection(rows, problem.k)
             if reason is not None:
@@ -413,12 +422,14 @@ class NVFP4DynamicConfig:
     def rejection(self, problem: NVFP4Problem) -> str | None:
         if self.quant_launches not in ("dual", "independent", "concurrent"):
             return "quant_launches must be dual, independent, or concurrent"
+        if self.gemm.mma_schedule == "pingpong" and self.programmatic_dependent_launch:
+            return "ping-pong does not support programmatic dependent launch"
         # The pointer-free block GEMM uses the packed E2M1 CTA value maps.
         # A 128-byte SMEM swizzle changes their top-level shape and CuTe rejects
         # the resulting TMA/CTA mapping before lowering.  This was confirmed by
         # every such candidate in the first revision-2 prospective run; keep it
         # out of the compiler rather than learning the same failure per shape.
-        if self.gemm.a_swizzle == "128b" or self.gemm.b_swizzle == "128b":
+        if self.gemm.mma_schedule != "pingpong" and (self.gemm.a_swizzle == "128b" or self.gemm.b_swizzle == "128b"):
             return "dynamic NVFP4 block GEMM does not support 128-byte swizzles"
         if bool(self.x_scale_region_rows) != bool(self.weight_scale_region_rows):
             return "JIT row-region scaling requires regions for both operands"

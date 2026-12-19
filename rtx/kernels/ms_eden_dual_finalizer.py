@@ -75,7 +75,7 @@ class FinalizerLeg(PosthocScaleKernel):
         for level in cutlass.range_constexpr(5):
             largest=cute.arch.fmax(largest,cute.arch.shuffle_sync_bfly(largest,16>>level))
         if cutlass.const_expr(scope=='cta'):
-            allocator=cutlass.utils.SmemAllocator()
+            allocator=cutlass.memory.SmemAllocator()
             maxima=allocator.allocate_tensor(Float32,cute.make_layout((self.config.threads//32,)),byte_alignment=4)
             if lane==0:maxima[thread//32]=largest
             cute.arch.sync_threads()

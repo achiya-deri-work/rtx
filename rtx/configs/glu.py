@@ -11,6 +11,8 @@ from .mxfp8 import MXFP8GemmConfig, MXFP8QuantConfig
 
 def prequant_recompute_rejection(config):
     """Quarantine an observed nondeterministic derivative schedule, not all GEMMs."""
+    if config.mma_schedule == "pingpong":
+        return "ping-pong GLU only supports forward"
     if (config.tile_m == 128 and config.tile_n == 64 and config.stages == 1
             and config.scale_role == "consumers" and config.scale_layout == "row_major"):
         return ("128x64 single-buffer consumer-scale recompute is quarantined after "
@@ -25,6 +27,8 @@ def cooperative_glu_rejection(problem,config):
     experimental backend until its synchronization has an independent audit;
     ordinary on-chip/materialized paths remain available for these shapes.
     """
+    if config.mma_schedule == "pingpong":
+        return "ping-pong cannot share the cooperative grid"
     if problem.m%config.tile_m or problem.n%config.tile_n:
         return "cooperative GLU requires full output tiles; ragged synchronization is unqualified"
     return None
@@ -92,6 +96,8 @@ class MXFP8GLUPrequantConfig:
             return "invalid GLU store schedule"
         if g.glu_store == "tma" and (output_format!="bf16" or (problem.n//2)%8):
             return "TMA GLU output requires BF16 and H divisible by 8"
+        if g.mma_schedule == "pingpong":
+            return None if output_format == "mxfp8" else "ping-pong GLU requires MXFP8 output"
         scratch = g.tile_m*g.tile_n*(0 if output_format=="bf16" and g.glu_epilogue=="registers" else 2 if g.glu_epilogue=="registers" else 4)
         operands = g.stages*(g.tile_m+g.tile_n)*g.tile_k
         scales = g.stages*((g.tile_m+127)//128+(g.tile_n+127)//128)*128*(g.tile_k//32)

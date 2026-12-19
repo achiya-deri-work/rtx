@@ -184,7 +184,7 @@ def _packed_backward(x, gu, down, dy, data, codes, activation, key, keys, overla
             # The resolver uses dh for [M,H] metadata only. The GEMM reads its
             # existing packed buffers, both produced on this same stream.
             runner, _, _, _ = _resolve_partial_bwd_runner(dy, dh, down, down_key, "dw")
-            reblock(dy, data, codes, runner)
+            reblock(dy, data, codes, runner, config.saved_reblock_warps)
             runner.matmul(dd)
         del dh
         if gate is None:

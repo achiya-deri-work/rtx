@@ -209,7 +209,7 @@ class FirstHitTests(unittest.TestCase):
         tune_first_hit(a,store,[Config(a=2)],policy=FirstHitPolicy(max_trials=2,confirmation_repeats=0),progress=None)
         rows=list(store.records())
         for key in ("context.tags.extra_policy=packed_source", "context.environment.math=fast",
-                    "context.device.torch_version=other"):
+                    "context.device.torch_version=other", "context.device.cute_compiler=legacy"):
             altered=[{**r,"features":{**r["features"],key:1.}} for r in rows]
             self.assertEqual(retrieve_candidates(a,altered),[])
         altered=[]

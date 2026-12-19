@@ -58,7 +58,7 @@ class SharedDY:
         lane=cute.arch.lane_idx();local_lane=lane%self.lanes
         subgroup=lane//self.lanes
         group=thread//32*self.groups+subgroup
-        allocator=cutlass.utils.SmemAllocator()
+        allocator=cutlass.memory.SmemAllocator()
         shared=allocator.allocate_tensor(BFloat16,cute.make_layout((128*128,)),byte_alignment=16)
         rsign=cute.make_rmem_tensor((self.vpl,),Float32)
         csign=cute.make_rmem_tensor((self.vpl,),Float32)
@@ -114,7 +114,7 @@ class WarpRoleSharedDY(SharedDY):
         role_warps=self.threads//64
         row_role=thread//32<role_warps
         group=(thread//32%role_warps)*self.groups+lane//self.lanes
-        allocator=cutlass.utils.SmemAllocator()
+        allocator=cutlass.memory.SmemAllocator()
         shared=allocator.allocate_tensor(BFloat16,cute.make_layout((128*128,)),byte_alignment=16)
         signs=cute.make_rmem_tensor((self.vpl,),Float32)
         for j in cutlass.range_constexpr(self.vpl):

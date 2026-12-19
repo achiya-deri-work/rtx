@@ -305,9 +305,9 @@ class NVFP4ConfigTests(unittest.TestCase):
         ):
             with self.subTest(family=family):
                 expected_revision = {
-                    "nvfp4_dynamic_fwd": 10,
-                    "nvfp4_delayed_fwd": 6,
-                    "nvfp4_jit_row_region_fwd": 13,
+                    "nvfp4_dynamic_fwd": 11,
+                    "nvfp4_delayed_fwd": 7,
+                    "nvfp4_jit_row_region_fwd": 14,
                     "nvfp4_weight_prequant_fwd": 7,
                     "nvfp4_fully_prequant_fwd": 7,
                 }[family]

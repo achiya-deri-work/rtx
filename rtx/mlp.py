@@ -55,6 +55,8 @@ class MXFP8MLPConfig:
     experimental. All quantized operands are transient, never cached weights.
     With MXFP8 saved products, ``saved_reblock=True`` prepares down dW directly
     from the packed product when both operands use compatible FP32 quantizers.
+    For that path, ``saved_reblock_warps`` selects the shared-memory transpose
+    (0) or the register transpose (4 or 8 warps per CTA) on aligned inputs.
     ``saved_gate_quant=True`` additionally packs the two orientations of the
     BF16-rounded derivative in shared memory for compatible split schedules.
     Other schedules and partial gradients retain the ordinary decoder.
@@ -91,10 +93,13 @@ class MXFP8MLPConfig:
     # With saved native MXFP8 products, fuse decode into the two dW quantizers.
     saved_reblock: bool = False
     saved_gate_quant: bool = False
+    saved_reblock_warps: int = 0
 
     def __post_init__(self):
         if type(self.saved_reblock) is not bool:
             raise TypeError("saved_reblock must be a bool")
+        if type(self.saved_reblock_warps) is not int or self.saved_reblock_warps not in (0, 4, 8):
+            raise ValueError("saved_reblock_warps must be 0, 4 or 8")
         if type(self.saved_gate_quant) is not bool:
             raise TypeError("saved_gate_quant must be a bool")
         if not isinstance(self.gate_up,MXFP8GLUConfig) or not isinstance(self.down,MXFP8FwdConfig):
@@ -132,6 +137,8 @@ class MXFP8MLPConfig:
         value=asdict(self)
         if not self.saved_reblock:
             value.pop("saved_reblock")
+        if not self.saved_reblock_warps:
+            value.pop("saved_reblock_warps")
         if not self.saved_gate_quant:
             value.pop("saved_gate_quant")
         if self.joint_output_storage=='packed':
@@ -190,6 +197,7 @@ def _parse(key):
         gate_backward=None if v["gate_backward"] is None else bwd_config_from_dict(v["gate_backward"]),
         down_backward=None if v["down_backward"] is None else bwd_config_from_dict(v["down_backward"]),
         saved_reblock=v.get("saved_reblock",False),
+        saved_reblock_warps=v.get("saved_reblock_warps",0),
         saved_gate_quant=v.get("saved_gate_quant",False),
         down_backend=v.get("down_backend","onchip"),
         backward_overlap=v.get("backward_overlap",False),

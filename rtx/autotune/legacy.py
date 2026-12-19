@@ -40,7 +40,7 @@ from ..kernels.mxfp8 import (
     fwd_search_space_digest,
     normalize_fwd_config,
 )
-from ..runtime import load_kernel_symbol
+from ..runtime import _cute_compiler, load_kernel_symbol
 from .._managed import tuning_resources
 from .outcomes import TrialOutcome, TrialStatus
 from .measurement import runtime_timing_metadata
@@ -95,6 +95,7 @@ class DeviceFingerprint:
     cuda_python_version: str | None
     python_version: str
     platform: str
+    cute_compiler: str | None = None
 
     @classmethod
     def current(cls, device: torch.device | str | int | None = None) -> "DeviceFingerprint":
@@ -120,10 +121,14 @@ class DeviceFingerprint:
             cuda_python_version=_safe_package_version("cuda-python"),
             python_version=platform.python_version(),
             platform=platform.platform(),
+            cute_compiler=_cute_compiler(),
         )
 
     def as_dict(self) -> dict[str, object]:
         value = asdict(self)
+        if self.cute_compiler is None:
+            # Preserve identifiers for historical fingerprints.
+            del value["cute_compiler"]
         value["capability"] = list(self.capability)
         return value
 

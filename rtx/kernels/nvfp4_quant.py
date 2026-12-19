@@ -209,6 +209,19 @@ class NVFP4QuantKernel:
         return total
 
     @cute.jit
+    def _decode_native_pair(self, packed):
+        # E2M1 -> FP16 -> FP32 is exact, including signed zero. Only
+        # decode uses the half format; SSE and scale math stay FP32.
+        q0, q1 = nvvm.inline_ptx_hl(
+            "{.reg .b8 b0,b1,b2,b3; .reg .b32 h2; .reg .b16 h0,h1; "
+            "mov.b32 {b0,b1,b2,b3}, {$r0}; "
+            "cvt.rn.f16x2.e2m1x2 h2, b0; "
+            "mov.b32 {h0,h1}, h2; "
+            "cvt.f32.f16 {$w0}, h0; cvt.f32.f16 {$w1}, h1;}",
+            write_only_types=[Float32, Float32], read_only_args=[packed])
+        return q0, q1
+
+    @cute.jit
     def _block_fit(self, values, scale: Float8E4M3FN, outer: Float32,
                    need_fit: cutlass.Constexpr):
         reciprocal = self._block_reciprocal(scale, outer)
@@ -222,15 +235,7 @@ class NVFP4QuantKernel:
                                              values[pair * 2 + 1] * reciprocal))
             packed_codes[pair] = packed
             if cutlass.const_expr(self.config.adaptive_decode == "native"):
-                # E2M1 -> FP16 -> FP32 is exact, including signed zero. Only
-                # decode uses the half format; SSE and scale math stay FP32.
-                q0, q1 = nvvm.inline_ptx_hl(
-                    "{.reg .b8 b0,b1,b2,b3; .reg .b32 h2; .reg .b16 h0,h1; "
-                    "mov.b32 {b0,b1,b2,b3}, {$r0}; "
-                    "cvt.rn.f16x2.e2m1x2 h2, b0; "
-                    "mov.b32 {h0,h1}, h2; "
-                    "cvt.f32.f16 {$w0}, h0; cvt.f32.f16 {$w1}, h1;}",
-                    write_only_types=[Float32, Float32], read_only_args=[packed])
+                q0, q1 = self._decode_native_pair(packed)
             for half in cutlass.range_constexpr(2):
                 if cutlass.const_expr(self.config.adaptive_decode == "native"):
                     q = q0 if cutlass.const_expr(half == 0) else q1
@@ -1422,7 +1427,7 @@ class NVFP4JITRegionDualQuantKernel(NVFP4DualQuantKernel):
         region_scales: cute.Tensor,
     ):
         block_idx, _, _ = cute.arch.block_idx()
-        storage = cutlass.utils.SmemAllocator().allocate(self.shared_storage)
+        storage = cutlass.memory.SmemAllocator().allocate(self.shared_storage)
         warp_amax = storage.warp_amax.get_tensor(
             cute.make_layout((self.config.num_warps,), stride=(1,))
         )

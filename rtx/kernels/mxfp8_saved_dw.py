@@ -30,7 +30,7 @@ def eligible(m, h, o, config):
 
 @cute.jit
 def exchange(groups: cutlass.Constexpr):
-    return cutlass.utils.SmemAllocator().allocate_tensor(Float32, cute.make_layout((groups * 1024,)))
+    return cutlass.memory.SmemAllocator().allocate_tensor(Float32, cute.make_layout((groups * 1024,)))
 
 
 @cute.jit
@@ -156,10 +156,17 @@ class Reblock:
         transpose_tile(smem, b, sb, base, feature, group, capacity, self.native, self.groups)
 
 
-def reblock(dy, data, codes, runner):
+def reblock(dy, data, codes, runner, warps=0):
     """Write both existing dW operands on the consumer's stream."""
     m, o = dy.shape
     h = data.size(1)
+    if warps and dy.data_ptr() % 16 == 0 and data.data_ptr() % 8 == 0:
+        from .mxfp8_warp_reblock import WarpReblock
+
+        launch(WarpReblock(runner.scales_a.ndim == 3, o, warps=warps), m, h,
+               dy, data, codes, runner.quantized_a, runner.quantized_b,
+               runner.scales_a, runner.scales_b)
+        return
     launch(
         Reblock(
             runner.scales_a.ndim == 3,

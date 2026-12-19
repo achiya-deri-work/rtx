@@ -15,7 +15,7 @@ from cutlass.cute.nvgpu import cpasync, warp, warpgroup
 from cutlass import Float32, const_expr
 from cutlass._mlir.dialects import llvm
 from cutlass.cutlass_dsl import dsl_user_op
-from cutlass.utils import LayoutEnum
+from cutlass.tensor_utils import LayoutEnum
 
 from quack import copy_utils
 from quack import layout_utils
@@ -131,7 +131,7 @@ class DSinkReduceKernel:
         mDSink: cute.Tensor,
     ):
         num_warps = self.num_threads // cute.arch.WARP_SIZE
-        sReduce = cutlass.utils.SmemAllocator().allocate_tensor(
+        sReduce = cutlass.memory.SmemAllocator().allocate_tensor(
             Float32, cute.make_layout(num_warps), byte_alignment=4
         )
         head_idx = cute.arch.block_idx()[0]
@@ -295,7 +295,7 @@ class FlashAttentionBackwardPostprocess:
         universal_copy_bits = 128
         async_copy_elems_accum = universal_copy_bits // Float32.width
         atom_async_copy_accum = cute.make_copy_atom(
-            cpasync.CopyG2SOp(cache_mode=cpasync.LoadCacheMode.GLOBAL),
+            cpasync.CopyG2SOp(cache_mode=cute.nvgpu.LoadCacheMode.GLOBAL),
             Float32,
             num_bits_per_copy=universal_copy_bits,
         )
@@ -581,7 +581,7 @@ class FlashAttentionBackwardPostprocess:
         # ///////////////////////////////////////////////////////////////////////////////
         # Get shared memory buffer
         # ///////////////////////////////////////////////////////////////////////////////
-        smem = cutlass.utils.SmemAllocator()
+        smem = cutlass.memory.SmemAllocator()
         sdQaccum = smem.allocate_tensor(cutlass.Float32, sdQaccum_layout, byte_alignment=1024)
         sdQaccum_flat = cute.make_tensor(sdQaccum.iterator, cute.make_layout(cute.size(sdQaccum)))
         if const_expr(self.arch // 10 in [8, 9, 12]):

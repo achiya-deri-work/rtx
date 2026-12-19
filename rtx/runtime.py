@@ -71,7 +71,7 @@ _SUPPORTED_TORCH = frozenset({"2.14.1", "2.15.0"})
 _SUPPORTED_CUDA = "13.2"
 _REQUIRED_PACKAGES = {
     "torchao": "0.18.0",
-    "nvidia-cutlass-dsl": "4.7.0",
+    "nvidia-cutlass-dsl": "4.9.0",
     "apache-tvm-ffi": "0.1.13.post2",
 }
 _REQUIRED_MAJOR_PACKAGES = {
@@ -82,6 +82,17 @@ _MINIMUM_PACKAGES = {
     "pyarrow": (16, 0),
     "einops": (0, 8),
 }
+
+
+def _cute_compiler() -> str:
+    """Identify the 4.9 compiler for persistent caches without importing CuTe."""
+    # CuTe reads this process option on first use. Set it before importing RTX.
+    value = os.getenv("CUTE_DSL_USE_EXTENSION_COMPILER", "").strip().lower()
+    if value in ("", "1", "true", "yes", "on"):
+        return "extension"
+    if value in ("0", "false", "no", "off"):
+        return "legacy"
+    raise ValueError("CUTE_DSL_USE_EXTENSION_COMPILER must be a boolean")
 
 
 def _numeric_version(value: str) -> tuple[int, ...]:

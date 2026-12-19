@@ -5,6 +5,15 @@ project follows semantic versioning while it is in active alpha development.
 
 ## Unreleased
 
+- Add [SM120 ping-pong GEMM candidates](docs/cute49/pingpong.md) for
+  MXFP8 and NVFP4 linears, SwiGLU and packed experts, including unsplit
+  MXFP8 gradients. Saved-product training can also tune the transpose
+  used to prepare weight gradients.
+
+- Move both CUDA 13.2 environments to CuTe DSL 4.9.0 and separate
+  autotuning results and compiled attention objects by compiler.
+  [Migration notes](docs/installation.md#requirements)
+
 - Extend [packed MXFP8 attention](docs/flash_attention.md#projected-mxfp8-training)
   to 4, 8, 12, 16, 24 and 32 query heads with any positive KV divisor.
   Add CuTe projected self- and cross-attention, bounded quick tuning,

@@ -8,7 +8,6 @@ from functools import lru_cache
 
 import cutlass
 import cutlass.cute as cute
-import cutlass.utils as utils
 from cutlass import Float32, Int32, Int64, Uint32, Uint64
 from cutlass.experimental.primitives import nvvm_wrapper as nvvm
 
@@ -122,7 +121,7 @@ class SelectRows:
             gt[i] = Uint32(cute.arch.vote_ballot_sync(keys[i] > kth))
             eq[i] = Uint32(cute.arch.vote_ballot_sync(keys[i] == kth))
             equal_base += Int32(cute.arch.popc(gt[i]))
-        smem = utils.SmemAllocator()
+        smem = cutlass.memory.SmemAllocator()
         packed = smem.allocate_tensor(Int32, cute.make_layout((self.threads * self.banks,)))
         base = (tid - lane) * self.banks
         prior = (Uint32(1) << Uint32(lane)) - Uint32(1)
@@ -176,7 +175,7 @@ class SelectWide(SelectRows):
     def kernel(self, src, values, ids, e: Int32, k: Int32):
         tid = cute.arch.thread_idx()[0]
         row = cute.arch.block_idx()[0]
-        smem = utils.SmemAllocator()
+        smem = cutlass.memory.SmemAllocator()
         scratch = smem.allocate_tensor(Uint64, cute.make_layout((self.width,)))
         x = Float32(float('-inf'))
         if tid < e:

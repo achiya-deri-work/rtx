@@ -13,7 +13,6 @@ from typing import Callable, Optional, Type
 import cuda.bindings.driver as cuda
 import cutlass
 import cutlass.cute as cute
-import cutlass.utils as utils_basic
 from cutlass import Float32, Int32, const_expr
 from cutlass.cute import FastDivmodDivisor
 from cutlass.cute.nvgpu import cpasync, warp
@@ -809,7 +808,7 @@ class FlashAttentionForwardSm120(FlashAttentionForwardBase):
     ) -> tuple[int, int]:
         """Select an SM120 tile that fits the architecture's 99 KB SMEM. schedule_rates is
         the device's (SM clock in Hz, DRAM bytes / s) for the schedule model."""
-        smem_capacity = utils_basic.get_smem_capacity_in_bytes("sm_120")
+        smem_capacity = cutlass.memory.get_smem_capacity_in_bytes("sm_120")
         shape = (head_dim, head_dim_v)
         qualified_shape = shape in FlashAttentionForwardSm120._qualified_wave_tile_shapes
         has_compact_q_groups = pack_gqa or (paged_kv and qhead_per_kvhead == 1)
@@ -1281,7 +1280,7 @@ class FlashAttentionForwardSm120(FlashAttentionForwardBase):
         smem_usage = FlashAttentionForwardSm120.smem_bytes(
             dtype, head_dim, head_dim_v, tile_m, tile_n, num_stages, num_threads, paged_kv
         )
-        if smem_usage > utils_basic.get_smem_capacity_in_bytes("sm_120"):
+        if smem_usage > cutlass.memory.get_smem_capacity_in_bytes("sm_120"):
             return False
         if paged_kv and (head_dim, head_dim_v, tile_m, tile_n, num_threads) == (
             256,
@@ -1505,7 +1504,7 @@ class FlashAttentionForwardSm120(FlashAttentionForwardBase):
         window_size_right: Int32 | int | None = None,
         learnable_sink: Optional[cute.Tensor] = None,
         blocksparse_tensors: Optional[BlockSparseTensors] = None,
-        aux_data: AuxData = AuxData(),
+        aux_data: Optional[AuxData] = None,
         mCuTotalMBlocks: Optional[cute.Tensor] = None,
         mBlocksToBatch: Optional[cute.Tensor] = None,
         mNumSplitsDynamic: Optional[cute.Tensor] = None,
@@ -1514,6 +1513,8 @@ class FlashAttentionForwardSm120(FlashAttentionForwardBase):
         mSplitSlotBatch: Optional[cute.Tensor] = None,  # compact split layout
         stream: cuda.CUstream = None,
     ):
+        if const_expr(aux_data is None):
+            aux_data = AuxData()
         self._kv_block_sparse = blocksparse_tensors is not None
         if const_expr(blocksparse_tensors is not None):
             assert not self._uses_n_distributed_qk(), (
@@ -1919,7 +1920,7 @@ class FlashAttentionForwardSm120(FlashAttentionForwardBase):
                 cpasync.prefetch_descriptor(tma_atom_K)
                 cpasync.prefetch_descriptor(tma_atom_V)
 
-        smem = cutlass.utils.SmemAllocator()
+        smem = cutlass.memory.SmemAllocator()
         storage = smem.allocate(SharedStorage)
         sQ = storage.sQ.get_tensor(sQ_layout.outer, swizzle=sQ_layout.inner)
         sK = storage.sK.get_tensor(sK_layout.outer, swizzle=sK_layout.inner)

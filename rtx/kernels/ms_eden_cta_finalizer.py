@@ -16,7 +16,7 @@ class CTAScaleKernel(PosthocScaleKernel):
         else:
             thread,_,_=cute.arch.thread_idx()
             lane=cute.arch.lane_idx()
-            allocator=cutlass.utils.SmemAllocator()
+            allocator=cutlass.memory.SmemAllocator()
             maxima=allocator.allocate_tensor(Float32,cute.make_layout((self.config.threads//32,)),byte_alignment=4)
             for index in cutlass.range(thread,self.partial_count,self.config.threads,unroll=1):
                 largest=cute.arch.fmax(largest,maximum[index])

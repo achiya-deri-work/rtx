@@ -55,7 +55,7 @@ class PackedSignPreparationKernel(BankLayoutPreparationKernel):
             bits |= ((signs[(lane % 8) * 16 + j].bitcast(Int32) >> 31) & Int32(1)) << j
         cached_signs = cute.make_rmem_tensor((1,), Int32)
         cached_signs[0] = bits
-        smem = cutlass.utils.SmemAllocator()
+        smem = cutlass.memory.SmemAllocator()
         warp_maxima = partials
         if cutlass.const_expr(self.partial_max_scope == 'cta'):
             warp_maxima = smem.allocate_tensor(Float32, cute.make_layout((self.config.threads // 32,)), byte_alignment=4)

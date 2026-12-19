@@ -21,7 +21,7 @@ from ..configs.moe import DEFAULT_PREPARED_MOE_CONFIG,JOINT_RECOMPUTE_ENGINES,ST
 from ..configs.moe_backward import route_gradient_scratch_bytes
 from ..runtime import BoundedCache
 
-MOE_KERNEL_REVISION=16
+MOE_KERNEL_REVISION=17
 MEASUREMENT_CONTRACT=dict(revision=1,timing='cuda_graph',objective='whole_routed_expert_path',
                           oracle='torch_fp64_quantized',gradient_nrms=.006,output_nrms=.003)
 _choices=BoundedCache(256)
@@ -1652,8 +1652,18 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
     tuner.scheduler.minimum_pulls={**tuner.scheduler.minimum_pulls,'prepared_components':2}
     if tuner.checkpoint_key is not None:
         opening_revision=dict(cold_packed_opening=1) if packed_opening else {}
-        tuner.checkpoint_key=stable_id(dict(shared=tuner.checkpoint_key,expert_portfolio_revision=28,
+        tuner.checkpoint_key=stable_id(dict(shared=tuner.checkpoint_key,expert_portfolio_revision=29,
                                            portfolio=[adapter.config_id(c) for c in portfolio],**opening_revision))
+    from .pingpong import experts, supported
+    if supported(adapter.context.device) and policy.max_trials>=8:
+        for control in (materialized,base):
+            trial=experts(control,training=adapter.context.workload["phase"]=="train",gate=True)
+            if trial!=control and adapter.rejection(trial) is None:
+                coverage=list(tuner.coverage_proposals)
+                if all(adapter.config_id(p.config)!=adapter.config_id(trial) for p in coverage):
+                    coverage.insert(2,Proposal(trial,"structural"))
+                    tuner.coverage_proposals=coverage[:6]
+                break
     state=adapter.context.tags.get('saved_expert_trial')
     if (state and policy.allow_saved_moe and adapter.context.workload['phase']=='train'
             and not adapter.initial_config.saves_product):

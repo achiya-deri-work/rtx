@@ -111,7 +111,7 @@ def store_bf4(data, idx, values):
 
 
 @cute.jit
-def load4(data, codes, idx, e8m0: cutlass.Constexpr):
+def load4(data, codes, idx, e8m0: cutlass.Constexpr, bf16_decode: cutlass.Constexpr = False):
     word = nvvm.inline_ptx_hl(
         "ld.global.u32 {$w0}, [{$r0}];", write_only_types=[Uint32], read_only_args=[data.iterator + idx]
     )
@@ -124,13 +124,16 @@ def load4(data, codes, idx, e8m0: cutlass.Constexpr):
             scale = Float32(float("nan"))
     values = cute.make_rmem_tensor((4,), Float32)
     for k in cutlass.range_constexpr(2):
-        pair = nvvm.inline_ptx_hl(
-            "cvt.rn.f16x2.e4m3x2 {$w0}, {$r0};",
-            write_only_types=[Uint32],
-            read_only_args=[Uint16(word >> (16 * k))],
-        )
+        if cutlass.const_expr(bf16_decode):
+            pair = nvvm.cvt_e4m3x2_word_to_bf16x2(word.bitcast(Int32), 16 * k).bitcast(Uint32)
+        else:
+            pair = nvvm.inline_ptx_hl(
+                "cvt.rn.f16x2.e4m3x2 {$w0}, {$r0};",
+                write_only_types=[Uint32],
+                read_only_args=[Uint16(word >> (16 * k))],
+            )
         for j in cutlass.range_constexpr(2):
-            x = Float32(Uint16(pair >> (16 * j)).bitcast(Float16))
+            x = Float32(Uint16(pair >> (16 * j)).bitcast(BFloat16 if cutlass.const_expr(bf16_decode) else Float16))
             values[k * 2 + j] = Float32(BFloat16(x * scale))
     return values
 
@@ -164,6 +167,8 @@ def store4(values, data, codes, idx, scale_idx, lane):
 
 @dataclass(frozen=True)
 class Unpack:
+    bf16_decode: bool = False
+
     @cute.jit
     def __call__(self, x, args, m: Int32, h: Int32, stream):
         self.kernel(x, *args, Int64(m) * h).launch(
@@ -174,7 +179,7 @@ class Unpack:
     def kernel(self, x, codes, y, size: Int64):
         i = Int64(cute.arch.block_idx()[0]) * 1024 + cute.arch.thread_idx()[0] * 4
         if i < size:
-            values = load4(x, codes, i, False)
+            values = load4(x, codes, i, False, self.bf16_decode)
             store_bf4(y, i, values)
 
 
@@ -272,6 +277,7 @@ class VectorSiLU:
     mx_forward: bool
     threads: int
     rows_first: bool
+    bf16_decode: bool = False
 
     @cute.jit
     def __call__(self, x, args, m: Int32, h: Int32, stream):
@@ -290,8 +296,8 @@ class VectorSiLU:
             index = Int64(row) * h + col
             offset = Int64(row) * 2 * h + col
             if cutlass.const_expr(self.backward and self.packed):
-                g = load4(x, args[2], offset, False)
-                u = load4(x, args[2], offset + h, False)
+                g = load4(x, args[2], offset, False, self.bf16_decode)
+                u = load4(x, args[2], offset + h, False, self.bf16_decode)
             else:
                 g = load_bf4(x, offset)
                 u = load_bf4(x, offset + h)

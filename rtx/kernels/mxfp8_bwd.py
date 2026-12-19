@@ -278,6 +278,8 @@ class MXFP8BwdMatmulConfig:
             "cluster_fp32",
         ):
             return "unknown reduction strategy"
+        if self.gemm.mma_schedule == "pingpong" and self.reduction != "full_fp32":
+            return "ping-pong requires an unsplit reduction"
         if self.split_reduction not in (1, 2, 4, 8, 16, 32, 64, 128):
             return "decomposed split_reduction must be a power of two up to 128"
         if self.split_reduction > 32 and self.reduction != 'split_fp32_workspace':

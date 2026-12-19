@@ -83,7 +83,7 @@ class RoutedBackwardQuant(RoutedDYQuant):
         cfg = self.config
         slots, features = cfg.transposed_tile_k, cfg.transposed_tile_rows
         pitch = features + cfg.transposed_smem_padding
-        allocator = cutlass.utils.SmemAllocator()
+        allocator = cutlass.memory.SmemAllocator()
         shared = allocator.allocate_tensor(BFloat16, cute.make_layout((slots, features), stride=(pitch, 1)),
                                            byte_alignment=16)
         slot_tokens = allocator.allocate_tensor(Int32, cute.make_layout(slots), byte_alignment=16)

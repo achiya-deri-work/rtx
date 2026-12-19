@@ -35,7 +35,7 @@ class CompactRoute:
         tid = cute.arch.thread_idx()[0]
         lane = cute.arch.lane_idx()
         warp = tid // 32
-        smem = cutlass.utils.SmemAllocator()
+        smem = cutlass.memory.SmemAllocator()
         totals = smem.allocate_tensor(Int32, cute.make_layout((self.warps * self.items,)))
         offsets = smem.allocate_tensor(Int32, cute.make_layout((self.warps * self.items,)))
         tile_count = smem.allocate_tensor(Int32, cute.make_layout((1,)))

@@ -1,0 +1,17 @@
+--- sm120_dense_block_scaled_gemm_persistent_pingpong.py
++++ rtx_scaled_pingpong.py
+@@ -304,2 +304,3 @@
+         c: cute.Tensor,
++        factor: cute.Tensor,
+         max_active_clusters: cutlass.Constexpr,
+@@ -356,2 +357,3 @@
+             c,
++            factor,
+             self.tiled_mma,
+@@ -381,2 +383,3 @@
+         mC_mnl: cute.Tensor,
++        factor: cute.Tensor,
+         tiled_mma: cute.TiledMma,
+@@ -997 +1000 @@
+-                        tRS_rD_out.store(acc_vec.to(self.c_dtype))
++                        tRS_rD_out.store((acc_vec * factor[0]).to(self.c_dtype))

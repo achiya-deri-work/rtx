@@ -13,7 +13,6 @@ from functools import lru_cache
 import cuda.bindings.driver as cuda
 import cutlass
 import cutlass.cute as cute
-import cutlass.utils as utils
 from cutlass import Boolean,Float32,Int32,Int64,Uint64
 
 from .routing_selection import compile_quota,histogram_add,update_radix
@@ -96,7 +95,7 @@ class CachedQuotaSelect:
         quotas=deficit if self.target else surplus
         take=Int32(quotas[expert])
         if count>take and take>0:
-            smem=utils.SmemAllocator()
+            smem=cutlass.memory.SmemAllocator()
             hist=smem.allocate_tensor(Int32,cute.make_layout((16,)))
             prefix=smem.allocate_tensor(Uint64,cute.make_layout((1,)))
             rank=smem.allocate_tensor(Int32,cute.make_layout((1,)))

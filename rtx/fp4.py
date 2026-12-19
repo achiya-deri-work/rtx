@@ -1633,9 +1633,7 @@ def quantize_nvfp4(
         raise ValueError("NVFP4 tensor_scale and source must share one device")
     storage_k = nvfp4_storage_k(k)
     qdata = torch.empty((rows, storage_k // 2), dtype=torch.uint8, device=source.device)
-    scales = torch.empty(
-        (rows, storage_k // 16), dtype=torch.float8_e4m3fn, device=source.device
-    )
+    scales = _empty_nvfp4_scales(rows, k, selected, source.device)
     scale_1d = scale.reshape(1)
     compile_nvfp4_quant(rows, k, selected)(source, qdata, scales, scale_1d)
     qdata._base_inputs = (source, scale)
@@ -1645,6 +1643,7 @@ def quantize_nvfp4(
         scales,
         scale.reshape(()),
         tuple(int(v) for v in tensor.shape),
+        scale_layout=selected.scale_layout,
     )
 
 

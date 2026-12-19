@@ -9,7 +9,7 @@
 | Python | 3.11–3.13 |
 | PyTorch | 2.14.1 or 2.15.0 with CUDA 13.2 |
 | TorchAO | 0.18.0 |
-| CUTLASS DSL | 4.7.0, `nvidia-cutlass-dsl[cu13]` |
+| CUTLASS DSL | 4.9.0, `nvidia-cutlass-dsl[cu13]` |
 | Input/master dtype | BF16 |
 | Output dtype | BF16 |
 | Bias | Unsupported in the base linear API |

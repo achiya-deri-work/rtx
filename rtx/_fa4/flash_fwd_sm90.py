@@ -11,18 +11,18 @@ import cutlass
 import cutlass.cute as cute
 from cutlass import Float32, Int32, const_expr
 from cutlass.cute.nvgpu import cpasync, warpgroup
-from cutlass.utils import LayoutEnum
+from cutlass.tensor_utils import LayoutEnum, TensorMapUpdateMode
 import cutlass.utils.hopper_helpers as sm90_utils_basic
 from cutlass import pipeline
 from cutlass.pipeline import pipeline_init_arrive, pipeline_init_wait
-from cutlass.base_dsl.arch import Arch
+from cutlass.base_dsl.enums import Arch
 
 from quack import copy_utils
 from quack import layout_utils
 from quack import sm90_utils
 
 from rtx._fa4.cute_dsl_utils import assume_tensor_aligned
-from cutlass.utils import TensorMapManager, TensorMapUpdateMode
+from cutlass.utils import TensorMapManager
 from rtx._fa4 import utils
 from rtx._fa4.mask import AttentionMask
 from rtx._fa4.softmax import Softmax, apply_score_mod_inner

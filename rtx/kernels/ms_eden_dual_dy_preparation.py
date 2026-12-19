@@ -66,7 +66,7 @@ class DualDYPreparationKernel:
                transpose_partials:cute.Tensor):
         physical,_,_=cute.arch.block_idx()
         logical=physical//2
-        allocator=cutlass.utils.SmemAllocator()
+        allocator=cutlass.memory.SmemAllocator()
         staged=allocator.allocate_tensor(BFloat16,
             cute.make_layout((128,self.transposed.source_tile_rows,1),
                 stride=(self.transposed.async_row_stride,1,128*self.transposed.async_row_stride)),
