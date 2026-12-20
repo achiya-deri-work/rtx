@@ -231,6 +231,18 @@ class BalancedMoE(nn.Module):
     def autotune_experts_(self, x, *, cu_seqlens=None, route=None, phase='train', tuning_policy=None, output_dir=None, progress=None)
 ```
 
+## `rtx.mxfp8_checkpoint_contexts`
+
+Explicit feature/compatibility export; provider `rtx.training_memory.mxfp8_checkpoint_contexts`.
+
+[Source](../rtx/training_memory.py)
+
+Retain CuTe attention state and explicitly saved MLP products.
+
+```python
+mxfp8_checkpoint_contexts()
+```
+
 ## `rtx.balanced_moe_checkpoint_policy`
 
 Explicit feature/compatibility export; provider `rtx.moe.balanced_moe_checkpoint_policy`.
@@ -713,7 +725,7 @@ class MXFP8MLP(torch.nn.Module):
     def config(self, value)
     def reset_parameters(self)
     def from_linears(cls, gate, up, down, *, activation='silu', config=None, precision='mxfp8', backward_state='recompute')
-    def forward(self, x)
+    def forward(self, x, *, norm_weight=None, norm_policy='standard', norm_eps=1e-05, norm_warps=4)
     def configure_shape_(self, example_x, *, config=None, precision=None)
     def policy_for(self, example_x, *, replay=False, with_source=False)
     def autotune_(self, example_x, **kwargs)
@@ -878,7 +890,7 @@ Explicit feature/compatibility export; provider `rtx.mlp.mxfp8_mlp`.
 BF16 -> MXFP8 GLU -> MXFP8 down -> BF16 with first-order backward.
 
 ```python
-mxfp8_mlp(x, gate_up_weight, down_weight, *, activation='silu', config=None, precision='mxfp8', backward_state='recompute')
+mxfp8_mlp(x, gate_up_weight, down_weight, *, activation='silu', config=None, precision='mxfp8', backward_state='recompute', norm_weight=None, norm_policy='standard', norm_eps=1e-05, norm_warps=4)
 ```
 
 ## `rtx.MXFP8GLUConfig`

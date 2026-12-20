@@ -33,6 +33,62 @@ gradient. `"bf16"` retains the decoded product. Both still recompute
 gate and up for their derivatives. See the [storage trade-offs and matched
 training study](saved_glu/README.md) for selective precision and tuning limits.
 
+## Pre-norm SwiGLU
+
+Pass the residual before RMSNorm and the affine vector to either
+`MXFP8MLP.forward` or `rtx.mxfp8_mlp`. Keep the residual addition outside
+the MLP. The caller owns the affine parameter. Existing checkpoint keys
+and calls without normalization are unchanged.
+
+```python
+norm = torch.nn.RMSNorm(768, eps=1e-5, device="cuda", dtype=torch.float32)
+mlp = rtx.MXFP8MLP(768, 1536, device="cuda")
+
+def sublayer(x):
+    return x + mlp(x, norm_weight=norm.weight, norm_eps=norm.eps,
+                   norm_policy="checkpointed")
+
+compiled = torch.compile(sublayer, fullgraph=True, dynamic=False)
+```
+
+| `norm_policy` | RMSNorm writes | Gate/up input | Retained normalized activation |
+|---|---|---|---|
+| `"standard"` (default) | BF16 | Packed by the MLP | BF16 |
+| `"dual"` | BF16 and MXFP8 | Packed by RMSNorm | BF16 |
+| `"checkpointed"` | MXFP8 | Packed by RMSNorm | None |
+| `"checkpointed_fused"` | MXFP8 | Packed by RMSNorm | None |
+
+All four save the original input and one FP32 inverse RMS per row for
+backward. Checkpointed mode reconstructs a temporary BF16 activation from
+those values and the affine vector. It preserves the usual gate/up and
+down gradient arithmetic. The output is BF16. The hidden product still
+uses `backward_state="recompute"`.
+
+Use contiguous BF16 activations and projection weights and a contiguous
+BF16 or FP32 affine vector of length K. The producer supports positive
+widths up to 4,096 divisible by 32 and at most 2³¹ input elements. The
+MLP schedule must also accept the shape. Set a positive `norm_eps`
+(default 1e-5). The CuTe producer processes one row per warp with
+`norm_warps` of 1, 2, 4 (default) or 8 per CTA.
+
+Use `"checkpointed_fused"` with aligned prepared joint backward schedules
+such as the shape default at 16,384 × 768 with hidden width 1536. It packs
+the reconstructed values directly for gate replay and dW in one pass with
+separate block scales along each axis. Incompatible schedules raise.
+Partial gradient requests can still reconstruct a dense BF16 intermediate.
+
+Set `norm_warps="auto"` to time all four packing layouts independently for
+forward and fused reconstruction. This checks byte parity, caches the warp
+count per shape, device and producer in memory, and leaves the storage policy
+unchanged. Warm both directions before CUDA graph capture.
+
+This option targets SM12x MXFP8 SwiGLU with a static schedule. Use
+`autotune="off"` and omit `config` for shape-aware defaults, or supply a
+prequantized gate configuration with row-major, infinity-rounded scales.
+First-hit and bound MLP plans do not include the RMSNorm producer.
+The [measurements and limitations](transformer_stack/rms_mlp.md) cover
+two widths and a 307M packed encoder.
+
 Training tunes the selected storage mode. First-hit and offline searches
 keep recompute, BF16-saved and MXFP8-saved measurements separate. Inference
 uses the existing forward search. The tuner never increases saved activation

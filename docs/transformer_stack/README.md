@@ -1,6 +1,14 @@
 # Where packed transformer training spends time and memory
 
-18 December 2026 · two local RTX 5090s · Torch 2.14.1+cu132 · SM120
+19 December 2026 · two local RTX 5090s · Torch 2.14.1+cu132 · SM120
+
+The [training memory study](training_memory.md) covers selective checkpointing,
+row-scaled CuTe attention output, shared backward buffers and device budgets
+for a 307M packed encoder and a 321M causal byte decoder.
+The [RMSNorm and SwiGLU study](rms_mlp.md) compares BF16, dual and
+checkpointed RMSNorm outputs feeding the MXFP8 gate/up projection.
+The [square scaling study](square_mlp.md) checks sharing a 32×32 MXFP8
+RMSNorm output between gate/up forward, recomputation and dW.
 
 The [wider-head qualification](qualification.md) covers FA2 and FA4,
 matched encoder and decoder training, and graph memory during tuning.

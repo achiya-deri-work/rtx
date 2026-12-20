@@ -12,6 +12,21 @@ import torch
 @torch.library.custom_op('rtx::mlp_prepared_forward', mutates_args=('buffers',), device_types='cuda')
 def _execute(x: torch.Tensor, gu: torch.Tensor, down: torch.Tensor,
              buffers: list[torch.Tensor], activation: str, key: str) -> None:
+    _launch(x, gu, down, buffers, activation, key)
+
+
+@torch.library.custom_op('rtx::mlp_packed_input', mutates_args=('buffers',), device_types='cuda')
+def _packed_input(q: torch.Tensor, codes: torch.Tensor, gu: torch.Tensor, down: torch.Tensor,
+                  buffers: list[torch.Tensor], activation: str, key: str) -> None:
+    _launch(q, gu, down, buffers, activation, key, codes)
+
+
+@_packed_input.register_fake
+def _packed_fake(q, codes, gu, down, buffers, activation, key):
+    pass
+
+
+def _launch(x, gu, down, buffers, activation, key, codes=None):
     from .kernels.mxfp8 import MXFP8Problem
     from .kernels.mxfp8_gemm import compile_mxfp8_gemm
     from .kernels.mxfp8_glu import compile_mxfp8_glu
@@ -28,6 +43,13 @@ def _execute(x: torch.Tensor, gu: torch.Tensor, down: torch.Tensor,
     m, k = x.shape
     n = gu.shape[0]
     o, h = down.shape
+    if codes is not None and (
+        c.gate_backend != 'prequant' or c.gate_prequant.quant.scale_layout != 'row_major'
+        or k % 32 or gu.size(1) != k or codes.shape != (m, k // 32)
+        or codes.device != x.device or x.dtype != torch.uint8 or codes.dtype != torch.uint8
+        or not x.is_contiguous() or not codes.is_contiguous()
+    ):
+        raise ValueError('expected packed MXFP8 gate input and feature-axis scale codes')
     out, hidden, scales = buffers[:3]
     with torch.cuda.device(x.device):
         down_start = 3
@@ -37,14 +59,20 @@ def _execute(x: torch.Tensor, gu: torch.Tensor, down: torch.Tensor,
         else:
             conf = c.gate_prequant
             weight = conf.resolved_weight_quant()
-            qx, qw, sx, sw = buffers[3:7]
-            down_start = 7
-            if conf.quant_launches == 'dual':
-                compile_mxfp8_dual_quant(m, n, k, conf.quant, weight.scale_layout,
-                    interleave_weight=True, _byte_scales=True)(x, gu, qx, qw, sx, sw)
-            else:
-                compile_mxfp8_quant(m, k, conf.quant, _byte_scales=True)(x, qx, sx)
+            if codes is not None:
+                qx, sx = x.view(torch.float8_e4m3fn), codes
+                qw, sw = buffers[3:5]
+                down_start = 5
                 compile_mxfp8_quant(n, k, weight, interleave_rows=True, _byte_scales=True)(gu, qw, sw)
+            else:
+                qx, qw, sx, sw = buffers[3:7]
+                down_start = 7
+                if conf.quant_launches == 'dual':
+                    compile_mxfp8_dual_quant(m, n, k, conf.quant, weight.scale_layout,
+                        interleave_weight=True, _byte_scales=True)(x, gu, qx, qw, sx, sw)
+                else:
+                    compile_mxfp8_quant(m, k, conf.quant, _byte_scales=True)(x, qx, sx)
+                    compile_mxfp8_quant(n, k, weight, interleave_rows=True, _byte_scales=True)(gu, qw, sw)
             gemm = replace(conf.gemm, glu_silu_math=c.gate_up.glu_silu_math)
             compile_prequant_glu(MXFP8Problem(m, n, qx.shape[1]), gemm, activation, 'mxfp8',
                                  _byte_scales=True)(qx, qw, sx, sw, hidden, scales)
@@ -92,7 +120,7 @@ def _rejection(key, m, n, k, o):
     return c.down_quant.rejection(o, h) or c.down_gemm.rejection(MXFP8Problem(m, o, (h + 31)//32*32))
 
 
-def _allocate(x, gu, down, c):
+def _allocate(x, gu, down, c, *, packed=False):
     m, k = x.shape
     n, o = gu.shape[0], down.shape[0]
     storage_k = (k + 31)//32*32
@@ -110,9 +138,12 @@ def _allocate(x, gu, down, c):
     if c.gate_backend == 'prequant':
         q = c.gate_prequant
         w_layout = q.weight_scale_layout or (q.weight_quant or q.quant).scale_layout
-        gate = [empty((m, storage_k), torch.float8_e4m3fn),
-                empty((n, storage_k), torch.float8_e4m3fn),
-                scales(m, q.quant.scale_layout), scales(n, w_layout)]
+        if packed:
+            gate = [empty((n, storage_k), torch.float8_e4m3fn), scales(n, w_layout)]
+        else:
+            gate = [empty((m, storage_k), torch.float8_e4m3fn),
+                    empty((n, storage_k), torch.float8_e4m3fn),
+                    scales(m, q.quant.scale_layout), scales(n, w_layout)]
     down_scratch = []
     if c.down_backend == 'prequant':
         down_scratch = [empty((o, storage_h), torch.float8_e4m3fn),
@@ -120,7 +151,7 @@ def _allocate(x, gu, down, c):
     return empty((m, storage_h), torch.float8_e4m3fn), empty((m, storage_h//32), torch.uint8), gate, down_scratch
 
 
-def forward(x, gu, down, activation, key, *, out=None, return_hidden=False):
+def forward(x, gu, down, activation, key, *, out=None, return_hidden=False, packed=None):
     from .mlp import _resolved_policy, _validate
     _validate(x, gu, down, activation)
     c = _resolved_policy(key)
@@ -132,8 +163,12 @@ def forward(x, gu, down, activation, key, *, out=None, return_hidden=False):
     out2 = (torch.empty((m, down.shape[0]), device=x.device, dtype=x.dtype) if out is None else
             out.view(m, down.shape[0]))
     x2 = x.view(m, k)
-    hidden, scales, gate_scratch, down_scratch = _allocate(x2, gu, down, c)
-    _execute(x2, gu, down, [out2, hidden, scales, *gate_scratch, *down_scratch], activation, key)
+    hidden, scales, gate_scratch, down_scratch = _allocate(x2, gu, down, c, packed=packed is not None)
+    buffers = [out2, hidden, scales, *gate_scratch, *down_scratch]
+    if packed is None:
+        _execute(x2, gu, down, buffers, activation, key)
+    else:
+        _packed_input(*packed, gu, down, buffers, activation, key)
     y = out2.view(shape) if out is None else out
     return (y, hidden, scales) if return_hidden else y
 

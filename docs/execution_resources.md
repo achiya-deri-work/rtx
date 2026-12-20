@@ -112,6 +112,10 @@ their block-scale reduction axes differ.
 
 ## Memory accounting
 
+For complete transformer steps, [training memory selection](transformer_stack/training_memory.md)
+uses measured allocator peaks and external memory to compare approved
+configurations across token counts. Reserve separate room for input staging.
+
 `runtime_memory_report()` counts unique explicit tensor storages across every
 registered top-level/nested cache, execution owners, private replay resources,
 and live graph pins. Aliased views count once globally. Context rows include

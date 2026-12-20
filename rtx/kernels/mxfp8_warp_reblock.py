@@ -15,6 +15,7 @@ class WarpReblock:
     outputs: int
     experts: int = 1
     warps: int = 4
+    normalized: bool = False
 
     @cute.jit
     def __call__(self, x, args, m: Int32, h: Int32, stream):
@@ -33,7 +34,22 @@ class WarpReblock:
         task = block * self.warps + cute.arch.warp_idx()
         if task < tiles * groups:
             feature, group = task % tiles * 32, task // tiles
-            if cutlass.const_expr(self.outputs > 0):
+            if cutlass.const_expr(self.normalized):
+                x, w, inv, q, s, b, sb = args
+                self.operand(
+                    x,
+                    (w, inv, q, s),
+                    b,
+                    sb,
+                    Int64(0),
+                    feature,
+                    group,
+                    m,
+                    h,
+                    capacity,
+                    True,
+                )
+            elif cutlass.const_expr(self.outputs > 0):
                 dy, p, s, a, b, sa, sb = args
                 if feature < self.outputs:
                     self.operand(
@@ -80,6 +96,45 @@ class WarpReblock:
                 )
 
     @cute.jit
+    def normalize_row(self, data, aux, row, col, idx, t):
+        # Four lanes own 32 features. Round once to BF16, then use the
+        # same registers for row packing and the token-axis transpose.
+        w, inv, q, s = aux
+        r = inv[row]
+        peak = Int32(0)
+        vals = cute.make_rmem_tensor((8,), Float32)
+        for j in cutlass.range_constexpr(4):
+            bits = Uint32(0)
+            for part in cutlass.range_constexpr(2):
+                offset = j * 2 + part
+                x = Float32(Uint16(data[j] >> (part * 16)).bitcast(BFloat16))
+                z = BFloat16((x * r) * w[col + offset])
+                vals[offset] = Float32(z)
+                bits |= Uint32(z.bitcast(Uint16)) << (part * 16)
+                peak = cutlass.max(peak, vals[offset].bitcast(Int32) & 0x7FFFFFFF)
+            data[j] = bits.bitcast(Int32)
+        for axis in cutlass.range_constexpr(2):
+            peak = cutlass.max(peak, cute.arch.shuffle_sync_bfly(peak, 1 << axis))
+        factor, code = scale_for(peak, 0)
+        packed = cute.make_rmem_tensor((2,), Uint32)
+        packed.fill(Uint32(0))
+        for j in cutlass.range_constexpr(4):
+            pair = nvvm.cvt_f32x2_to_f8x2(
+                vals[2 * j + 1] * factor,
+                vals[2 * j] * factor,
+                cutlass.Float8E4M3FN,
+                rnd=nvvm.FPRoundingMode.RN,
+                sat=nvvm.SaturationMode.SATFINITE,
+            )
+            packed[j // 2] |= Uint32(pair.bitcast(Uint16)) << (16 * (j % 2))
+        nvvm.inline_ptx_hl(
+            "st.global.v2.u32 [{$r0}], { {$r1}, {$r2} };",
+            read_only_args=[q.iterator + idx, packed[0], packed[1]],
+        )
+        if t == 0:
+            s[idx // 32] = code
+
+    @cute.jit
     def operand(
         self, p, s, b, sb, base, feature, group, m, h, capacity, bf: cutlass.Constexpr
     ):
@@ -101,6 +156,8 @@ class WarpReblock:
                         write_only_types=[Int32] * 4,
                         read_only_args=[p.iterator + idx],
                     )
+                    if cutlass.const_expr(self.normalized):
+                        self.normalize_row(data, s, row, feature + t * 8, idx, t)
                 else:
                     raw = cute.make_rmem_tensor((pairs // 2,), Int32)
                     raw[0], raw[1] = nvvm.inline_ptx_hl(

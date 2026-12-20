@@ -644,6 +644,10 @@ def _backward_keys(key,m,k,h,o):
 def _setup_context(ctx,inputs,output):
     x,gate_up,down,activation,key=inputs
     ctx.save_for_backward(x,gate_up,down)
+    _setup_backward(ctx,x,gate_up,down,activation,key)
+
+
+def _setup_backward(ctx,x,gate_up,down,activation,key):
     ctx.activation,ctx.key=activation,key
     policy=_resolved_policy(key)
     ctx.joint=policy.backward_recompute=="joint"
@@ -651,7 +655,7 @@ def _setup_context(ctx,inputs,output):
     ctx.keys=_backward_keys(key,x.numel()//x.shape[-1],x.shape[-1],gate_up.shape[0]//2,down.shape[0])
 
 
-def _backward(ctx,grad_output,*,independent_outputs=False,saved_hidden=None):
+def _backward(ctx,grad_output,*,independent_outputs=False,saved_hidden=None,normalized_inputs=None):
     from .glu import _glu_op
     from .fp8_bwd import _mxfp8_bwd_compiler_visible, _mxfp8_dx_compiler_visible, _mxfp8_dw_compiler_visible
     if independent_outputs:
@@ -662,8 +666,13 @@ def _backward(ctx,grad_output,*,independent_outputs=False,saved_hidden=None):
             independent_dx as _mxfp8_dx_compiler_visible,
             independent_dw as _mxfp8_dw_compiler_visible,
         )
-    x,gate_up,down=ctx.saved_tensors
-    need_x,need_gate,need_down=ctx.needs_input_grad[:3]
+    if normalized_inputs is None:
+        x,gate_up,down=ctx.saved_tensors
+        need_x,need_gate,need_down=ctx.needs_input_grad[:3]
+    else:
+        x,gate_up,down=normalized_inputs
+        need_x,need_gate,need_down,need_norm=ctx.needs_input_grad[:4]
+        need_x = need_x or need_norm
     m,k=x.numel()//x.shape[-1],x.shape[-1]
     h=gate_up.shape[0]//2
     x2=x.view(m,k)
@@ -770,7 +779,8 @@ def _implicit_training(x, gu, down, activation, precision, state):
 
 
 def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=None,
-              precision="mxfp8",backward_state="recompute"):
+              precision="mxfp8",backward_state="recompute",norm_weight=None,
+              norm_policy="standard",norm_eps=1e-5,norm_warps=4):
     """BF16 -> MXFP8 GLU -> MXFP8 down -> BF16 with first-order backward.
 
     By default saves only X and the two BF16 weights. Set backward_state to
@@ -781,6 +791,15 @@ def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=None,
     of this operator. Omit config for shape-aware SwiGLU training defaults.
     An explicit MXFP8MLPConfig pins the schedule. Neither runs a search.
 
+    Pass a contiguous RMSNorm affine vector as norm_weight for pre-norm
+    SwiGLU with recomputation. "standard" writes normalized BF16, "dual"
+    additionally packs the forward operand, and "checkpointed" packs only
+    and reconstructs normalized BF16 for backward. All save the original
+    residual and FP32 inverse RMS for normalization gradients.
+    "checkpointed_fused" rebuilds both directional MXFP8 operands from
+    that state for compatible joint backward plans. norm_warps="auto"
+    benchmarks packing separately on first use. Warm before capture.
+
     ``precision='bf16_gate'`` instead uses BF16 gate forward with MXFP8 up/down
     and combined MXFP8 gate/up backward. ``'bf16'`` explicitly selects BF16
     projections. These traceable compositions retain FP32 activation/product
@@ -788,6 +807,13 @@ def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=None,
     training uses reentrant checkpointing and requires ``backward()``; use
     fullgraph compilation for compiled first-order gradients.
     """
+    if norm_weight is not None:
+        if (activation,precision,backward_state) != ("silu","mxfp8","recompute"):
+            raise ValueError("pre-norm requires MXFP8 SwiGLU with recompute")
+        from ._rms_mlp import normalized_mlp
+        return normalized_mlp(x,gate_up_weight,down_weight,norm_weight,norm_eps,norm_policy,norm_warps,config)
+    if norm_policy != "standard" or norm_eps != 1e-5 or norm_warps != 4:
+        raise ValueError("normalization options require norm_weight")
     if precision not in ("mxfp8","bf16_gate","bf16"):
         raise ValueError("precision must be mxfp8, bf16_gate, or bf16")
     if config is None:
@@ -827,6 +853,11 @@ def _clear_runtime_caches(*, preserve_compiled=False):
     import sys
     from ._mlp_inductor import LAUNCHERS
     before={"launchers":len(LAUNCHERS),"configs":_parse.cache_info().currsize}
+    rms = sys.modules.get("rtx._rms_mlp")
+    if rms is not None:
+        before["rms_pack_warps"] = rms._PACK_WARPS.stats()
+        if not preserve_compiled:
+            rms._PACK_WARPS.clear()
     selected = sys.modules.get("rtx._mlp_autotune")
     if selected is not None:
         before['spec_metadata'] = selected._spec_mode_and_fixed_key.cache_info().currsize
@@ -1003,7 +1034,14 @@ class MXFP8MLP(torch.nn.Module):
                                                requires_grad=down.weight.requires_grad)
         return result.train(gate.training)
 
-    def forward(self,x):
+    def forward(self,x,*,norm_weight=None,norm_policy="standard",norm_eps=1e-5,norm_warps=4):
+        if norm_weight is not None or norm_policy != "standard" or norm_eps != 1e-5 or norm_warps != 4:
+            if self._first_hit_spec is not None or self._bound_plans:
+                raise ValueError("pre-norm requires a static MLP schedule")
+            config,precision=self._shape_configs.get(self._shape_key(x),(self._config,self.precision))
+            return mxfp8_mlp(x,self.gate_up_weight,self.down_weight,activation=self.activation,
+                             config=config,precision=precision,backward_state=self.backward_state,
+                             norm_weight=norm_weight,norm_policy=norm_policy,norm_eps=norm_eps,norm_warps=norm_warps)
         if self._bound_plans and (self._shape_configs or self.precision != 'mxfp8' or self.backward_state != "recompute"):
             raise RuntimeError('manual shape/precision overrides cannot bypass bound MLP plans, which require recomputation')
         if self._first_hit_spec is not None and self._shape_key(x) not in self._shape_configs:

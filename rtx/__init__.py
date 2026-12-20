@@ -19,6 +19,7 @@ _LAZY_EXPORTS = {
     "VirtualLayer": ("virtual", "VirtualLayer"),
     "BalancedRouter": ("routing", "BalancedRouter"),
     "BalancedMoE": ("moe", "BalancedMoE"),
+    "mxfp8_checkpoint_contexts": ("training_memory", "mxfp8_checkpoint_contexts"),
     "balanced_moe_checkpoint_policy": ("moe", "balanced_moe_checkpoint_policy"),
     "MXFP8MoEConfig": ("moe", "MXFP8MoEConfig"),
     "MXFP8PreparedMoEConfig": ("configs.moe", "MXFP8PreparedMoEConfig"),
