@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--REFRESH-->
+<title>RTX · Sparse byte MLM</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f4f5f3;color:#182c31;font:14px/1.5 system-ui,sans-serif}
+main{max-width:1460px;margin:auto;padding:26px 4vw 48px}
+header,nav,.line{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.04em;margin:5px 0}
+h2{font-size:18px;letter-spacing:-.025em;margin:26px 0 10px}
+p{color:#516369;margin:4px 0 14px}.over{font-size:11px;letter-spacing:.13em;font-weight:bold}
+.cards,.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
+.card,article{background:white;border:1px solid #dfe6e5;border-radius:12px;padding:16px;min-width:0}
+article{padding:14px 14px 3px}.figure{height:240px} h3{font-size:14px;margin:0}
+strong{font-weight:650}.metric{font-size:23px;font-weight:600;letter-spacing:-.04em}
+small{color:#53686c}progress{width:100%;accent-color:var(--c);height:7px;margin:10px 0}
+nav{padding:12px 0;position:sticky;top:0;z-index:20;background:#f4f5f3;border-bottom:1px solid #d9dfdc}
+select{padding:7px 10px;border:1px solid #ccd7d4;border-radius:7px;background:white;color:inherit}
+b{margin-right:15px} label{margin-left:10px} table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px;text-align:right;border-bottom:1px solid #e3e8e7}td:first-child,th:first-child{text-align:left}
+details{margin-top:18px} summary{cursor:pointer;font-weight:bold}
+</style>
+<script>/*PLOTLY*/</script>
+</head>
+<body><main>
+<header><div><div class="over">RTX &nbsp; / &nbsp; FINEWEB &nbsp; / &nbsp; BIDIRECTIONAL BYTE MLM</div>
+<h1>SiTU vs SwiGLU · 303M sparse MoE</h1></div><strong>NVFP4 forward &nbsp;·&nbsp; MXFP8 backward</strong></header>
+<p id="byline"></p>
+<div class="cards" id="cards"></div>
+<nav><div><b style="color:#1564ac">● SwiGLU</b><b style="color:#bc5113">● SiTU</b></div>
+<div><label>Horizontal axis <select id="axis"><option value="step">Updates</option><option value="tokens">Millions of bytes</option></select></label>
+<label>Range <select id="range"><option value="0">All steps</option><option value="1000">From step 1,000</option><option value="tail">Last quarter</option></select></label>
+<label>Layer probes <select id="layer"><option value="avg">Mean of all layers</option></select></label></div></nav>
+<div id="plots"></div>
+<details open><summary>Paired checks · SiTU minus SwiGLU</summary><p>Both arms use identical initial parameters and held-out targets. Each row has matching training stream hashes. Lower bits and higher accuracy are better.</p>
+<table><thead><tr><th>Step</th><th>SwiGLU bits</th><th>SiTU bits</th><th>Δ bits</th><th>Δ accuracy (pp)</th></tr></thead><tbody id="checks"></tbody></table></details>
+<p>Layer probes use a fixed held-out batch. Gradient RMS uses the final training batch before each evaluation. Route retention measures the fraction of selected experts shared with the preceding probe. Device telemetry is sampled periodically. Throughput excludes evaluation, probes and checkpoint writes. Separate GPUs confound small speed differences.</p>
+</main>
+<script>
+const payload=/*PAYLOAD*/;
+const multi=Boolean(payload.views);
+const selection=new URLSearchParams(location.hash.slice(1)).get('seed');
+const view=multi?(payload.views[selection]?selection:(payload.views.mean?'mean':Object.keys(payload.views)[0])):null;
+const data=multi?{...payload.views[view],cfg:payload.cfg}:payload;
+const {summary,series,cfg}=data, by=id=>document.getElementById(id);
+const arms=payload.arms||['swiglu','situ'];
+const colors=multi?['#455764','#0e8772','#1564ac','#bc5113']:['#1564ac','#bc5113'];
+const names=multi?['BF16 SwiGLU','MXFP8 SwiGLU','NVFP4 SwiGLU','NVFP4 SiTU']:['SwiGLU','SiTU'];
+if(multi){
+ document.title='RTX · Sparse MoE precision';
+ document.querySelector('h1').textContent='Expert precision · 303M sparse MoE';
+ document.querySelector('header strong').textContent='SwiGLU and SiTU';
+ document.querySelector('nav div').innerHTML=names.map((v,i)=>'<b style="color:'+colors[i]+'">● '+v+'</b>').join('');
+ const picker=document.createElement('select');
+ for(const k of Object.keys(payload.views))picker.add(new Option(k==='mean'?'Paired mean':'Seed '+k,k));
+ picker.value=view;
+ picker.onchange=()=>{const p=new URLSearchParams(location.hash.slice(1));p.set('seed',picker.value);location.hash=p.toString();location.reload()};
+ document.querySelector('nav div:last-child').prepend(picker);
+ document.querySelector('details').hidden=true;
+}
+const fmt=(x,n=3)=>Number.isFinite(x)?x.toFixed(n):'—';
+by('byline').textContent='8 blocks · D768 · top 4 of 60 × H256 · 38.4M active · 15 × 512 bytes per update · '+cfg.targets.toLocaleString()+' validation targets · '+(multi?(view==='mean'?'Complete matched seeds':'Seed '+view):'Seed '+cfg.seed);
+arms.forEach((a,i)=>{
+ const r=summary[a], c=colors[i];
+ by('cards').innerHTML+='<section class="card" style="--c:'+c+'"><div class="line"><strong style="color:'+c+'">'+names[i]+(multi&&!data.configs[a]?'':' · GPU '+(data.configs?.[a]?.device??i))+'</strong><small>'+r.status+' · '+r.step.toLocaleString()+' / '+cfg.steps.toLocaleString()+'</small></div><progress value="'+r.step+'" max="'+cfg.steps+'"></progress><div class="line">'+
+ [[fmt(r.last_bits),'Validation bits / byte'],[r.last_accuracy!=null?fmt(100*r.last_accuracy,2)+'%':'—','Masked accuracy'],[r.median_tok_s?fmt(r.median_tok_s/1000,1)+'k':'—','Median bytes / s']].map(([v,k])=>'<div><div class="metric">'+v+'</div><small>'+k+'</small></div>').join('')+'</div></section>';
+});
+for(let j=0;j<cfg.depth;j++)by('layer').add(new Option('Layer '+(j+1),String(j)));
+const groups=[
+ ['Held-out quality','Validation always masks 15% of bytes.',['val/bits','Bits per masked byte'],['val/accuracy','Masked accuracy',100],['delta/bits_delta','Δ bits · SiTU − SwiGLU'],['delta/accuracy_delta','Δ accuracy · SiTU − SwiGLU',100,' pp']],
+ ['Training','The training mask rate falls from 30% to 15% during the final fifth of training.',['train/loss','Cross-entropy · nats'],['val/loss','Validation loss · nats'],['train/accuracy','Masked accuracy',100],['train/bits','Bits per selected byte'],['train/lr','Learning rate'],['train/grad_norm','Mean gradient norm before clipping'],['train/grad_max','Peak gradient norm'],['train/clip_fraction','Updates clipped',100],['train/mask','Target mask rate',100]],
+ ['Routing and activations','Change the layer selector above to inspect individual blocks.',['router_entropy','Selected route entropy · nats'],['router_top1','Largest route weight',100],['route_retention','Selected routes retained',100],['gate_rms','Gate RMS'],['up_rms','Up RMS'],['product_rms','Gated product RMS'],['product_max','Peak absolute product'],['product_zero','Zero products',100],['gate_above_4','Absolute gate above 4',100],['up_above_25','Absolute up above 25',100]],
+ ['Weights and gradients','RMS values before clipping for gradients.',['gate_grad_rms','Gate and up gradient'],['down_grad_rms','Down gradient'],['router_grad_rms','Router projection gradient'],['attention_grad_rms','QKV gradient'],['gu_weight_rms','Gate and up weights'],['down_weight_rms','Down weights'],['router_weight_rms','Router projection weights'],['residual_rms','Residual stream']],
+ ['Training cost','Timed training includes data preparation and optimizer updates.',['speed/tok_s','Bytes per second'],['speed/step_ms','Milliseconds per step'],['speed/train_s','Cumulative training seconds'],['memory/allocated_gib','Peak allocated · GiB'],['memory/reserved_gib','Peak reserved · GiB'],['gpu/util','GPU utilization',1,'%'],['gpu/temp','GPU temperature · °C'],['gpu/power','Power · W'],['gpu/mhz','SM clock · MHz'],['gpu/mib','Device memory · MiB']]
+];
+if(multi){
+ groups[0][4][1]='Δ bits vs BF16 SwiGLU';
+ groups[0][5][1]='Δ accuracy vs BF16 SwiGLU';
+ if(view==='mean')groups[4]=groups[4].filter(item=>typeof item==='string'||!item[0].startsWith('gpu/'));
+ const t='<h2>Paired evaluation</h2><p>Bits per masked byte. Each row uses the latest checkpoint evaluated by every arm shown above. The last columns use final checkpoints on 420 separate documents.</p>';
+ const all=arms.map(a=>new Map(series[a].filter(r=>Number.isFinite(r['val/bits'])).map(r=>[r.step,r])));
+ const matched=Array.from(all[0].keys()).filter(k=>all.every(m=>m.has(k))).pop();
+ let content='<table><thead><tr><th>Expert path</th><th>Step</th><th>Validation</th><th>Δ vs BF16</th><th>New docs</th><th>BF16 replay</th><th>Peak GiB</th></tr></thead><tbody>';
+ arms.forEach((a,i)=>{
+   const r=summary[a], v=all[i].get(matched)?.['val/bits'];
+   const score=(val,sd)=>fmt(val,5)+(Number.isFinite(sd)?' ± '+fmt(sd,5):'');
+   const cells=[names[i],matched??'—',score(v,r.last_bits_sd),score(v-all[0].get(matched)?.['val/bits'],r.last_bits_paired_sd),score(r.holdout_bits,r.holdout_bits_sd),score(r.common_bits,r.common_bits_sd),fmt(r.peak_gib,2)];
+   content+='<tr><td>'+cells.join('</td><td>')+'</td></tr>';
+ });
+ by('plots').innerHTML=t+content+'</tbody></table><p>Mean ± sample SD across completed seeds. Deltas are paired within seed. NVFP4 uses MXFP8 backward. BF16 and MXFP8 use the same format in both directions. GPU telemetry is shown per seed.</p>';
+}
+const gaps=(summary.paired_evals||[]).map(r=>({step:r.step,tokens:r.bytes,'delta/bits_delta':r.bits_delta,'delta/accuracy_delta':r.accuracy_delta}));
+if(data.holdout){
+ const h=data.holdout;
+ let content='<h2>Final checkpoints · '+h.documents+' new documents</h2><p>One 512-byte segment per document. Only the expert projection format changes at evaluation.</p><table><thead><tr><th>Activation</th><th>NVFP4 bits</th><th>NVFP4 accuracy</th><th>BF16 bits</th><th>BF16 accuracy</th></tr></thead><tbody>';
+ arms.forEach((arm,i)=>{
+  let cells=[names[i]];
+  for(const policy of ['nvfp4','bf16']){
+   const v=h[arm+'_'+policy];
+   cells.push(fmt(v.bits,5),fmt(100*v.accuracy,3)+'%');
+  }
+  content+='<tr><td>'+cells.join('</td><td>')+'</td></tr>';
+ });
+ by('checks').closest('details').insertAdjacentHTML('beforebegin',content+'</tbody></table>');
+}
+let plots=[];
+for(const [title,note,...metrics] of groups){
+ const wrap=document.createElement('section');
+ wrap.innerHTML='<h2>'+title+'</h2><p>'+note+'</p><div class="grid"></div>';by('plots').append(wrap);
+ for(const [key,label,mul=1,suffix] of metrics){
+  const item=document.createElement('article');
+  item.innerHTML='<h3>'+label+'</h3><div class="figure"></div>';wrap.lastChild.append(item);
+  plots.push([item.lastChild,key,mul,suffix]);
+ }
+}
+function read(row,key){
+ if(key.includes('/'))return row[key];
+ const l=by('layer').value;
+ if(l!=='avg')return row['layer'+l+'/'+key];
+ return Array.from({length:cfg.depth},(_,i)=>row['layer'+i+'/'+key]).reduce((a,b)=>a+b,0)/cfg.depth;
+}
+function draw(){
+ for (const [el,key,mul,suffix] of plots){
+  const diff=key.startsWith('delta/');
+  const limit=by('range').value==='tail'?0.75*Math.min(...arms.map(a=>summary[a].step).filter(s=>s>0),cfg.steps):Number(by('range').value);
+  const traces=(diff&&!multi?['delta']:arms).flatMap((arm,i)=>{
+    if(diff&&multi&&i===0)return [];
+    let src=diff?gaps:series[arm];
+    if(diff&&multi){
+      const k=key==='delta/bits_delta'?'val/bits':'val/accuracy';
+      const ref=new Map(series.bf16.map(r=>[r.step,r[k]]));
+      src=series[arm].map(r=>({step:r.step,tokens:r.tokens,[key]:r[k]-ref.get(r.step)}));
+    }
+    const rows=src.filter(row=>row.step>=limit && Number.isFinite(read(row,key)));
+    return {x:rows.map(r=>by('axis').value==='step'?r.step:r.tokens/1e6),y:rows.map(r=>read(r,key)*mul),
+      name:diff&&!multi?'Δ':names[i],line:{color:diff&&!multi?'#5f488b':colors[i],width:2,dash:multi?['solid','dash','dot','dashdot'][i]:(i?'dash':'solid')},mode:rows.length<40?'lines+markers':'lines',marker:{size:5}};
+  });
+  Plotly.react(el,traces,{margin:{l:66,r:16,t:12,b:35},showlegend:false,hovermode:'x unified',
+   font:{family:'system-ui',size:11,color:'#53686c'},xaxis:{gridcolor:'#edf1f0',zeroline:false},
+   yaxis:{gridcolor:'#e6edeb',zeroline:diff,zerolinecolor:'#847f91',ticksuffix:suffix||(mul===100?'%':'')}},
+   {responsive:true,displaylogo:false,displayModeBar:'hover'});
+ }
+}
+for(const id of ['axis','layer','range']){
+ const control=by(id),state=new URLSearchParams(location.hash.slice(1));
+ if(state.has(id)&&Array.from(control.options).some(o=>o.value===state.get(id)))control.value=state.get(id);
+ control.onchange=()=>{
+   const values=new URLSearchParams(location.hash.slice(1));
+   values.set(id,control.value);location.replace('#'+values);draw();
+ };
+}
+draw();
+for(const r of (summary.paired_evals||[]).slice().reverse()){
+ const vals=arms.map(a=>series[a].find(p=>p.step===r.step)['val/bits']);
+ by('checks').innerHTML+='<tr><td>'+[r.step,...vals.map(x=>fmt(x,5)),fmt(r.bits_delta,5),fmt(100*r.accuracy_delta,3)].join('</td><td>')+'</td></tr>';
+}
+</script></body></html>

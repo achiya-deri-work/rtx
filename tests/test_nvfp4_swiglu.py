@@ -9,6 +9,21 @@ from torch.nn import functional as F
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="SM120 required")
 
 
+def test_opt_in_only():
+    from benchmarks.train_sparse_mlm import Encoder, configure_swiglu_pack
+
+    with torch.device("meta"):
+        for activation, precision in (
+            ("situ", "nvfp4"),
+            ("silu", "mxfp8"),
+            ("silu", "bf16"),
+        ):
+            model = Encoder(activation, precision)
+            assert model.blocks[0].swiglu_pack == "separate"
+            with pytest.raises(ValueError, match="H256"):
+                configure_swiglu_pack(model, "power2")
+
+
 @cuda
 @pytest.mark.parametrize("mode", ["power2", "exact"])
 def test_swiglu_pack_and_projection(mode):

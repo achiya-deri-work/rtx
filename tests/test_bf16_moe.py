@@ -96,3 +96,45 @@ def test_bf16_router_compiled(packed):
             assert (
                 t.float() - expected.float()
             ).norm() <= 0.025 * expected.float().norm() + 1e-5
+
+
+@cuda
+@pytest.mark.parametrize("backend", ["bf16", "mxfp8"])
+def test_fused_update_keeps_virtual_parameters(backend):
+    from benchmarks.sparse_update import FusedTrainer
+    from benchmarks.train_moe_convergence import Trainer
+
+    kw = {
+        "d_model": 128,
+        "num_experts": 4,
+        "expert_hidden_features": 128,
+        "top_k": 2,
+        "shared_hidden_features": 128,
+        "backend": backend,
+        "autotune": "off",
+        "device": "cuda",
+    }
+    x = rtx.BalancedMoE(**kw)
+    y = rtx.BalancedMoE(**kw)
+    y.load_state_dict(x.state_dict())
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        train, ref = FusedTrainer(x), Trainer(y)
+        assert len(train.large) == 12
+        assert all(peak is None for _, _, peak in train.large)
+        for p, q in zip(train.params, ref.params, strict=True):
+            p.grad = torch.randn_like(p)
+            q.grad = p.grad.clone()
+        for tr in (train, ref):
+            tr.publish_gradients()
+            tr.prepare_update()
+            tr.reset_optimizer()
+            tr.publish_gradients()
+            tr.lr.fill_(0.00035)
+            tr.update_graph.replay()
+        for p, q in zip(train.master, ref.master, strict=True):
+            torch.testing.assert_close(p, q, atol=1e-7, rtol=1e-6)
+        torch.testing.assert_close(x.gate_up.weight, y.gate_up.weight)
+        torch.testing.assert_close(x.down.weight, y.down.weight)
+    torch.cuda.current_stream().wait_stream(stream)
