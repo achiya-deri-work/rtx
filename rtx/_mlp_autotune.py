@@ -37,8 +37,11 @@ def _spec_mode_and_fixed_key(spec_key):
     return mode, json.dumps(spec['initial'],sort_keys=True) if mode == 'fixed' else None
 
 
-def deferred_spec(config, precision, mode, policy, cache_dir, *, training_mix=None, inference_mix=None):
+def deferred_spec(config, precision, mode, policy, cache_dir, *, training_mix=None, inference_mix=None,
+                  measurement_mode='selected_direct'):
     from .autotune.execution_mix import MLPExecutionMix
+    if measurement_mode not in ('selected_direct', 'outer_capture'):
+        raise ValueError("MLP first-hit timing must be selected_direct or outer_capture")
     mixes={}
     for phase,mix in (('train',training_mix),('forward',inference_mix)):
         if mix is not None:
@@ -59,16 +62,17 @@ def deferred_spec(config, precision, mode, policy, cache_dir, *, training_mix=No
     return json.dumps(dict(revision=8, initial=config.to_dict(), mode=mode,
         policy=asdict(policy or AutotunePolicy.preset("balanced")),
         **({'execution_mixes':mixes} if mixes else {}),
+        **({'measurement_mode': measurement_mode} if measurement_mode == 'outer_capture' else {}),
         cache_dir=None if cache_dir is None else str(Path(cache_dir).expanduser())), sort_keys=True)
 
 
 def _runtime_variant(out_features,activation,training,initial,replay,mix=None,*,dw_opening=None,
-                     allow_bf16_dw=False,backward_state="recompute"):
+                     allow_bf16_dw=False,backward_state="recompute",measurement_mode="selected_direct"):
     """Preserve legacy identities only when the legacy objective is requested."""
     from .autotune.core import stable_id
     return stable_id(dict(out_features=out_features,activation=activation,
         training=training,initial=initial,frontend_revision=2,
-        measurement_mode='private_replay' if replay else 'selected_direct',
+        measurement_mode='private_replay' if replay else measurement_mode,
         **({"backward_state":backward_state,"saved_recipe":6 if backward_state == "mxfp8" else 3} if training and backward_state!="recompute" else {}),
         **({'bf16_dw_final_trial':1} if training and allow_bf16_dw else {}),
         **({'independent_dw_opening_revision':dw_opening} if dw_opening is not None else {}),
@@ -76,7 +80,7 @@ def _runtime_variant(out_features,activation,training,initial,replay,mix=None,*,
 
 
 def _mlp_runtime_winner_key(problem, out_features, activation, training, initial, replay, mix, *, device,
-                            allow_bf16_dw=False,backward_state="recompute"):
+                            allow_bf16_dw=False,backward_state="recompute",measurement_mode="selected_direct"):
     """Scope the new search identity to potentially affected training plans."""
     from .mlp import MXFP8MLPConfig
     from .autotune.mlp import (MLP_AUTOTUNE_REVISION, MLP_INDEPENDENT_DW_OPENING_REVISION,
@@ -91,7 +95,8 @@ def _mlp_runtime_winner_key(problem, out_features, activation, training, initial
     return runtime_winner_key('mxfp8_recompute_mlp',problem,device=device,
         kernel_revision=MLP_AUTOTUNE_REVISION,
         variant=_runtime_variant(out_features,activation,training,initial,replay,mix,dw_opening=revision,
-                                 allow_bf16_dw=allow_bf16_dw,backward_state=backward_state))
+                                 allow_bf16_dw=allow_bf16_dw,backward_state=backward_state,
+                                 measurement_mode=measurement_mode))
 
 
 @lru_cache(maxsize=128)
@@ -163,8 +168,12 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
             mix.validate_phase(phase)
         root = default_cache_dir() if spec["cache_dir"] is None else Path(spec["cache_dir"])
         problem = MXFP8Problem(x.numel() // x.shape[-1], gu.shape[0], x.shape[-1])
+        # Shared experts bind a static plan before the caller captures the graph.
+        # Their timing surface is independent of Inductor's private replay mode.
+        measurement_mode = spec.get('measurement_mode', 'selected_direct')
         key = _mlp_runtime_winner_key(problem,down.shape[0],activation,training,spec['initial'],replay,mix,
-                                      device=x.device,allow_bf16_dw=policy.allow_bf16_dw,backward_state=backward_state)
+                                      device=x.device,allow_bf16_dw=policy.allow_bf16_dw,backward_state=backward_state,
+                                      measurement_mode=measurement_mode)
         def cached():
             return load_runtime_winner(key, MXFP8MLPConfig.from_dict, root=root,
                 tuning_policy=policy if spec["mode"] == "balanced" else None)
@@ -195,7 +204,7 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
                                 portfolio=(),
                                 qualification_incumbent=None if incumbent == initial else incumbent,
                                 tuning_policy=policy, output_dir=root / "mlp_effort", progress=_LOG.info,
-                                measurement_mode='private_replay' if replay else 'selected_direct',
+                                measurement_mode='private_replay' if replay else measurement_mode,
                                 execution_mix=mix,backward_state=backward_state)
                     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="rtx-mlp-first-hit") as pool:
                         try:

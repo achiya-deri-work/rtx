@@ -656,9 +656,13 @@ class MXFP8PrequantEvaluator:
         x: torch.Tensor,
         weight: torch.Tensor,
         policy: CoordinateDescentPolicy,
+        *, measurement_mode: str = "host",
     ) -> None:
         self.x = x.contiguous()
         self.weight = weight.contiguous()
+        if measurement_mode not in ("host", "cuda_graph"):
+            raise ValueError("Expected host or cuda_graph forward measurement")
+        self.measurement_mode = measurement_mode
         self.policy = policy
         self.problem = MXFP8Problem(x.shape[0], weight.shape[0], x.shape[1])
         self._expected: torch.Tensor | None = None
@@ -735,6 +739,20 @@ class MXFP8PrequantEvaluator:
             for _ in range(self.policy.warmup):
                 runner(self.x, self.weight, out)
             torch.cuda.synchronize(self.x.device)
+            if self.measurement_mode == "cuda_graph":
+                from .autotune.measurement import measure_forward_graph
+
+                result = measure_forward_graph(
+                    lambda: runner(self.x, self.weight, out), out, self.policy
+                )
+                if result is None:
+                    return TrialOutcome("correctness_error", compile_ms=compile_ms,
+                                        error="forward replay differs from direct output")
+                timings, metadata = result
+                return TrialOutcome(
+                    "ok", median_ms=float(statistics.median(timings)), timings_ms=timings,
+                    compile_ms=compile_ms, max_abs_error=max_abs_error, metadata=metadata,
+                )
             timings, batching = measure_cuda_batches(
                 lambda: runner(self.x, self.weight, out), samples=self.policy.samples,
                 calls_per_sample=self.policy.calls_per_sample, device=self.x.device)

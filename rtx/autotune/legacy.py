@@ -839,6 +839,7 @@ class MXFP8ForwardEvaluator:
         x: torch.Tensor,
         weight: torch.Tensor,
         policy: CoordinateDescentPolicy,
+        *, measurement_mode: str = "host",
     ) -> None:
         if x.ndim != 2 or weight.ndim != 2:
             raise ValueError("autotuner expects flattened 2D activation and weight")
@@ -848,6 +849,9 @@ class MXFP8ForwardEvaluator:
             raise ValueError("autotuner inputs must share one CUDA device")
         self.x = x.contiguous()
         self.weight = weight.contiguous()
+        if measurement_mode not in ("host", "cuda_graph"):
+            raise ValueError("Expected host or cuda_graph forward measurement")
+        self.measurement_mode = measurement_mode
         self.policy = policy
         self.problem = MXFP8Problem(x.shape[0], weight.shape[0], x.shape[1])
         self._expected: torch.Tensor | None = None
@@ -924,6 +928,20 @@ class MXFP8ForwardEvaluator:
             for _ in range(self.policy.warmup):
                 launcher(self.x, self.weight, out)
             torch.cuda.synchronize(self.x.device)
+            if self.measurement_mode == "cuda_graph":
+                from .measurement import measure_forward_graph
+
+                result = measure_forward_graph(
+                    lambda: launcher(self.x, self.weight, out), out, self.policy
+                )
+                if result is None:
+                    return TrialOutcome("correctness_error", compile_ms=compile_ms,
+                                        error="forward replay differs from direct output")
+                timings, metadata = result
+                return TrialOutcome(
+                    "ok", median_ms=float(statistics.median(timings)), timings_ms=timings,
+                    compile_ms=compile_ms, max_abs_error=max_abs_error, metadata=metadata,
+                )
             timings: list[float] = []
             for _ in range(self.policy.samples):
                 start = torch.cuda.Event(enable_timing=True)

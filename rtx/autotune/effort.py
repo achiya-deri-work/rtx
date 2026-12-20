@@ -20,6 +20,9 @@ class AutotunePolicy:
     a higher max_trials resumes durable history; runtime winner hits refine
     only with ``cache_behavior='refine'``. Time is a soft admission limit: an in-flight
     compilation/measurement is not preempted. Research priors require opt-in.
+    For dynamic MXFP8 linear, set forward_measurement_mode or
+    backward_measurement_mode to "cuda_graph" to time captured batches.
+    Both default to host submissions. Warm up before application capture.
     Set `allow_bf16_dw=False` to disable the last cuBLAS weight-gradient trial
     for standard MXFP8 backward and effort-tuned MXFP8 MLP training.
     Experimental `allow_saved_moe=True` also admits saved routed activations
@@ -61,8 +64,11 @@ class AutotunePolicy:
     allow_bf16_dw: bool = True
     preparation_selection: bool = False
     allow_saved_moe: bool = False
+    forward_measurement_mode: str = "host"
 
     def __post_init__(self):
+        if self.forward_measurement_mode not in ("host", "cuda_graph"):
+            raise ValueError("forward_measurement_mode must be host or cuda_graph")
         if type(self.allow_saved_moe) is not bool:
             raise ValueError('allow_saved_moe must be bool')
         if self.prior_search not in ('hybrid','retrieval','ranker'):
@@ -138,6 +144,8 @@ class AutotunePolicy:
     def for_pass(self,backward=False):
         trials=self.backward_trials if backward else self.forward_trials
         updates={} if trials is None else {'max_trials':trials}
+        if backward and self.forward_measurement_mode != "host":
+            updates["forward_measurement_mode"] = "host"
         if (not backward and self.backward_measurement_mode!='host') or self.backward_measurement_mode=='auto':
             updates['backward_measurement_mode']='host'
         return replace(self,**updates) if updates else self
@@ -152,6 +160,8 @@ class AutotunePolicy:
         # It does not change forward-only policy/evidence identity.
         values.pop('allow_bf16_dw')
         values.pop('allow_saved_moe')
+        if values['forward_measurement_mode']=='host':
+            values.pop('forward_measurement_mode')
         if values['backward_measurement_mode']=='host':
             values.pop('backward_measurement_mode')
         if not values['ranked_opening_trials']:
@@ -411,6 +421,8 @@ def make_effort_autotuner(adapter,store,policy,*,progress=None,candidates=(),sta
         # frozen prior arms, local search and exploration are restartable.
         contract = asdict(policy)
         contract.pop('allow_bf16_dw')
+        if contract['forward_measurement_mode']=='host':
+            contract.pop('forward_measurement_mode')
         if contract['backward_measurement_mode']=='host':
             contract.pop('backward_measurement_mode')
         if not contract['ranked_opening_trials']:
@@ -447,20 +459,21 @@ def tune_legacy_effort(kind,x,weight,*,policy,initial,axes,cache_dir,progress,gr
     timing=policy.coordinate(rtol=rtol,atol=atol);x=x.reshape(-1,x.shape[-1])
     if kind=='prequant':
         from ..prequant_autotune import MXFP8PrequantEvaluator,PrequantTuningResult
-        evaluator=MXFP8PrequantEvaluator(x,weight,timing);factory=make_mxfp8_prequant_adapter;result_type=PrequantTuningResult
+        evaluator=MXFP8PrequantEvaluator(x,weight,timing,measurement_mode=policy.forward_measurement_mode);factory=make_mxfp8_prequant_adapter;result_type=PrequantTuningResult
     elif kind=='backward':
         from ..bwd_autotune import MXFP8BwdEvaluator,BwdTuningResult
         evaluator=MXFP8BwdEvaluator(grad.reshape(-1,grad.shape[-1]),x,weight,timing,
             measurement_mode=policy.backward_measurement_mode);factory=make_mxfp8_bwd_adapter;result_type=BwdTuningResult
     else:
-        evaluator=MXFP8ForwardEvaluator(x,weight,timing);factory=make_mxfp8_fwd_adapter;result_type=TuningResult
+        evaluator=MXFP8ForwardEvaluator(x,weight,timing,measurement_mode=policy.forward_measurement_mode);factory=make_mxfp8_fwd_adapter;result_type=TuningResult
         axes=FWD_SEARCH_SPACE if axes is None else axes
     adapter=factory(evaluator.problem,evaluator,initial=initial,axes=axes,device=DeviceFingerprint.current(x.device),
         tags={'measurement':'effort_v1','warmup':policy.warmup,'samples':policy.samples,
               'calls_per_sample':policy.calls_per_sample,'correctness_rtol':rtol,'correctness_atol':atol,
               **({'measurement_mode':policy.backward_measurement_mode,
                   **({'bf16_dw_final_trial': 1} if policy.allow_bf16_dw else {})}
-                 if kind=='backward' else {})})
+                 if kind=='backward' else
+                 {'measurement_mode': 'cuda_graph'} if policy.forward_measurement_mode == 'cuda_graph' else {})})
     from .runtime_coordinates import runtime_schedule_adapter
     adapter=runtime_schedule_adapter(adapter)
     root=(default_cache_dir() if cache_dir is None else Path(cache_dir))/'effort'/adapter.context.identifier

@@ -841,6 +841,13 @@ def _prequant_source_alignment(*tensors: torch.Tensor) -> int:
     return alignment
 
 
+def _fwd_measurement_variant(policy):
+    # Historical and coordinate-descent winners measured host submissions.
+    if getattr(policy, "forward_measurement_mode", "host") == "cuda_graph":
+        return "measurement_cuda_graph_v1"
+    return "default"
+
+
 @persistent_scratch
 def _build_prequant_runner(
     x: torch.Tensor,
@@ -881,7 +888,8 @@ def _build_prequant_runner(
             )
 
             winner_key = runtime_winner_key(
-                "mxfp8_prequant_fwd", problem, device=x.device
+                "mxfp8_prequant_fwd", problem, device=x.device,
+                variant=_fwd_measurement_variant(request.policy),
             )
             selected = load_runtime_winner(
                 winner_key,
@@ -931,7 +939,7 @@ def _build_prequant_runner(
                             tuning_evidence=result.tuning_evidence,
                             metadata={"source": "runtime_tuner"},
                         )
-            else:
+            elif _fwd_measurement_variant(request.policy) == "default":
                 selected = load_cached_mxfp8_prequant_config(
                     problem,
                     device=x.device,
@@ -2383,7 +2391,8 @@ def _resolve_fwd_config(
 
     problem = MXFP8Problem(x.shape[0], weight.shape[0], x.shape[1])
     winner_key = runtime_winner_key(
-        "mxfp8_fused_fwd", problem, device=x.device
+        "mxfp8_fused_fwd", problem, device=x.device,
+        variant=_fwd_measurement_variant(tuning_policy),
     )
     cached = load_runtime_winner(
         winner_key,
@@ -2392,7 +2401,7 @@ def _resolve_fwd_config(
         tuning_policy=tuning_policy if mode == 'balanced' else None,
         rejection=lambda candidate: candidate.implementation_rejection(problem),
     )
-    if cached is None and not (mode == 'balanced' and
+    if cached is None and _fwd_measurement_variant(tuning_policy) == 'default' and not (mode == 'balanced' and
                                getattr(tuning_policy, 'cache_behavior', 'reuse') == 'refine'):
         cached = load_cached_mxfp8_fwd_config(
             problem, device=x.device, cache_dir=cache_dir

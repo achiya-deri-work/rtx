@@ -293,7 +293,7 @@ Experimental balanced SwiGLU experts plus ordinary shared SwiGLU.
 
 ```python
 class BalancedMoE(nn.Module):
-    def __init__(self, d_model, num_experts, expert_hidden_features, *, top_k, shared_hidden_features, num_shared_experts=1, router_dim=64, config=None, backend='mxfp8', autotune=None, shared_config=None, backward_state='recompute', shared_backward_state=None, save_expert_output=None, nvfp4_gate_scale='amax', tuning_policy=None, autotune_cache_dir=None, router_options=None, device=None, dtype=torch.bfloat16)
+    def __init__(self, d_model, num_experts, expert_hidden_features, *, top_k, shared_hidden_features, num_shared_experts=1, router_dim=64, config=None, backend='mxfp8', autotune=None, shared_config=None, backward_state='recompute', shared_backward_state=None, save_expert_output=None, nvfp4_gate_scale='amax', shared_measurement_mode='selected_direct', tuning_policy=None, autotune_cache_dir=None, router_options=None, device=None, dtype=torch.bfloat16)
     def reset_expert_parameters(self)
     def reset_parameters(self)
     def extra_repr(self)
@@ -547,6 +547,7 @@ class AutotunePolicy:
     allow_bf16_dw: bool = True
     preparation_selection: bool = False
     allow_saved_moe: bool = False
+    forward_measurement_mode: str = 'host'
     def preset(cls, name, **overrides)
     def for_pass(self, backward=False)
     def evidence_contract(self)

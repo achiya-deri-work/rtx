@@ -496,6 +496,7 @@ class BalancedMoE(nn.Module):
                  shared_hidden_features,num_shared_experts=1,router_dim=64,
                  config=None,backend='mxfp8',autotune=None,shared_config=None,backward_state='recompute',
                  shared_backward_state=None,save_expert_output=None,nvfp4_gate_scale="amax",
+                 shared_measurement_mode="selected_direct",
                  tuning_policy=None,autotune_cache_dir=None,router_options=None,
                  device=None,dtype=torch.bfloat16):
         super().__init__()
@@ -554,7 +555,9 @@ class BalancedMoE(nn.Module):
         from ._mlp_autotune import deferred_spec
         self.shared_config=DEFAULT_MLP_CONFIG if shared_config is None else shared_config
         if not isinstance(self.shared_config,MXFP8MLPConfig):raise TypeError('shared_config must be MXFP8MLPConfig')
-        self._shared_spec=deferred_spec(self.shared_config,'mxfp8',autotune,tuning_policy,autotune_cache_dir)
+        self.shared_measurement_mode=shared_measurement_mode
+        self._shared_spec=deferred_spec(self.shared_config,'mxfp8',autotune,tuning_policy,autotune_cache_dir,
+                                        measurement_mode=shared_measurement_mode)
         self.router=self._make_router(router_dim,device,dtype,dict(router_options or {}))
         def projection(out_features,in_features):
             return nn.Linear(in_features,out_features,bias=False,device=device,dtype=dtype)
@@ -681,7 +684,8 @@ class BalancedMoE(nn.Module):
         cache_dir=self.autotune_cache_dir if output_dir is None else str(output_dir)
         expert_spec=_selection_spec(self.config,'balanced',policy,cache_dir)
         from ._mlp_autotune import deferred_spec
-        shared_spec=deferred_spec(self.shared_config,'mxfp8','balanced',policy,cache_dir)
+        shared_spec=deferred_spec(self.shared_config,'mxfp8','balanced',policy,cache_dir,
+                                  measurement_mode=self.shared_measurement_mode)
         self.tuning_policy,self.autotune_cache_dir,self.autotune=policy,cache_dir,'balanced'
         self._expert_spec,self._shared_spec=expert_spec,shared_spec
         self.router.autotune='balanced';self.router.tuning_policy=self.tuning_policy

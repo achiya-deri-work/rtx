@@ -87,3 +87,29 @@ def runtime_timing_metadata(timings):
             quality=dict(quality,stationary=False,reason='insufficient_timing_samples')
     return dict(sampling=dict(actual_samples=len(values),collection=dict(
         stationary=quality['stationary'],quality=quality)),runtime_timing_quality_revision=1)
+
+
+def measure_forward_graph(call, output, policy):
+    """Time validated, allocation-free forward launches in a caller-style graph."""
+    import time
+    import torch
+
+    # Poison the buffer so a missing graph write cannot reuse a warmup result.
+    with torch.cuda.device(output.device):
+        reference = output.clone()
+        output.fill_(float("nan"))
+        steps = min(4, policy.calls_per_sample)
+        started = time.monotonic()
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            for _ in range(steps):
+                call()
+        graph.replay()
+        if not torch.equal(reference, output):
+            return None
+        capture_ms = (time.monotonic() - started) * 1000
+        timings, metadata = measure_graph_batches(
+            graph, samples=policy.samples, calls_per_sample=policy.calls_per_sample,
+            device=output.device, steps_per_replay=steps,
+        )
+    return timings, {**metadata, "measurement_mode": "cuda_graph", "graph_capture_ms": capture_ms}

@@ -652,6 +652,15 @@ def _bwd_measurement_variant(policy):
     return variant
 
 
+def _allow_legacy_bwd(mode, policy):
+    if getattr(policy, "backward_measurement_mode", "host") == "cuda_graph":
+        return False
+    return mode != "balanced" or (
+        getattr(policy, "cache_behavior", "reuse") != "refine"
+        and _bwd_measurement_variant(policy) == "default"
+    )
+
+
 _MEASUREMENT_REQUEST_PREFIX = 'bwd-measurement-v1:'
 
 
@@ -870,9 +879,7 @@ def _resolve_bwd_context(
                     problem
                 ),
             )
-            if selected is None and not (request.mode == 'balanced' and
-                                         (getattr(request.policy, 'cache_behavior', 'reuse') == 'refine'
-                                          or _bwd_measurement_variant(request.policy) != 'default')):
+            if selected is None and _allow_legacy_bwd(request.mode, request.policy):
                 selected = load_cached_mxfp8_bwd_config(
                     problem, device=x.device, cache_dir=request.cache_dir
                 )
@@ -1848,9 +1855,7 @@ def mxfp8_linear_backward(
                     problem
                 ),
             )
-            if cached is None and not (mode == 'balanced' and
-                                       (getattr(tuning_policy, 'cache_behavior', 'reuse') == 'refine'
-                                        or _bwd_measurement_variant(tuning_policy) != 'default')):
+            if cached is None and _allow_legacy_bwd(mode, tuning_policy):
                 cached = load_cached_mxfp8_bwd_config(
                     problem,
                     device=x.device,

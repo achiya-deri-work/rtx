@@ -4,6 +4,13 @@
 a BF16 master weight, quantizes X and W to E4M3 with E8M0 block scales, executes
 MXFP8 forward and backward GEMMs, and returns BF16 tensors.
 
+The SM120 backward tuner can try `vector_quad` on aligned training shapes.
+It packs both dY orientations from one read, retaining independent 32-element
+scales. The schedule requires M, N and K divisible by 128, native MMA128
+scales, FP32 infinity scaling and signed 32-bit operand offsets. The fixed
+default remains `quad`. See the [QKV measurements](sparse_qkv_norm.md)
+for packing costs, numerics and the compiled training comparison.
+
 ## Quick start
 
 ```python
@@ -148,6 +155,25 @@ For dynamic training conversion, NVFP4 PTQ parity, TorchAO-rowwise models, and
 optimizer/weight-sharing guarantees, see [the model conversion guide](model_conversion.md).
 
 ## Autotuning
+
+For dynamic MXFP8 training under an outer CUDA graph, time both GEMM
+directions using replay. A caller can request them independently.
+
+```python
+policy = rtx.AutotunePolicy.preset(
+    "quick", forward_measurement_mode="cuda_graph",
+    backward_measurement_mode="cuda_graph",
+)
+layer = rtx.MXFP8Linear(768, 2304, device="cuda",
+                        autotune="balanced", tuning_policy=policy)
+```
+
+Warm up forward and backward before capturing the training step. The
+forward option covers the fused and materialized dynamic paths with the
+effort tuner. Packed inference has a separate tuner. Replay timing checks
+the output against the validated direct launch and keeps the graph
+winner separate from direct and historical schedules. The default
+measurement mode is `"host"` in both directions.
 
 - `autotune=None` follows `RTX_MXFP8_AUTOTUNE`/`RTX_AUTOTUNE`, defaulting to
   `balanced`.
