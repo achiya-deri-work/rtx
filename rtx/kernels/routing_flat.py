@@ -18,6 +18,68 @@ class FlatColumns(ShardedColumnSinkhorn):
         return Int32(0),shard,expert,Int32(self.n),a,z
 
 
+class CachedFlatColumns(FlatColumns):
+    """Uniform shards. Split the output pass independently of the FP32 sum tree."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.items = self.n // (self.row_threads * self.shards)
+        self.stripes = (self.items + 7) // 8
+
+    @cute.jit
+    def __call__(self, source, row_shift, column_shift, history, out, scheduled,
+                 partial, iteration: Int32, stream):
+        blocks = self.tiles * self.shards
+        block = (self.threads, 1, 1)
+        self.cached(source, row_shift, partial).launch(
+            grid=(blocks, 1, 1), block=block, stream=stream)
+        self.apply(source, row_shift, column_shift, history, out, scheduled,
+                   partial, iteration).launch(
+            grid=(blocks * self.stripes, 1, 1), block=block, stream=stream)
+
+    @cute.jit
+    def bounds(self, unused, tidx, block):
+        # apply() reads all partials. Only the first stripe publishes the shift.
+        stripe = block // self.tiles
+        expert = (block % self.tiles) * self.groups + tidx % self.groups
+        rows = cute.ceil_div(self.n, self.shards * self.stripes)
+        a = stripe * rows
+        return Int32(0), stripe, expert, Int32(self.n), a, cutlass.min(Int32(self.n), a + rows)
+
+    @cute.kernel
+    def cached(self, source, shift, partial):
+        tid, _, _ = cute.arch.thread_idx()
+        block, _, _ = cute.arch.block_idx()
+        shard = block // self.tiles
+        col = (block % self.tiles) * self.groups + tid % self.groups
+        first = shard * self.items * self.row_threads + tid // self.groups
+        scratch = cutlass.memory.SmemAllocator().allocate_tensor(
+            Float32, cute.make_layout((self.groups * (self.threads // 32),)))
+        total = Float32(0)
+        if cutlass.const_expr(self.mode == "forward"):
+            values = cute.make_rmem_tensor((self.items,), Float32)
+            maximum = Float32(float("-inf"))
+            if col < self.e:
+                for i in cutlass.range_constexpr(self.items):
+                    row = first + i * self.row_threads
+                    values[i] = source[row * self.e + col] + shift[row]
+                    maximum = cute.arch.fmax(maximum, values[i])
+            maximum = self.reduce(maximum, scratch, tid, True)
+            if col < self.e:
+                for i in cutlass.range_constexpr(self.items):
+                    total += cute.exp(values[i] - maximum)
+            total = self.reduce(total, scratch, tid, False)
+            if tid < self.groups and col < self.e:
+                partial[shard * self.e + col] = maximum + cute.log(total)
+        else:
+            if col < self.e:
+                for i in cutlass.range_constexpr(self.items):
+                    total += source[(first + i * self.row_threads) * self.e + col]
+            total = self.reduce(total, scratch, tid, False)
+            if tid < self.groups and col < self.e:
+                partial[shard * self.e + col] = total
+
+
 class FlatRows:
     """Packed warp-row reduction on one static pool; no length or sequence buffers."""
     def __init__(self,n,e,k,threads,mode):
@@ -72,8 +134,12 @@ def compile_flat_rows(n,e,k,steps,threads,mode):
 
 
 @lru_cache(maxsize=128)
-def compile_flat_shards(n,e,k,steps,threads,column_groups,shards,mode):
-    module=FlatColumns(n,e,1,k,threads,column_groups,shards,mode)
+def compile_flat_shards(n,e,k,steps,threads,column_groups,shards,mode,cache_rows=False):
+    from ..routing import _flat_cached_items
+
+    cached = cache_rows and _flat_cached_items(n, threads, column_groups, shards)
+    cls = CachedFlatColumns if cached else FlatColumns
+    module=cls(n,e,1,k,threads,column_groups,shards,mode)
     def f(size):
         return cute.runtime.make_fake_tensor(Float32,(size,),stride=(1,),assumed_align=16)
     # Existing packed compile ABI; scheduled is unused in our specialized bounds.

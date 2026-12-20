@@ -19,6 +19,24 @@ def _rms_normalize(x: torch.Tensor, epsilon: float) -> torch.Tensor:
     return value * torch.rsqrt(value.square().mean(dim=-1, keepdim=True) + epsilon)
 
 
+class _Projection(torch.autograd.Function):
+    """BF16 projection with an FP32 result. mm.dtype has no native autograd."""
+
+    @staticmethod
+    def forward(ctx, x, weight):
+        ctx.save_for_backward(x, weight)
+        if x.is_cuda:
+            return torch.mm(x, weight.T, out_dtype=torch.float32)
+        return torch.mm(x.float(), weight.float().T)
+
+    @staticmethod
+    def backward(ctx, grad):
+        x, weight = ctx.saved_tensors
+        grad = grad.bfloat16()
+        return (grad @ weight if ctx.needs_input_grad[0] else None,
+                grad.T @ x if ctx.needs_input_grad[1] else None)
+
+
 def sigmoid_router_log_affinities(
     x: torch.Tensor,
     projection_weight: torch.Tensor,
@@ -28,6 +46,7 @@ def sigmoid_router_log_affinities(
     *,
     rms_epsilon: float,
     _affine=None,
+    precision="fp32",
 ) -> torch.Tensor:
     """Compute stable FP32 log-sigmoid affinities."""
     if x.ndim != 2:
@@ -45,10 +64,19 @@ def sigmoid_router_log_affinities(
     if rms_epsilon <= 0.0:
         raise ValueError("rms_epsilon must be positive")
 
-    token_latents = F.linear(x.float(), projection_weight.float())
+    dtype = torch.float32 if precision == "fp32" else torch.bfloat16
+    if precision == "bf16_fp32":
+        token_latents = _Projection.apply(x.bfloat16(), projection_weight.bfloat16())
+    else:
+        token_latents = F.linear(x.to(dtype), projection_weight.to(dtype))
     normalized_tokens = _rms_normalize(token_latents, rms_epsilon)
     normalized_experts = _rms_normalize(expert_tokens, rms_epsilon)
+    if precision == "bf16":
+        normalized_tokens = normalized_tokens.bfloat16()
+        normalized_experts = normalized_experts.bfloat16()
     logits = F.linear(normalized_tokens, normalized_experts)
+    if precision != "fp32":
+        logits = logits.float()
     if _affine is not None:
         return _affine(logits, logit_scale, score_bias)
     logits = logits * logit_scale.float().exp() + score_bias.float()

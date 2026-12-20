@@ -10,11 +10,19 @@ from torch import nn
 from . import _routing_reference as reference
 
 
-QB_BACKENDS=('torch','native_column','native','native_warp')
+QB_BACKENDS=('torch','native_column','native','native_warp','native_warp_wide')
 METADATA_BACKENDS=('torch','cute')
 PACKED_SINKHORN_BACKENDS=('staged','persistent_forward','persistent_backward','persistent')
 PACKED_REPAIR_BACKENDS=('mixed','split','split_warp')
 ROUTING_TOKEN_SIZE=26
+
+
+def _flat_cached_items(rows, threads, groups, shards):
+    """Return the exact register tile length, or zero for the streaming path."""
+    if not shards:
+        return 0
+    items, tail = divmod(rows, shards * (threads // (4 * groups)))
+    return items if tail == 0 and 16 <= items <= 128 else 0
 
 
 @lru_cache(maxsize=16)
@@ -100,7 +108,10 @@ class RoutingKernelConfig:
     zero retains the serial column owner. ``flat_row_backend='warp'`` uses
     register-resident warp rows for E<=128, ignoring row_groups. These
     options are inactive for packed independent pools and never change
-    solver budgets, saved-state ownership or precision.
+    solver budgets, saved-state ownership or precision. The warp_cached
+    variant retains uniform column shards in registers for 16–128 values
+    per thread. native_warp_wide uses a 1024-thread parallel radix scan for
+    flat columns of up to 8192 tokens with ordinary warp row selection.
     """
     forward: SinkhornKernelConfig = field(default_factory=SinkhornKernelConfig)
     backward: SinkhornKernelConfig = field(default_factory=SinkhornKernelConfig)
@@ -133,8 +144,8 @@ class RoutingKernelConfig:
         for name in ('flat_column_shards_forward','flat_column_shards_backward'):
             if type(getattr(self,name)) is not int or getattr(self,name) not in (0,4,8,16,32,64,128):
                 raise ValueError(f'{name} must be 0/4/8/16/32/64/128')
-        if self.flat_row_backend not in ('cta','warp'):
-            raise ValueError('flat_row_backend must be cta/warp')
+        if self.flat_row_backend not in ('cta','warp','warp_cached'):
+            raise ValueError('flat_row_backend must be cta/warp/warp_cached')
         if not isinstance(self.forward,SinkhornKernelConfig) or not isinstance(self.backward,SinkhornKernelConfig):
             raise TypeError('forward/backward must be SinkhornKernelConfig')
         if type(self.segmented_quotas) is not bool or type(self.quota_threshold) is not int or self.quota_threshold<0:
@@ -185,7 +196,7 @@ class RoutingKernelConfig:
                 self.packed_column_shards_forward,self.packed_column_shards_backward,
                 int(self.packed_qb_column_backend=='expert_keys'),
                 PACKED_SINKHORN_BACKENDS.index(self.packed_sinkhorn_backend),self.packed_persistent_threads,
-                self.flat_column_shards_forward,self.flat_column_shards_backward,int(self.flat_row_backend=='warp'),
+                self.flat_column_shards_forward,self.flat_column_shards_backward,('cta','warp','warp_cached').index(self.flat_row_backend),
                 PACKED_REPAIR_BACKENDS.index(self.packed_repair_backend)]
 
     @classmethod
@@ -209,7 +220,7 @@ class RoutingKernelConfig:
                    ('cta','warp')[a[16]] if a[16] in (0,1) else 'invalid',a[17],a[18],
                    ('row_major','expert_keys')[a[19]] if a[19] in (0,1) else 'invalid',
                    PACKED_SINKHORN_BACKENDS[a[20]],a[21],a[22],a[23],
-                   ('cta','warp')[a[24]] if a[24] in (0,1) else 'invalid',PACKED_REPAIR_BACKENDS[a[25]])
+                   ('cta','warp','warp_cached')[a[24]] if a[24] in (0,1,2) else 'invalid',PACKED_REPAIR_BACKENDS[a[25]])
 
 
 class BalancedRouting(NamedTuple):
@@ -352,6 +363,10 @@ class BalancedRouter(nn.Module):
     API. Compiler-visible proposal arithmetic retains the reference policy.
     No explicit config defaults to bounded balanced first-hit tuning; an
     explicit config defaults to tuning off. ``backend='torch'`` is the reference.
+    ``affinity_precision='bf16_projection'`` casts the token projection to BF16.
+    ``'bf16'`` also casts the expert dot. ``'bf16_fp32'`` uses BF16 projection
+    inputs and adjoints with FP32 output. All retain FP32 normalization, score
+    transform and transport and skip layout search. Default preserves autocast.
     ``affinity_layout='auto'`` can separately qualify the compiler-visible
     FP32 scalar-affine adjoint for CUDA training. ``'scalar'`` and
     ``'row_broadcast'`` explicitly select the two equivalent FP32 layouts.
@@ -361,7 +376,7 @@ class BalancedRouter(nn.Module):
                  rms_epsilon:float=1e-6,padding:str='minimal',backend:str='auto',
                  sinkhorn_config:SinkhornKernelConfig|None=None,config:RoutingKernelConfig|None=None,
                  autotune:str|None=None,tuning_policy=None,autotune_cache_dir=None,
-                 affinity_layout:str='auto',device=None,dtype=torch.bfloat16):
+                 affinity_layout:str='auto',affinity_precision:str='fp32',device=None,dtype=torch.bfloat16):
         super().__init__()
         if min(d_model,num_experts,router_dim)<=0 or not 1<=top_k<=num_experts:
             raise ValueError('Require positive dimensions and 1<=K<=E')
@@ -374,6 +389,9 @@ class BalancedRouter(nn.Module):
         self.router_dim=router_dim
         self.sinkhorn_iterations,self.dual_iterations,self.repair_rounds=sinkhorn_iterations,dual_iterations,repair_rounds
         self.rms_epsilon,self.padding,self.backend=rms_epsilon,padding,backend
+        if affinity_precision not in ('fp32','bf16_projection','bf16','bf16_fp32'):
+            raise ValueError('affinity_precision must be fp32, bf16_projection, bf16 or bf16_fp32')
+        self.affinity_precision=affinity_precision
         self.affinity_layout=affinity_layout
         if config is not None and sinkhorn_config is not None:raise ValueError('Choose config or sinkhorn_config, not both')
         explicit=config is not None or sinkhorn_config is not None
@@ -399,7 +417,13 @@ class BalancedRouter(nn.Module):
     def log_affinities(self,x):
         if x.ndim!=2 or x.shape[1]!=self.d_model or x.shape[0]<=0:
             raise ValueError('Expected positive [N,d_model] input')
-        from ._routing_affinity import dispatch
+        from ._routing_affinity import dispatch, log_sigmoid_row_broadcast
+        if self.affinity_precision!='fp32':
+            from ._routing_reference import sigmoid_router_log_affinities
+            with torch.autocast(device_type=x.device.type,enabled=False):
+                return sigmoid_router_log_affinities(*self._affinity_inputs(x),rms_epsilon=self.rms_epsilon,
+                    precision=self.affinity_precision,
+                    _affine=log_sigmoid_row_broadcast if self.affinity_layout=='row_broadcast' else None)
         return dispatch(self._affinity_inputs(x),self.rms_epsilon,self.affinity_layout,
                         'off' if self.backend=='torch' else self.autotune,self._selection_spec)
 
@@ -411,7 +435,8 @@ class BalancedRouter(nn.Module):
         self._selection_spec=selection_spec(self.config,self.autotune,self.tuning_policy,self.autotune_cache_dir,
             dict(d_model=self.d_model,router_dim=self.router_dim,rms_epsilon=self.rms_epsilon,
                  top_k=self.top_k,sinkhorn_iterations=self.sinkhorn_iterations,
-                 dual_iterations=self.dual_iterations,repair_rounds=self.repair_rounds))
+                 dual_iterations=self.dual_iterations,repair_rounds=self.repair_rounds,
+                 **({} if self.affinity_precision=='fp32' else dict(affinity_precision=self.affinity_precision))))
 
     def _transport(self,x):
         loga=self.log_affinities(x)
@@ -451,7 +476,7 @@ class BalancedRouter(nn.Module):
         if output_dir is not None:self.autotune_cache_dir=str(output_dir)
         if self.autotune=='off':self.autotune='cache'
         self._refresh_selection_spec()
-        if phase=='train' and self.affinity_layout=='auto':
+        if phase=='train' and self.affinity_layout=='auto' and self.affinity_precision=='fp32':
             from ._routing_affinity import prepare
             prepare(self._affinity_inputs(x),self._selection_spec,progress)
         with torch.no_grad():scores=self.log_affinities(x)
@@ -516,7 +541,7 @@ class BalancedRouter(nn.Module):
 def _clear_runtime_caches(*,preserve_compiled=False):
     import sys
     result={}
-    for name in ('rtx._routing_hard','rtx._routing_autotune','rtx._routing_execution','rtx._routing_metadata',
+    for name in ('rtx._constrained_plan','rtx._routing_hard','rtx._routing_autotune','rtx._routing_execution','rtx._routing_metadata',
                  'rtx._routing_varlen','rtx._routing_varlen_autotune','rtx._routing_affinity'):
         module=sys.modules.get(name)
         if module is not None:result.update(module._clear_runtime_caches(preserve_compiled=preserve_compiled))

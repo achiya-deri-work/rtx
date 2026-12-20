@@ -89,6 +89,7 @@ def make_adapter(t,b,e,k,steps,initial,evaluator,*,training=True,device=None,tag
             flat_column_shards_forward=0,flat_column_shards_backward=0,flat_row_backend='cta',
             quota_cache_items=c.quota_cache_items if packed else 0,
             quota_early_exit=c.quota_early_exit if packed else False,
+            qb_backend='native_warp' if c.qb_backend=='native_warp_wide' else c.qb_backend,
             qb_threads=128 if c.qb_backend=='torch' else c.qb_threads,
             packed_column_cache_items=c.packed_column_cache_items if native_columns else 0,
             packed_qb_column_backend=c.packed_qb_column_backend if native_columns else 'row_major',
@@ -122,6 +123,7 @@ def make_adapter(t,b,e,k,steps,initial,evaluator,*,training=True,device=None,tag
     shards=(0,4,8,16,32)
     axes={**old.axes,'packed_column_cache_items':(0,4,8,16,32,64),'packed_row_backend':('cta','warp'),
           'packed_column_shards_forward':shards,'packed_qb_column_backend':('row_major','expert_keys')}
+    axes["qb_backend"] = tuple(q for q in axes["qb_backend"] if q != "native_warp_wide")
     for name in ('flat_column_shards_forward','flat_column_shards_backward','flat_row_backend'):
         axes.pop(name,None)
     if training:axes['packed_column_shards_backward']=shards

@@ -405,7 +405,7 @@ class HardPlan:
             else:
                 for _ in range(qb_rounds):
                     margins=values-prices[seq]
-                    if execution.qb_backend=='native_warp':
+                    if execution.qb_backend in ('native_warp','native_warp_wide'):
                         from ._routing_hard import warp_quantile
                         cutoff=warp_quantile(margins,k,execution.qb_threads)[:,None]
                     elif execution.qb_backend=='native':

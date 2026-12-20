@@ -35,7 +35,7 @@ def quantile(matrix:torch.Tensor,rank:int,threads:int,column:bool)->torch.Tensor
         raise ValueError('Quantile requires contiguous CUDA FP32 [N,E]')
     n,e=matrix.shape
     length=n if column else e
-    if threads not in (64,128,256) or not 0<=rank<length:
+    if (threads not in (64,128,256) and not (column and threads==1024 and n<=8192)) or not 0<=rank<length:
         raise ValueError('Unsupported native quantile geometry/rank')
     with torch.cuda.device(matrix.device):
         from .routing import _validate_native_device
@@ -47,7 +47,7 @@ def quantile(matrix:torch.Tensor,rank:int,threads:int,column:bool)->torch.Tensor
         function=_quantile_stages.get(key)
         if function is None:
             if torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm routing quantiles before capture')
-            function=compile_quantile(n,e,rank,threads,column)
+            function=compile_quantile(n,e,rank,threads,column,threads==1024,direct=threads==1024)
             _quantile_stages[key]=function
         function(matrix.view(-1),result)
     return result
@@ -92,7 +92,7 @@ def warp_quantile(matrix,rank,threads):
 
 def _native_row_selection(backend,e):
     # Wide flat rows keep the radix QB cutoff and use CTA top-k for assignments.
-    return backend=='native_warp' or (backend=='native' and e>128)
+    return backend in ('native_warp','native_warp_wide') or (backend=='native' and e>128)
 
 
 def _initialize_native(scores,k,iterations,backend,threads):
@@ -105,10 +105,10 @@ def _initialize_native(scores,k,iterations,backend,threads):
     capacity=n*k//e
     for _ in range(iterations):
         margins=values-prices[None,:]
-        if backend=='native_warp':cutoff=warp_quantile(margins,k,threads)[:,None]
+        if backend in ('native_warp','native_warp_wide'):cutoff=warp_quantile(margins,k,threads)[:,None]
         elif backend=='native':cutoff=quantile(margins,k,threads,False)[:,None]
         else:cutoff=torch.topk(margins,k+1,dim=1).values[:,k:k+1]
-        prices=quantile(values-cutoff,capacity,threads,True)
+        prices=quantile(values-cutoff,capacity,1024 if backend=="native_warp_wide" and n<=8192 else threads,True)
     _,ids=_select_row(values-prices[None,:],k,_native_row_selection(backend,e))
     return ids,reference.assignment_loads(ids,e)
 
@@ -164,7 +164,8 @@ def prepare_quota(m,e,device,k=1,segmented=True,cache_items=0,threads=128,early_
         from .runtime import load_kernel_symbol
         if segmented and (cache_items or early_exit):
             compile_quota=load_kernel_symbol('routing_quota_cached','compile_quota_cached')
-            stages=compile_quota(m,e,k,threads=threads,items=cache_items,early_exit=early_exit)
+            stages=compile_quota(m,e,k,threads=threads,items=cache_items,early_exit=early_exit,
+                                 fused=early_exit and cache_items==8 and threads==128)
         else:
             compile_quota=load_kernel_symbol('routing_selection','compile_quota')
             stages=compile_quota(m,e,k,threads=threads,segmented=segmented)
@@ -265,8 +266,8 @@ class HardRoutingPlan:
         self.tie=reference._deterministic_tie_break(self.n,self.e,device=scores.device,magnitude=1e-6)
         self.token=torch.arange(self.n,device=scores.device,dtype=torch.int64)[:,None]
         self.scores.copy_(scores)
-        if qb_backend not in ('torch','native_column','native','native_warp'):raise ValueError('Invalid QB backend')
-        if qb_backend=='native_warp' and self.e>128:raise ValueError('Warp QB row selection supports at most 128 experts')
+        if qb_backend not in ('torch','native_column','native','native_warp','native_warp_wide'):raise ValueError('Invalid QB backend')
+        if qb_backend in ('native_warp','native_warp_wide') and self.e>128:raise ValueError('Warp QB row selection supports at most 128 experts')
         packed=segmented and self.n*k>=quota_threshold
         native_topk=_native_row_selection(qb_backend,self.e) and k<self.e
         def compile_stage(stage):

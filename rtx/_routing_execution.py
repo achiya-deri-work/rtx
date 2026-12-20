@@ -30,10 +30,10 @@ def layout(shape,k,iterations,config,phase):
     if phase not in ('forward','backward'):raise ValueError('Invalid Sinkhorn phase')
     shards=c.flat_column_shards_forward if phase=='forward' else c.flat_column_shards_backward
     if shards*e>=2**31:raise ValueError('Flat column partials exceed native index range')
-    if c.flat_row_backend=='warp' and e>128:
+    if c.flat_row_backend!='cta' and e>128:
         raise ValueError('Flat warp rows currently require E<=128')
     geometry=list(c.to_token()[:6])
-    if c.flat_row_backend=='warp':geometry[1]=geometry[4]=1
+    if c.flat_row_backend!='cta':geometry[1]=geometry[4]=1
     key=json.dumps((shape,k,iterations,geometry,phase,shards,c.flat_row_backend))
     sizes=(n*e,2*iterations*n*e,n,e) if phase=='forward' else (n*e,n*e,1)
     if shards:sizes=(*sizes,shards*e)
@@ -73,9 +73,9 @@ def _compile_plan(key,device):
         column=None
         if shards:
             column=load_kernel_symbol('routing_flat','compile_flat_shards')(
-                *shape,k,iterations,geometry[0],geometry[2],shards,phase)
+                *shape,k,iterations,geometry[0],geometry[2],shards,phase,row_backend=="warp_cached")
         row=stages[0] if phase=='forward' else backward[1]
-        if row_backend=='warp':
+        if row_backend!='cta':
             row=load_kernel_symbol('routing_flat','compile_flat_rows')(*shape,k,iterations,geometry[0],phase)
     if phase=='forward':
         functions=(init,row,column if shards else stages[1],finish)

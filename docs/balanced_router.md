@@ -19,9 +19,26 @@ token_ids, weights, inverse = route
 
 Inputs must be nonempty `[N, D]`; flatten a batch/sequence explicitly to choose
 the balancing pool. Parameters and external activations default to BF16.
-Affinities, Sinkhorn and mixture weights use FP32. Projection weights start
+By default affinities, Sinkhorn and mixture weights use FP32. Projection weights start
 at zero, giving uniform initial sigmoid affinities of 0.5; consequently some
 parameter gradients are initially zero by design.
+
+The optional `affinity_precision` changes projection arithmetic. In
+`BalancedMoE`, pass it via `router_options`. The three opt-in modes keep
+RMS normalization, log-sigmoid, transport and mixture coefficients in FP32.
+They disable ambient autocast for affinities and skip the FP32 affine layout
+search. Precision remains a user choice outside the schedule search.
+
+| Policy | Token projection | Normalized expert dot |
+|---|---|---|
+| `fp32` | Original FP32 path, respects ambient autocast | Same |
+| `bf16_fp32` | BF16 operands and adjoints, FP32 result | FP32 |
+| `bf16_projection` | BF16 operands and result | FP32 |
+| `bf16` | BF16 operands and result | BF16 |
+
+The CPU reference for `bf16_fp32` multiplies BF16-rounded operands in FP32.
+Small differences can change discrete selections. See the [layer measurements](moe_precision.md).
+
 
 ## Returned metadata
 
@@ -275,6 +292,16 @@ Long flat pools can expose too few column-owning CTAs to occupy an RTX GPU.
 - `flat_row_backend="cta"` / `"warp"`: original CTA rows or register-resident
   warp rows (currently E<=128). Warp rows canonicalize inactive `row_groups`;
   row thread counts and column geometry remain independent tuning choices.
+
+- `flat_row_backend="warp_cached"` uses the same warp rows and retains
+  column values in registers on uniform shards with 16–128 values per
+  thread. Independent output stripes keep the FP32 reduction order intact.
+  Other shapes use the usual sharded kernel.
+- `qb_backend="native_warp_wide"` uses the warp row selector and a
+  1,024-thread column radix kernel with a parallel histogram scan for at
+  most 8,192 flat tokens. Larger columns keep the original radix kernel.
+  Both variants require at most 128 experts. See the
+  [sparse training measurements](sparse_speed.md).
 
 These fields are inactive for packed independent pools. Explicit configs keep
 the original zero-shard/CTA defaults. With progressive tuning and default

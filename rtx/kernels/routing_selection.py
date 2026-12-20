@@ -59,8 +59,31 @@ def update_radix(hist,prefix,rank,tidx,shift):
     cute.arch.sync_threads()
 
 
+@cute.jit
+def parallel_radix(hist, prefix, rank, tid, shift):
+    """Scan the sixteen bins in descending order. Exactly one lane wins."""
+    cute.arch.sync_threads()
+    if tid < 32:
+        count = Int32(0)
+        if tid < 16:
+            count = hist[15 - tid]
+        end = count
+        target = rank[0]
+        old = prefix[0]
+        for level in cutlass.range_constexpr(4):
+            previous = cute.arch.shuffle_sync_up(end, 1 << level)
+            if tid >= (1 << level):
+                end += previous
+        if tid < 16 and end - count <= target and target < end:
+            rank[0] = target - (end - count)
+            prefix[0] = old | (Uint64(15 - tid) << Uint64(shift))
+    cute.arch.sync_threads()
+
+
 class QuantileKernel:
-    def __init__(self,n,e,rank,threads,column):
+    def __init__(self,n,e,rank,threads,column,parallel=False,direct=False):
+        self.parallel=parallel
+        self.direct=direct
         self.n,self.e,self.rank,self.threads,self.column=n,e,rank,threads,column
         self.length=n if column else e
         self.vectors=e if column else n
@@ -104,7 +127,10 @@ class QuantileKernel:
                     digit=Int32(16)
                     if tidx+j*self.threads<self.length and (key&mask)==wanted:
                         digit=Int32((key>>Uint64(shift))&Uint64(15))
-                    histogram_add(hist,digit,tidx)
+                    if cutlass.const_expr(self.direct):
+                        if digit<16:cute.arch.atomic_add(hist.iterator+digit,Int32(1))
+                    else:
+                        histogram_add(hist,digit,tidx)
             else:
                 for j in cutlass.range(0,self.items,unroll=1):
                     key=self.key(src,vector,tidx+j*self.threads)
@@ -112,15 +138,18 @@ class QuantileKernel:
                     if tidx+j*self.threads<self.length and (key&mask)==wanted:
                         digit=Int32((key>>Uint64(shift))&Uint64(15))
                     histogram_add(hist,digit,tidx)
-            update_radix(hist,prefix,rank,tidx,shift)
+            if cutlass.const_expr(self.parallel):
+                parallel_radix(hist,prefix,rank,tidx,shift)
+            else:
+                update_radix(hist,prefix,rank,tidx,shift)
         if tidx==0:dst[vector]=unordered_float(Uint32(prefix[0]))
 
 
 @lru_cache(maxsize=128)
-def compile_quantile(n,e,rank,threads,column):
+def compile_quantile(n,e,rank,threads,column,parallel=False,direct=False):
     src=cute.runtime.make_fake_tensor(Float32,(n*e,),stride=(1,),assumed_align=16)
     dst=cute.runtime.make_fake_tensor(Float32,(e if column else n,),stride=(1,),assumed_align=4)
-    return cute.compile(QuantileKernel(n,e,rank,threads,column),src,dst,
+    return cute.compile(QuantileKernel(n,e,rank,threads,column,parallel,direct),src,dst,
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),options='--enable-tvm-ffi --opt-level 3')
 
 
@@ -291,14 +320,14 @@ class QuotaKernel:
                 if tidx==0:thresholds[block]=prefix[0]
             else:
                 if tidx==0:thresholds[block]=Uint64(0)
-        elif cutlass.const_expr(self.mode=='mark'):
+        elif cutlass.const_expr(self.mode in ('mark','mark_count','mark_apply')):
             # Source packing used counts as per-expert cursors. Target
             # counting must start from zero, even when the source and target
             # quota sets are disjoint: stale counts shift target offsets and
             # can exceed the M-key workspace under severe valid imbalance.
-            # No mark thread reads counts, so the reset needs no extra launch
-            # or cross-CTA synchronization inside this stage.
-            if cutlass.const_expr(not self.target):
+            # For mark_count, source selection already reset every counter
+            # in a separate launch. Resetting here would race other CTAs.
+            if cutlass.const_expr(not self.target and self.mode=='mark'):
                 if index<self.e:counts[index]=Int32(0)
             if index<self.m:
                 accept=Boolean(False)
@@ -306,7 +335,15 @@ class QuotaKernel:
                     gain=gains[index]
                     accept=(self.key(gains,index)>=thresholds[groups[index]] and gain==gain
                             and gain!=Float32(float('inf')) and gain!=Float32(float('-inf')))
-                if cutlass.const_expr(self.target):target_mask[index]=accept
+                if cutlass.const_expr(self.mode=='mark_count'):
+                    source_mask[index]=accept
+                    if accept:
+                        dst=targets[index]
+                        if dst>=0 and dst<self.e:
+                            if deficit[dst]>0:cute.arch.atomic_add(counts.iterator+dst,Int32(1))
+                elif cutlass.const_expr(self.mode=='mark_apply'):
+                    self.apply(index,accept,slots,targets,sources,result,new_loads)
+                elif cutlass.const_expr(self.target):target_mask[index]=accept
                 else:source_mask[index]=accept
         elif cutlass.const_expr(self.mode=='direct'):
             if index<self.m:
@@ -329,26 +366,35 @@ class QuotaKernel:
         else:
             if index<self.m:
                 accepted=target_mask[index]
-                result[(index//self.k)*self.k+slots[index]]=targets[index] if accepted else sources[index]
-                if accepted:
-                    cute.arch.atomic_add(new_loads.iterator+sources[index],Int64(-1))
-                    cute.arch.atomic_add(new_loads.iterator+targets[index],Int64(1))
+                self.apply(index,accepted,slots,targets,sources,result,new_loads)
+
+    @cute.jit
+    def apply(self,index,accepted,slots,targets,sources,result,new_loads):
+        result[(index//self.k)*self.k+slots[index]]=targets[index] if accepted else sources[index]
+        if accepted:
+            cute.arch.atomic_add(new_loads.iterator+sources[index],Int64(-1))
+            cute.arch.atomic_add(new_loads.iterator+targets[index],Int64(1))
 
 
-@lru_cache(maxsize=128)
-def compile_quota(m,e,k,threads=128,segmented=True):
+def compile_quota_kernels(m,e,kernels):
+    """Compile only the selected passes against the shared scratch ABI."""
     def fake(dtype,size):return cute.runtime.make_fake_tensor(dtype,(size,),stride=(1,),assumed_align=8 if dtype in (Int64,Uint64) else 4 if dtype!=Boolean else 1)
     tensors=[fake(Int64,m),fake(Int64,m),fake(Float32,m),fake(Int64,e),fake(Int64,e),
              fake(Int64,m),fake(Int64,e),fake(Int64,1),fake(Int32,e),fake(Int32,e+1),
              fake(Uint64,m),fake(Uint64,e),fake(Boolean,m),fake(Boolean,m),fake(Int64,m),
              fake(Int64,e),fake(Int64,1)]
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
+    return tuple(cute.compile(kernel,*tensors,stream,options='--enable-tvm-ffi --opt-level 3')
+                 for kernel in kernels)
+
+
+@lru_cache(maxsize=128)
+def compile_quota(m,e,k,threads=128,segmented=True):
     stages=[('init',False)]
     for target in (False,True):
         stages.extend((mode,target) for mode in (('count','prefix','scatter','select','mark') if segmented else ('direct',)))
     stages.append(('apply',True))
-    return tuple(cute.compile(QuotaKernel(m,e,k,threads,mode,target),*tensors,stream,
-                              options='--enable-tvm-ffi --opt-level 3') for mode,target in stages)
+    return compile_quota_kernels(m,e,(QuotaKernel(m,e,k,threads,mode,target) for mode,target in stages))
 
 
 @cute.extern(name='cudaGraphSetConditional',inline=False)
@@ -357,7 +403,9 @@ def set_graph_condition(handle:Uint64,value:Uint32)->None:
 
 
 class ConditionKernel:
-    def __init__(self,e,capacity,rounds):self.e,self.capacity,self.rounds=e,capacity,rounds
+    def __init__(self,e,capacity,rounds,upper=None):
+        self.e,self.capacity,self.rounds=e,capacity,rounds
+        self.upper=capacity if upper is None else upper
 
     @cute.jit
     def __call__(self,loads,phase,handle:Uint64,stream:cuda.CUstream):
@@ -370,7 +418,7 @@ class ConditionKernel:
         scratch=smem.allocate_tensor(Int32,cute.make_layout((4,)))
         unfinished=Int32(0)
         for i in cutlass.range(tidx,self.e,128,unroll=1):
-            if loads[i]!=self.capacity:unfinished=Int32(1)
+            if loads[i]<self.capacity or loads[i]>self.upper:unfinished=Int32(1)
         any_warp=cute.arch.vote_any_sync(unfinished!=0)
         if tidx%32==0:scratch[tidx//32]=Int32(any_warp)
         cute.arch.sync_threads()
@@ -381,7 +429,7 @@ class ConditionKernel:
 
 
 @lru_cache(maxsize=64)
-def compile_condition(e,capacity,rounds):
+def compile_condition(e,capacity,rounds,upper=None):
     def fake(size):return cute.runtime.make_fake_tensor(Int64,(size,),stride=(1,),assumed_align=8)
-    return cute.compile(ConditionKernel(e,capacity,rounds),fake(e),fake(1),Uint64(0),
+    return cute.compile(ConditionKernel(e,capacity,rounds,upper),fake(e),fake(1),Uint64(0),
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),options='--enable-tvm-ffi --opt-level 3')

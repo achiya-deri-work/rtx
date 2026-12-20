@@ -17,10 +17,10 @@ from .core import DiscreteKernelAdapter,KernelContext,stable_id,ComposableTuning
 from .effort import AutotunePolicy,make_effort_autotuner,effort_residual_root
 from .outcomes import TrialOutcome,raise_if_fatal_device_context_error
 from .store import ResidualTuningStore
-from ..routing import RoutingKernelConfig,SinkhornKernelConfig
+from ..routing import RoutingKernelConfig,SinkhornKernelConfig,_flat_cached_items
 
 ROUTING_KERNEL_REVISION=3
-FLAT_BACKWARD_OPENING_REVISION=3
+FLAT_BACKWARD_OPENING_REVISION=5
 MEASUREMENT_CONTRACT=dict(revision=2,timing='cuda_graph',calibration='caller_and_sigmoid_normal',
                           oracle='independent_fp64',saved_state='all_normalization_probabilities',
                           objective='native_routing_and_metadata_stages',nrms_floor=1e-12,graph_warmup_ms=200)
@@ -45,11 +45,11 @@ def rejection(config,n,e,k=1):
     if not packed and n*k>4096:
         return 'implementation_rejected','Direct quota implementation is bounded to 4096 proposals'
     if e>1024:return 'implementation_rejected','Native repair currently supports at most 1024 experts'
-    if config.flat_row_backend=='warp' and e>128:
+    if config.flat_row_backend!='cta' and e>128:
         return 'implementation_rejected','Flat warp rows currently support at most 128 experts'
     if e*max(config.flat_column_shards_forward,config.flat_column_shards_backward)>=2**31:
         return 'implementation_rejected','Flat column partials exceed native index range'
-    if config.qb_backend=='native_warp' and e>128:
+    if config.qb_backend in ('native_warp','native_warp_wide') and e>128:
         return 'implementation_rejected','Warp QB row selection supports at most 128 experts'
     if config.metadata_backend=='cute' and (e>128 or k>32):
         return 'implementation_rejected','CuTe stable metadata supports E<=128 and K<=32'
@@ -64,8 +64,15 @@ def make_routing_adapter(n,e,k,evaluator,*,initial=None,phase='train',device=Non
     backward_seed=initial.backward
     def normalize(c):
         packed=c.segmented_quotas and n*k>=c.quota_threshold
-        warp=c.flat_row_backend=='warp'
-        return replace(c,segmented_quotas=packed,quota_threshold=0,
+        warp=c.flat_row_backend!='cta'
+        row=c.flat_row_backend
+        if row=='warp_cached':
+            directions=('forward','backward') if phase=='train' else ('forward',)
+            if not any(_flat_cached_items(n,getattr(c,d).threads,getattr(c,d).column_groups,
+                             getattr(c,'flat_column_shards_'+d)) for d in directions):
+                row='warp'
+        backend='native_warp' if n>8192 and c.qb_backend=='native_warp_wide' else c.qb_backend
+        return replace(c,flat_row_backend=row,qb_backend=backend,segmented_quotas=packed,quota_threshold=0,
                        qb_threads=128 if c.qb_backend=='torch' else c.qb_threads,
                        quota_cache_items=c.quota_cache_items if packed else 0,
                        quota_early_exit=c.quota_early_exit if packed else False,
@@ -87,7 +94,8 @@ def make_routing_adapter(n,e,k,evaluator,*,initial=None,phase='train',device=Non
     if phase=='train':
         axes.update({'backward.threads':(64,128,256),'backward.row_groups':(1,2,4,8),
                      'backward.column_groups':(1,2,4,8)})
-    axes['flat_row_backend']=('cta','warp')
+    axes['flat_row_backend']=('cta','warp','warp_cached')
+    if 2048<=n<=8192 and e<=128:axes['qb_backend']+=('native_warp_wide',)
     axes['flat_column_shards_forward']=(0,4,8,16,32,64,128)
     if phase=='train':axes['flat_column_shards_backward']=(0,4,8,16,32,64,128)
     context=KernelContext('balanced_routing',ROUTING_KERNEL_REVISION,
@@ -114,8 +122,10 @@ def make_routing_adapter(n,e,k,evaluator,*,initial=None,phase='train',device=Non
             g=getattr(c,direction);shards=getattr(c,'flat_column_shards_'+direction)
             ctas=(shards*math.ceil(e/(4*g.column_groups)) if shards else math.ceil(e/g.column_groups))
             lanes=g.threads//((4 if shards else 1)*g.column_groups)
-            warp=c.flat_row_backend=='warp'
-            values.update({direction+'_row_ctas':math.ceil(n/(g.threads//32 if warp else g.row_groups)),
+            warp=c.flat_row_backend!='cta'
+            cached=_flat_cached_items(n,g.threads,g.column_groups,shards) if c.flat_row_backend=='warp_cached' else 0
+            values.update({direction+'_column_apply_ctas':ctas*max(1,math.ceil(cached/8)),
+                direction+'_row_ctas':math.ceil(n/(g.threads//32 if warp else g.row_groups)),
                 direction+'_column_ctas':ctas,direction+'_column_lanes':lanes,
                 direction+'_column_rows_per_lane':math.ceil(n/(lanes*max(1,shards))),
                 direction+'_column_ctas_per_sm':ctas/sm if sm else 0,
@@ -196,7 +206,7 @@ def flat_geometry_opening(adapter):
     forward=geometry('forward')
     backward=geometry('backward') if w['phase']=='train' else initial.backward
     joint=replace(initial,forward=forward,backward=backward)
-    if rows>=4096 and experts<=128 and math.ceil(experts/initial.forward.column_groups)<sm:
+    if rows>=2048 and experts<=128 and math.ceil(experts/initial.forward.column_groups)<sm:
         # Supply executable alternatives early, not only after a deep budget.
         # The starting point targets two CTA waves with the sharded primitive's
         # four-adjacent-column ownership, then ordinary measurements decide.
@@ -209,6 +219,21 @@ def flat_geometry_opening(adapter):
                     flat_column_shards_backward=0,flat_row_backend='cta',qb_backend='torch')),
                ('parallel_torch',replace(warp,qb_backend='torch')),
                ('parallel_native_warp',replace(warp,qb_backend='native_warp')))
+        if w['k']<=32:
+            # Couple cheap warp order statistics with stable slot construction
+            # and cached quota repair. Shard counts stay small on medium pools.
+            shards=8
+            coupled=replace(initial,flat_row_backend='warp',qb_backend='native_warp',
+                metadata_backend='cute',segmented_quotas=True,quota_cache_items=8,
+                quota_early_exit=True,flat_column_shards_forward=shards,
+                flat_column_shards_backward=shards if w['phase']=='train' else 0)
+            # Keep the parallel geometry contrast first on large pools.
+            coupled_cell=('warp_cached_metadata',coupled)
+            if rows > 8192:
+                cells=(cells[0],coupled_cell,*cells[1:])
+            else:
+                cached=replace(coupled,flat_row_backend='warp_cached',qb_backend='native_warp_wide')
+                cells=(('cached_columns_wide_radix',cached),coupled_cell,*cells)
         return [Proposal(c,'region_coverage',metadata=dict(opening_role='geometry',
                     opening_family='flat_parallel_transport',contrast=name,
                     revision=FLAT_BACKWARD_OPENING_REVISION)) for name,c in cells]
@@ -297,7 +322,7 @@ def make_flat_effort_autotuner(adapter,store,policy,*,progress=None,started_at=N
             if any(p.metadata.get('opening_family')=='flat_parallel_transport' for p in opening):
                 tuner.strategies['flat_transport']=FlatTransportSearch()
                 if tuner.checkpoint_key:
-                    tuner.checkpoint_key=stable_id(dict(base=tuner.checkpoint_key,flat_transport_revision=1))
+                    tuner.checkpoint_key=stable_id(dict(base=tuner.checkpoint_key,flat_transport_revision=FLAT_BACKWARD_OPENING_REVISION))
             return tuner
     tuner=make_effort_autotuner(adapter,store,policy,progress=progress,
         candidates=list(structural_seeds(adapter.initial_config)),started_at=started_at)

@@ -203,7 +203,7 @@ FP32 sigmoid affinities -> Sinkhorn -> detached QB/repair -> soft weights.
 
 ```python
 class BalancedRouter(nn.Module):
-    def __init__(self, d_model: int, num_experts: int, *, top_k: int=8, router_dim: int=64, sinkhorn_iterations: int=5, dual_iterations: int=5, repair_rounds: int=64, rms_epsilon: float=1e-06, padding: str='minimal', backend: str='auto', sinkhorn_config: SinkhornKernelConfig | None=None, config: RoutingKernelConfig | None=None, autotune: str | None=None, tuning_policy=None, autotune_cache_dir=None, affinity_layout: str='auto', device=None, dtype=torch.bfloat16)
+    def __init__(self, d_model: int, num_experts: int, *, top_k: int=8, router_dim: int=64, sinkhorn_iterations: int=5, dual_iterations: int=5, repair_rounds: int=64, rms_epsilon: float=1e-06, padding: str='minimal', backend: str='auto', sinkhorn_config: SinkhornKernelConfig | None=None, config: RoutingKernelConfig | None=None, autotune: str | None=None, tuning_policy=None, autotune_cache_dir=None, affinity_layout: str='auto', affinity_precision: str='fp32', device=None, dtype=torch.bfloat16)
     def reset_parameters(self)
     def log_affinities(self, x)
     def transport(self, x)
