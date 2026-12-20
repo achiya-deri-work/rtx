@@ -500,40 +500,90 @@ def compile_nvfp4_gemm(
     outer_factor_mode: str = "product_kernel",
 ):
     """Compile one shape/config-specific native SM120 NVFP4 GEMM."""
+    if outer_factor_mode not in ("product_kernel", "pair"):
+        raise ValueError("use the block-only compiler for unit factors")
+    return _compile_nvfp4_gemm(problem, config, outer_factor_mode, 1, None, False)
 
-    if config.mma_schedule == "pingpong":
-        if outer_factor_mode not in ("product_kernel", "pair"):
-            raise ValueError("use the block-only compiler for unit factors")
+
+@lru_cache(maxsize=None)
+def compile_nvfp4_grouped_gemm(
+    problem: NVFP4Problem,
+    config: NVFP4GemmConfig,
+    *,
+    experts: int,
+    outer_factor_mode: str,
+    gate_activation: str | None = None,
+    pack_product: bool = False,
+):
+    """Compile equal-capacity experts with optional gate/up fusion."""
+    if type(experts) is not int or experts < 1 or config.mma_schedule != "pingpong":
+        raise ValueError("Grouped NVFP4 requires positive experts and pingpong")
+    if outer_factor_mode not in ("pair", "expert_row"):
+        raise ValueError("Grouped NVFP4 requires paired or per-row factors")
+    return _compile_nvfp4_gemm(
+        problem, config, outer_factor_mode, experts, gate_activation, pack_product
+    )
+
+
+def _compile_nvfp4_gemm(problem, config, outer_factor_mode, experts, gate_activation, pack_product):
+    if pack_product and (gate_activation is None or problem.n % 256):
+        raise ValueError("Packed GLU output needs aligned H128 groups")
+    if gate_activation is not None:
+        from .nvfp4_gate_epilogue import GateEpilogue
+        if outer_factor_mode != "pair" or gate_activation not in ("silu", "situ"):
+            raise ValueError("Expected paired factors for SwiGLU or SiTU")
+        kernel = GateEpilogue(problem, config, outer_factor_mode="pair", experts=experts)
+        kernel.activation = gate_activation
+        kernel.pack_product = pack_product
+    elif config.mma_schedule == "pingpong":
         from .pingpong import PingPongGemm
-        kernel = PingPongGemm(problem, config, outer_factor_mode=outer_factor_mode)
+        kernel = PingPongGemm(problem, config, outer_factor_mode=outer_factor_mode, experts=experts)
     else:
         kernel = NVFP4GemmKernel(problem, config,outer_factor_mode=outer_factor_mode)
     qx = cute.runtime.make_fake_tensor(
         Float4E2M1FN,
-        preserve_tma_singletons((problem.m, problem.k)),
+        preserve_tma_singletons((experts * problem.m, problem.k)),
         stride=(problem.k, 1),
         assumed_align=16,
     )
     qw = cute.runtime.make_fake_tensor(
         Float4E2M1FN,
-        preserve_tma_singletons((problem.n, problem.k)),
+        preserve_tma_singletons((experts * problem.n, problem.k)),
         stride=(problem.k, 1),
         assumed_align=16,
     )
-    sx = _fake_nvfp4_scales(problem.m, problem.k, config)
-    sw = _fake_nvfp4_scales(problem.n, problem.k, config)
+    sx = _fake_nvfp4_scales(experts * problem.m, problem.k, config)
+    sw = _fake_nvfp4_scales(experts * problem.n, problem.k, config)
     out = cute.runtime.make_fake_tensor(
         BFloat16,
-        (problem.m, problem.n),
+        (experts * problem.m, problem.n),
         stride=(problem.n, 1),
         assumed_align=16,
     )
+    factor_count = 2 if outer_factor_mode == "pair" else 1
+    if outer_factor_mode == "expert_row":
+        factor_count = experts * problem.m
     output_scale = cute.runtime.make_fake_tensor(
         cutlass.Float32,
-        (2 if outer_factor_mode=="pair" else 1,),
+        (factor_count,),
         stride=(1,),
         assumed_align=4,
     )
+    if gate_activation is not None:
+        if pack_product:
+            from .nvfp4_quant import _fake_packed, _fake_tensor_scale
+            rows, h = experts * problem.m, problem.n // 2
+            output_scale = (output_scale, out, _fake_tensor_scale(),
+                            _fake_packed(rows, h), _fake_nvfp4_scales(rows, h, config))
+        else:
+            maxima = cute.runtime.make_fake_tensor(
+                cutlass.Float32, (kernel.count * 4,), stride=(1,), assumed_align=4,
+            )
+            output_scale = (output_scale, out, maxima)
+        out = cute.runtime.make_fake_tensor(
+            BFloat16, (experts * problem.m, problem.n // 2),
+            stride=(problem.n // 2, 1), assumed_align=16,
+        )
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
     return cute.compile(
         kernel,
@@ -820,6 +870,7 @@ __all__ = [
     "NVFP4RegionExpandKernel",
     "compile_nvfp4_block_gemm",
     "compile_nvfp4_gemm",
+    "compile_nvfp4_grouped_gemm",
     "compile_nvfp4_split_gemm",
     "compile_nvfp4_split_workspace_reduce",
     "compile_nvfp4_jit_region_gemm",

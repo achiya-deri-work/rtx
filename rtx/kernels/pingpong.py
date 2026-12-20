@@ -96,12 +96,17 @@ class PingPongGemm:
         reason = config.rejection(problem)
         if reason or config.mma_schedule != "pingpong":
             raise ValueError(reason or "expected ping-pong schedule")
-        if outer_factor_mode not in ("product_kernel", "pair", "unit"):
+        if outer_factor_mode not in ("product_kernel", "pair", "unit", "expert_row"):
             raise ValueError("invalid outer factor mode")
         props = torch.cuda.get_device_properties(torch.cuda.current_device())
         if (props.major, props.minor) != (12, 0):
             raise ValueError("ping-pong is qualified for SM120 only")
         self.m, self.n, self.k = problem.m, problem.n, problem.k
+        self.expert_row = outer_factor_mode == "expert_row"
+        if self.expert_row:
+            if config.native_operand_bits != 4 or regions is not None:
+                raise ValueError("Expert row scales require NVFP4 without regional factors")
+            outer_factor_mode = "unit"
         self.regional = regions is not None
         if regions is not None:
             if config.native_operand_bits != 4 or min(regions) < 1:
@@ -188,7 +193,7 @@ class PingPongGemm:
         sfa: cute.Tensor,
         sfb: cute.Tensor,
         c: cute.Tensor,
-        factor: cute.Tensor,
+        factor,
         stream: cuda.CUstream,
     ):
 
@@ -283,7 +288,7 @@ class PingPongGemm:
         mSFA: cute.Tensor,
         mSFB: cute.Tensor,
         mC_mnl: cute.Tensor,
-        factor: cute.Tensor,
+        factor,
         tiled_mma: cute.TiledMma,
         a_smem_layout_staged: cute.ComposedLayout,
         b_smem_layout_staged: cute.ComposedLayout,
@@ -389,7 +394,7 @@ class PingPongGemm:
             sSFB[None, None, 0], thr_mma, tidx % self.num_threads_per_wg
         )
 
-        if cutlass.const_expr(self.glu or self.regional):
+        if cutlass.const_expr(self.glu or self.regional or self.expert_row):
             coords = thr_mma.partition_C(cute.make_identity_tensor((128, 128)))
         if cutlass.const_expr(self.glu):
             acc_shape = coords.shape
@@ -740,7 +745,8 @@ class PingPongGemm:
                     )
 
                 math_wg_order_state = math_wg_order_barrier.arrive(math_wg_order_state)
-                math_wg_order_barrier.wait(math_wg_order_state)
+                if cutlass.const_expr(self.order_depth == 2):
+                    math_wg_order_barrier.wait(math_wg_order_state)
 
                 for _i in cutlass.range(k_tile_cnt, unroll=1):
                     consumer_state = pipeline_advance_iterator(raw_pipe, consumer_state)
@@ -756,6 +762,12 @@ class PingPongGemm:
                         partials,
                     )
                 else:
+                    if cutlass.const_expr(self.expert_row):
+                        # Each packed activation row supplies G_x * G_w. Apply it
+                        # after the complete K reduction, before the BF16 store.
+                        base = tile_coord_mnl[2] * self.m + tile_coord_mnl[0] * 128
+                        for i in cutlass.range_constexpr(cute.size(accumulators)):
+                            accumulators[i] = accumulators[i] * factor[base + coords[i][0]]
                     if cutlass.const_expr(self.regional):
                         # Partition *logical* positions just like C, before retile.
                         # Region boundaries may cut across tiles or accumulator pairs.
@@ -848,7 +860,8 @@ class PingPongGemm:
                     else:
                         tma_store_pipe_wg1.tail()
 
-                math_wg_order_state = math_wg_order_barrier.arrive(math_wg_order_state)
+                if cutlass.const_expr(self.order_depth == 2):
+                    math_wg_order_state = math_wg_order_barrier.arrive(math_wg_order_state)
 
                 # No extra barrier arrival on exit. For odd counts WG0 may still need its last turn.
                 tile += 2 * self.blocks

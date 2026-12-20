@@ -140,8 +140,12 @@ def gate_up_backward(builder):
     index=builder.tensor((e*cs,1),torch.int32)
     qdy,qdyt=builder.pair(cs,d),builder.pair(d,cs)
     qxt=qdyt if indexed else builder.pair(d,cs)
-    builder.step('mxfp8_moe_saved','compile_prepare',(n,d,e,c,k,cs,indexed),
-                 (-1,-7,-4,-6,-5,index,*qdy,*qdyt,*qxt))
+    extra=()
+    if builder.config.fuse_saved_route:
+        builder.route_partials=builder.tensor((e*cs,d//32),torch.float32)
+        extra=(builder.saved_output_ref(),builder.route_partials)
+    builder.step('mxfp8_moe_saved','compile_prepare',(n,d,e,c,k,cs,indexed,bool(extra)),
+                 (-1,-7,-4,-6,-5,index,*qdy,*qdyt,*qxt,*extra))
     dh=builder.tensor((e*cs,h))
     builder.gemm(qdy,qdt,dh,'down_dx',cs,h,d)
     packed=builder.gate_up_state=='mxfp8'

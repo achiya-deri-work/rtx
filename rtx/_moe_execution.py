@@ -34,6 +34,7 @@ class Builder:
         self.buffers=[];self.steps=[];self.outputs=[]
         self.active_capacity=None
         self.saved_gu=()
+        self.route_partials=None
         self.gate_up_state=config.gate_up_state if self.product else ''
         self.save_output=self.product and config.save_expert_output
 
@@ -458,13 +459,19 @@ class Builder:
                     (self.active_capacity,*qht,*qpt))
         return self.finish_backward(qh,qd,qp,qpt,qht,qgut,qxt,qdyt,gathered,indexed)
 
-    def finish_backward(self,qh,qd,qp,qpt,qht,qgut,qxt,qdyt,gathered,indexed):
+    def saved_output_ref(self):
+        # Last saved input, after the product and any gate/up planes.
+        return -10-{'':0,'bf16':1,'mxfp8':2}[self.gate_up_state]
+
+    def route_gradient(self,qh,qd,gathered,indexed):
         from .kernels.mxfp8 import MXFP8Problem
         n,d,e,c,k,h=self.shape;p=self.config.prepared;cs=p.physical_capacity(c)
         dw_route=self.tensor((e,c),torch.float32,output=True)
-        if self.save_output:
-            # The expert output is last, after the product and any gate/up planes.
-            out=-10-{'':0,'bf16':1,'mxfp8':2}[self.gate_up_state]
+        if self.route_partials is not None:
+            self.step('mxfp8_moe_route_epilogue','compile_route_gradient_reduce',
+                (e,c,cs,d//32,self.config.movement_threads),(self.route_partials,dw_route))
+        elif self.save_output:
+            out=self.saved_output_ref()
             self.movement(-7,out,'route_grad',out,dw_route)
         elif p.route_gradient_epilogue=='fused':
             route_gemm=p.route_gradient_gemm or p.down
@@ -481,6 +488,13 @@ class Builder:
         else:
             out=self.tensor((e*cs,d));self.gemm(qh,qd,out,'down',cs,d,h)
             self.movement(-7,out,'route_grad',out,dw_route)
+        return dw_route
+
+    def finish_backward(self,qh,qd,qp,qpt,qht,qgut,qxt,qdyt,gathered,indexed,dw_route=None):
+        from .kernels.mxfp8 import MXFP8Problem
+        n,d,e,c,k,h=self.shape;p=self.config.prepared;cs=p.physical_capacity(c)
+        if dw_route is None:
+            dw_route=self.route_gradient(qh,qd,gathered,indexed)
         ddown=self.tensor((e*d,h),output=True);self.gemm(qdyt,qht,ddown,'down_dw',d,h,cs)
         dxg=self.tensor((e*cs,d));self.gemm(qp,qgut,dxg,'gate_dx',cs,d,2*h)
         dgu=self.tensor((e*2*h,d),output=True)
@@ -522,6 +536,9 @@ def plan(key):
     from .moe import _parse
     shape,config_key,phase=json.loads(key)
     builder_type=Builder
+    if phase.startswith('nvfp4_'):
+        from ._nvfp4_moe import NVBuilder
+        builder_type=NVBuilder
     if phase.startswith('saved_'):
         from ._moe_saved import SavedBuilder
         builder_type=SavedBuilder

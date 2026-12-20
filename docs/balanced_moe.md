@@ -1,4 +1,7 @@
-# BalancedMoE (experimental, MXFP8 only)
+# BalancedMoE (experimental)
+
+For bounded variable routes, lower precision affinities or the experimental
+NVFP4 forward path, see [MoE precision and constrained routing](moe_precision.md).
 
 `rtx.BalancedMoE` combines fixed-K, exactly balanced routing, fine-grained
 routed SwiGLU experts, and an ordinary always-on shared SwiGLU. It is an
@@ -128,10 +131,33 @@ alongside fixed-schedule comparisons. Tiny forward remains an explicit
 no-regression control; do not spend the main optimization budget closing
 tiny backward gaps at the expense of the intended training workloads.
 
-Only MXFP8 expert forward/backward is implemented. No NVFP4 mode is accepted
-or silently substituted. Native execution uses the supported RTX SM120/SM121
-stack; importing the API remains CPU-safe. `backend="torch"` is an explicitly
-chosen batched BF16 reference, not an automatic fallback.
+## Expert precision and routing
+
+| Backend | Routed forward / backward | Shared experts | Default CUDA router |
+|---|---|---|---|
+| `"mxfp8"` | MXFP8 / MXFP8 under the standard policy | MXFP8 | Native |
+| `"nvfp4"` | NVFP4 / MXFP8 | MXFP8 | Native |
+| `"bf16"` | BF16 batched GEMMs / BF16 | BF16 | Native |
+| `"torch"` | BF16 batched GEMMs / BF16 | BF16 | PyTorch reference |
+
+The first three use the same [router candidates](balanced_router.md),
+including cached Sinkhorn columns and parallel radix selection for eligible
+flat pools. Packed samples keep their independent routing policy. BF16
+uses the same compiler-visible batched projections as the PyTorch
+reference. Its autotuning applies to the router. The BF16 functional
+entry point is `rtx.bf16_routed_experts(x, gate_up_weight, down_weight, route)`.
+Use the same `BalancedRouter` result to compare projection formats.
+
+```python
+moe = rtx.BalancedMoE(
+    768, 60, 256, top_k=4, shared_hidden_features=256,
+    num_shared_experts=0, backend="bf16", autotune="quick", device="cuda",
+)
+```
+
+The layer leaves optimizer selection to the caller. The
+[sparse encoder study](sparse_speed.md#bf16-and-mxfp8-transfer) tests
+a fused expert AdamW update separately from the layer backend.
 
 ## Constructor and tensor contract
 
@@ -196,9 +222,9 @@ bound hot call before manual CUDA capture. No caller workspace is required.
 
 Packed native routing currently supports E<=128, K<=32, contiguous device int32
 offsets and the existing SM120/SM121 stack. The CPU packed reference can use
-`backend="torch"`. To compare CUDA BF16 experts with the same native packed
-router, explicitly set `router_options={"backend": "cute"}`; the router's
-`backend="torch"` mode is a CPU packed reference, not a hidden native fallback.
+`backend="torch"`. Use `backend="bf16"` for CUDA BF16 experts with the
+native packed router. The earlier combination of `backend="torch"` and
+`router_options={"backend": "cute"}` remains supported.
 
 Hard QB/repair decisions are nondifferentiable. Small eager/compiled differences
 in FP32 affinities can change near-tie assignments; comparing gradients from
@@ -321,8 +347,23 @@ moe = rtx.BalancedMoE(
 )
 ```
 
+If the caller replays the layer in a CUDA graph, pass
+`shared_measurement_mode="outer_capture"` to `BalancedMoE` with autotuning
+enabled. Warm the layer outside capture at the intended shape and gradient
+mode. The tuner measures the shared MXFP8 MLP by replaying the compiled
+candidate. It keeps the winner separate from the default
+`"selected_direct"` timings. This option leaves routed expert selection,
+saved state and graph ownership unchanged. The [H256 study](sparse_qkv_norm.md)
+shows why the measurement mode matters.
+
 For functional calls set `MXFP8MoEConfig(training_state="gate_up_bf16")`
 or `"gate_up_mxfp8"` and optionally `save_expert_output=True`.
+With both gate/up and the expert output saved, `fuse_saved_route=True`
+computes FP32 route-gradient partials during gradient preparation. The
+tuner can compare this with the separate reduction. The option defaults
+off and requires temporary storage of four bytes per 32 features in each
+physical slot. It keeps the same saved activations.
+
 These paths use the legacy packed GLU epilogue, FP32 requantization
 and complete 32-row capacity groups. The module rounds capacity up for
 them. With a fixed functional schedule, set `prepared.capacity_multiple`

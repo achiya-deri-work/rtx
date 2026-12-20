@@ -104,20 +104,21 @@ def digest(h, tensors):
 
 
 class Trainer:
-    def __init__(self, model):
+    def __init__(self, model, *, direct_grad_ids=()):
         self.model = model
         self.params = list(model.parameters())
         # Separate FP32 masters for every projection. Keep VirtualLayer views intact.
         self.master = [nn.Parameter(p.detach().float().clone()) for p in self.params]
-        for p in self.master:
-            p.grad = torch.empty_like(p)
+        for source, p in zip(self.params, self.master, strict=True):
+            if id(source) not in direct_grad_ids:
+                p.grad = torch.empty_like(p)
         self.lr = torch.zeros((), device='cuda')
         groups = [dict(params=[p for p in self.master if (p.ndim == 2) == decay],
                        weight_decay=.1 if decay else 0.) for decay in (True, False)]
         self.opt = torch.optim.AdamW(groups, lr=self.lr, betas=(.9, .95), fused=True, capturable=True)
         self.graphs = {}
 
-    def capture(self, batch):
+    def capture(self, batch, *, trim_warmup=False):
         slots = len(batch[-1])-1
         if slots in self.graphs:
             return
@@ -131,11 +132,15 @@ class Trainer:
             loss = F.cross_entropy(logits, labels)
             loss.backward()
             # Each graph owns different leaf gradients. Publish into common optimizer storage.
-            torch._foreach_copy_([p.grad for p in self.master], [p.grad for p in self.params])
+            self.publish_gradients()
             return loss.detach(), (logits.detach().argmax(-1) == labels).sum()
 
         for _ in range(2):
             eager = run()[0].item()
+        if trim_warmup:
+            # The captured backward owns new leaf gradients in its graph pool.
+            self.model.zero_grad(set_to_none=True)
+            torch.cuda.empty_cache()
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
             result = run()
@@ -152,13 +157,21 @@ class Trainer:
         graph.replay()
         return result
 
+    def publish_gradients(self):
+        torch._foreach_copy_([p.grad for p in self.master], [p.grad for p in self.params])
+
+    def write_parameters(self):
+        torch._foreach_copy_(self.params, self.master)
+
+    def update(self):
+        norm = nn.utils.clip_grad_norm_(self.master, 1., foreach=True)
+        self.opt.step()
+        self.write_parameters()
+        return norm
+
     @torch.no_grad()
     def prepare_update(self):
-        def update():
-            norm = nn.utils.clip_grad_norm_(self.master, 1., foreach=True)
-            self.opt.step()
-            torch._foreach_copy_(self.params, self.master)
-            return norm
+        update = self.update
         # Warm fused AdamW with zero LR, then restore the fresh state in place.
         update()
         self.update_graph = torch.cuda.CUDAGraph()

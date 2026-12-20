@@ -135,9 +135,11 @@ def test_bound_layer_changed_pack(tmp_path, state, shared, save):
 
 
 @cuda
-def test_saved_gate_up_indexed_weight_gradient():
+@pytest.mark.parametrize("fused", [False,True])
+def test_saved_gate_up_indexed_weight_gradient(fused):
     shape = (512, 128, 4, 256, 2, 128)
-    cfg = rtx.MXFP8MoEConfig(training_state='gate_up_mxfp8')
+    cfg = rtx.MXFP8MoEConfig(training_state='gate_up_mxfp8',
+                              save_expert_output=fused, fuse_saved_route=fused)
     adapter = make_moe_adapter(shape, None, initial=cfg)
     cfg = adapter.update_fn(cfg, 'prepared.input_preparation', 'indexed_transpose')
     cfg = adapter.update_fn(cfg, 'prepared.gate_dw_engine', 'indexed')
@@ -145,3 +147,38 @@ def test_saved_gate_up_indexed_weight_gradient():
     operands, dy = _example((512, 128, 4, 2, 128))
     _check(_result(_public(cfg), operands, dy),
            operational_reference(*operands, dy, gate_up_state='mxfp8'))
+
+
+def test_saved_route_fusion_contract():
+    base = rtx.MXFP8MoEConfig()
+    assert "fuse_saved_route" not in base.to_dict()
+    with pytest.raises(ValueError, match="fuse_saved_route"):
+        replace(base, fuse_saved_route=True)
+    model = rtx.BalancedMoE(128,4,64,top_k=2,shared_hidden_features=64,
+                            backward_state="gate_up_bf16", save_expert_output=True)
+    shape = (189,128,4,95,2,64)
+    adapter = make_moe_adapter(shape,None,initial=model.config)
+    assert adapter.axes["fuse_saved_route"] == (False, True)
+    fused = adapter.update_fn(model.config, "fuse_saved_route", True)
+    assert adapter.rejection(fused) is None
+    assert rtx.MXFP8MoEConfig.from_dict(fused.to_dict()) == fused
+    assert adapter.config_id(fused) != adapter.config_id(model.config)
+    assert not make_moe_adapter(shape,None,initial=fused,phase="forward").initial_config.fuse_saved_route
+    b = plan(layout(shape,_config_key(fused),"product_backward")[0])[0]
+    assert any(name=="compile_route_gradient_reduce" for _,name,_,_ in b.steps)
+    assert all(name!="compile_movement" or params[6]!="route_grad" for _,name,params,_ in b.steps)
+
+
+@cuda
+@pytest.mark.parametrize("state", ["gate_up_bf16", "gate_up_mxfp8"])
+def test_saved_route_fusion_gradients(state):
+    operands, dy = _example((189,128,4,2,64))
+    cfg = rtx.BalancedMoE(128,4,64,top_k=2,shared_hidden_features=64,
+                          backward_state=state,save_expert_output=True).config
+    with torch.no_grad():
+        operands[4][0,0] = 0
+    actual = _result(_public(replace(cfg,fuse_saved_route=True)),operands,dy)
+    ref = _result(_public(cfg),operands,dy)
+    torch.testing.assert_close(actual[:-1],ref[:-1],rtol=0,atol=0)
+    torch.testing.assert_close(actual[-1],ref[-1],rtol=1e-4,atol=2e-6)
+    _check(actual,operational_reference(*operands,dy,gate_up_state=cfg.gate_up_state))

@@ -32,6 +32,8 @@ E4M3_MIN_NORMAL = 0.015625
 class NVFP4QuantKernel:
     """Persistent grid-stride quantizer with a supplied FP32 global scale."""
 
+    glu_width = 0
+
     def __init__(self, rows: int, k: int, config: NVFP4QuantConfig):
         rejection = config.rejection(rows, k)
         if rejection is not None:
@@ -332,6 +334,17 @@ class NVFP4QuantKernel:
         if cutlass.const_expr(isinstance(src,tuple)):
             src_row=src[0][row,None]
             source_scale=Float32(src[1][row,k_base//32])
+        elif cutlass.const_expr(self.glu_width != 0):
+            # Keep the original [expert, gate then up, D] parameters. Each
+            # packed MMA tile sees 64 gate rows followed by their 64 partners.
+            width = self.glu_width
+            base = row // width * width
+            # Within each half, each lane owns four pairs at offsets
+            # 0, 8, 32, 40. Place contiguous BF16 vectors in those pairs.
+            col = ((row // 16 % 2) * 32 + (row // 2 % 4) * 8
+                   + (row // 32 % 2) * 4 + (row // 8 % 2) * 2 + row % 2)
+            src_row = src[base + row % width // 128 * 64 + col
+                          + row // 64 % 2 * (width // 2), None]
         else:
             src_row=src[row,None]
         for load_idx in cutlass.range_constexpr(loads_per_lane):
@@ -1678,7 +1691,19 @@ def compile_nvfp4_quant(
     k: int,
     config: NVFP4QuantConfig = NVFP4QuantConfig(),
 ):
+    return _compile_quant_kernel(NVFP4QuantKernel(rows, k, config), rows, k, config)
+
+
+@lru_cache(maxsize=None)
+def compile_nvfp4_gate_quant(rows, k, config, width):
+    if width <= 0 or width % 128 or rows % width:
+        raise ValueError("Expected complete pairs of 64 gate/up rows")
     kernel = NVFP4QuantKernel(rows, k, config)
+    kernel.glu_width = width
+    return _compile_quant_kernel(kernel, rows, k, config)
+
+
+def _compile_quant_kernel(kernel, rows, k, config):
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
     return cute.compile(
         kernel,

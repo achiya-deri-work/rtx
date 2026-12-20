@@ -171,7 +171,7 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
     n,d,e,c,k,h=shape
     pinned_storage=phase=='train' and initial.saves_product
     if phase=='forward' and initial.saves_product:
-        initial=replace(initial,training_state='recompute',save_expert_output=False)
+        initial=replace(initial,training_state='recompute',save_expert_output=False,fuse_saved_route=False)
     shape_problems=problems(shape)
     stages=('gate_up','down') if phase=='forward' else tuple(shape_problems)
     def changed(value,**fields):
@@ -381,7 +381,10 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
         for name in ('down_dw_splits','gate_dw_splits'):axes['prepared.'+name]=(1,2,4,8,16)
         axes['prepared.dw_reduce_threads']=(64,128,256,512)
         axes['prepared.dw_reduce_vector']=(1,2,4,8)
-        axes['prepared.route_gradient_epilogue']=('separate','fused')
+        if initial.gate_up_state and initial.save_expert_output:
+            axes['fuse_saved_route']=(False,True)
+        else:
+            axes['prepared.route_gradient_epilogue']=('separate','fused')
         axes['prepared.route_gradient_loader']=('accumulator','shared_vec4','warp_vec2')
         for stage in ('gate_dw','down_dw'):
             axes[f'prepared.{stage}_engine']=('packed','persistent','indexed') if stage=='gate_dw' else ('packed','persistent')
@@ -645,6 +648,8 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
                       saved_gate_up_bytes=e*c.prepared.physical_capacity(shape[3])*h*
                           {'':0,'bf16':128,'mxfp8':66}[c.gate_up_state]//32,
                       saved_output_bytes=e*c.prepared.physical_capacity(shape[3])*d*2*int(c.save_expert_output),
+                      saved_route_partials_bytes=(e*c.prepared.physical_capacity(shape[3])*(d//32)*4
+                                                  if c.fuse_saved_route else 0),
                       saved_hidden_bytes=(0 if c.training_state=='recompute' else
                           e*c.prepared.physical_capacity(shape[3])*h*33//32),
                       assignment_reuse=k,per_expert_reduction=c.prepared.physical_capacity(shape[3]),
@@ -1049,7 +1054,8 @@ class PreparedComponentSearch:
                      'prepared.quant.persistent_waves',
                      ]
         if training:
-            coordinates[2:2]=['prepared.dy_preparation','prepared.route_gradient_epilogue',
+            route_axis='fuse_saved_route' if 'fuse_saved_route' in adapter.axes else 'prepared.route_gradient_epilogue'
+            coordinates[2:2]=['prepared.dy_preparation',route_axis,
                 'prepared.joint_recompute_gradient_warps','prepared.weight_preparation',
                 'prepared.weight_tile','prepared.weight_load_values','prepared.weight_store_bits',
                 'prepared.weight_warps','prepared.weight_raster',

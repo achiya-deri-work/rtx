@@ -17,6 +17,7 @@ from .configs.glu import MXFP8GLUConfig, glu_config_from_dict, normalize_glu_con
 from .configs.moe import MXFP8PreparedMoEConfig
 from .routing import BalancedRouter, BalancedRouting
 from .virtual import VirtualLayer
+from ._nvfp4_moe import prepared as _prepared_nvfp4
 
 
 def _linear_default():
@@ -51,6 +52,7 @@ class MXFP8MoEConfig:
     prepared: MXFP8PreparedMoEConfig = field(default_factory=MXFP8PreparedMoEConfig)
     training_state: str = 'recompute'
     save_expert_output: bool = False
+    fuse_saved_route: bool = False
 
     @property
     def saves_product(self):
@@ -63,6 +65,9 @@ class MXFP8MoEConfig:
     def __post_init__(self):
         if type(self.save_expert_output) is not bool or (self.save_expert_output and not self.saves_product):
             raise ValueError('save_expert_output requires saved products or gate/up state')
+        if type(self.fuse_saved_route) is not bool or (self.fuse_saved_route and
+                not (self.gate_up_state and self.save_expert_output)):
+            raise ValueError('fuse_saved_route requires saved gate/up and expert output')
         if not self.saves_product and self.training_state not in ('recompute','saved_mx','saved_bf16_dw'):
             raise ValueError('Unknown MoE training state')
         if self.family not in ('grouped_staged','grouped_onchip','grouped_prepared'):
@@ -97,6 +102,8 @@ class MXFP8MoEConfig:
             values.pop("training_state")
         if not self.save_expert_output:
             values.pop("save_expert_output")
+        if not self.fuse_saved_route:
+            values.pop("fuse_saved_route")
         return values
 
     @classmethod
@@ -380,6 +387,27 @@ def torch_routed_experts(x,gu,down,route):
     return (outputs.flatten(0,1)[inverse].float()*weights.flatten()[inverse][...,None]).sum(1)
 
 
+def bf16_routed_experts(x,gate_up_weight,down_weight,route):
+    """BF16 batched projections with FP32 activation and combine for a BalancedRouter result."""
+    return torch_routed_experts(x,gate_up_weight,down_weight,route)
+
+
+def nvfp4_routed_experts(x,gate_up_weight,down_weight,route,*,gate_scale="amax",activation="silu"):
+    """Experimental SM120 block-scaled NVFP4 routed forward and MXFP8 gradients.
+
+    Uses BalancedRouter metadata, BF16 inputs and weights, and FP32 combine.
+    D and H must be multiples of 128. The fixed schedule pads capacity internally.
+    gate_scale applies to X and gate/up weights. Down uses amax in both modes.
+    activation="silu" selects SwiGLU. "situ" uses smooth caps 4 and 25.
+    """
+    _validate(x,gate_up_weight,down_weight,*route)
+    if gate_scale not in ("amax", "four_over_six"):
+        raise ValueError("gate_scale must be amax or four_over_six")
+    if activation not in ("silu","situ"):
+        raise ValueError("activation must be silu or situ")
+    return _prepared_nvfp4(x,gate_up_weight,down_weight,route,gate_scale,activation)
+
+
 def mxfp8_routed_experts(x,gate_up_weight,down_weight,route,*,config=DEFAULT_MOE_CONFIG,
                          autotune='off',tuning_policy=None,autotune_cache_dir=None):
     """Experimental routed SwiGLU sum in FP32, ready for shared addition.
@@ -426,7 +454,7 @@ def _dispatch_experts(x,gu,down,ids,weights,inverse,spec,training):
 
 
 class BalancedMoE(nn.Module):
-    """Experimental balanced MXFP8 SwiGLU experts plus ordinary shared SwiGLU.
+    """Experimental balanced SwiGLU experts plus ordinary shared SwiGLU.
 
     H and shared_hidden_features are post-gating widths. Each projection is
     its own optimizer-visible 2D BF16 Parameter over contiguous VirtualLayer
@@ -450,6 +478,13 @@ class BalancedMoE(nn.Module):
     Set ``tuning_policy=rtx.AutotunePolicy.preset("quick", allow_saved_moe=True)``
     to compare saved and recomputed routed training plans. This never forces a
     save. Set ``allow_bf16_dw=False`` on that policy to keep weight gradients MXFP8.
+    ``backend='nvfp4'`` uses fixed SM120 grouped projections in routed forward,
+    saves BF16 preactivations, products and expert outputs and uses MXFP8
+    dX and dW. Shared experts stay MXFP8. Set nvfp4_gate_scale="four_over_six"
+    to choose scales adaptively for X and gate/up weights only.
+    Router and shared tuning remain independent of this fixed expert schedule.
+    ``backend='bf16'`` uses BF16 routed and shared projections with native
+    CUDA routing and the same router tuning policy as MXFP8.
     ``backend='torch'`` explicitly selects the batched BF16 reference; it is
     never silently substituted for MXFP8. The prepared family is the default;
     staged and H=128 on-chip families remain autotuner choices. Expert scratch
@@ -460,7 +495,7 @@ class BalancedMoE(nn.Module):
     def __init__(self,d_model,num_experts,expert_hidden_features,*,top_k,
                  shared_hidden_features,num_shared_experts=1,router_dim=64,
                  config=None,backend='mxfp8',autotune=None,shared_config=None,backward_state='recompute',
-                 shared_backward_state=None,save_expert_output=None,
+                 shared_backward_state=None,save_expert_output=None,nvfp4_gate_scale="amax",
                  tuning_policy=None,autotune_cache_dir=None,router_options=None,
                  device=None,dtype=torch.bfloat16):
         super().__init__()
@@ -479,8 +514,13 @@ class BalancedMoE(nn.Module):
             raise ValueError('Positive model/expert widths and nonnegative shared expert count required')
         if type(top_k) is not int or not 1<=top_k<=num_experts:
             raise ValueError('top_k must be an integer in [1,num_experts]')
-        if dtype!=torch.bfloat16 or backend not in ('mxfp8','torch'):
-            raise ValueError('BalancedMoE uses BF16 parameters and mxfp8/torch backends')
+        if dtype!=torch.bfloat16 or backend not in ('mxfp8','torch','nvfp4','bf16'):
+            raise ValueError('BalancedMoE uses BF16 parameters and mxfp8/nvfp4/bf16/torch backends')
+        if nvfp4_gate_scale not in ("amax", "four_over_six") or (backend!="nvfp4" and nvfp4_gate_scale!="amax"):
+            raise ValueError("nvfp4_gate_scale accepts amax or four_over_six on the nvfp4 backend")
+        self.nvfp4_gate_scale=nvfp4_gate_scale
+        if backend=='nvfp4' and (explicit or save_expert_output is not None or d_model%128 or expert_hidden_features%128):
+            raise ValueError('NVFP4 needs widths divisible by 128 and a fixed expert schedule without MXFP8 config overrides')
         if backward_state not in ('recompute','mxfp8','gate_up_mxfp8','gate_up_bf16'):
             raise ValueError("Unknown routed backward_state")
         if backward_state!='recompute':
@@ -498,11 +538,13 @@ class BalancedMoE(nn.Module):
             shared_backward_state='recompute' if backward_state=='recompute' else 'mxfp8'
         if shared_backward_state not in ('recompute','bf16','mxfp8'):
             raise ValueError('shared_backward_state must be recompute, bf16 or mxfp8')
-        if backend=='torch' and (config.saves_product or shared_backward_state!='recompute'):
+        if backend=='bf16' and (explicit or shared_config is not None or save_expert_output is not None):
+            raise ValueError("BF16 experts do not accept low-precision projection configs")
+        if backend in ('torch','bf16') and (config.saves_product or shared_backward_state!='recompute'):
             raise ValueError('Saved expert states require the MXFP8 backend')
         self.shared_backward_state=shared_backward_state
-        self.save_expert_output=config.save_expert_output
-        self.backward_state=backward_state
+        self.save_expert_output=backend=='nvfp4' or config.save_expert_output
+        self.backward_state='nvfp4_saved_bf16' if backend=='nvfp4' else backward_state
         self.d_model,self.num_experts,self.expert_hidden_features=d_model,num_experts,expert_hidden_features
         self.shared_hidden_features,self.num_shared_experts=shared_hidden_features,num_shared_experts
         self.top_k,self.config,self.backend=top_k,config,backend
@@ -513,13 +555,7 @@ class BalancedMoE(nn.Module):
         self.shared_config=DEFAULT_MLP_CONFIG if shared_config is None else shared_config
         if not isinstance(self.shared_config,MXFP8MLPConfig):raise TypeError('shared_config must be MXFP8MLPConfig')
         self._shared_spec=deferred_spec(self.shared_config,'mxfp8',autotune,tuning_policy,autotune_cache_dir)
-        options=dict(router_options or {})
-        options.setdefault('autotune',autotune)
-        options.setdefault('tuning_policy',tuning_policy)
-        options.setdefault('autotune_cache_dir',autotune_cache_dir)
-        if backend=='torch':options.setdefault('backend','torch')
-        self.router=BalancedRouter(d_model,num_experts,top_k=top_k,router_dim=router_dim,
-                                   device=device,dtype=dtype,**options)
+        self.router=self._make_router(router_dim,device,dtype,dict(router_options or {}))
         def projection(out_features,in_features):
             return nn.Linear(in_features,out_features,bias=False,device=device,dtype=dtype)
         gate_up={f'e{e}_{kind}':projection(expert_hidden_features,d_model)
@@ -532,6 +568,14 @@ class BalancedMoE(nn.Module):
             packed_shape=(2*shared_hidden_features,d_model)) for _ in range(num_shared_experts))
         self.shared_down=nn.ModuleList(projection(d_model,shared_hidden_features) for _ in range(num_shared_experts))
         self.reset_expert_parameters()
+
+    def _make_router(self,router_dim,device,dtype,options):
+        options.setdefault('autotune',self.autotune)
+        options.setdefault('tuning_policy',self.tuning_policy)
+        options.setdefault('autotune_cache_dir',self.autotune_cache_dir)
+        if self.backend=='torch':options.setdefault('backend','torch')
+        return BalancedRouter(self.d_model,self.num_experts,top_k=self.top_k,router_dim=router_dim,
+                              device=device,dtype=dtype,**options)
 
     def reset_expert_parameters(self):
         # Never reset the router's separate zero-projection initialization.
@@ -583,15 +627,20 @@ class BalancedMoE(nn.Module):
         x,cu_seqlens=self._input_layout(x,cu_seqlens)
         route=self.router(x,cu_seqlens=cu_seqlens)
         gu,down=self.gate_up.weight,self.down.weight
-        if self.backend=='torch':
+        if self.backend in ('torch','bf16'):
             output=torch_routed_experts(x,gu,down,route)
+        elif self.backend=='nvfp4':
+            output=nvfp4_routed_experts(x,gu,down,route,gate_scale=self.nvfp4_gate_scale)
         else:
             training=torch.is_grad_enabled() and (x.requires_grad or gu.requires_grad or down.requires_grad
                                                   or route.route_weights.requires_grad)
             spec=_regular_expert_spec(self._expert_spec) if cu_seqlens is None else _packed_expert_spec(self._expert_spec,cu_seqlens.numel()-1)
             output=_dispatch_experts(x,gu,down,*route,spec,training)
+        return self._with_shared(x,output,original_shape)
+
+    def _with_shared(self,x,output,original_shape):
         for gate,down in zip(self.shared_gate_up,self.shared_down):
-            if self.backend=='torch':
+            if self.backend in ('torch','bf16'):
                 h=down.weight.shape[1]
                 proj=torch.nn.functional.linear(x,gate.weight).float()
                 hidden=(torch.nn.functional.silu(proj[:,:h])*proj[:,h:]).bfloat16()

@@ -23,7 +23,9 @@ linear input or constructor combination.
 | `MXFP8Linear`, `mxfp8_linear` | Dynamic/AOT-weight/fully packed MXFP8; [guide](mxfp8_linear.md) |
 | `VirtualLayer` | Separate logical 2D Parameters over one zero-copy packed weight; [guide](virtual_layers.md) |
 | `BalancedRouter` | Experimental fixed-K/equal-capacity routing metadata, not expert execution; [guide](balanced_router.md) |
-| `BalancedMoE`, `mxfp8_routed_experts` | Experimental routed and shared SwiGLU with [recomputation, saved products or saved gate/up inputs](balanced_moe.md#saved-gated-products) |
+| `ConstrainedRouter`, `ConstrainedRouting`, `ConstrainedMoE` | Experimental [variable routes per token with equal expert capacity](moe_precision.md#constrainedmoe) |
+| `mxfp8_checkpoint_contexts` | [Selective checkpointing](transformer_stack/training_memory.md) for pre-norm attention and MLP sublayers |
+| `BalancedMoE`, `bf16_routed_experts`, `mxfp8_routed_experts`, `nvfp4_routed_experts` | Experimental routed and shared SwiGLU with [recomputation, saved products or saved gate/up inputs](balanced_moe.md#saved-gated-products) |
 | `MXFP8MoEConfig`, `MXFP8PreparedMoEConfig` | Independent expert execution, preparation and transport schedules |
 | `NVFP4Linear`, `nvfp4_linear` | NVFP4 forward, MXFP8 backward; [guide](nvfp4_linear.md) |
 | `quantize_mxfp8`, `quantize_nvfp4` | Explicit BF16-to-packed conversion; [formats](formats.md) |
@@ -62,7 +64,7 @@ training precision policy or run inside compiled forwards.
 | `MXFP8Attention` | Off | Balanced times complete plans on first eager use or across representative packs. Cache mode only reuses winners. [Calibration](attention_autotuning/plans.md) |
 | `MXFP8MLP` | Off | Opt-in balanced; automatic selection requires MXFP8 precision |
 | `BalancedRouter` | Balanced unless a config is explicit | Training/inference routing contexts; joint forward/backward execution search |
-| `BalancedMoE` | Balanced unless an expert config is explicit | Separate whole-routed-expert, router and shared contexts; MXFP8 only |
+| `BalancedMoE` | Balanced unless an expert config is explicit | Native router for BF16, MXFP8 and NVFP4. Independent MXFP8 routed and shared schedules |
 
 `BalancedMoE` accepts dense `[B,T,D]` with automatic independent pools, or
 packed `[N,D]` plus `cu_seqlens`. Its quick/thorough/extensive `autotune`

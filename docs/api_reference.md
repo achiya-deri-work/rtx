@@ -212,17 +212,88 @@ class BalancedRouter(nn.Module):
     def extra_repr(self)
 ```
 
+## `rtx.ConstrainedRouter`
+
+Explicit feature/compatibility export; provider `rtx.constrained.ConstrainedRouter`.
+
+[Source](../rtx/constrained.py)
+
+Equal slots per expert with bounded, variable routes per token. One [N,D] pool.
+
+```python
+class ConstrainedRouter(BalancedRouter):
+    def __init__(self, d_model: int, num_experts: int, *, min_routes: int=3, max_routes: int=8, mean_routes: float=4.0, mean_policy: str='nearest', router_dim: int=64, temperature: float=1.0, transport_iterations: int=8, repair_rounds: int=64, repair_execution: str='adaptive', affinity_precision: str='fp32', device=None, dtype=torch.bfloat16)
+    def transport(self, x)
+    def forward(self, x)
+    def autotune_(self, *args, **kwargs)
+    def extra_repr(self)
+```
+
+## `rtx.ConstrainedRouting`
+
+Explicit feature/compatibility export; provider `rtx.constrained.ConstrainedRouting`.
+
+[Source](../rtx/constrained.py)
+
+```python
+class ConstrainedRouting(NamedTuple):
+    expert_ids: torch.Tensor
+    route_weights: torch.Tensor
+    inverse: torch.Tensor
+    mask: torch.Tensor
+```
+
+## `rtx.ConstrainedMoE`
+
+Explicit feature/compatibility export; provider `rtx.constrained.ConstrainedMoE`.
+
+[Source](../rtx/constrained.py)
+
+Experimental variable-degree SwiGLU layer with independent shared experts.
+
+```python
+class ConstrainedMoE(BalancedMoE):
+    def __init__(self, d_model, num_experts, expert_hidden_features, *, shared_hidden_features, num_shared_experts=1, min_routes=3, max_routes=8, mean_routes=4.0, mean_policy='nearest', router_dim=64, temperature=1.0, transport_iterations=8, repair_rounds=64, repair_execution='adaptive', affinity_precision='fp32', backend='mxfp8', nvfp4_gate_scale='amax', device=None, dtype=torch.bfloat16)
+    def forward(self, x)
+    def extra_repr(self)
+    def autotune_(self, *args, **kwargs)
+```
+
+## `rtx.bf16_routed_experts`
+
+Explicit feature/compatibility export; provider `rtx.moe.bf16_routed_experts`.
+
+[Source](../rtx/moe.py)
+
+BF16 batched projections with FP32 activation and combine for a BalancedRouter result.
+
+```python
+bf16_routed_experts(x, gate_up_weight, down_weight, route)
+```
+
+## `rtx.nvfp4_routed_experts`
+
+Explicit feature/compatibility export; provider `rtx.moe.nvfp4_routed_experts`.
+
+[Source](../rtx/moe.py)
+
+Experimental SM120 block-scaled NVFP4 routed forward and MXFP8 gradients.
+
+```python
+nvfp4_routed_experts(x, gate_up_weight, down_weight, route, *, gate_scale='amax', activation='silu')
+```
+
 ## `rtx.BalancedMoE`
 
 Explicit feature/compatibility export; provider `rtx.moe.BalancedMoE`.
 
 [Source](../rtx/moe.py)
 
-Experimental balanced MXFP8 SwiGLU experts plus ordinary shared SwiGLU.
+Experimental balanced SwiGLU experts plus ordinary shared SwiGLU.
 
 ```python
 class BalancedMoE(nn.Module):
-    def __init__(self, d_model, num_experts, expert_hidden_features, *, top_k, shared_hidden_features, num_shared_experts=1, router_dim=64, config=None, backend='mxfp8', autotune=None, shared_config=None, backward_state='recompute', shared_backward_state=None, save_expert_output=None, tuning_policy=None, autotune_cache_dir=None, router_options=None, device=None, dtype=torch.bfloat16)
+    def __init__(self, d_model, num_experts, expert_hidden_features, *, top_k, shared_hidden_features, num_shared_experts=1, router_dim=64, config=None, backend='mxfp8', autotune=None, shared_config=None, backward_state='recompute', shared_backward_state=None, save_expert_output=None, nvfp4_gate_scale='amax', tuning_policy=None, autotune_cache_dir=None, router_options=None, device=None, dtype=torch.bfloat16)
     def reset_expert_parameters(self)
     def reset_parameters(self)
     def extra_repr(self)
@@ -286,6 +357,7 @@ class MXFP8MoEConfig:
     prepared: MXFP8PreparedMoEConfig = field(default_factory=MXFP8PreparedMoEConfig)
     training_state: str = 'recompute'
     save_expert_output: bool = False
+    fuse_saved_route: bool = False
     def saves_product(self)
     def gate_up_state(self)
     def to_dict(self)
