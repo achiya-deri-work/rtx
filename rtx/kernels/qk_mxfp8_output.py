@@ -6,6 +6,7 @@ import triton.language as tl
 from torch.library import triton_op, wrap_triton
 from triton.language.extra.cuda import libdevice
 
+from .._qk_mxfp8_schedule import QUERY_HEADS
 from .qk_prologue import _amax_bits, _mxfp8_scale
 
 
@@ -77,7 +78,7 @@ def _native_projection(O, OS, W, WS, Y, ADD, T, WIDTH: tl.constexpr, EMBED: tl.c
 
 @triton.jit
 def _project(O, OS, CORR, B, Y, ADD, T, WIDTH: tl.constexpr, EMBED: tl.constexpr, DW: tl.constexpr,
-             M: tl.constexpr, N: tl.constexpr, K: tl.constexpr):
+             M: tl.constexpr, N: tl.constexpr, K: tl.constexpr, FULL: tl.constexpr = False):
     # Forward O @ W.T or dW = dY.T @ O. Both decode only the current
     # operand tile, with a single FP32 accumulator and a BF16 result.
     i = tl.program_id(0) * M + tl.arange(0, M)
@@ -86,9 +87,10 @@ def _project(O, OS, CORR, B, Y, ADD, T, WIDTH: tl.constexpr, EMBED: tl.constexpr
     if DW:
         for block in range(tl.cdiv(T, K)):
             t = block * K + tl.arange(0, K)
-            o = load_output(O, OS, CORR, t, tl.program_id(1) * N, t < T, WIDTH, K, N)
+            valid = tl.full((K,), True, tl.int1) if FULL else t < T
+            o = load_output(O, OS, CORR, t, tl.program_id(1) * N, valid, WIDTH, K, N)
             dy = tl.load(B + t[:, None].to(tl.int64) * EMBED + i[None, :],
-                         (t[:, None] < T) & (i[None, :] < EMBED), 0.)
+                         valid[:, None] & (i[None, :] < EMBED), 0.)
             acc = tl.dot(tl.trans(dy), o, acc)
         tl.store(Y + i[:, None].to(tl.int64) * WIDTH + j[None, :], acc, i[:, None] < EMBED)
     else:
@@ -108,7 +110,7 @@ def _project(O, OS, CORR, B, Y, ADD, T, WIDTH: tl.constexpr, EMBED: tl.constexpr
 
 
 def check_output(o, scales, corr):
-    if (o.ndim != 3 or o.size(1) != 8 or o.size(2) not in (64, 128)
+    if (o.ndim != 3 or o.size(1) not in QUERY_HEADS or o.size(2) not in (64, 128)
             or scales is None
             or scales.shape != (*o.shape[:2], o.size(2) // 32)
             or (corr is not None and corr.shape != (*o.shape[:2], o.size(2) // 2))
@@ -122,7 +124,7 @@ def pack_output_weight(weight):
     from .qk_mxfp8_packed import pack_value_gradient_operand
     embed, width = weight.shape
     if (weight.dtype != torch.bfloat16 or not weight.is_cuda or not weight.is_contiguous()
-            or width not in (512, 1024) or embed < 1):
+            or width % 128 or width <= 0 or embed < 1):
         raise ValueError("expected a contiguous BF16 output weight")
     w = weight.new_empty(weight.shape, dtype=torch.float8_e4m3fn)
     ws = weight.new_empty((embed, width // 32), dtype=torch.uint8)
@@ -150,7 +152,7 @@ def _launch_native(o, scales, w, ws, residual):
 def prepacked_output_linear(o: torch.Tensor, scales: torch.Tensor, w: torch.Tensor,
                             ws: torch.Tensor, residual: torch.Tensor | None = None) -> torch.Tensor:
     check_output(o, scales, None)
-    if (not o.is_cuda or w.ndim != 2 or w.size(1) != 8 * o.size(2) or w.size(0) < 1
+    if (not o.is_cuda or w.ndim != 2 or w.size(1) != o.size(1) * o.size(2) or w.size(0) < 1
             or ws.shape != (w.size(0), w.size(1) // 32)
             or any(x.dtype != torch.uint8 or x.device != o.device or not x.is_contiguous() for x in (w, ws))):
         raise ValueError("invalid prepacked output weight")
@@ -166,7 +168,6 @@ def output_linear(o: torch.Tensor, scales: torch.Tensor | None, corr: torch.Tens
     if scales is None and corr is None:
         # An explicit skip uses identical FP32 accumulation and addition
         # in both storage modes, independent of cuBLAS reduction settings.
-        from .._qk_mxfp8_schedule import QUERY_HEADS
         if (dw or residual is None or o.ndim != 3 or o.size(1) not in QUERY_HEADS or o.size(2) not in (64, 128)
                 or o.dtype != torch.bfloat16 or not o.is_contiguous()):
             raise ValueError("expected dense BF16 O for the fused residual projection")
@@ -189,13 +190,19 @@ def output_linear(o: torch.Tensor, scales: torch.Tensor | None, corr: torch.Tens
     y = operand.new_empty((rows, cols))
     # Narrow dW needs more CTAs over features. Keep the reduction local
     # so partial sums never consume the activation savings.
-    if dw:
+    # For the 768-wide encoder, double the number of columns decoded
+    # together and use two deeper K tiles. Keep the FP32 reduction order.
+    full = dw and corr is None and width == embed == 768 and t >= 4096 and t % 128 == 0
+    if full:
+        m, n, k = 32, 64, 128
+    elif dw:
         m, n, k = (64, 32, 64) if width * embed < 1024**2 else (64, 64, 32)
     else:
         m, n, k = 64, 256 if embed >= 512 else 128, 32
     with torch.cuda.device(o.device.index):
         wrap_triton(_project)[(triton.cdiv(rows, m), triton.cdiv(cols, n))](
-            o, scales, corr, operand, y, residual, t, width, embed, dw, m, n, k, num_warps=4, num_stages=4 if dw else 3,
+            o, scales, corr, operand, y, residual, t, width, embed, dw, m, n, k, full,
+            num_warps=4, num_stages=2 if full else 4 if dw else 3,
         )
     return y
 

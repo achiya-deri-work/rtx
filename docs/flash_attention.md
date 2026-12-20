@@ -158,8 +158,9 @@ y.float().square().mean().backward()
 For example, `rtx.MXFP8SelfAttention(768, num_heads=12, num_kv_heads=3)`
 uses four queries per KV head and a head dimension of 64. The new layouts
 require Q/K RMSNorm, fixed compact position tables or no RoPE, output-based
-prologue backward and BF16 attention output storage. Both separate and
-combined projections work. The following optional precision and
+prologue backward and BF16 output-projection backward. They support
+BF16 attention output storage and [row-scaled MXFP8 O](transformer_stack/training_memory.md).
+Both separate and combined projections work. The following optional precision and
 normalization variants remain available with 8:8 and 8:2 heads.
 
 For causal GQA, construct the module with `num_kv_heads=2, causal=True`.

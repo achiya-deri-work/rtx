@@ -30,7 +30,10 @@ def test_projected_portfolio():
     assert len(choices(causal=True)) == 4
     assert len(choices(causal=True, bound=1024)) == 2
     assert choices(qkv_projection="separate") == ["cute"]
-    assert not choices(output_storage="mxfp8")
+    assert set(choices(output_storage="mxfp8")) == {"cute", "combined_cute"}
+    assert not choices(output_storage="mxfp8_square")
+    assert not choices(output_storage="mxfp8_residual")
+    assert not choices(output_storage="mxfp8", output_backward="mxfp8")
     assert not choices(backward_state="input")
     assert not choices(tensors[:5] + (None,) + tensors[6:])
     assert not choices((*tensors[:-1], s.detach().requires_grad_()))
@@ -60,10 +63,17 @@ def test_projected_gradients(hk, d, causal):
 
 @cuda
 @pytest.mark.parametrize(
-    "hk,d,causal,combined", [(8, 64, False, True), (2, 128, True, True), (2, 64, True, False)]
+    "hk,d,causal,combined,storage", [
+        (8, 64, False, True, "bf16"),
+        (2, 128, True, True, "bf16"),
+        (2, 64, True, False, "bf16"),
+        (8, 64, False, True, "mxfp8"),
+        (2, 128, True, False, "mxfp8"),
+    ]
 )
-def test_projected_replay(hk, d, causal, combined):
+def test_projected_replay(hk, d, causal, combined, storage):
     m, x, kw = _case(hk, d, causal)
+    m.config = replace(m.config, output_storage=storage)
     if hk == 2 and combined:
         # Grouped GQA uses a single CTA per KV tile for short packs.
         kw["cu_seqlens"] = torch.arange(17, dtype=torch.int32, device=x.device) * 16
@@ -87,6 +97,7 @@ def test_projected_replay(hk, d, causal, combined):
             **kw,
             residual=x,
             plan=plan,
+            config=m.config,
         )
 
     compiled = torch.compile(call, fullgraph=True, dynamic=False, options={"triton.cudagraphs": False})
@@ -145,8 +156,10 @@ def test_projected_operator(combined):
 
 
 @cuda
-def test_projected_forward_only_and_frozen():
+@pytest.mark.parametrize("storage", ["bf16", "mxfp8"])
+def test_projected_forward_only_and_frozen(storage):
     m, x, kw = _case(8, 64)
+    m.config = replace(m.config, output_storage=storage)
     m.requires_grad_(False)
     for enabled in (False, True):
         with torch.set_grad_enabled(enabled):

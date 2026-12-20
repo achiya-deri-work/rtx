@@ -5,7 +5,7 @@ from torch import Tensor
 from torch.library import custom_op
 
 from . import _mxfp8_cute as mx
-from ._qk_mxfp8_projected import _project_output
+from ._qk_mxfp8_projected import _backward_output, _project_dw, _project_output
 from .kernels.qk_mxfp8_projection import dgrad_zero_dq
 
 
@@ -146,7 +146,7 @@ class _Projected(torch.autograd.Function):
         causal,
         eps,
         residual,
-        forward_schedule,
+        schedule,
         cu_k,
         bound_k,
         sin_k,
@@ -165,26 +165,35 @@ class _Projected(torch.autograd.Function):
             d, hq=q.size(1), hk=k.size(1), causal=causal, bound=max(bound, bound_k), batch=cu.numel() - 1
         )
         plan = plan._replace(inverse=2)
+        forward_schedule, packed_output, restore = schedule
+        ctx.packed_output = packed_output
+        ctx.restore = restore and ctx.needs_input_grad[3]
         if forward_schedule:
             plan = plan._replace(forward=forward_schedule)
         tables = [w, gain, sin, cos]
         if ctx.cross:
             tables.extend((sin_k, cos_k))
-        state = mx._forward(q, k, v, cu, bound, 0, causal, tables, eps, list(plan), cu_k, bound_k)
+        state = mx._forward(
+            q, k, v, cu, bound, 0, causal, tables, eps, list(plan), cu_k, bound_k, packed_output
+        )
         ctx.options = bound, causal, list(plan)
         ctx.bound_k = bound_k
-        ctx.save_for_backward(weight, cu, cu_k, *tables, *state)
-        return _project_output(state[0], weight, residual)
+        scales = state.pop(3) if packed_output else None
+        ctx.save_for_backward(weight, cu, cu_k, scales, *tables, *state)
+        return _project_output(state[0], weight, residual, scales)
 
     @staticmethod
     @torch.autograd.function.once_differentiable
     def backward(ctx, dy):
         dy = dy.contiguous()
-        weight, cu, cu_k, *saved = ctx.saved_tensors
+        weight, cu, cu_k, scales, *saved = ctx.saved_tensors
         n = 6 if ctx.cross else 4
         tables, state = saved[:n], saved[n:]
-        dweight = dy.T @ state[0].flatten(1) if ctx.needs_input_grad[3] else None
-        y, ys, delta, scratch = dgrad_zero_dq(dy, weight, state[0], cu, ctx.options[0], head_major=True)
+        out, codes, _ = _backward_output(state[0], (scales,) if ctx.packed_output else (), ctx.restore)
+        dweight = _project_dw(out, codes, None, dy) if ctx.needs_input_grad[3] else None
+        y, ys, delta, scratch = dgrad_zero_dq(
+            dy, weight, out, cu, ctx.options[0], head_major=True, out_scales=codes
+        )
         # Match the byte ABI used for the saved Q/K/V payloads.
         grads = _backward(
             y.view(torch.uint8),

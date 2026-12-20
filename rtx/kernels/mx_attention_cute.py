@@ -542,6 +542,7 @@ class Forward:
 
     cross: bool = False
     hq: int = 8
+    packed_output: bool = False
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
@@ -582,7 +583,7 @@ class Forward:
         q_end = end
         start = first + block * m
         if cutlass.const_expr(self.cross):
-            memory = args[10]
+            memory = args[-1]
             first, end = memory[b], memory[b + 1]
         shift = end - q_end
         kh = h // (self.hq // self.hk)
@@ -737,12 +738,40 @@ class Forward:
                 if cutlass.const_expr(self.cross):  # noqa: SIM102
                     if end == first or (self.causal and token + shift < first):
                         r = Float32(0.0)
-                if self.full or token < q_end:
+                if self.full or token < q_end:  # noqa: SIM102 - keep the full-tile specialization
                     if lane % 4 == 0:
                         mx[h * t + token] = maximum[i]
                         inv[h * t + token] = r
+                base = (token * self.hq + h) * d
+                if cutlass.const_expr(self.packed_output):
+                    # A four-lane subgroup holds 32 channels across four
+                    # MMA fragments. Reduce their normalized FP32 peak
+                    # before rounding once into feature-axis E4M3.
+                    scales = args[10]
+                    for group in cutlass.range_constexpr(d // 32):
+                        peak = Int32(0)
+                        for j in cutlass.range_constexpr(4):
+                            col = group * 4 + j
+                            for l in cutlass.range_constexpr(2):
+                                value = acc[i, col, l] * r
+                                acc[i, col, l] = value
+                                peak = cutlass.max(peak, value.bitcast(Int32) & 0x7FFFFFFF)
+                        peak = cutlass.max(peak, cute.arch.shuffle_sync_bfly(peak, 1))
+                        peak = cutlass.max(peak, cute.arch.shuffle_sync_bfly(peak, 2))
+                        code, factor = _scale(peak)
+                        if self.full or token < q_end:
+                            if lane % 4 == 0:
+                                scales[base // 32 + group] = Uint8(code)
+                            for j in cutlass.range_constexpr(4):
+                                col = group * 4 + j
+                                pair = _encode(acc[i, col, 0] * factor, acc[i, col, 1] * factor)
+                                idx = base + col * 8 + lane % 4 * 2
+                                nvvm.inline_ptx_hl(
+                                    "st.global.b16 [{$r0}], {$r1};", read_only_args=[out.iterator + idx, pair]
+                                )
+                elif self.full or token < q_end:
                     for j in cutlass.range_constexpr(d // 8):
-                        idx = (token * self.hq + h) * d + j * 8 + lane % 4 * 2
+                        idx = base + j * 8 + lane % 4 * 2
                         _store_pair(out, idx, acc[i, j, 0] * r, acc[i, j, 1] * r)
 
 

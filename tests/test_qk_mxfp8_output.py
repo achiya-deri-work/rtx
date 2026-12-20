@@ -248,18 +248,19 @@ def test_frozen_weight_and_input_state_with_table_gradients():
     _check(actual, ref, .005)
 
 
-def test_restore_budget_covers_entire_bucket():
+@pytest.mark.parametrize("cute", [False, True])
+def test_restore_budget_covers_entire_bucket(cute):
     from rtx._qk_mxfp8_schedule import candidates, PLANS
 
     args = (1001, 4, 512, 64, 8, False, True)
     budget = 1024 * 512 * 2
-    plans = {i for i, p in enumerate(PLANS) if p.restore_o and not p.local_dkv}
+    plans = {i for i, p in enumerate(PLANS) if p.restore_o and not p.local_dkv and p.cute == cute}
     assert len(plans) == 2
-    assert plans <= set(candidates(*args, budget, combined=True, native_dw=True))
-    assert not plans.intersection(candidates(*args, budget - 1, combined=True, native_dw=True))
-    assert not plans.intersection(candidates(*args, budget, combined=True))
-    assert not plans.intersection(candidates(*args[:-1], False, budget, native_dw=True))
-    assert len(plans.intersection(candidates(*args, budget, native_dw=True))) == 1
+    assert plans <= set(candidates(*args, budget, combined=True, native_dw=True, cute=cute))
+    assert not plans.intersection(candidates(*args, budget - 1, combined=True, native_dw=True, cute=cute))
+    assert not plans.intersection(candidates(*args, budget, combined=True, cute=cute))
+    assert not plans.intersection(candidates(*args[:-1], False, budget, native_dw=True, cute=cute))
+    assert len(plans.intersection(candidates(*args, budget, native_dw=True, cute=cute))) == 1
 
 
 def _rounded_rows(x):

@@ -79,6 +79,8 @@ PLANS = (
     PanelPlan("combined_cute_long_first", combined=True, cute=True, long_first=True),
     PanelPlan("cute_small_query", cute=True, rows=64),
     PanelPlan("combined_cute_small_query", combined=True, cute=True, rows=64),
+    PanelPlan("cute_restore_o", cute=True, restore_o=True),
+    PanelPlan("combined_cute_restore_o", combined=True, cute=True, restore_o=True),
 )
 
 
@@ -115,19 +117,20 @@ def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, 
     partial_bytes = 2 * 4 * panel_bucket(tk, batch, max_k)[0] * (8 - hk) * d
     # One composed trial alongside the existing independent alternatives.
     # Retain the full-bucket scratch check even for a short calibration pack.
-    restore = backward and native_dw and 2 * capacity * 8 * d <= extra_bytes
+    restore = backward and native_dw and 2 * capacity * hq * d <= extra_bytes
     local_dkv = backward and not causal and d == 64 and max_k >= 2048
     # The native short causal seed already uses this traversal.
     cute_long = causal and not (batch >= 16 and max(bound,max_k) <= 1024 and (d == 64 or hq % (4 * hk) == 0))
     small = kv_extent is not None and d == 64 and not causal
     def eligible(plan):
-        return ((not plan.combined or combined) and (not plan.long_first or cute_long)
+        return ((not plan.combined or combined) and (not plan.restore_o or restore)
+                and (not plan.long_first or cute_long)
                 and (not plan.rows or small))
 
     if hq != 8 or hk not in (2, 8):
         # Plan zero is native CuTe. Avoid duplicate separate projections.
         return (0, *(i for i, p in enumerate(PLANS) if p.cute and eligible(p)
-                     and (p.combined or p.long_first or p.rows)))
+                     and (p.combined or p.long_first or p.rows or p.restore_o)))
     result = [0]
     partial = None
     for index, plan in enumerate(PLANS[1:], 1):

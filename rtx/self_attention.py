@@ -28,6 +28,9 @@ class MXFP8AttentionConfig:
     products with dynamically packed output weights. "mxfp8_square"
     shares scales over 32 tokens in a sequence. By default backward uses the
     original BF16 weight for dO and decoded O for dW and softmax delta.
+    All CuTe head layouts support BF16 and row-scaled O with this backward.
+    Square scales, corrected O and MXFP8 projection gradients require
+    8 query heads and 8 or 2 KV heads.
     Experimental output_backward="mxfp8" uses MXFP8 operands for both
     projection gradients and requires embed_dim divisible by 128.
     output_storage="mxfp8_residual" packs the attention result before
@@ -73,6 +76,10 @@ def _validate_options(head_dim, causal, eps, config):
         raise TypeError("expected MXFP8AttentionConfig")
 
 
+def _cute_output(config):
+    return config.output_storage in ("bf16", "mxfp8") and config.output_backward == "bf16"
+
+
 def _can_combine(tensors, config):
     return (config.backward_state == "output" and tensors[5] is not None
             and not any(t is not None and t.requires_grad for t in (*tensors[7:9], *tensors[10:])))
@@ -106,8 +113,9 @@ def _validate(tensors, cu, bound, d, causal, eps, config):
             or hq not in QUERY_HEADS or hk < 1 or hq % hk):
         raise ValueError("invalid projection shapes or query/KV head grouping")
     if hq != 8 or hk not in (2, 8):
-        if config.output_storage != "bf16" or not _can_combine(tensors, config):
-            raise ValueError("this head geometry requires Q/K normalization, fixed tables, output state and BF16 O")
+        if not _cute_output(config) or not _can_combine(tensors, config):
+            raise ValueError("this head geometry requires Q/K normalization, fixed tables, output state "
+                             "and BF16 or row-scaled MXFP8 O with BF16 projection backward")
     # Both the joint projection and its gradient use signed 32-bit row indices.
     if config.qkv_projection != "separate" and _can_combine(tensors, config):
         if (x.size(0) * (hq if context else hq+2*hk) * d > 2**31
@@ -231,7 +239,8 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
             if choice.long_first:
                 forward = 19 if d == 64 else 18
             return projected_cute(q, k, v, wo, affine, gain, sin, cos, cu, bound, causal, eps,
-                                  residual, forward, cu_k if context else None, bound_k if context else 0,
+                                  residual, (forward, pack_o == "mxfp8", choice.restore_o),
+                                  cu_k if context else None, bound_k if context else 0,
                                   sin_k if context else None, cos_k if context else None)
         if combined:
             from ._qk_mxfp8_encoder import combined_attention
@@ -315,7 +324,7 @@ def _plan_choices(args, mask):
     return candidates(tensors[0].size(0), cu.numel()-1, bound, d, tensors[2].size(0) // d, causal,
                       any(mask), config.max_extra_scratch_bytes, kv_extent=kv_extent, hq=tensors[1].size(0) // d,
                       combined=config.qkv_projection == "auto" and _can_combine(tensors, config),
-                      cute=config.output_storage == "bf16" and _can_combine(tensors, config),
+                      cute=_cute_output(config) and _can_combine(tensors, config),
                       mx_backward=config.output_backward == "mxfp8",
                       native_dw=config.output_backward == "bf16" and mask[4]
                       and config.output_storage in ("mxfp8", "mxfp8_square"))
@@ -385,8 +394,9 @@ class MXFP8Attention(nn.Module):
         if any(type(flag) is not bool for flag in (qk_norm, rope, learnable_scale)):
             raise TypeError("qk_norm, rope and learnable_scale must be bool")
         if (num_heads != 8 or num_kv_heads not in (2, 8)) and (
-                not qk_norm or config.output_storage != "bf16" or config.backward_state != "output"):
-            raise ValueError("this head geometry requires Q/K normalization, output state and BF16 O")
+                not qk_norm or not _cute_output(config) or config.backward_state != "output"):
+            raise ValueError("this head geometry requires Q/K normalization, output state "
+                             "and BF16 or row-scaled MXFP8 O with BF16 projection backward")
         if precision != "mxfp8" or dtype != torch.bfloat16:
             raise ValueError("expected precision='mxfp8' and dtype=torch.bfloat16")
         if autotune not in ("off", "balanced", "cache"):

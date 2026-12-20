@@ -92,7 +92,7 @@ y = compiled(x, **batch)
 
 The projected tuner can select [CuTe training plans](../transformer_stack/projected_cute.md)
 for normalized Q/K, fixed compact RoPE tables or no RoPE, output-based
-prologue backward and BF16 attention output storage. Both masks support
+prologue backward and BF16 output-projection backward. Both masks support
 4, 8, 12, 16, 24 or 32 query heads, any positive KV divisor and head dimensions 64 or 128.
 The plan named `cute` respects the configured QKV projection layout.
 With automatic projection selection, `combined_cute` also tries one
@@ -105,8 +105,13 @@ precision or enables gain correction.
 Quick calibration screens CuTe over the full projected step first when
 there is no extra scratch budget. If a candidate qualifies on the supplied
 profile, it can skip the remaining trials. Trainable position tables,
-unnormalized Q/K, input-based prologue backward and packed attention
-outputs remain specific to 8:8 and 8:2 and use the original schedules.
+unnormalized Q/K, input-based prologue backward, square or corrected O
+and MXFP8 projection backward remain specific to 8:8 and 8:2.
+With row-scaled MXFP8 O, CuTe plans can decode tiles directly. When the
+output weight needs a gradient, the tuner can also try restoring O once
+if the extra scratch budget covers two bytes per element at bucket
+capacity, including every query head. The [training memory study](../transformer_stack/training_memory.md)
+shows how to select a whole training configuration against a device budget.
 For the other head layouts, the seed is already CuTe. Refresh the tuning
 cache by calibrating with the updated code. Pass `compile_options={}` to
 calibrate the same full-graph training path used for compiled deployment.

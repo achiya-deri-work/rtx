@@ -236,8 +236,10 @@ def _pack(x, cu, bound, fit, warps, rotary=None):
     return data, codes, *saved
 
 
-def _attention(args, bound, causal, mode, schedule, gains, cu_k=None):
+def _attention(args, bound, causal, mode, schedule, gains, cu_k=None, packed_output=False):
     q, qs, k, ks, v, vs, cu = args
+    if packed_output and (not schedule or mode):
+        raise ValueError("row-scaled output requires native attention without gain fitting")
     if not schedule:
         return _launch_pv(
             q,
@@ -260,9 +262,16 @@ def _attention(args, bound, causal, mode, schedule, gains, cu_k=None):
             gain_q=gains[1] if mode == 2 else None,
         )
     op = Forward(
-        k.size(1), q.size(2), causal, mode, hq=q.size(1), cross=cu_k is not None, **FWD[schedule]._asdict()
+        k.size(1),
+        q.size(2),
+        causal,
+        mode,
+        hq=q.size(1),
+        cross=cu_k is not None,
+        packed_output=packed_output,
+        **FWD[schedule]._asdict(),
     )
-    out = _forward_outputs(q, True)
+    out = _forward_outputs(q, True, "mxfp8" if packed_output else "bf16")
     launch(op, q.size(0), bound, cu.numel() - 1, *args, *out, *gains, *((cu_k,) if cu_k is not None else ()))
     return out
 
@@ -330,6 +339,7 @@ def _forward(
     plan: list[int],
     cu_k: Tensor | None = None,
     bound_k: int = 0,
+    packed_output: bool = False,
 ) -> list[Tensor]:
     _check_arch(q.device)
     cu, plan = _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k, bound_k)
@@ -344,13 +354,13 @@ def _forward(
     b = _pack(k, offsets, extent, mode > 0, warps, kr)
     data = (*a[:2], *b[:2], *_pack(v, offsets, extent, False, warps))
     gains = ([b[-1]] if mode else []) + ([a[-1]] if mode == 2 else [])
-    out = _attention((*data, cu), bound, causal, mode, plan.forward, gains, cu_k)
+    out = _attention((*data, cu), bound, causal, mode, plan.forward, gains, cu_k, packed_output)
     return [*out, *data, *gains, *([a[2], b[2]] if tables else [])]
 
 
 @_forward.register_fake
-def _fake(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k=None, bound_k=0):
-    out = list(_forward_outputs(q, True))
+def _fake(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k=None, bound_k=0, packed_output=False):
+    out = list(_forward_outputs(q, True, "mxfp8" if packed_output else "bf16"))
     for x in (q, k, v):
         out.extend(
             (
