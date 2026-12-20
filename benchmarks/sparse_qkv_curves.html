@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QKV precision and RMSNorm · RTX 303M</title>
+<style>
+*{box-sizing:border-box}body{max-width:1040px;margin:auto;padding:28px 18px;color:#172935;background:#f7f9fa;font:16px/1.5 system-ui}
+header{color:#236653;font-weight:650;letter-spacing:.1em;font-size:13px}h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.035em;margin:8px 0}
+main{background:white;border:1px solid #d1dce1;border-radius:14px;padding:18px;margin-top:20px}
+section{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+select{font:inherit;border:1px solid #acbdc5;color:inherit;border-radius:5px;background:#fff;padding:6px}
+svg{width:100%;display:block}text{font:14px system-ui;fill:#456}table{font-size:15px;width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:8px;text-align:right;border-top:1px solid #e1e7ea}td:first-child,th:first-child{text-align:left}
+small,footer{color:#465b68}footer{margin-top:20px}#legend{font-size:14px}#table{overflow-x:auto}
+</style>
+<header>RTX / SPARSE BYTE ENCODER</header>
+<h1>QKV precision and RMSNorm backward</h1>
+<div>303M parameters · 7,680 tokens per update · 12,000 updates · 2 RTX 5090s</div>
+<main>
+<section>
+<select id="metric" aria-label="Metric">
+<option value="delta">Validation bits relative to A</option>
+<option value="step">Validation bits by update</option>
+<option value="wall">Validation bits by wall time</option>
+<option value="native">Native holdout bits relative to A</option>
+<option value="bf16_qkv">Common BF16 QKV holdout bits relative to A</option>
+</select>
+<select id="seed" aria-label="Seed"><option value="all">Three-seed mean</option><option>841</option><option>842</option><option>843</option></select>
+</section>
+<svg viewBox="0 0 900 360" role="img" aria-label="Loss curves in bits per masked target"></svg>
+<section id="legend"></section>
+<p><small id="note"></small></p>
+<h3>At 12,000 updates</h3>
+<div id="table"></div>
+</main>
+<footer>Lower bits are better. All four arms use MXFP8 attention, hybrid NVFP4 routed experts and compact AdamW. The common evaluation changes only QKV precision. Holdout uses 420 documents and 32,351 masked targets. Training time excludes evaluation and saves. Wall time includes both and excludes startup. Intermediate wall times are estimated from checkpoint timestamps.</footer>
+<script>
+const data=/*SEEDS*/;
+const names={A:"BF16 QKV",B:"BF16 + warp norm",C:"MXFP8 QKV",D:"MXFP8 + warp norm"};
+const colors={A:"#344858",B:"#276ed8",C:"#b55119",D:"#008065"};
+const el=id=>document.getElementById(id), arms=Object.keys(names);
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+el('legend').innerHTML=arms.map(a=>'<b style="color:'+colors[a]+'">'+a+' · '+names[a]+'</b>').join('');
+function draw(){
+ const group=el('seed').value==='all'?Object.values(data):[data[el('seed').value]];
+ const metric=el('metric').value,wall=metric==='wall',hold=['native','bf16_qkv'].includes(metric);
+ const delta=hold||metric==='delta',steps=hold?[3000,6000,9000,12000]:group[0].A.validation.map(v=>v.step).slice(delta?1:6);
+ const points=arms.map(a=>steps.map(step=>{
+   function loss(r){return hold?r.checkpoints[step][metric]:r.validation[step/500].bits}
+   const x=wall?mean(group.map(s=>s[a].validation[step/500].wall_estimate)):step;
+   return [x,mean(group.map(s=>loss(s[a])-(delta?loss(s.A):0)))];
+ }));
+ const xx=points.flat().map(p=>p[0]), yy=points.flat().map(p=>p[1]);
+ const low=Math.min(...yy), up=Math.max(...yy), gap=(up-low||.01)*.09;
+ const left=Math.min(...xx),right=Math.max(...xx);
+ const X=v=>80+775*(v-left)/(right-left),Y=v=>302-276*(v-low+gap)/(up-low+2*gap);
+ let html='';
+ for(let n=0;n<=5;n++){
+   const y=low+(up-low)*n/5;
+   html+='<path d="M80 '+Y(y)+'H855" stroke="#dbe4e9"/><text x="70" y="'+(Y(y)+5)+'" text-anchor="end">'+y.toFixed(delta?4:3)+'</text>';
+ }
+ if(delta)html+='<path d="M80 '+Y(0)+'H855" stroke="#697a84" stroke-dasharray="4 4"/>';
+ const ticks=wall?[100,150,200,250,300]:hold?steps:[1000,3000,6000,9000,12000];
+ ticks.filter(t=>t>=left&&t<=right).forEach(t=>{html+='<text x="'+X(t)+'" y="329" text-anchor="middle">'+t+'</text>'});
+ html+='<text x="460" y="353" text-anchor="middle">'+(wall?'Wall time (s)':'Optimizer update')+'</text>';
+ points.forEach((ps,i)=>{
+   const a=arms[i];
+   html+='<polyline fill="none" stroke="'+colors[a]+'" stroke-width="2.4" points="'+ps.map(([x,y])=>X(x)+','+Y(y)).join(' ')+'"/>';
+   ps.forEach(([x,y],j)=>{html+='<circle fill="'+colors[a]+'" cx="'+X(x)+'" cy="'+Y(y)+'" r="3.5"><title>'+a+' · step '+steps[j]+' · '+y.toFixed(5)+' bits</title></circle>'});
+ });
+ document.querySelector('svg').innerHTML=html;
+ el('note').textContent=(delta?'Candidate minus A in bits per masked target. Negative values favor the candidate.':'Curves begin at step 3,000. The masking rate changes at step 9,600.')+' Hover over a point for its value.';
+ el('table').innerHTML='<table><tr><th>Recipe</th><th>Validation</th><th>Native</th><th>Common</th><th>Train (s)</th><th>Wall (s)</th></tr>'+arms.map(a=>'<tr><td>'+a+' · '+names[a]+'</td>'+['validation_bits','native','common','train_seconds','wall_seconds'].map(k=>'<td>'+mean(group.map(s=>s[a][k])).toFixed(k.includes('seconds')?1:5)+'</td>').join('')+'</tr>').join('')+'</table>';
+}
+document.querySelectorAll('select').forEach(s=>s.addEventListener('change',draw));draw();
+</script></html>

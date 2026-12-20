@@ -49,6 +49,20 @@ are separate choices.
 - [BalancedRouter](balanced_router.md): experimental fixed-K/equal-capacity
   routing; CuTe saved-state Sinkhorn and detached GPU QB/repair, with bounded
   shared first-hit autotuning.
+- [ConstrainedMoE and MoE precision](moe_precision.md) covers variable route counts,
+  BF16 router projections and NVFP4 routed forward with MXFP8 backward.
+- [Sparse 303M byte MLM](sparse_mlm.md) compares SiTU and SwiGLU with NVFP4 routed experts.
+- [Sparse precision study](sparse_precision.md) compares BF16, MXFP8 and NVFP4 training across three matched seeds.
+- [Sparse MoE step time and memory](sparse_speed.md) compares five optimizations and BF16 expert optimizer state.
+- [303M sparse training on 8 GB laptops](sparse_laptop.md) covers MXFP8 attention, NVFP4 experts, throughput and memory on the RTX 5060 and 5070.
+- [Hybrid NVFP4 outer scales](sparse_outer_training.md) covers RMSNorm bounds, optimizer-side weight scaling and paired full-step timings.
+- [Fused NVFP4 SwiGLU](sparse_swiglu.md) compares row scaling, gradient changes and three paired hybrid training seeds.
+- [NVFP4 weight packing during AdamW](sparse_writeback.md) covers step time, memory and learning on the 303M sparse encoder.
+- [NVFP4 input packing and MXFP8 backward](sparse_packing.md) compares RMSNorm packing, weight transposes and residual gradient precision.
+- [NVFP4 gate/up epilogue](sparse_gate_epilogue.md) measures on-chip SwiGLU, SiTU and direct FP4 output against compiled experts.
+- [Full 303M training profile](sparse_stack.md) covers the GPU timeline, backend, hardware counters and [interactive explorer](sparse_stack.html).
+- [QKV and RMSNorm training](sparse_qkv_long.md) compares three seeds over 12,000 steps, with [interactive curves](sparse_qkv_long.html).
+- [Autotuning for CUDA graphs](sparse_graph_timing.md) covers replay timing, shared expert selection and dynamic MXFP8 linear.
 - [BalancedMoE](balanced_moe.md): experimental MXFP8 routed/shared SwiGLU,
   prepared, staged and on-chip expert families and [activation storage tradeoffs](transformer_stack/saved_moe.md#gate-and-up-storage).
 
