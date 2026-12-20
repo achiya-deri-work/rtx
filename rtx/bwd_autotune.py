@@ -641,7 +641,7 @@ BWD_SEARCH_SPACE: dict[str, tuple[dict[str, object], ...]] = {
                              for value in ('separate', 'serial_reuse', 'serial_reuse_partials')),
     "quant_schedule": tuple(
         {"quant_schedule": value}
-        for value in ("per_matmul", "quad", "shared_g_quad")
+        for value in ("per_matmul", "quad", "shared_g_quad", "vector_quad")
     ),
     "shared_g_quad": _shared_g_quad_variants(),
     "shared_g_row_major": _shared_g_row_major_variants(),

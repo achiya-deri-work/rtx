@@ -564,7 +564,7 @@ def _build_bwd_runner(
     reason = config.implementation_rejection(problem)
     if reason is not None:
         raise RuntimeError(f"MXFP8 backward cannot run this configuration: {reason}")
-    use_quad = config.quant_schedule in ("quad", "shared_g_quad")
+    use_quad = config.quant_schedule in ("quad", "shared_g_quad", "vector_quad")
     dx_operands = dw_operands = None
     if config.operand_storage in ('serial_reuse', 'serial_reuse_partials'):
         dx_operands,dw_operands = _serial_operand_views(
@@ -587,7 +587,10 @@ def _build_bwd_runner(
         workspace_lane='dw' if config.stream_schedule == 'dual_stream' else 'ordered',
     )
     quad_quant = None
-    if use_quad:
+    if config.quant_schedule == "vector_quad":
+        build = load_kernel_symbol("mxfp8_vector_quad", "compile_vector_quad")
+        quad_quant = build(problem.m, problem.n, problem.k)
+    elif use_quad:
         assert isinstance(dx, _MatmulRunner) and isinstance(dw, _MatmulRunner)
         quad_quant = compile_mxfp8_backward_quad_quant(
             problem.m,

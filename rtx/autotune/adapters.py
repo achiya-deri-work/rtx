@@ -1904,8 +1904,8 @@ def make_mxfp8_bwd_adapter(
                 },
             )
         quant_schedule = config.quant_schedule  # type: ignore[attr-defined]
-        is_quad = quant_schedule in ("quad", "shared_g_quad")
-        is_shared_g = quant_schedule == "shared_g_quad"
+        is_quad = quant_schedule in ("quad", "shared_g_quad", "vector_quad")
+        is_shared_g = quant_schedule in ("shared_g_quad", "vector_quad")
         values["backward_quad_quant"] = float(is_quad)
         values["backward_shared_g_quant"] = float(is_shared_g)
         values["backward_standalone_quant_launches"] = float(

@@ -250,7 +250,7 @@ class BwdBenchmarkHarness:
         component_calls = max(1, min(calls, 1024))
         component_samples = max(3, min(samples, 5))
         operations: dict[str, Callable[[], None]] = {}
-        is_quad = prepared.config.quant_schedule in ("quad", "shared_g_quad")
+        is_quad = prepared.config.quant_schedule in ("quad", "shared_g_quad", "vector_quad")
         if is_quad:
             operations.update(
                 {

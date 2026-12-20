@@ -44,6 +44,30 @@ def mlp(config, *, training=True, forward=True, gate=False):
     return replace(config, **changes)
 
 
+def narrow_saved_mlp(m, k, h, o):
+    """A narrow shared expert has half as many output tiles in down dW."""
+    from .._mlp_schedules import split_weight_gradient, training_default
+    from ..kernels.mxfp8_bwd import DEFAULT_MXFP8_BWD_CONFIG
+
+    if (
+        k != o
+        or m < 4096
+        or not 256 <= h <= k // 2
+        or any(i % 128 for i in (m, k, h))
+        or 8 * o * h * 4 > 16 * 1024**2
+    ):
+        return None
+    cfg = training_default(m, k, h, o, True)
+    if not cfg.saved_reblock:
+        return None
+    bwd = replace(DEFAULT_MXFP8_BWD_CONFIG, quant_schedule="vector_quad")
+    return replace(
+        mlp(cfg, gate=True),
+        gate_backward=backward(split_weight_gradient(bwd, m, 4)),
+        down_backward=backward(split_weight_gradient(bwd, m, 8)),
+    )
+
+
 def experts(config, *, training=True, stages=None, gate=False):
     from ..configs.moe import STAGES
 
@@ -114,6 +138,12 @@ def linear_opening(adapter, backward_seeds):
         p = MXFP8Problem(w["m"], w["k"], w["n"])
         if p.m * p.n < 128 * 128 * 64:
             return
+        # Reuse dY without sharing the scale between its two orientations.
+        from ..kernels.mxfp8_bwd import DEFAULT_MXFP8_BWD_CONFIG
+        if adapter.initial_config == DEFAULT_MXFP8_BWD_CONFIG:
+            vector = replace(adapter.initial_config, quant_schedule="vector_quad")
+            if vector.implementation_rejection(MXFP8Problem(p.m, p.k, p.n)) is None:
+                yield backward(vector)
         # Keep a real split dW control for long token reductions.
         for c in backward_seeds[:3]:
             if c.dx.backend == "decomposed" and c.dx.gemm.scale_layout == "mma128":

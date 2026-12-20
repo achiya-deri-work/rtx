@@ -321,6 +321,10 @@ def active_backward_dict(config):
         inactive=('quant_a','quant_b','quant_launches','gemm') if leg['backend']=='fused' else ('fused',)
         for key in inactive:
             leg.pop(key,None)
+        if config.quant_schedule=="vector_quad":
+            # The vector packer has fixed launch geometry and native scales.
+            for key in ("quant_a","quant_b","quant_launches"):
+                leg.pop(key,None)
         if leg['reduction']=='full_fp32':
             for key in ('reduction_threads','reduction_vector','reduction_waves'):
                 leg.pop(key,None)

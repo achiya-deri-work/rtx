@@ -920,7 +920,7 @@ def _saved_seeds(adapter):
 
 
 def mlp_structural_seeds(adapter,precision,phase):
-    from .pingpong import mlp, supported
+    from .pingpong import mlp, narrow_saved_mlp, supported
     seeds = _mlp_seeds(adapter,precision,phase)
     if precision=="mxfp8" and supported(getattr(adapter.context,"device",{})):
         for control in seeds:
@@ -930,6 +930,17 @@ def mlp_structural_seeds(adapter,precision,phase):
             if candidate != control and candidate not in seeds and adapter.rejection(candidate) is None:
                 seeds.insert(2,candidate)
                 break
+        w = adapter.context.workload
+        if phase == "train" and w.get("backward_state") == "mxfp8":
+            from ..kernels.mxfp8_bwd import DEFAULT_MXFP8_BWD_CONFIG as bwd
+            # Do not replace a caller's custom recipe or opt in to saving state.
+            base = replace(DEFAULT_MLP_CONFIG, gate_backward=bwd, down_backward=bwd)
+            if adapter.initial_config == _saved_schedule(base):
+                candidate = narrow_saved_mlp(w["m"], w["k"], w["h"], w["o"])
+                if candidate is not None and adapter.rejection(candidate) is None:
+                    candidate = _saved_schedule(candidate)
+                    if all(adapter.config_id(c) != adapter.config_id(candidate) for c in seeds):
+                        seeds.insert(2, candidate)
     return seeds
 
 

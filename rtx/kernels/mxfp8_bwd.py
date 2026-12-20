@@ -441,8 +441,8 @@ class MXFP8BwdConfig:
             return "execution_order must be dx_first, dw_first, or interleaved"
         if self.stream_schedule not in ("single", "dual_stream", "graph"):
             return "stream_schedule must be single, dual_stream, or graph"
-        if self.quant_schedule not in ("per_matmul", "quad", "shared_g_quad"):
-            return "quant_schedule must be per_matmul, quad, or shared_g_quad"
+        if self.quant_schedule not in ("per_matmul", "quad", "shared_g_quad", "vector_quad"):
+            return "quant_schedule must be per_matmul, quad, shared_g_quad, or vector_quad"
         if self.operand_storage not in ('separate', 'serial_reuse', 'serial_reuse_partials'):
             return 'operand_storage must be separate, serial_reuse or serial_reuse_partials'
         if self.operand_storage in ('serial_reuse', 'serial_reuse_partials') and (
@@ -477,7 +477,7 @@ class MXFP8BwdConfig:
                 return "interleaved execution requires two decomposed matmuls"
         if self.stream_schedule == "graph":
             return f"stream schedule {self.stream_schedule!r} is not implemented yet"
-        if self.quant_schedule in ("quad", "shared_g_quad"):
+        if self.quant_schedule in ("quad", "shared_g_quad", "vector_quad"):
             if self.dx.backend != "decomposed" or self.dw.backend != "decomposed":
                 return "quad quantization requires two decomposed matmuls"
             if self.dx.quant_launches != "dual" or self.dw.quant_launches != "dual":
@@ -487,6 +487,16 @@ class MXFP8BwdConfig:
                 return "quad quantization requires one shared transposed schedule"
             if self.dx.quant_a.num_warps != transposed.num_warps:
                 return "quad quantization requires one CTA warp count"
+            if self.quant_schedule == "vector_quad":
+                if any(v % 128 for v in (forward.m, forward.n, forward.k)):
+                    return "vector_quad requires complete 128-wide tiles"
+                if max(forward.m * forward.n, forward.m * forward.k, forward.k * forward.n) >= 2**31:
+                    return "vector_quad exceeds signed index capacity"
+                for q in (self.dx.quant_a, transposed):
+                    if (q.scale_layout, q.quant_math, q.quant_amax, q.scale_rounding) != (
+                        "mma128", "fp32", "fp32", "infinity"
+                    ):
+                        return "vector_quad requires MMA128 and FP32 infinity scaling"
             if self.quant_schedule == "shared_g_quad":
                 if self.dx.quant_a != transposed:
                     return "shared-G quad requires one quantization schedule"
