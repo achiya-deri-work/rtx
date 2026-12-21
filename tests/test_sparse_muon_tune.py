@@ -27,7 +27,7 @@ sm120 = pytest.mark.skipif(
 def test_schedule_space(down, parts):
     options = candidates(down, parts)
     assert options[0] == Schedule(1 if down else 2, 4 if down else 3)
-    assert len(options) == len(set(options)) == 17
+    assert len(options) == len(set(options)) == 17 + int(down)
     assert {(bool(s.publish_unroll), bool(s.norm_parts)) for s in options} == {
         (False, False),
         (False, True),
@@ -63,7 +63,8 @@ def test_invalid_fusions(make):
 @sm120
 @pytest.mark.parametrize("down", [False, True])
 @torch.no_grad()
-def test_bank_replay(down):
+@pytest.mark.parametrize("prefetch", [False, True])
+def test_bank_replay(down, prefetch):
     device = torch.device("cuda", torch.cuda.current_device())
     with torch.cuda.stream(torch.cuda.Stream()):
         args, reset, outputs = _fixture(device, down)
@@ -72,7 +73,7 @@ def test_bank_replay(down):
         base = candidates(down, parts)[0]
         fused = replace(
             base,
-            publish_unroll=4 if down else 2,
+            publish_unroll=8 if prefetch else (4 if down else 2),
             norm_parts=parts,
             vector_div=1,
             overlap_apply=1,

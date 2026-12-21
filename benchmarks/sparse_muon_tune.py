@@ -23,7 +23,7 @@ from rtx.kernels.expert_muon_apply import BF16Apply
 from rtx.kernels.mxfp8 import MXFP8Problem
 from rtx.kernels.mxfp8_saved import launch
 
-REVISION = 2
+REVISION = 3
 
 
 @dataclass(frozen=True)
@@ -82,6 +82,8 @@ def candidates(down, norm_parts):
             {"min_blocks": 3},
         )
     )
+    if down:
+        choices.append(replace(combined, norm_parts=0, publish_unroll=8))
     return tuple(dict.fromkeys(choices))
 
 

@@ -6,9 +6,10 @@ import cutlass
 from cutlass import BFloat16, Float32, Int32, Uint16, Uint32, cute
 from cutlass.experimental.primitives import nvvm_wrapper as nvvm
 
-from .expert_adamw import fma, read_f4, record_peak, write_f4
+from .expert_adamw import fma, record_peak
 from .expert_gram import _mac, _pack
 from .expert_gram_sym import _addr32, _bf16_mac, _tile32
+from .expert_muon import stream_read_f4, stream_write_f4
 from .mxfp8_saved import store_bf4
 
 
@@ -145,7 +146,21 @@ class BF16Apply:
         acc.fill(0.0)
         old = cute.make_rmem_tensor(16, Uint32)
         old.fill(0)
+        prefetched = cute.make_rmem_tensor((8, 4), Float32)
         for t in cutlass.range_constexpr(self.stages + 7):
+            # Start the panel pipeline first. Only the fully unrolled publisher
+            # can index all eight master vectors statically in registers.
+            if cutlass.const_expr(self.publish_unroll == 8 and t == 1):
+                for part in cutlass.range_constexpr(8):
+                    pos = (
+                        b * 196608
+                        + (r * 64 + part * 8 + warp) * nc * 64
+                        + c * 64
+                        + lane * 4
+                    )
+                    raw = stream_read_f4(outputs[0], pos)
+                    for j in cutlass.range_constexpr(4):
+                        prefetched[part, j] = raw[j]
             # With a spare panel, the barrier before issuing a new copy
             # protects both the current read and the previous panel's reuse.
             if cutlass.const_expr(self.single_barrier and t >= self.stages - 1):
@@ -223,15 +238,34 @@ class BF16Apply:
                 outputs[0][b * 98304 + (r * 64 + u) * nc * 32 + c * 32 + v] = value
         if cutlass.const_expr(self.publish_unroll != 0):
             cute.arch.sync_threads()
-            self.publish(sm, b, r, c, nc, *outputs)
+            self.publish(prefetched, sm, b, r, c, nc, *outputs)
 
     @cute.jit
-    def publish(self, sm, b, r, c, nc: cutlass.Constexpr, master, model, peaks, rates):
+    def publish(
+        self,
+        prefetched,
+        sm,
+        b,
+        r,
+        c,
+        nc: cutlass.Constexpr,
+        master,
+        model,
+        peaks,
+        rates,
+    ):
         warp, lane = cute.arch.warp_idx(), cute.arch.lane_idx()
         for t in cutlass.range(8, unroll=self.publish_unroll):
             u = t * 8 + warp
             pos = b * 196608 + (r * 64 + u) * nc * 64 + c * 64 + lane * 4
-            w = read_f4(master, pos)
+            w = cute.make_rmem_tensor(4, Float32)
+            if cutlass.const_expr(self.publish_unroll == 8):
+                for j in cutlass.range_constexpr(4):
+                    w[j] = prefetched[t, j]
+            else:
+                raw = stream_read_f4(master, pos)
+                for j in cutlass.range_constexpr(4):
+                    w[j] = raw[j]
             off = u * 64 + ((lane * 2) ^ ((u % 8) * 4))
             step = cute.make_rmem_tensor(4, Float32)
             for j in cutlass.range_constexpr(2):
@@ -241,6 +275,6 @@ class BF16Apply:
             values = cute.make_rmem_tensor(4, Float32)
             for j in cutlass.range_constexpr(4):
                 values[j] = fma(rates[1], step[j], w[j] * rates[0])
-            write_f4(master, pos, values)
+            stream_write_f4(master, pos, values)
             store_bf4(model, pos, values)
             record_peak(values, peaks, pos)

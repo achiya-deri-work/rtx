@@ -11,6 +11,25 @@ from .expert_gram import _pack
 from .mxfp8_saved import load_bf4, store_bf4
 
 
+# Momentum and master weights are consumed once per step. Prefer evicting
+# them over the smaller Gram and direction tiles shared by the two streams.
+@cute.jit
+def stream_read_f4(x, i):
+    return nvvm.inline_ptx_hl(
+        "ld.global.cs.v4.f32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
+        write_only_types=[Float32] * 4,
+        read_only_args=[x.iterator + i],
+    )
+
+
+@cute.jit
+def stream_write_f4(x, i, v):
+    nvvm.inline_ptx_hl(
+        "st.global.cs.v4.f32 [{$r0}], { {$r1}, {$r2}, {$r3}, {$r4} };",
+        read_only_args=[x.iterator + i, v[0], v[1], v[2], v[3]],
+    )
+
+
 @cute.jit
 def _half4(x, i):
     lo, hi = nvvm.inline_ptx_hl(
@@ -45,7 +64,7 @@ def _shift(energy):
 
 @cute.jit
 def _lookahead4(m, grad, clip, i):
-    old = read_f4(m, i)
+    old = stream_read_f4(m, i)
     g = load_bf4(grad, i)
     mean = cute.make_rmem_tensor(4, Float32)
     out = cute.make_rmem_tensor(4, Float32)
@@ -61,7 +80,7 @@ def _lookahead4(m, grad, clip, i):
         # FP32 before subtracting one for the large-weight branch.
         mean[j] = fma(Float32(0.05), v - old[j], old[j])
         out[j] = fma(Float32(-0.050000011920928955), mean[j] - v, mean[j])
-    write_f4(m, i, mean)
+    stream_write_f4(m, i, mean)
     return out
 
 
