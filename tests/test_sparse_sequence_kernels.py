@@ -364,7 +364,7 @@ def test_direct_quota_bins(groups):
     from tests.test_routing_quota_cached import _inputs, _oracle
 
     n, k, e = 7680 * groups, 4, 60 * groups
-    assert len(prepare_quota(n * k, e, "cuda", k, True, 4, 256, True)) == 6
+    assert len(prepare_quota(n * k, e, "cuda", k, True, 4, 256, True)) == 5
     inputs = _inputs(n, k, e)
 
     def run():
@@ -392,4 +392,11 @@ def test_direct_quota_bins(groups):
                 deficit.copy_((512 - loads).clamp_min(0))
             graph.replay()
             torch.testing.assert_close(outputs, _oracle(inputs)[:3], atol=0, rtol=0)
+        # An overflowing target bin can accept every proposal. In that
+        # case the final stage needs its tail even without radix selection.
+        gain.fill_(-torch.inf)
+        gain[:4 * 2049] = 0.0
+        deficit[4:8] = 2049
+        graph.replay()
+        torch.testing.assert_close(outputs, _oracle(inputs)[:3], atol=0, rtol=0)
     torch.cuda.current_stream().wait_stream(stream)

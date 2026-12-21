@@ -58,17 +58,23 @@ class SelectRows:
 
     @cute.jit
     def _sort_short(self, v, idx, lane):
-        # Padding participates in ATen's equal-key swaps, even when k < 16.
+        # Repair always has exactly 16 valid entries, including masked
+        # -inf. Its only comparison with padding is the stride-16 layer,
+        # where every valid entry stays in the low half.
         for level in cutlass.range_constexpr(5):
             for j in cutlass.range_constexpr(level + 1):
                 offset = 1 << (level - j)
-                pv = cute.arch.shuffle_sync_bfly(v, offset)
-                pi = cute.arch.shuffle_sync_bfly(idx, offset)
-                lower = (lane & offset) == 0
-                before = ((v > pv and idx >= 0) or pi < 0) if lower else ((pv > v and pi >= 0) or idx < 0)
-                if before == ((lane & (2 << level)) != 0):
-                    v = pv
-                    idx = pi
+                if cutlass.const_expr(not self.repair or offset < 16):
+                    pv = cute.arch.shuffle_sync_bfly(v, offset)
+                    pi = cute.arch.shuffle_sync_bfly(idx, offset)
+                    lower = (lane & offset) == 0
+                    if cutlass.const_expr(self.repair):
+                        before = (v > pv) if lower else (pv > v)
+                    else:
+                        before = ((v > pv and idx >= 0) or pi < 0) if lower else ((pv > v and pi >= 0) or idx < 0)
+                    if before == ((lane & (2 << level)) != 0):
+                        v = pv
+                        idx = pi
         return v, idx
 
     @cute.jit
@@ -143,7 +149,16 @@ class SelectRows:
             bits = nvvm.inline_ptx_hl('mov.b32 {$w0}, {$r0};', write_only_types=[Uint32], read_only_args=[x])
             key = (~bits) if (bits >> Uint32(31)) != 0 else bits ^ Uint32(0x80000000)
             keys[i] = key if col < e else Uint32(0)
-        kth = self._cutoff(keys, lane, k)
+        if cutlass.const_expr(self.repair):
+            # Late in repair the 16th score is often known. The ordered
+            # key for -inf is above padding and below every finite score.
+            kth = Uint32(0x007fffff)
+            votes0 = cute.arch.vote_ballot_sync(keys[0] > kth)
+            votes1 = cute.arch.vote_ballot_sync(keys[1] > kth)
+            if cute.arch.popc(votes0) + cute.arch.popc(votes1) >= 16:
+                kth = self._cutoff(keys, lane, k)
+        else:
+            kth = self._cutoff(keys, lane, k)
         gt = cute.make_rmem_tensor((self.items,), Uint32)
         eq = cute.make_rmem_tensor((self.items,), Uint32)
         equal_base = Int32(0)

@@ -110,28 +110,30 @@ class CachedQuotaSelect(QuotaKernel):
             if tidx==0:counts[expert]=Int32(0)
         quotas=deficit if self.target else surplus
         take=Int32(quotas[expert])
-        if count>take and take>0:
-            smem=cutlass.memory.SmemAllocator()
-            if cutlass.const_expr(self.stride>0):
+        if cutlass.const_expr(self.stride > 0):
+            # Target application needs all keys even if the whole bin fits
+            # its quota. Source selection only needs oversubscribed keys.
+            if count > self.stride and (self.target or count > take):
                 # Rare overflow: compact this expert again into the shared tail.
                 # Each pass needs at most m keys, with independent allocation
                 # cursors. Source and target selection run in separate launches.
-                state=smem.allocate_tensor(Int32,cute.make_layout((2,)))
-                if count>self.stride:
-                    if tidx==0:
-                        state[0]=cute.arch.atomic_add(offsets.iterator+int(self.target),count)
-                        state[1]=Int32(0)
-                    cute.arch.sync_threads()
-                    base=self.stride*self.e+state[0]
-                    groups=targets if self.target else sources
-                    for tile in cutlass.range(0,cute.ceil_div(self.m,self.threads),unroll=1):
-                        idx=tile*self.threads+tidx
-                        if idx<self.m:
-                            if groups[idx]==expert:
-                                if self.active(groups,gains,quotas,source_mask,idx):
-                                    pos=cute.arch.atomic_add(state.iterator+1,Int32(1))
-                                    keys[base+pos]=self.key(gains,idx)
-                    cute.arch.sync_threads()
+                state=cutlass.memory.SmemAllocator().allocate_tensor(Int32,cute.make_layout((2,)))
+                if tidx==0:
+                    state[0]=cute.arch.atomic_add(offsets.iterator+int(self.target),count)
+                    state[1]=Int32(0)
+                cute.arch.sync_threads()
+                base=self.stride*self.e+state[0]
+                groups=targets if self.target else sources
+                for tile in cutlass.range(0,cute.ceil_div(self.m,self.threads),unroll=1):
+                    idx=tile*self.threads+tidx
+                    if idx<self.m:
+                        if groups[idx]==expert:
+                            if self.active(groups,gains,quotas,source_mask,idx):
+                                pos=cute.arch.atomic_add(state.iterator+1,Int32(1))
+                                keys[base+pos]=self.key(gains,idx)
+                cute.arch.sync_threads()
+        if count>take and take>0:
+            smem=cutlass.memory.SmemAllocator()
             hist=smem.allocate_tensor(Int32,cute.make_layout((16,)))
             prefix=smem.allocate_tensor(Uint64,cute.make_layout((1,)))
             rank=smem.allocate_tensor(Int32,cute.make_layout((1,)))
@@ -169,6 +171,18 @@ class CachedQuotaSelect(QuotaKernel):
                 if tidx==0:thresholds[expert]=prefix[0]
         else:
             if tidx==0:thresholds[expert]=Uint64(0)
+        if cutlass.const_expr(self.stride > 0 and self.target):
+            # Each proposal is in one bin and the low word stores ~index.
+            # Wait for the selected key, including the unique-prefix case.
+            cute.arch.sync_threads()
+            threshold = thresholds[expert]
+            for tile in cutlass.range(0, cute.ceil_div(count, self.threads), unroll=1):
+                element = tile * self.threads + tidx
+                if element < count:
+                    key = keys[base + element]
+                    if key >= threshold:
+                        index = Int32(Uint64(0xffffffff) - (key & Uint64(0xffffffff)))
+                        self.apply(index, True, slots, targets, sources, result, new_loads)
 
 
 @lru_cache(maxsize=128)
@@ -205,7 +219,7 @@ def compile_quota_cached(m,e,k,threads=128,items=8,early_exit=False,fused=False)
 
 @lru_cache(maxsize=8)
 def compile_quota_direct_bins(m,e,k,stride):
-    """Six exact stages using e fixed bins and m overflow keys."""
+    """Five exact stages using e fixed bins and m overflow keys."""
     if not 0 < stride or e*stride+m >= 2**31:
         raise ValueError("Invalid direct quota key workspace")
 
@@ -217,5 +231,5 @@ def compile_quota_direct_bins(m,e,k,stride):
 
     return compile_quota_kernels(m,e,(
         stage('init'),stage('group_scatter'),select(False),
-        stage('mark_count'),select(True),stage('mark_apply',True),
+        stage('mark_count'),select(True),
     ),key_count=e*stride+m)

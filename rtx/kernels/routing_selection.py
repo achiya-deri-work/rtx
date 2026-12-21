@@ -442,6 +442,11 @@ class QuotaKernel:
                     offsets[0]=Int32(0)
                     offsets[1]=Int32(0)
         elif cutlass.const_expr(self.mode in ('group_count','group_scatter')):
+            if cutlass.const_expr(self.stride > 0 and self.mode == 'group_scatter'):
+                # Seed every original slot, including ineligible proposals.
+                # The final pass only visits accepted target keys.
+                if index < self.m:
+                    result[(index // self.k) * self.k + slots[index]] = sources[index]
             # All lanes, including a partial final warp, participate. The
             # inactive group never reserves positions. Each other leader
             # reserves a contiguous interval, ordered by lane within a warp.
