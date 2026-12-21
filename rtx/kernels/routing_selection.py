@@ -145,11 +145,75 @@ class QuantileKernel:
         if tidx==0:dst[vector]=unordered_float(Uint32(prefix[0]))
 
 
+class ByteQuantileKernel(QuantileKernel):
+    """Four byte passes for the wide column schedule, caching eight keys per lane."""
+
+    @cute.kernel
+    def kernel(self, src, dst):
+        tid = cute.arch.thread_idx()[0]
+        expert = cute.arch.block_idx()[0]
+        smem = cutlass.memory.SmemAllocator()
+        hist = smem.allocate_tensor(Int32, cute.make_layout((256,)))
+        prefix = smem.allocate_tensor(Uint32, cute.make_layout((1,)))
+        rank = smem.allocate_tensor(Int32, cute.make_layout((1,)))
+        if tid == 0:
+            rank[0] = Int32(self.rank)
+            prefix[0] = Uint32(0)
+        keys = cute.make_rmem_tensor((self.items,), Uint32)
+        for i in cutlass.range_constexpr(self.items):
+            row = tid + i * self.threads
+            keys[i] = Uint32(0)
+            if row < self.n:
+                keys[i] = ordered_float(src[row * self.e + expert])
+        for step in cutlass.range(0, 4, unroll=1):
+            if tid < 256:
+                hist[tid] = Int32(0)
+            cute.arch.sync_threads()
+            shift = 24 - step * 8
+            mask = Uint32(0)
+            if step > 0:
+                mask = Uint32(0xffffffff) << Uint32(shift + 8)
+            wanted = prefix[0]
+            for i in cutlass.range_constexpr(self.items):
+                key = keys[i]
+                if (key & mask) == wanted and tid + i * self.threads < self.n:
+                    digit = Int32((key >> Uint32(shift)) & Uint32(255))
+                    cute.arch.atomic_add(hist.iterator + digit, Int32(1))
+            cute.arch.sync_threads()
+            if tid < 32:
+                # Each lane owns eight descending buckets. Locate the target
+                # in the warp scan, then refine its rank within that lane.
+                counts = cute.make_rmem_tensor((8,), Int32)
+                end = Int32(0)
+                for i in cutlass.range_constexpr(8):
+                    counts[i] = hist[255 - tid * 8 - i]
+                    end += counts[i]
+                total = end
+                target = rank[0]
+                old = prefix[0]
+                for level in cutlass.range_constexpr(5):
+                    other = cute.arch.shuffle_sync_up(end, 1 << level)
+                    if tid >= 1 << level:
+                        end += other
+                cute.arch.sync_warp()
+                left = end - total
+                for i in cutlass.range_constexpr(8):
+                    if left <= target and target < left + counts[i]:
+                        rank[0] = target - left
+                        prefix[0] = old | (Uint32(255 - tid * 8 - i) << Uint32(shift))
+                    left += counts[i]
+            cute.arch.sync_threads()
+        if tid == 0:
+            dst[expert] = unordered_float(prefix[0])
+
+
 @lru_cache(maxsize=128)
 def compile_quantile(n,e,rank,threads,column,parallel=False,direct=False):
     src=cute.runtime.make_fake_tensor(Float32,(n*e,),stride=(1,),assumed_align=16)
     dst=cute.runtime.make_fake_tensor(Float32,(e if column else n,),stride=(1,),assumed_align=4)
-    return cute.compile(QuantileKernel(n,e,rank,threads,column,parallel,direct),src,dst,
+    wide = column and parallel and direct and threads == 1024
+    kernel = ByteQuantileKernel if wide and 4096 <= n <= 8192 and 32 < e <= 64 else QuantileKernel
+    return cute.compile(kernel(n,e,rank,threads,column,parallel,direct),src,dst,
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),options='--enable-tvm-ffi --opt-level 3')
 
 
