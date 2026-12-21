@@ -21,7 +21,11 @@ def test_training_schedules():
         key = layout(shape, _config(4), "nvfp4_backward_striped")[0]
         builder = plan(key)[0]
         symbols = [name for _, name, _, _ in builder.steps]
-        assert symbols.index("compile_route_from_index") < symbols.index("compile_prepare")
+        if n * 4 == 60 * c:
+            assert "compile_route_panels" in symbols
+            assert "compile_prepare" not in symbols
+        else:
+            assert symbols.index("compile_route_from_index") < symbols.index("compile_prepare")
         assert symbols[-3 if c == 1024 else -1] == "compile_token_reduce"
         rebuilt = layout(shape, _config(4), "nvfp4_backward_striped_recompute")[0]
         assert rebuilt != key
@@ -36,6 +40,7 @@ def test_training_schedules():
         seed = mx.native_plan(64, True, **args)
         assert mx.BWD[seed.backward].raster == 3
         assert mx.BWD[seed.backward].stage_stats
+        assert mx.BWD[seed.backward].reload_mask == 6
         plans = candidates(True, **args)
         assert plans[1] == seed
         assert seed._replace(backward=32) in plans
@@ -122,6 +127,42 @@ def test_staged_statistics(batch, monkeypatch):
         sliced[field] = args[field].view(-1)[2:]
         kernel.launch(op, n, 512, batch, *sliced)
         assert not seen[-1].stage_stats and seen[-1].prefetch_stats
+
+
+@gpu
+@pytest.mark.parametrize("slots", [1024, 2048])
+def test_expert_panel_pack(slots):
+    from rtx.kernels.mxfp8_moe_saved import compile_prepare
+    from rtx.kernels.nvfp4_moe_backward import compile_route_from_index, compile_route_panels
+
+    torch.manual_seed(844)
+    n, e, d, k = slots * 15, 60, 768, 4
+    x = torch.randn(n, d, device="cuda", dtype=torch.bfloat16)
+    dy = torch.randn(n, d, device="cuda")
+    saved = torch.randn(e * slots, d, device="cuda", dtype=torch.bfloat16)
+    inverse = torch.randperm(e * slots, device="cuda").view(n, k)
+    ids = (inverse.flatten().argsort() // k).view(e, slots)
+    # Include invalid and nonreciprocal slots on both sides of panel boundaries.
+    ids[:, 255::256] = -1
+    ids[:, ::256] = n
+    inverse[::101, 0] = -1
+    index = torch.empty_like(ids, dtype=torch.int32)
+    weights = torch.rand(e, slots, device="cuda")
+    dr = torch.empty_like(weights)
+    size = e * slots * d
+    expected = [torch.empty(length, device="cuda", dtype=torch.uint8) for length in (size, size // 32) * 3]
+    route = compile_route_from_index(e, d, slots, slots, n, k, 128)
+    pack = compile_prepare(n, d, e, slots, k, slots, False, reuse_index=True, stripe=4)
+    route(dy, index, saved, dr, ids, inverse)
+    pack(x, dy, ids, inverse, weights, index, *expected)
+    got = [t.bitwise_not() for t in expected]
+    checked, dots = torch.full_like(index, -2), torch.full_like(dr, float("nan"))
+    panels = compile_route_panels(n, d, e, slots, k)
+    panels(x, dy, ids, inverse, weights, checked, saved, dots, *got)
+    assert torch.equal(index, checked)
+    assert torch.equal(dr, dots)
+    for a, b in zip(got, expected, strict=True):
+        assert torch.equal(a, b)
 
 
 @gpu

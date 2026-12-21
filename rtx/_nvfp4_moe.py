@@ -71,9 +71,9 @@ class NVBuilder(Builder):
         local = self.phase.endswith("_local")
         striped = self.phase.endswith("_striped")
         route_first = striped or (local and d == 768 and c == cs and c in (512, 1024) and k == 4)
-        dr = None
-        if route_first:
-            dr = self.tensor((e, c), torch.float32, output=True)
+        panels = striped and c == cs and n * k == e * c and _striped_backward(*self.shape)
+        dr = self.tensor((e, c), torch.float32, output=True) if route_first else None
+        if route_first and not panels:
             self.step(
                 "nvfp4_moe_backward",
                 "compile_route_from_index",
@@ -85,12 +85,20 @@ class NVBuilder(Builder):
         if self.phase.endswith("_dot"):
             self.route_partials = self.tensor((e * cs, d // 32), torch.float32)
             extra = (-10, self.route_partials)
-        self.step(
-            "mxfp8_moe_saved",
-            "compile_prepare",
-            (n, d, e, c, k, cs, False, bool(extra), route_first, 4 if striped else 0),
-            (-1, -7, -4, -6, -5, index, *qdy, *qdyt, *qxt, *extra),
-        )
+        if panels:
+            self.step(
+                "nvfp4_moe_backward",
+                "compile_route_panels",
+                (n, d, e, c, k),
+                (-1, -7, -4, -6, -5, index, self.saved_output_ref(), dr, *qdy, *qdyt, *qxt),
+            )
+        else:
+            self.step(
+                "mxfp8_moe_saved",
+                "compile_prepare",
+                (n, d, e, c, k, cs, False, bool(extra), route_first, 4 if striped else 0),
+                (-1, -7, -4, -6, -5, index, *qdy, *qdyt, *qxt, *extra),
+            )
         if local and not route_first:
             dr = self.route_gradient(None, None, index, True)
         dh = self.tensor((e * cs, h))

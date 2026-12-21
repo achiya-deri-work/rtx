@@ -932,6 +932,16 @@ class Backward:
                     # Keep dS scale groups aligned to the query sequence origin.
                     skip = cutlass.max(0, start - shift - q_first)
                     lo = cutlass.min(q_end, q_first + (skip // 32) * 32)
+            if cutlass.const_expr(self.stage_stats):
+                # Exactly sixteen full 32-token squares. Each half-warp
+                # caches the four scale bytes per square in one register.
+                scale_idx = ((lo + (lane % 16) * 32) * self.hq + h0) * 2
+                all_codes = (
+                    Int32(qs[scale_idx])
+                    | (Int32(qs[scale_idx + 1]) << 8)
+                    | (Int32(dys[scale_idx]) << 16)
+                    | (Int32(dys[scale_idx + 1]) << 24)
+                )
             for z in cutlass.range_constexpr(self.stages - 1):
                 if cutlass.const_expr(self.stage_stats):
                     _stage_stats(stats_s, z, mx, inv, delta, h0 * t + lo + z * 32)
@@ -964,7 +974,7 @@ class Backward:
                 col = lo + (tile // self.group) * 32
                 new = tile + self.stages - 1
                 if cutlass.const_expr(self.stage_stats):
-                    if lo + new * 32 < q_end:
+                    if new < 16:
                         _stage_stats(stats_s, new % self.stages, mx, inv, delta, h0 * t + lo + new * 32)
                 _stage_pair(
                     q,
@@ -980,8 +990,17 @@ class Backward:
                     self.warps,
                     self.full,
                 )
-                sq = _codes(qs, col, q_end, query_head, self.hq, 32, d)
-                sy = _codes(dys, col, q_end, query_head, self.hq, 32, d)
+                if cutlass.const_expr(self.stage_stats):
+                    codes = cute.arch.shuffle_sync(all_codes, tile)
+                    sq = cute.make_rmem_tensor((1, 2), Int32)
+                    sy = cute.make_rmem_tensor((1, 2), Int32)
+                    sq[0, 0] = codes & 255
+                    sq[0, 1] = (codes >> 8) & 255
+                    sy[0, 0] = (codes >> 16) & 255
+                    sy[0, 1] = (codes >> 24) & 255
+                else:
+                    sq = _codes(qs, col, q_end, query_head, self.hq, 32, d)
+                    sy = _codes(dys, col, q_end, query_head, self.hq, 32, d)
                 # Fetch softmax state while the next Q/dO panel is in flight.
                 # On ragged panels each lane owns a single clamped token.
                 if cutlass.const_expr(self.prefetch_stats and not self.full):
@@ -1087,8 +1106,13 @@ class Backward:
                 sds = cute.make_rmem_tensor((1, 1), Int32)
                 sds[0, 0] = code
                 qt = _fragment(pipe, base, 32, d, True)
-                cute.arch.sync_threads()
+                if cutlass.const_expr(not self.stage_stats):
+                    cute.arch.sync_threads()
                 _gemm(ds8, qt, sds, _transpose(sq), grad_k)
+                if cutlass.const_expr(self.stage_stats):
+                    # dK uses only warp-local fragments. Wait for peer
+                    # writes to scratch just before dQ reads them.
+                    cute.arch.sync_threads()
                 # The CTA exchanges dS squares. Each warp now owns a 16 by
                 # width output slice and combines both K tiles before the atomic.
                 dst = _fragment(scratch, 0, n, 16, True, warp % 2, 32)

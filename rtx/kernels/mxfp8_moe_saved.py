@@ -41,17 +41,17 @@ class Prepare:
         if cutlass.const_expr(self.panel_rows > 0):
             # Finish all feature tiles for a 256-slot panel across experts
             # while the selected tokens' dY and X rows are still in L2.
-            grid = (d // 32 * (self.panel_rows // 32), self.experts, m // self.panel_rows)
+            grid = (d // 32 * (self.panel_rows // (32 * self.groups)), self.experts, m // self.panel_rows)
         elif cutlass.const_expr(self.stripe > 0):
             # Sweep a few feature tiles across experts before advancing.
             # The same token's X and dY are shared across its selected slots.
             grid = (self.stripe * grid[1], grid[2], grid[0] // self.stripe)
         if cutlass.const_expr(self.token_first):
             grid = (grid[1], grid[0], grid[2])
-        self.kernel((x, *args), m, d).launch(grid=grid, block=(256, 1, 1), stream=stream)
+        self.kernel((x, *args), m, d, Int32(0)).launch(grid=grid, block=(256, 1, 1), stream=stream)
 
     @cute.kernel
-    def kernel(self, args, m: Int32, d: Int32):
+    def kernel(self, args, m: Int32, d: Int32, first_panel: Int32):
         x, dy, ids, inverse, weights, index, y, sy, yt, syt, xt, sxt = args[:12]
         if cutlass.const_expr(self.route_dot):
             output, dots = args[12:]
@@ -61,7 +61,7 @@ class Prepare:
         if cutlass.const_expr(self.panel_rows > 0):
             linear, expert, chunk = cute.arch.block_idx()
             tile = linear % (d // 32)
-            panel = chunk * (self.panel_rows // 32) + linear // (d // 32)
+            panel = (first_panel + chunk) * (self.panel_rows // (32 * self.groups)) + linear // (d // 32)
         elif cutlass.const_expr(self.stripe > 0):
             linear, expert, stripe = cute.arch.block_idx()
             tile = stripe * self.stripe + linear % self.stripe

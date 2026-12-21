@@ -131,7 +131,7 @@ BWD = (
     Bwd(8, 2, 3, 1, prefetch_stats=True),
     Bwd(8, 2, 1, raster=2, prefetch_stats=True),
     Bwd(8, 2, 1, raster=3, prefetch_stats=True),
-    Bwd(8, 2, raster=3, prefetch_stats=True, stage_stats=True),
+    Bwd(8, 2, reload_mask=6, raster=3, prefetch_stats=True, stage_stats=True),
 )
 ROWS = (
     None,

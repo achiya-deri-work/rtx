@@ -94,13 +94,20 @@ def model_ops(rows):
                 ("PingPong", "Gate/up dW"), ("TokenReduce", "Reduce dX")]
         if "RouteFromIndex" in names[p + 1]:
             middle.insert(0, ("RouteFromIndex", "Route weight gradient"))
-            if "TokenReduce" in names[p + 6]:
+            # Full 256-slot panels alternate the route and pack kernels.
+            # Older traces and padded schedules use a single pair.
+            pairs = 1
+            while "RouteFromIndex" in names[p + 1 + pairs * 2]:
+                pairs += 1
+            middle = middle[:2] * pairs + middle[2:]
+            if "TokenReduce" in names[p + len(middle) + 2]:
                 tail = [tail[j] for j in (1, 3, 0, 2)]
         else:
             middle.append(("RoutedMovement", "Route weight gradient"))
         series(p, exp, [("ExpertQuant", "Transpose and pack weights"), *middle, *tail])
-        sink = next(j for j in range(p + 9, p + 15) if "FixedColumns" in names[j])
-        tag(p + 9, sink, "Router", "Metadata")
+        end = p + 1 + len(middle) + len(tail)
+        sink = next(j for j in range(end, end + 6) if "FixedColumns" in names[j])
+        tag(end, sink, "Router", "Metadata")
         for j in range(sink, sink + 10):
             series(j, "Sinkhorn", [("FixedColumns", "Columns") if (j-sink)%2 == 0 else ("FlatRows", "Rows")])
         r = next(j for j in range(sink + 10, sink + 30) if "ResidualGrad" in names[j])
