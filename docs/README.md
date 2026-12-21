@@ -52,6 +52,8 @@ are separate choices.
 - [ConstrainedMoE and MoE precision](moe_precision.md) covers variable route counts,
   BF16 router projections and NVFP4 routed forward with MXFP8 backward.
 - [303M ordered RMSNorm and quota repair](sparse_sequence_ordered.md) compares paired training, held-out scores and GPU traces at 15,360 and 30,720 tokens per update.
+- [303M backward schedules](sparse_sequence_backward.md) and the [kernel profile](sparse_sequence_reprofile.md) cover matched training and GPU counters.
+- [Expert panels and MXFP8 attention](sparse_sequence_panels.md) and [residual gradients and routing repair](sparse_sequence_repair.md) include a [direct comparison of the complete series](sparse_sequence_repair.md#direct-comparison-of-the-complete-series).
 - [Sparse encoder profiling](sparse_encoder_cycles.md) compares AdamW and exact expert Muon over three optimization passes.
 - [Sparse 303M byte MLM](sparse_mlm.md) compares SiTU and SwiGLU with NVFP4 routed experts.
 - [Sparse precision study](sparse_precision.md) compares BF16, MXFP8 and NVFP4 training across three matched seeds.
