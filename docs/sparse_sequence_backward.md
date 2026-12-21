@@ -80,7 +80,7 @@ The largest observed relative L2 difference was 1.26e-8.
   four rows per warp. The BF16 rounding point and both MXFP8 scale
   layouts are unchanged.
 
-Use the linked training command on the current code for the new path.
+Use the linked training command at `ecdd05b` for the measured path.
 The schedule changes require no new flags. For 2× replay use 15,360
 tokens per update and seed 841. The JSON includes isolated screens for
 context, including timing variation flags. The training graph determined
