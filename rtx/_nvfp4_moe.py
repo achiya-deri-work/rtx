@@ -285,12 +285,12 @@ class _Prepared(torch.autograd.Function):
         x, gu, down, ids, weights, inverse, pre, product, out, *extra = ctx.saved_tensors
         dskip = dgain = None
         if ctx.combine_norm:
-            from ._rms_residual import _backward
+            from ._rms_residual import _backward, _grad_rows
 
             *extra, z, gain, inv = extra
             # Preserve the unrounded FP32 expert gradient at the branch point.
             dskip, partial, dy = _backward(
-                z, gain, inv, dnorm.contiguous(), dy.contiguous(), True, 4, 4
+                z, gain, inv, dnorm.contiguous(), dy.contiguous(), True, _grad_rows(z.size(0)), 4
             )
             dgain = partial.sum(0)
         args = [

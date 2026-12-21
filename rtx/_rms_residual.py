@@ -77,11 +77,18 @@ class _Norm(torch.autograd.Function):
         return dx, dbranch if ctx.plan[0] else None, partial.sum(0), None, None, None
 
 
-def residual_norm(x, branch, norm, rows=4, warps=4):
+def _grad_rows(n):
+    # Keep more of the FP32 gain reduction in registers for long sequences.
+    return 16 if n in (15360, 30720) else 4
+
+
+def residual_norm(x, branch, norm, rows=None, warps=4):
     if branch is not None and (
         branch.dtype != torch.float32 or branch.shape != x.shape
     ):
         raise ValueError("Expected FP32 expert output matching the residual")
+    if rows is None:
+        rows = _grad_rows(x.size(0))
     return _Norm.apply(x, branch, norm.weight, norm.eps, rows, warps)
 
 

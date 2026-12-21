@@ -13,9 +13,12 @@ def test_training_schedules():
     from rtx import _mxfp8_cute as mx
     from rtx._moe_execution import layout, plan
     from rtx._nvfp4_moe import _config, _striped_backward
+    from rtx._rms_residual import _grad_rows
     from rtx.autotune._cute_panels import _distinct_trials, candidates
 
+    assert _grad_rows(7680) == _grad_rows(15359) == 4
     for n, c in ((15360, 1024), (30720, 2048), (30720, 2176)):
+        assert _grad_rows(n) == 16
         shape = n, 768, 60, c, 4, 256
         assert _striped_backward(*shape)
         key = layout(shape, _config(4), "nvfp4_backward_striped")[0]
@@ -331,6 +334,27 @@ def test_ordered_combine_norm():
     ).rsqrt()
     assert torch.equal(inv, expected_inv)
     assert torch.equal(y, (expected.float() * expected_inv * gain).bfloat16())
+
+
+@gpu
+@pytest.mark.parametrize("n", (15360, 30720))
+def test_long_residual_gradient(n):
+    from rtx._rms_residual import _backward, _grad_rows
+
+    torch.manual_seed(844)
+    x, dy, skip = torch.randn((3, n, 768), device="cuda", dtype=torch.bfloat16)
+    gain = torch.randn(768, device="cuda")
+    inv = torch.rsqrt(x.float().square().mean(1) + 1e-5)
+    for branch in (True, False):
+        args = x, gain, inv, dy, skip, branch
+        dx, partial, expert = _backward(*args, 4, 4)
+        new_dx, new_partial, new_expert = _backward(*args, _grad_rows(n), 4)
+        assert new_partial.numel() * 4 == partial.numel()
+        assert torch.equal(new_dx, dx)
+        assert torch.equal(new_expert, expert)
+        # The longer FP32 accumulation changes only the gain reduction tree.
+        ref = partial.sum(0)
+        assert (new_partial.sum(0) - ref).norm() < 1e-6 * ref.norm()
 
 
 @gpu

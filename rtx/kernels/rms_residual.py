@@ -38,9 +38,16 @@ class ResidualGrad:
             scale = inv[row]
             u = cute.make_rmem_tensor((6, 4), Float32)
             g = cute.make_rmem_tensor((6, 4), Float32)
+            skip_values = cute.make_rmem_tensor((6, 4), Float32)
             dot = Float32(0.0)
             for i in cutlass.range_constexpr(6):
                 idx = row * 768 + i * 128 + lane * 4
+                # The long-row schedule has fewer resident warps. Issue
+                # the bypass read alongside x and dy before the warp dot.
+                if cutlass.const_expr(self.rows == 16):
+                    early = load_bf4(skip, idx)
+                    for j in cutlass.range_constexpr(4):
+                        skip_values[i, j] = early[j]
                 a = load_bf4(x, idx)
                 b = load_bf4(dy, idx)
                 for j in cutlass.range_constexpr(4):
@@ -52,10 +59,12 @@ class ResidualGrad:
                 dot += cute.arch.shuffle_sync_bfly(dot, 16 >> j)
             for i in cutlass.range_constexpr(6):
                 idx = row * 768 + i * 128 + lane * 4
-                bypass = load_bf4(skip, idx)
+                if cutlass.const_expr(self.rows != 16):
+                    bypass = load_bf4(skip, idx)
                 v = cute.make_rmem_tensor((4,), Float32)
                 for j in cutlass.range_constexpr(4):
-                    v[j] = bypass[j] + (g[i, j] - (u[i, j] * (1.0 / 768)) * dot) * scale
+                    residual = skip_values[i, j] if cutlass.const_expr(self.rows == 16) else bypass[j]
+                    v[j] = residual + (g[i, j] - (u[i, j] * (1.0 / 768)) * dot) * scale
                     if cutlass.const_expr(branch.element_type == Float32):
                         branch[idx + j] = v[j]
                 store_bf4(dx, idx, v)
