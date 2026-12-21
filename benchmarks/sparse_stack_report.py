@@ -194,15 +194,20 @@ def label(rows):
             middle.insert(0, ("RouteFromIndex", "Route weight gradient"))
         else:
             middle.append(("RoutedMovement", "Route weight gradient"))
+        tail_ops = [
+            ("PingPong", "Down dW"),
+            ("PingPong", "Gate/up dX"),
+            ("PingPong", "Gate/up dW"),
+            ("TokenReduce", "Reduce dX"),
+        ]
+        if "TokenReduce" in names[p + 5]:
+            tail_ops = [tail_ops[i] for i in (1, 3, 0, 2)]
         for j, key in enumerate(
             [
                 "Portfolio",
                 "Preparetokens",
                 *(symbol for symbol, _ in middle),
-                "PingPong",
-                "PingPong",
-                "PingPong",
-                "TokenReduce",
+                *(symbol for symbol, _ in tail_ops),
                 "MetadataBackward",
             ]
         ):
@@ -215,10 +220,7 @@ def label(rows):
                 "Transpose and pack weights",
                 "Gather and pack dY and X",
                 *(op for _, op in middle),
-                "Down dW",
-                "Gate/up dX",
-                "Gate/up dW",
-                "Reduce dX",
+                *(op for _, op in tail_ops),
             ],
             layer,
         )

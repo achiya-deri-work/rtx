@@ -495,8 +495,20 @@ class Builder:
         n,d,e,c,k,h=self.shape;p=self.config.prepared;cs=p.physical_capacity(c)
         if dw_route is None:
             dw_route=self.route_gradient(qh,qd,gathered,indexed)
-        ddown=self.tensor((e*d,h),output=True);self.gemm(qdyt,qht,ddown,'down_dw',d,h,cs)
+        # Consume the large per-slot dX immediately, before either weight
+        # gradient can displace it from L2. The logical output order is fixed.
+        early_dx = (
+            self.phase in ("nvfp4_backward_local", "nvfp4_backward_situ_local")
+            and (d, c, k, h) == (768, 512, 4, 256)
+        )
+        ddown=self.tensor((e*d,h),output=True)
+        if not early_dx:
+            self.gemm(qdyt,qht,ddown,'down_dw',d,h,cs)
         dxg=self.tensor((e*cs,d));self.gemm(qp,qgut,dxg,'gate_dx',cs,d,2*h)
+        if early_dx:
+            dx=self.tensor((n,d),output=True)
+            self.movement(dxg,dx,'dx')
+            self.gemm(qdyt,qht,ddown,'down_dw',d,h,cs)
         dgu=self.tensor((e*2*h,d),output=True)
         if p.gate_dw_engine=='indexed':
             self.step('mxfp8_moe_indexed_dw','compile_indexed_gate_dw',
@@ -504,7 +516,8 @@ class Builder:
                  p.indexed_dw_token_lanes,p.indexed_dw_gather_pairs,p.indexed_dw_producer_warps),
                 (qpt[0],qpt[1],-1,gathered,dgu))
         else:self.gemm(qpt,qxt,dgu,'gate_dw',2*h,d,cs)
-        dx=self.tensor((n,d),output=True);self.movement(dxg,dx,'dx')
+        if not early_dx:
+            dx=self.tensor((n,d),output=True);self.movement(dxg,dx,'dx')
         self.outputs=[dx,dgu,ddown,dw_route];return self
 
     def joint_recompute(self,dh,qx,qgu,qh,qht,qp,qpt,p,cs,e,d,h,active_capacity=None,active_m_alignment=0):
