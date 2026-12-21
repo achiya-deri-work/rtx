@@ -51,6 +51,7 @@ are separate choices.
   shared first-hit autotuning.
 - [ConstrainedMoE and MoE precision](moe_precision.md) covers variable route counts,
   BF16 router projections and NVFP4 routed forward with MXFP8 backward.
+- [Sparse encoder profiling](sparse_encoder_cycles.md) compares AdamW and exact expert Muon over three optimization passes.
 - [Sparse 303M byte MLM](sparse_mlm.md) compares SiTU and SwiGLU with NVFP4 routed experts.
 - [Sparse precision study](sparse_precision.md) compares BF16, MXFP8 and NVFP4 training across three matched seeds.
 - [Sparse MoE step time and memory](sparse_speed.md) compares five optimizations and BF16 expert optimizer state.

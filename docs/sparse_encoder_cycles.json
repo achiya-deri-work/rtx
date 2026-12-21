@@ -1,0 +1,6817 @@
+{
+  "checkpoint": {
+    "seed": 841,
+    "step": 12000,
+    "tokens": 7680,
+    "sequence": 512,
+    "lr": 0.00035
+  },
+  "units": "ms unless labeled",
+  "cycles": {
+    "1_muon_gpu1": {
+      "operations": [
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Apply",
+          "launches": 96.0,
+          "share_ms": 2.507117125
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "EMA and lookahead",
+          "launches": 277.0,
+          "share_ms": 2.265775625
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Gram",
+          "launches": 120.0,
+          "share_ms": 2.080269125
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Publish",
+          "launches": 24.0,
+          "share_ms": 1.78080625
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "MXFP8 attention core",
+          "launches": 8.0,
+          "share_ms": 0.97141125
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Polynomial",
+          "launches": 120.0,
+          "share_ms": 0.83071775
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair quota",
+          "launches": 400.0,
+          "share_ms": 0.65470725
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Output dW",
+          "launches": 8.0,
+          "share_ms": 0.62977875
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Transpose and pack weights",
+          "launches": 8.0,
+          "share_ms": 0.55980225
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gather and pack dY and X",
+          "launches": 8.0,
+          "share_ms": 0.4818655
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gate/up dW",
+          "launches": 8.0,
+          "share_ms": 0.44584975
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gate/up dX",
+          "launches": 8.0,
+          "share_ms": 0.42436975
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Route weight gradient",
+          "launches": 8.0,
+          "share_ms": 0.4099535
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Output dX and packing",
+          "launches": 8.0,
+          "share_ms": 0.39392925
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Global norm",
+          "launches": 7.0,
+          "share_ms": 0.3913535
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Column quantiles",
+          "launches": 40.0,
+          "share_ms": 0.38835275
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "GLU derivative and pack",
+          "launches": 8.0,
+          "share_ms": 0.3875535
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Dense AdamW",
+          "launches": 4.0,
+          "share_ms": 0.36848925
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV dW",
+          "launches": 8.0,
+          "share_ms": 0.34760925
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "QKV MXFP8 GEMM",
+          "launches": 8.0,
+          "share_ms": 0.33599275
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV dX",
+          "launches": 8.0,
+          "share_ms": 0.32604125
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "MXFP8 attention core",
+          "launches": 8.0,
+          "share_ms": 0.32264125
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV vector pack",
+          "launches": 8.0,
+          "share_ms": 0.3143375
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Inverse RoPE and QK norm",
+          "launches": 8.0,
+          "share_ms": 0.28845675
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Reduce dX",
+          "launches": 8.0,
+          "share_ms": 0.276345
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack gate/up weights",
+          "launches": 8.0,
+          "share_ms": 0.2730735
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Sinkhorn columns",
+          "launches": 80.0,
+          "share_ms": 0.272753
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Down dW",
+          "launches": 8.0,
+          "share_ms": 0.25996075
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-attention norm and residual gradient",
+          "launches": 24.0,
+          "share_ms": 0.25681675
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Output MXFP8 projection and residual",
+          "launches": 8.0,
+          "share_ms": 0.2052085
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn columns",
+          "launches": 80.0,
+          "share_ms": 0.2028005
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Down dX",
+          "launches": 8.0,
+          "share_ms": 0.19928075
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Normalization",
+          "launches": 24.0,
+          "share_ms": 0.1959685
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack product and down weights",
+          "launches": 8.0,
+          "share_ms": 0.195248
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-router norm and residual gradient",
+          "launches": 24.0,
+          "share_ms": 0.18952075
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Projection gradients",
+          "launches": 24.0,
+          "share_ms": 0.18776075
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "MoE residual and next norm",
+          "launches": 8.0,
+          "share_ms": 0.176185
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair top-k",
+          "launches": 40.0,
+          "share_ms": 0.16828
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Gate/up GEMM",
+          "launches": 8.0,
+          "share_ms": 0.1658725
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Down GEMM",
+          "launches": 8.0,
+          "share_ms": 0.15620075
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "op": "MEMCPY",
+          "launches": 222.0,
+          "share_ms": 0.1206245
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Dual price arithmetic",
+          "launches": 88.0,
+          "share_ms": 0.11208075
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Combine",
+          "launches": 8.0,
+          "share_ms": 0.10610425
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Norm reduction",
+          "launches": 32.0,
+          "share_ms": 0.101136375
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Sinkhorn rows",
+          "launches": 40.0,
+          "share_ms": 0.09855225
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Affinity gradients",
+          "launches": 24.0,
+          "share_ms": 0.092256
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Affinity nonlinearity",
+          "launches": 32.0,
+          "share_ms": 0.08427275
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Dense writeback",
+          "launches": 32.0,
+          "share_ms": 0.08315275
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "QKV MXFP8 pack",
+          "launches": 8.0,
+          "share_ms": 0.081288
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Routing metadata",
+          "launches": 24.0,
+          "share_ms": 0.0790725
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Row quantiles",
+          "launches": 40.0,
+          "share_ms": 0.0763845
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Initial selection",
+          "launches": 32.0,
+          "share_ms": 0.07620025
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Token projection",
+          "launches": 8.0,
+          "share_ms": 0.07538425
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Tied projection gradients",
+          "launches": 3.0,
+          "share_ms": 0.0744
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Gather",
+          "launches": 8.0,
+          "share_ms": 0.073968
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Q norm, RoPE and pack",
+          "launches": 8.0,
+          "share_ms": 0.069785
+        },
+        {
+          "phase": "publish",
+          "component": "Publication",
+          "op": "Gradient copies",
+          "launches": 32.0,
+          "share_ms": 0.06886425
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Clip",
+          "launches": 5.0,
+          "share_ms": 0.067976
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn rows",
+          "launches": 40.0,
+          "share_ms": 0.06655225
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "K norm, RoPE and pack",
+          "launches": 8.0,
+          "share_ms": 0.066408
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair proposals",
+          "launches": 80.0,
+          "share_ms": 0.066008
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "SwiGLU and AMAX",
+          "launches": 8.0,
+          "share_ms": 0.06512825
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "op": "Tied output projection",
+          "launches": 3.0,
+          "share_ms": 0.0627685
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Final norm and expert boundary",
+          "launches": 2.0,
+          "share_ms": 0.06148
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Capacity check",
+          "launches": 25.0,
+          "share_ms": 0.0529365
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack X",
+          "launches": 8.0,
+          "share_ms": 0.051416
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "V pack",
+          "launches": 8.0,
+          "share_ms": 0.048064
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-router norm",
+          "launches": 8.0,
+          "share_ms": 0.04692075
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair condition",
+          "launches": 56.0,
+          "share_ms": 0.04556
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Normalization gradient",
+          "launches": 16.0,
+          "share_ms": 0.041352
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Checks and score conversion",
+          "launches": 24.0,
+          "share_ms": 0.041264
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Affinity GEMM",
+          "launches": 8.0,
+          "share_ms": 0.03531225
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Routing metadata",
+          "launches": 8.0,
+          "share_ms": 0.024312
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Extra saved SwiGLU materialization",
+          "launches": 1.0,
+          "share_ms": 0.02359225
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn setup and finish",
+          "launches": 16.0,
+          "share_ms": 0.019704
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Tied embedding gradient",
+          "launches": 3.0,
+          "share_ms": 0.019152
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Product scale",
+          "launches": 16.0,
+          "share_ms": 0.015248
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "op": "Cross entropy",
+          "launches": 2.0,
+          "share_ms": 0.014944
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Output weight pack",
+          "launches": 8.0,
+          "share_ms": 0.013648
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Affinity nonlinearity",
+          "launches": 8.0,
+          "share_ms": 0.01316025
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Cross entropy gradient",
+          "launches": 4.0,
+          "share_ms": 0.01283225
+        },
+        {
+          "phase": "metrics",
+          "component": "Metrics",
+          "op": "Accuracy",
+          "launches": 4.0,
+          "share_ms": 0.012168
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Token normalization",
+          "launches": 8.0,
+          "share_ms": 0.01140025
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "Embedding and pre-attention norm",
+          "launches": 1.0,
+          "share_ms": 0.010464
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Scale refresh",
+          "launches": 6.0,
+          "share_ms": 0.009456
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "op": "MEMSET",
+          "launches": 17.0,
+          "share_ms": 0.008268
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Expert normalization",
+          "launches": 8.0,
+          "share_ms": 0.007992
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "RoPE table lookup",
+          "launches": 1.0,
+          "share_ms": 0.002016
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "LR scalars",
+          "launches": 2.0,
+          "share_ms": 0.001144
+        }
+      ],
+      "components": [
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "launches": 693.0,
+          "share_ms": 9.76179075
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "launches": 72.0,
+          "share_ms": 3.44498075
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "launches": 56.0,
+          "share_ms": 3.271564
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "launches": 1025.0,
+          "share_ms": 2.19315225
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "launches": 65.0,
+          "share_ms": 1.1450515
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "launches": 81.0,
+          "share_ms": 1.1258515
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "launches": 56.0,
+          "share_ms": 0.9215715
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "launches": 224.0,
+          "share_ms": 0.80125875
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "launches": 50.0,
+          "share_ms": 0.5078175
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "launches": 17.0,
+          "share_ms": 0.23356975
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "launches": 239.0,
+          "share_ms": 0.1288925
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "launches": 10.0,
+          "share_ms": 0.10638425
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "launches": 5.0,
+          "share_ms": 0.0777125
+        },
+        {
+          "phase": "publish",
+          "component": "Publication",
+          "launches": 32.0,
+          "share_ms": 0.06886425
+        },
+        {
+          "phase": "metrics",
+          "component": "Metrics",
+          "launches": 4.0,
+          "share_ms": 0.012168
+        }
+      ]
+    },
+    "1_adamw_gpu1": {
+      "operations": [
+        {
+          "phase": "optimizer",
+          "component": "Expert AdamW",
+          "op": "Expert gate/up AdamW",
+          "launches": 8.0,
+          "share_ms": 2.47857575
+        },
+        {
+          "phase": "optimizer",
+          "component": "Expert AdamW",
+          "op": "Expert down AdamW",
+          "launches": 8.0,
+          "share_ms": 1.2452515
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "MXFP8 attention core",
+          "launches": 8.0,
+          "share_ms": 0.972452
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair quota",
+          "launches": 395.0,
+          "share_ms": 0.6408425
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Output dW",
+          "launches": 8.0,
+          "share_ms": 0.62965725
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Transpose and pack weights",
+          "launches": 8.0,
+          "share_ms": 0.5557215
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gather and pack dY and X",
+          "launches": 8.0,
+          "share_ms": 0.48562575
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gate/up dW",
+          "launches": 8.0,
+          "share_ms": 0.4550095
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gate/up dX",
+          "launches": 8.0,
+          "share_ms": 0.420977
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Route weight gradient",
+          "launches": 8.0,
+          "share_ms": 0.418586
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Output dX and packing",
+          "launches": 8.0,
+          "share_ms": 0.3920325
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Gradient norm",
+          "launches": 7.0,
+          "share_ms": 0.390057
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Column quantiles",
+          "launches": 40.0,
+          "share_ms": 0.3873855
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "GLU derivative and pack",
+          "launches": 8.0,
+          "share_ms": 0.38668075
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Small AdamW",
+          "launches": 4.0,
+          "share_ms": 0.369073
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV dW",
+          "launches": 8.0,
+          "share_ms": 0.344121
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "QKV MXFP8 GEMM",
+          "launches": 8.0,
+          "share_ms": 0.3332095
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV dX",
+          "launches": 8.0,
+          "share_ms": 0.329089
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "MXFP8 attention core",
+          "launches": 8.0,
+          "share_ms": 0.32135325
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV vector pack",
+          "launches": 8.0,
+          "share_ms": 0.31477675
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Inverse RoPE and QK norm",
+          "launches": 8.0,
+          "share_ms": 0.29002475
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack gate/up weights",
+          "launches": 8.0,
+          "share_ms": 0.275297
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Reduce dX",
+          "launches": 8.0,
+          "share_ms": 0.273577
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Sinkhorn columns",
+          "launches": 80.0,
+          "share_ms": 0.27322475
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-attention norm and residual gradient",
+          "launches": 24.0,
+          "share_ms": 0.2661525
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Down dW",
+          "launches": 8.0,
+          "share_ms": 0.257737
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Output MXFP8 projection and residual",
+          "launches": 8.0,
+          "share_ms": 0.207712
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn columns",
+          "launches": 80.0,
+          "share_ms": 0.20328825
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Down dX",
+          "launches": 8.0,
+          "share_ms": 0.19847225
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack product and down weights",
+          "launches": 8.0,
+          "share_ms": 0.19591275
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-router norm and residual gradient",
+          "launches": 24.0,
+          "share_ms": 0.1925285
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Projection gradients",
+          "launches": 24.0,
+          "share_ms": 0.1907845
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "MoE residual and next norm",
+          "launches": 8.0,
+          "share_ms": 0.170401
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Gate/up GEMM",
+          "launches": 8.0,
+          "share_ms": 0.16546425
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair top-k",
+          "launches": 39.5,
+          "share_ms": 0.164289
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Down GEMM",
+          "launches": 8.0,
+          "share_ms": 0.1568885
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "op": "MEMCPY",
+          "launches": 220.5,
+          "share_ms": 0.11856025
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Dual price arithmetic",
+          "launches": 88.0,
+          "share_ms": 0.112112
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Combine",
+          "launches": 8.0,
+          "share_ms": 0.10694425
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Sinkhorn rows",
+          "launches": 40.0,
+          "share_ms": 0.09660825
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Affinity gradients",
+          "launches": 24.0,
+          "share_ms": 0.09085625
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Affinity nonlinearity",
+          "launches": 32.0,
+          "share_ms": 0.08479225
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Small parameter writeback",
+          "launches": 32.0,
+          "share_ms": 0.0834325
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "QKV MXFP8 pack",
+          "launches": 8.0,
+          "share_ms": 0.08106425
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Routing metadata",
+          "launches": 24.0,
+          "share_ms": 0.07916
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Initial selection",
+          "launches": 32.0,
+          "share_ms": 0.07698425
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Row quantiles",
+          "launches": 40.0,
+          "share_ms": 0.07645625
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Token projection",
+          "launches": 8.0,
+          "share_ms": 0.074912
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Tied projection gradients",
+          "launches": 3.0,
+          "share_ms": 0.0745445
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Gather",
+          "launches": 8.0,
+          "share_ms": 0.074144
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Q norm, RoPE and pack",
+          "launches": 8.0,
+          "share_ms": 0.06980825
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Clip small gradients",
+          "launches": 5.0,
+          "share_ms": 0.0681525
+        },
+        {
+          "phase": "publish",
+          "component": "Publication",
+          "op": "Gradient copies",
+          "launches": 32.0,
+          "share_ms": 0.06802425
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "K norm, RoPE and pack",
+          "launches": 8.0,
+          "share_ms": 0.0671445
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn rows",
+          "launches": 40.0,
+          "share_ms": 0.066376
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair proposals",
+          "launches": 79.0,
+          "share_ms": 0.065136
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "SwiGLU and AMAX",
+          "launches": 8.0,
+          "share_ms": 0.06472
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "op": "Tied output projection",
+          "launches": 3.0,
+          "share_ms": 0.062624
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Final norm and expert boundary",
+          "launches": 2.0,
+          "share_ms": 0.06152
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Capacity check",
+          "launches": 25.0,
+          "share_ms": 0.05272825
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack X",
+          "launches": 8.0,
+          "share_ms": 0.051216
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "V pack",
+          "launches": 8.0,
+          "share_ms": 0.04792025
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-router norm",
+          "launches": 8.0,
+          "share_ms": 0.04752825
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair condition",
+          "launches": 55.5,
+          "share_ms": 0.04540825
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Checks and score conversion",
+          "launches": 24.0,
+          "share_ms": 0.04136
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Normalization gradient",
+          "launches": 16.0,
+          "share_ms": 0.041304
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Affinity GEMM",
+          "launches": 8.0,
+          "share_ms": 0.035224
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Routing metadata",
+          "launches": 8.0,
+          "share_ms": 0.0246005
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Extra saved SwiGLU materialization",
+          "launches": 1.0,
+          "share_ms": 0.02325625
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn setup and finish",
+          "launches": 16.0,
+          "share_ms": 0.01992825
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Tied embedding gradient",
+          "launches": 3.0,
+          "share_ms": 0.019888
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Product scale",
+          "launches": 16.0,
+          "share_ms": 0.01548825
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "op": "Cross entropy",
+          "launches": 2.0,
+          "share_ms": 0.01520025
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Output weight pack",
+          "launches": 8.0,
+          "share_ms": 0.013728
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Affinity nonlinearity",
+          "launches": 8.0,
+          "share_ms": 0.013208
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Cross entropy gradient",
+          "launches": 4.0,
+          "share_ms": 0.012608
+        },
+        {
+          "phase": "metrics",
+          "component": "Metrics",
+          "op": "Accuracy",
+          "launches": 4.0,
+          "share_ms": 0.011864
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Token normalization",
+          "launches": 8.0,
+          "share_ms": 0.011368
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "Embedding and pre-attention norm",
+          "launches": 1.0,
+          "share_ms": 0.010408
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "AdamW scalar setup",
+          "launches": 11.0,
+          "share_ms": 0.009552
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Refresh hybrid scales",
+          "launches": 6.0,
+          "share_ms": 0.009088
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Expert normalization",
+          "launches": 8.0,
+          "share_ms": 0.00788
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "op": "MEMSET",
+          "launches": 9.0,
+          "share_ms": 0.004816
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "RoPE table lookup",
+          "launches": 1.0,
+          "share_ms": 0.002248
+        }
+      ],
+      "components": [
+        {
+          "phase": "optimizer",
+          "component": "Expert AdamW",
+          "launches": 16.0,
+          "share_ms": 3.72382725
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "launches": 72.0,
+          "share_ms": 3.45238675
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "launches": 56.0,
+          "share_ms": 3.27215325
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "launches": 1018.0,
+          "share_ms": 2.1740465
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "launches": 65.0,
+          "share_ms": 1.144188
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "launches": 81.0,
+          "share_ms": 1.12933125
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "launches": 65.0,
+          "share_ms": 0.929355
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "launches": 224.0,
+          "share_ms": 0.8021705
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "launches": 50.0,
+          "share_ms": 0.520201
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "launches": 17.0,
+          "share_ms": 0.22833725
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "launches": 229.5,
+          "share_ms": 0.12337625
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "launches": 10.0,
+          "share_ms": 0.1070405
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "launches": 5.0,
+          "share_ms": 0.07782425
+        },
+        {
+          "phase": "publish",
+          "component": "Publication",
+          "launches": 32.0,
+          "share_ms": 0.06802425
+        },
+        {
+          "phase": "metrics",
+          "component": "Metrics",
+          "launches": 4.0,
+          "share_ms": 0.011864
+        }
+      ]
+    },
+    "2_adamw_gpu0": {
+      "operations": [
+        {
+          "phase": "optimizer",
+          "component": "Expert AdamW",
+          "op": "Expert gate/up AdamW",
+          "launches": 8.0,
+          "share_ms": 2.48163175
+        },
+        {
+          "phase": "optimizer",
+          "component": "Expert AdamW",
+          "op": "Expert down AdamW",
+          "launches": 8.0,
+          "share_ms": 1.24743575
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "MXFP8 attention core",
+          "launches": 8.0,
+          "share_ms": 1.00549575
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair quota",
+          "launches": 400.0,
+          "share_ms": 0.66956375
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Output dW",
+          "launches": 8.0,
+          "share_ms": 0.64314075
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Transpose and pack weights",
+          "launches": 8.0,
+          "share_ms": 0.561847
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gather and pack dY and X",
+          "launches": 8.0,
+          "share_ms": 0.488536
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gate/up dW",
+          "launches": 8.0,
+          "share_ms": 0.45401625
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gate/up dX",
+          "launches": 8.0,
+          "share_ms": 0.424041
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Route weight gradient",
+          "launches": 8.0,
+          "share_ms": 0.416313
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Output dX and packing",
+          "launches": 8.0,
+          "share_ms": 0.410786
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Gradient norm",
+          "launches": 7.0,
+          "share_ms": 0.3908495
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "GLU derivative and pack",
+          "launches": 8.0,
+          "share_ms": 0.38349025
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Small AdamW",
+          "launches": 4.0,
+          "share_ms": 0.369314
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV dW",
+          "launches": 8.0,
+          "share_ms": 0.369225625
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV dX",
+          "launches": 8.0,
+          "share_ms": 0.343282125
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "MXFP8 attention core",
+          "launches": 8.0,
+          "share_ms": 0.338547
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "QKV MXFP8 GEMM",
+          "launches": 8.0,
+          "share_ms": 0.33577125
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV vector pack",
+          "launches": 8.0,
+          "share_ms": 0.31521925
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Column quantiles",
+          "launches": 40.0,
+          "share_ms": 0.30401925
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Inverse RoPE and QK norm",
+          "launches": 8.0,
+          "share_ms": 0.29989125
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Sinkhorn columns",
+          "launches": 80.0,
+          "share_ms": 0.2794355
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Reduce dX",
+          "launches": 8.0,
+          "share_ms": 0.2793235
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack gate/up weights",
+          "launches": 8.0,
+          "share_ms": 0.277762
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-attention norm and residual gradient",
+          "launches": 24.0,
+          "share_ms": 0.26809225
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Down dW",
+          "launches": 8.0,
+          "share_ms": 0.25902775
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Output MXFP8 projection and residual",
+          "launches": 8.0,
+          "share_ms": 0.216325
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn columns",
+          "launches": 80.0,
+          "share_ms": 0.2076855
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Down dX",
+          "launches": 8.0,
+          "share_ms": 0.20147675
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack product and down weights",
+          "launches": 8.0,
+          "share_ms": 0.19965875
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Projection gradients",
+          "launches": 24.0,
+          "share_ms": 0.19411725
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-router norm and residual gradient",
+          "launches": 24.0,
+          "share_ms": 0.192533
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair top-k",
+          "launches": 40.0,
+          "share_ms": 0.17322875
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "MoE residual and next norm",
+          "launches": 8.0,
+          "share_ms": 0.17019575
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Gate/up GEMM",
+          "launches": 8.0,
+          "share_ms": 0.16951075
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Down GEMM",
+          "launches": 8.0,
+          "share_ms": 0.1636225
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "op": "MEMCPY",
+          "launches": 222.0,
+          "share_ms": 0.1237585
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Dual price arithmetic",
+          "launches": 88.0,
+          "share_ms": 0.11645475
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Combine",
+          "launches": 8.0,
+          "share_ms": 0.107887
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Sinkhorn rows",
+          "launches": 40.0,
+          "share_ms": 0.09947825
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Affinity gradients",
+          "launches": 24.0,
+          "share_ms": 0.093215
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Affinity nonlinearity",
+          "launches": 32.0,
+          "share_ms": 0.08779825
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Small parameter writeback",
+          "launches": 32.0,
+          "share_ms": 0.08386275
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Routing metadata",
+          "launches": 24.0,
+          "share_ms": 0.081712
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "QKV MXFP8 pack",
+          "launches": 8.0,
+          "share_ms": 0.08159025
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Row quantiles",
+          "launches": 40.0,
+          "share_ms": 0.078831
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Initial selection",
+          "launches": 32.0,
+          "share_ms": 0.078614
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Gather",
+          "launches": 8.0,
+          "share_ms": 0.07755925
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Token projection",
+          "launches": 8.0,
+          "share_ms": 0.0766955
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Tied projection gradients",
+          "launches": 3.0,
+          "share_ms": 0.07647875
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Q norm, RoPE and pack",
+          "launches": 8.0,
+          "share_ms": 0.07324625
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "K norm, RoPE and pack",
+          "launches": 8.0,
+          "share_ms": 0.07043875
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Clip small gradients",
+          "launches": 5.0,
+          "share_ms": 0.068991
+        },
+        {
+          "phase": "publish",
+          "component": "Publication",
+          "op": "Gradient copies",
+          "launches": 32.0,
+          "share_ms": 0.0688625
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair proposals",
+          "launches": 80.0,
+          "share_ms": 0.06862325
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn rows",
+          "launches": 40.0,
+          "share_ms": 0.068207
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "SwiGLU and AMAX",
+          "launches": 8.0,
+          "share_ms": 0.06643925
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "op": "Tied output projection",
+          "launches": 3.0,
+          "share_ms": 0.065311
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Final norm and expert boundary",
+          "launches": 2.0,
+          "share_ms": 0.063727
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Capacity check",
+          "launches": 25.0,
+          "share_ms": 0.05387875
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack X",
+          "launches": 8.0,
+          "share_ms": 0.05270325
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "V pack",
+          "launches": 8.0,
+          "share_ms": 0.05048725
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-router norm",
+          "launches": 8.0,
+          "share_ms": 0.04908725
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair condition",
+          "launches": 56.0,
+          "share_ms": 0.04663175
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Normalization gradient",
+          "launches": 16.0,
+          "share_ms": 0.042959
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Checks and score conversion",
+          "launches": 24.0,
+          "share_ms": 0.0423515
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Affinity GEMM",
+          "launches": 8.0,
+          "share_ms": 0.036191
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Routing metadata",
+          "launches": 8.0,
+          "share_ms": 0.0256395
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Extra saved SwiGLU materialization",
+          "launches": 1.0,
+          "share_ms": 0.023352
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Tied embedding gradient",
+          "launches": 3.0,
+          "share_ms": 0.020808
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn setup and finish",
+          "launches": 16.0,
+          "share_ms": 0.02051975
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Product scale",
+          "launches": 16.0,
+          "share_ms": 0.015816
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "op": "Cross entropy",
+          "launches": 2.0,
+          "share_ms": 0.0155355
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Output weight pack",
+          "launches": 8.0,
+          "share_ms": 0.01399925
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Affinity nonlinearity",
+          "launches": 8.0,
+          "share_ms": 0.01361575
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Cross entropy gradient",
+          "launches": 4.0,
+          "share_ms": 0.01319975
+        },
+        {
+          "phase": "metrics",
+          "component": "Metrics",
+          "op": "Accuracy",
+          "launches": 4.0,
+          "share_ms": 0.012264
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Token normalization",
+          "launches": 8.0,
+          "share_ms": 0.0118075
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "Embedding and pre-attention norm",
+          "launches": 1.0,
+          "share_ms": 0.01062375
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "AdamW scalar setup",
+          "launches": 11.0,
+          "share_ms": 0.009896
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Refresh hybrid scales",
+          "launches": 6.0,
+          "share_ms": 0.00936
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Expert normalization",
+          "launches": 8.0,
+          "share_ms": 0.008168
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "op": "MEMSET",
+          "launches": 9.0,
+          "share_ms": 0.005064
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "RoPE table lookup",
+          "launches": 1.0,
+          "share_ms": 0.002528
+        }
+      ],
+      "components": [
+        {
+          "phase": "optimizer",
+          "component": "Expert AdamW",
+          "launches": 16.0,
+          "share_ms": 3.7290675
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "launches": 72.0,
+          "share_ms": 3.4680715
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "launches": 56.0,
+          "share_ms": 3.38704075
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "launches": 1025.0,
+          "share_ms": 2.15679875
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "launches": 65.0,
+          "share_ms": 1.182933
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "launches": 81.0,
+          "share_ms": 1.15431075
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "launches": 65.0,
+          "share_ms": 0.93227325
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "launches": 224.0,
+          "share_ms": 0.82264275
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "launches": 50.0,
+          "share_ms": 0.52435225
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "launches": 17.0,
+          "share_ms": 0.22990675
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "launches": 231.0,
+          "share_ms": 0.1288225
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "launches": 10.0,
+          "share_ms": 0.1104865
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "launches": 5.0,
+          "share_ms": 0.0808465
+        },
+        {
+          "phase": "publish",
+          "component": "Publication",
+          "launches": 32.0,
+          "share_ms": 0.0688625
+        },
+        {
+          "phase": "metrics",
+          "component": "Metrics",
+          "launches": 4.0,
+          "share_ms": 0.012264
+        }
+      ]
+    },
+    "3_muon_gpu0": {
+      "operations": [
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "EMA and lookahead",
+          "launches": 277.0,
+          "share_ms": 2.568594
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Apply",
+          "launches": 96.0,
+          "share_ms": 2.47363275
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Gram",
+          "launches": 120.0,
+          "share_ms": 2.050378375
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Publish",
+          "launches": 24.0,
+          "share_ms": 1.75729725
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "MXFP8 attention core",
+          "launches": 8.0,
+          "share_ms": 1.00604625
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Polynomial",
+          "launches": 120.0,
+          "share_ms": 0.835730375
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair quota",
+          "launches": 402.5,
+          "share_ms": 0.68497875
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Output dW",
+          "launches": 8.0,
+          "share_ms": 0.6509455
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Transpose and pack weights",
+          "launches": 8.0,
+          "share_ms": 0.56617825
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gather and pack dY and X",
+          "launches": 8.0,
+          "share_ms": 0.486251
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gate/up dW",
+          "launches": 8.0,
+          "share_ms": 0.41915575
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Output dX and packing",
+          "launches": 8.0,
+          "share_ms": 0.414612
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Route weight gradient",
+          "launches": 8.0,
+          "share_ms": 0.407052
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Global norm",
+          "launches": 7.0,
+          "share_ms": 0.39210025
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "GLU derivative and pack",
+          "launches": 8.0,
+          "share_ms": 0.386204
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Gate/up dX",
+          "launches": 8.0,
+          "share_ms": 0.3838365
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV dW",
+          "launches": 8.0,
+          "share_ms": 0.3719885
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Dense AdamW",
+          "launches": 4.0,
+          "share_ms": 0.37026825
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV dX",
+          "launches": 8.0,
+          "share_ms": 0.342605
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "MXFP8 attention core",
+          "launches": 8.0,
+          "share_ms": 0.34010125
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "QKV MXFP8 GEMM",
+          "launches": 8.0,
+          "share_ms": 0.3369805
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "QKV vector pack",
+          "launches": 8.0,
+          "share_ms": 0.3176685
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Column quantiles",
+          "launches": 40.0,
+          "share_ms": 0.30496525
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "op": "Inverse RoPE and QK norm",
+          "launches": 8.0,
+          "share_ms": 0.30045325
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Down dW",
+          "launches": 8.0,
+          "share_ms": 0.29853275
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Sinkhorn columns",
+          "launches": 80.0,
+          "share_ms": 0.279141
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack gate/up weights",
+          "launches": 8.0,
+          "share_ms": 0.273941
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-attention norm and residual gradient",
+          "launches": 24.0,
+          "share_ms": 0.2590055
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Projection gradients",
+          "launches": 24.0,
+          "share_ms": 0.25693375
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Normalization",
+          "launches": 24.0,
+          "share_ms": 0.246367125
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-router norm and residual gradient",
+          "launches": 24.0,
+          "share_ms": 0.22014175
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Output MXFP8 projection and residual",
+          "launches": 8.0,
+          "share_ms": 0.2137255
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn columns",
+          "launches": 80.0,
+          "share_ms": 0.20805425
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Down dX",
+          "launches": 8.0,
+          "share_ms": 0.2034145
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack product and down weights",
+          "launches": 8.0,
+          "share_ms": 0.198806
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "MoE residual and next norm",
+          "launches": 8.0,
+          "share_ms": 0.1762945
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair top-k",
+          "launches": 40.25,
+          "share_ms": 0.17619875
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Gate/up GEMM",
+          "launches": 8.0,
+          "share_ms": 0.1702065
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Down GEMM",
+          "launches": 8.0,
+          "share_ms": 0.16293375
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "op": "MEMCPY",
+          "launches": 222.75,
+          "share_ms": 0.1244545
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Dual price arithmetic",
+          "launches": 88.0,
+          "share_ms": 0.11705475
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Combine",
+          "launches": 8.0,
+          "share_ms": 0.10726275
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Affinity gradients",
+          "launches": 24.0,
+          "share_ms": 0.095823
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Sinkhorn rows",
+          "launches": 40.0,
+          "share_ms": 0.093943
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Affinity nonlinearity",
+          "launches": 32.0,
+          "share_ms": 0.08709525
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "op": "Reduce dX",
+          "launches": 8.0,
+          "share_ms": 0.0843035
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Dense writeback",
+          "launches": 32.0,
+          "share_ms": 0.083463
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "QKV MXFP8 pack",
+          "launches": 8.0,
+          "share_ms": 0.08209525
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Routing metadata",
+          "launches": 24.0,
+          "share_ms": 0.08165475
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Row quantiles",
+          "launches": 40.0,
+          "share_ms": 0.078519
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Initial selection",
+          "launches": 32.0,
+          "share_ms": 0.0782475
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Gather",
+          "launches": 8.0,
+          "share_ms": 0.07785525
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Tied projection gradients",
+          "launches": 3.0,
+          "share_ms": 0.076783
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Token projection",
+          "launches": 8.0,
+          "share_ms": 0.0758395
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Q norm, RoPE and pack",
+          "launches": 8.0,
+          "share_ms": 0.0728315
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "K norm, RoPE and pack",
+          "launches": 8.0,
+          "share_ms": 0.0700315
+        },
+        {
+          "phase": "publish",
+          "component": "Publication",
+          "op": "Gradient copies",
+          "launches": 32.0,
+          "share_ms": 0.06984725
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair proposals",
+          "launches": 80.5,
+          "share_ms": 0.0698065
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn rows",
+          "launches": 40.0,
+          "share_ms": 0.06882325
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Clip",
+          "launches": 5.0,
+          "share_ms": 0.0675115
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "SwiGLU and AMAX",
+          "launches": 8.0,
+          "share_ms": 0.065896
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "op": "Tied output projection",
+          "launches": 3.0,
+          "share_ms": 0.0656875
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "op": "Final norm and expert boundary",
+          "launches": 2.0,
+          "share_ms": 0.0636875
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Capacity check",
+          "launches": 25.0,
+          "share_ms": 0.05433575
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Pack X",
+          "launches": 8.0,
+          "share_ms": 0.052967
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "V pack",
+          "launches": 8.0,
+          "share_ms": 0.05047125
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "Pre-router norm",
+          "launches": 8.0,
+          "share_ms": 0.049223
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Repair condition",
+          "launches": 56.25,
+          "share_ms": 0.04715175
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Normalization gradient",
+          "launches": 16.0,
+          "share_ms": 0.042992
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Checks and score conversion",
+          "launches": 24.0,
+          "share_ms": 0.042176
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Affinity GEMM",
+          "launches": 8.0,
+          "share_ms": 0.0363995
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "op": "Routing metadata",
+          "launches": 8.0,
+          "share_ms": 0.026472
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Extra saved SwiGLU materialization",
+          "launches": 1.0,
+          "share_ms": 0.0233435
+        },
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "op": "Norm reduction",
+          "launches": 24.0,
+          "share_ms": 0.021759875
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Tied embedding gradient",
+          "launches": 3.0,
+          "share_ms": 0.02042375
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Sinkhorn setup and finish",
+          "launches": 16.0,
+          "share_ms": 0.0202475
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "op": "Cross entropy",
+          "launches": 2.0,
+          "share_ms": 0.015328
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "op": "Product scale",
+          "launches": 16.0,
+          "share_ms": 0.015248
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "Output weight pack",
+          "launches": 8.0,
+          "share_ms": 0.014024
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Affinity nonlinearity",
+          "launches": 8.0,
+          "share_ms": 0.013608
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "op": "Cross entropy gradient",
+          "launches": 4.0,
+          "share_ms": 0.013112
+        },
+        {
+          "phase": "metrics",
+          "component": "Metrics",
+          "op": "Accuracy",
+          "launches": 4.0,
+          "share_ms": 0.01228
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Token normalization",
+          "launches": 8.0,
+          "share_ms": 0.011792
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "op": "Embedding and pre-attention norm",
+          "launches": 1.0,
+          "share_ms": 0.01051175
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "Scale refresh",
+          "launches": 6.0,
+          "share_ms": 0.00973575
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "op": "Expert normalization",
+          "launches": 8.0,
+          "share_ms": 0.007968
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "op": "MEMSET",
+          "launches": 9.0,
+          "share_ms": 0.005016
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "op": "RoPE table lookup",
+          "launches": 1.0,
+          "share_ms": 0.001968
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "op": "LR scalars",
+          "launches": 2.0,
+          "share_ms": 0.001136
+        }
+      ],
+      "components": [
+        {
+          "phase": "optimizer",
+          "component": "Muon",
+          "launches": 685.0,
+          "share_ms": 9.95375975
+        },
+        {
+          "phase": "backward",
+          "component": "Attention",
+          "launches": 56.0,
+          "share_ms": 3.404319
+        },
+        {
+          "phase": "backward",
+          "component": "Routed experts",
+          "launches": 72.0,
+          "share_ms": 3.23492825
+        },
+        {
+          "phase": "forward",
+          "component": "Routing",
+          "launches": 1028.5,
+          "share_ms": 2.17782075
+        },
+        {
+          "phase": "forward",
+          "component": "Attention",
+          "launches": 65.0,
+          "share_ms": 1.18222875
+        },
+        {
+          "phase": "forward",
+          "component": "Routed experts",
+          "launches": 81.0,
+          "share_ms": 1.14845975
+        },
+        {
+          "phase": "optimizer",
+          "component": "Other",
+          "launches": 56.0,
+          "share_ms": 0.92421475
+        },
+        {
+          "phase": "backward",
+          "component": "Routing",
+          "launches": 224.0,
+          "share_ms": 0.8824
+        },
+        {
+          "phase": "backward",
+          "component": "RMSNorm and residual",
+          "launches": 50.0,
+          "share_ms": 0.54283475
+        },
+        {
+          "phase": "forward",
+          "component": "RMSNorm and residual",
+          "launches": 17.0,
+          "share_ms": 0.23602925
+        },
+        {
+          "phase": "copy",
+          "component": "Copy/fill",
+          "launches": 231.75,
+          "share_ms": 0.1294705
+        },
+        {
+          "phase": "backward",
+          "component": "LM head and loss",
+          "launches": 10.0,
+          "share_ms": 0.11031875
+        },
+        {
+          "phase": "forward",
+          "component": "LM head and loss",
+          "launches": 5.0,
+          "share_ms": 0.0810155
+        },
+        {
+          "phase": "publish",
+          "component": "Publication",
+          "launches": 32.0,
+          "share_ms": 0.06984725
+        },
+        {
+          "phase": "metrics",
+          "component": "Metrics",
+          "launches": 4.0,
+          "share_ms": 0.01228
+        }
+      ]
+    }
+  },
+  "kernel_pairs": {
+    "column": {
+      "random": {
+        "metadata": {
+          "A": "radix16",
+          "B": "radix256",
+          "shape": [
+            7680,
+            60
+          ],
+          "calls": 40,
+          "kind": "random",
+          "torch_version": "2.15.0+cu132",
+          "cuda_version": "13.2",
+          "device_name": "NVIDIA GeForce RTX 5090",
+          "ordinal": 0
+        },
+        "clock": "cuda",
+        "repeats": 5,
+        "warmup": 5,
+        "gap_s": 4.0,
+        "groups": [
+          {
+            "A": [
+              0.3972543954849243,
+              0.39123198986053465,
+              0.3917311906814575,
+              0.39121921062469484
+            ],
+            "B": [
+              0.3079871892929077,
+              0.307807993888855,
+              0.3118655920028687,
+              0.30719358921051027
+            ],
+            "order": "ABBABAAB",
+            "before": "195 MHz, 405 MHz, 6.18 W, 723 MiB",
+            "after": "195 MHz, 405 MHz, 6.18 W, 723 MiB"
+          },
+          {
+            "A": [
+              0.3920639991760254,
+              0.3911999940872192,
+              0.39121279716491697,
+              0.3911999940872192
+            ],
+            "B": [
+              0.3147455930709839,
+              0.307206392288208,
+              0.3072256088256836,
+              0.3072704076766968
+            ],
+            "order": "BAABABBA",
+            "before": "2542 MHz, 13801 MHz, 61.34 W, 723 MiB",
+            "after": "2542 MHz, 13801 MHz, 61.34 W, 723 MiB"
+          },
+          {
+            "A": [
+              0.39228799343109133,
+              0.3911936044692993,
+              0.3912832021713257,
+              0.39123198986053465
+            ],
+            "B": [
+              0.3066431999206543,
+              0.3071808099746704,
+              0.30684800148010255,
+              0.3071295976638794
+            ],
+            "order": "BAABABBA",
+            "before": "2542 MHz, 13801 MHz, 61.51 W, 723 MiB",
+            "after": "2542 MHz, 13801 MHz, 61.51 W, 723 MiB"
+          },
+          {
+            "A": [
+              0.3979520082473755,
+              0.3912575960159302,
+              0.3912064075469971,
+              0.39084160327911377
+            ],
+            "B": [
+              0.3084928035736084,
+              0.307206392288208,
+              0.30723841190338136,
+              0.3072256088256836
+            ],
+            "order": "ABBABAAB",
+            "before": "2542 MHz, 13801 MHz, 61.50 W, 723 MiB",
+            "after": "2542 MHz, 13801 MHz, 61.50 W, 723 MiB"
+          }
+        ],
+        "summary": {
+          "median_ms": {
+            "A": 0.39123198986053465,
+            "B": 0.3072256088256836
+          },
+          "speedup_a_over_b": 1.2733341560325067,
+          "latency_change_pct": -21.466019327100238,
+          "group_b_over_a": [
+            0.7864931563646322,
+            0.78538595402942,
+            0.784620676244946,
+            0.7852936594285753
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.7858934078966038,
+            "BAABABBA": 0.785003315137183
+          },
+          "tolerance": 0.02,
+          "provisional": "improvement",
+          "review": [
+            "B timing variation"
+          ]
+        }
+      },
+      "tied": {
+        "metadata": {
+          "A": "radix16",
+          "B": "radix256",
+          "shape": [
+            7680,
+            60
+          ],
+          "calls": 40,
+          "kind": "tied",
+          "torch_version": "2.15.0+cu132",
+          "cuda_version": "13.2",
+          "device_name": "NVIDIA GeForce RTX 5090",
+          "ordinal": 0
+        },
+        "clock": "cuda",
+        "repeats": 5,
+        "warmup": 5,
+        "gap_s": 4.0,
+        "groups": [
+          {
+            "A": [
+              0.42549757957458495,
+              0.41986560821533203,
+              0.41991682052612306,
+              0.42033920288085935
+            ],
+            "B": [
+              0.3212671995162964,
+              0.32076799869537354,
+              0.3208064079284668,
+              0.32228479385375974
+            ],
+            "order": "ABBABAAB",
+            "before": "2542 MHz, 13801 MHz, 61.50 W, 723 MiB",
+            "after": "2542 MHz, 13801 MHz, 61.50 W, 723 MiB"
+          },
+          {
+            "A": [
+              0.4220928192138672,
+              0.4202559947967529,
+              0.42018561363220214,
+              0.42182397842407227
+            ],
+            "B": [
+              0.32152960300445554,
+              0.3202944040298462,
+              0.3196223974227905,
+              0.3199039936065674
+            ],
+            "order": "BAABABBA",
+            "before": "2542 MHz, 13801 MHz, 61.22 W, 723 MiB",
+            "after": "2542 MHz, 13801 MHz, 61.22 W, 723 MiB"
+          },
+          {
+            "A": [
+              0.42212481498718263,
+              0.42030720710754393,
+              0.4203328132629395,
+              0.4199103832244873
+            ],
+            "B": [
+              0.3282304048538208,
+              0.3195199966430664,
+              0.3199295997619629,
+              0.3195391893386841
+            ],
+            "order": "BAABABBA",
+            "before": "2542 MHz, 13801 MHz, 61.50 W, 723 MiB",
+            "after": "2542 MHz, 13801 MHz, 61.50 W, 723 MiB"
+          },
+          {
+            "A": [
+              0.42131838798522947,
+              0.4202432155609131,
+              0.41985278129577636,
+              0.4199103832244873
+            ],
+            "B": [
+              0.3220031976699829,
+              0.3207616090774536,
+              0.31962881088256834,
+              0.31989760398864747
+            ],
+            "order": "ABBABAAB",
+            "before": "2542 MHz, 13801 MHz, 61.50 W, 723 MiB",
+            "after": "2542 MHz, 13801 MHz, 61.50 W, 723 MiB"
+          }
+        ],
+        "summary": {
+          "median_ms": {
+            "A": 0.4202816009521484,
+            "B": 0.3205280065536499
+          },
+          "speedup_a_over_b": 1.3129882505536952,
+          "latency_change_pct": -23.837856159162584,
+          "group_b_over_a": [
+            0.7641404400070233,
+            0.7602584291225383,
+            0.760692774082803,
+            0.7625501027339454
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.7633452713704844,
+            "BAABABBA": 0.7604756016026706
+          },
+          "tolerance": 0.02,
+          "provisional": "improvement",
+          "review": [
+            "B timing variation"
+          ]
+        }
+      },
+      "margins": {
+        "metadata": {
+          "A": "radix16",
+          "B": "radix256",
+          "shape": [
+            7680,
+            60
+          ],
+          "calls": 40,
+          "kind": "margins",
+          "torch_version": "2.15.0+cu132",
+          "cuda_version": "13.2",
+          "device_name": "NVIDIA GeForce RTX 5090",
+          "ordinal": 0
+        },
+        "clock": "cuda",
+        "repeats": 5,
+        "warmup": 5,
+        "gap_s": 4.0,
+        "groups": [
+          {
+            "A": [
+              0.40416641235351564,
+              0.3993855953216553,
+              0.3996031999588013,
+              0.39943039417266846
+            ],
+            "B": [
+              0.3104768037796021,
+              0.3097599983215332,
+              0.31018240451812745,
+              0.3092992067337036
+            ],
+            "order": "ABBABAAB",
+            "before": "2565 MHz, 13801 MHz, 64.51 W, 723 MiB",
+            "after": "2565 MHz, 13801 MHz, 64.51 W, 723 MiB"
+          },
+          {
+            "A": [
+              0.4005568027496338,
+              0.39983999729156494,
+              0.39962239265441896,
+              0.3993920087814331
+            ],
+            "B": [
+              0.31000959873199463,
+              0.3100928068161011,
+              0.30928640365600585,
+              0.30959999561309814
+            ],
+            "order": "BAABABBA",
+            "before": "2542 MHz, 13801 MHz, 61.56 W, 723 MiB",
+            "after": "2542 MHz, 13801 MHz, 61.56 W, 723 MiB"
+          },
+          {
+            "A": [
+              0.40037760734558103,
+              0.39983999729156494,
+              0.3994751930236816,
+              0.3994751930236816
+            ],
+            "B": [
+              0.3173248052597046,
+              0.31008000373840333,
+              0.3096191883087158,
+              0.3095679998397827
+            ],
+            "order": "BAABABBA",
+            "before": "2542 MHz, 13801 MHz, 61.86 W, 723 MiB",
+            "after": "2542 MHz, 13801 MHz, 61.86 W, 723 MiB"
+          },
+          {
+            "A": [
+              0.39923839569091796,
+              0.39940481185913085,
+              0.3996095895767212,
+              0.3996864080429077
+            ],
+            "B": [
+              0.3117055892944336,
+              0.30971519947052,
+              0.3092992067337036,
+              0.3093120098114014
+            ],
+            "order": "ABBABAAB",
+            "before": "2542 MHz, 13801 MHz, 61.76 W, 723 MiB",
+            "after": "2542 MHz, 13801 MHz, 61.76 W, 723 MiB"
+          }
+        ],
+        "summary": {
+          "median_ms": {
+            "A": 0.3996063947677613,
+            "B": 0.3097375988960266
+          },
+          "speedup_a_over_b": 1.290055855022841,
+          "latency_change_pct": -22.483976480049805,
+          "group_b_over_a": [
+            0.7758652544684598,
+            0.775032824729825,
+            0.7752876456691788,
+            0.7747384880291414
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.7753018712488006,
+            "BAABABBA": 0.775160235199502
+          },
+          "tolerance": 0.02,
+          "provisional": "improvement",
+          "review": [
+            "B timing variation"
+          ]
+        }
+      }
+    },
+    "expert_backward": {
+      "metadata": {
+        "A": "base",
+        "B": "early",
+        "med": {
+          "base": 0.4236159920692444,
+          "early": 0.3949120044708252
+        },
+        "torch_version": "2.15.0+cu132",
+        "cuda_version": "13.2",
+        "device_name": "NVIDIA GeForce RTX 5090",
+        "ordinal": 0
+      },
+      "clock": "cuda",
+      "repeats": 10,
+      "warmup": 5,
+      "gap_s": 4.0,
+      "groups": [
+        {
+          "A": [
+            0.4244351863861084,
+            0.4230048179626465,
+            0.42340478897094724,
+            0.4219168186187744
+          ],
+          "B": [
+            0.3958847999572754,
+            0.3968735933303833,
+            0.3966912031173706,
+            0.3960896015167236
+          ],
+          "order": "ABBABAAB",
+          "before": "2572 MHz, 13801 MHz, 59.07 W, 1295 MiB",
+          "after": "2572 MHz, 13801 MHz, 59.07 W, 1295 MiB"
+        },
+        {
+          "A": [
+            0.42275199890136717,
+            0.42213759422302244,
+            0.422822380065918,
+            0.4226208209991455
+          ],
+          "B": [
+            0.39559040069580076,
+            0.39609599113464355,
+            0.39587199687957764,
+            0.39628798961639405
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 59.36 W, 1295 MiB",
+          "after": "2572 MHz, 13801 MHz, 59.31 W, 1295 MiB"
+        },
+        {
+          "A": [
+            0.423033618927002,
+            0.42256641387939453,
+            0.42282881736755373,
+            0.42300801277160643
+          ],
+          "B": [
+            0.3998016119003296,
+            0.39567039012908933,
+            0.3958688020706177,
+            0.39629440307617186
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 58.97 W, 1295 MiB",
+          "after": "2572 MHz, 13801 MHz, 58.97 W, 1295 MiB"
+        },
+        {
+          "A": [
+            0.42191038131713865,
+            0.42357759475708007,
+            0.42280001640319825,
+            0.4239999771118164
+          ],
+          "B": [
+            0.3964927911758423,
+            0.396943998336792,
+            0.39594240188598634,
+            0.3975264072418213
+          ],
+          "order": "ABBABAAB",
+          "before": "2572 MHz, 13801 MHz, 59.28 W, 1295 MiB",
+          "after": "2572 MHz, 13801 MHz, 59.28 W, 1295 MiB"
+        }
+      ],
+      "summary": {
+        "median_ms": {
+          "A": 0.42282559871673586,
+          "B": 0.3961919903755188
+        },
+        "speedup_a_over_b": 1.067539745774298,
+        "latency_change_pct": -6.32667271093601,
+        "group_b_over_a": [
+          0.9366396578439273,
+          0.9368268879373525,
+          0.9365437598838773,
+          0.9374501157053662
+        ],
+        "order_b_over_a": {
+          "ABBABAAB": 0.9370448867746468,
+          "BAABABBA": 0.9366853239106149
+        },
+        "tolerance": 0.02,
+        "provisional": "improvement",
+        "review": []
+      }
+    },
+    "attention": {
+      "metadata": {
+        "A": "original",
+        "B": [
+          true,
+          0,
+          1,
+          2,
+          2
+        ],
+        "screen_us": {
+          "None": 110.835200548172,
+          "(True, 0, 1, 1, 2)": 109.37920212745667,
+          "(True, 1, 1, 1, 2)": 123.12639951705933,
+          "(True, 0, 3, 1, 2)": 109.50719714164734,
+          "(True, 1, 3, 1, 2)": 123.2096016407013,
+          "(True, 0, 7, 1, 2)": 110.23679971694946,
+          "(True, 0, 1, 2, 2)": 107.71520137786865,
+          "(True, 0, 1, 1, 3)": 109.93919968605042,
+          "(True, 0, 0, 1, 2)": 109.39199924468994,
+          "(True, 0, 1, 2, 3)": 108.45440030097961,
+          "(True, 5, 1, 1, 2)": 109.60959792137146,
+          "(False, 0, 1, 1, 2)": 109.28320288658142,
+          "(False, 1, 1, 1, 2)": 121.70559763908386,
+          "(False, 0, 3, 1, 2)": 110.8288049697876,
+          "(False, 1, 3, 1, 2)": 122.80960083007812,
+          "(False, 0, 7, 1, 2)": 111.54559850692749,
+          "(False, 0, 1, 2, 2)": 109.82080101966858,
+          "(False, 0, 1, 1, 3)": 110.4095995426178,
+          "(False, 0, 0, 1, 2)": 115.13280272483826,
+          "(False, 0, 1, 2, 3)": 110.83840131759644,
+          "(False, 5, 1, 1, 2)": 110.82559823989868
+        },
+        "torch_version": "2.15.0+cu132",
+        "cuda_version": "13.2",
+        "device_name": "NVIDIA GeForce RTX 5090",
+        "ordinal": 0
+      },
+      "clock": "cuda",
+      "repeats": 6,
+      "warmup": 5,
+      "gap_s": 4.0,
+      "groups": [
+        {
+          "A": [
+            0.5557226737340292,
+            0.5429226557413737,
+            0.5464426676432291,
+            0.5476640065511068
+          ],
+          "B": [
+            0.5378719965616862,
+            0.5390079816182455,
+            0.5351626475652059,
+            0.5388000011444092
+          ],
+          "order": "ABBABAAB",
+          "before": "2572 MHz, 13801 MHz, 61.25 W, 875 MiB",
+          "after": "2572 MHz, 13801 MHz, 61.25 W, 875 MiB"
+        },
+        {
+          "A": [
+            0.5407786766688029,
+            0.5405120054880778,
+            0.5404906670252482,
+            0.5407626628875732
+          ],
+          "B": [
+            0.5348639885584513,
+            0.5335359970728556,
+            0.5321386655171713,
+            0.5330346822738647
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 59.28 W, 875 MiB",
+          "after": "2572 MHz, 13801 MHz, 59.32 W, 875 MiB"
+        },
+        {
+          "A": [
+            0.5411039988199869,
+            0.5400533278783163,
+            0.5402079820632935,
+            0.5398879845937093
+          ],
+          "B": [
+            0.53656534353892,
+            0.5318080186843872,
+            0.5321813424428304,
+            0.5320213238398234
+          ],
+          "order": "BAABABBA",
+          "before": "2580 MHz, 13801 MHz, 58.77 W, 875 MiB",
+          "after": "2580 MHz, 13801 MHz, 58.77 W, 875 MiB"
+        },
+        {
+          "A": [
+            0.552127997080485,
+            0.5400266647338867,
+            0.541381319363912,
+            0.5403786500295004
+          ],
+          "B": [
+            0.5326826572418213,
+            0.5327786604563395,
+            0.532480001449585,
+            0.5325599908828735
+          ],
+          "order": "ABBABAAB",
+          "before": "2572 MHz, 13801 MHz, 58.95 W, 875 MiB",
+          "after": "2572 MHz, 13801 MHz, 58.95 W, 875 MiB"
+        }
+      ],
+      "summary": {
+        "median_ms": {
+          "A": 0.540770669778188,
+          "B": 0.5329066713651021
+        },
+        "speedup_a_over_b": 1.0152977199232656,
+        "latency_change_pct": -1.506722572411734,
+        "group_b_over_a": [
+          0.984064920816721,
+          0.9864012452534194,
+          0.9851344822672359,
+          0.9847310662845294
+        ],
+        "order_b_over_a": {
+          "ABBABAAB": 0.9843979935506253,
+          "BAABABBA": 0.9857678637603277
+        },
+        "tolerance": 0.02,
+        "provisional": "within tolerance",
+        "review": [
+          "A timing variation"
+        ]
+      }
+    },
+    "stages": {
+      "metadata": {
+        "A": "original",
+        "B": [
+          false,
+          1,
+          1,
+          2,
+          3
+        ],
+        "screen_us": {
+          "None": 117.18719601631165,
+          "(True, 0, 1, 1, 2)": 118.71359944343567,
+          "(True, 1, 1, 1, 2)": 117.07200407981873,
+          "(True, 0, 3, 1, 2)": 119.32799816131592,
+          "(True, 1, 3, 1, 2)": 117.27039813995361,
+          "(True, 1, 1, 2, 2)": 118.5151994228363,
+          "(True, 0, 1, 2, 2)": 121.25439643859863,
+          "(True, 0, 1, 1, 3)": 119.42400336265564,
+          "(True, 1, 1, 2, 3)": 118.93439888954163,
+          "(True, 0, 1, 2, 3)": 121.16479873657227,
+          "(True, 0, 3, 2, 2)": 121.36959433555603,
+          "(False, 0, 1, 1, 2)": 126.08320116996765,
+          "(False, 1, 1, 1, 2)": 120.34560441970825,
+          "(False, 0, 3, 1, 2)": 126.39039754867554,
+          "(False, 1, 3, 1, 2)": 120.75520157814026,
+          "(False, 1, 1, 2, 2)": 115.4367983341217,
+          "(False, 0, 1, 2, 2)": 116.45440459251404,
+          "(False, 0, 1, 1, 3)": 116.25279784202576,
+          "(False, 1, 1, 2, 3)": 114.20159935951233,
+          "(False, 0, 1, 2, 3)": 115.63839912414551,
+          "(False, 0, 3, 2, 2)": 117.28639602661133
+        },
+        "torch_version": "2.15.0+cu132",
+        "cuda_version": "13.2",
+        "device_name": "NVIDIA GeForce RTX 5090",
+        "ordinal": 0
+      },
+      "clock": "cuda",
+      "repeats": 6,
+      "warmup": 5,
+      "gap_s": 4.0,
+      "groups": [
+        {
+          "A": [
+            0.5829439957936605,
+            0.5703573226928711,
+            0.569594661394755,
+            0.5697120030721029
+          ],
+          "B": [
+            0.5639786720275879,
+            0.5631786584854126,
+            0.5638986825942993,
+            0.5639040072758993
+          ],
+          "order": "ABBABAAB",
+          "before": "2550 MHz, 13801 MHz, 63.65 W, 875 MiB",
+          "after": "2692 MHz, 13801 MHz, 186.78 W, 875 MiB"
+        },
+        {
+          "A": [
+            0.5664426485697428,
+            0.5661600033442179,
+            0.5659733215967814,
+            0.5671786864598592
+          ],
+          "B": [
+            0.5637760162353516,
+            0.5597920020421346,
+            0.5600053469340006,
+            0.5614826679229736
+          ],
+          "order": "BAABABBA",
+          "before": "2550 MHz, 13801 MHz, 62.25 W, 875 MiB",
+          "after": "2550 MHz, 13801 MHz, 62.25 W, 875 MiB"
+        },
+        {
+          "A": [
+            0.5676480134328207,
+            0.5665866533915201,
+            0.5673120021820068,
+            0.5675199826558431
+          ],
+          "B": [
+            0.5712213516235352,
+            0.5601226488749186,
+            0.5611999829610189,
+            0.5613706509272257
+          ],
+          "order": "BAABABBA",
+          "before": "2542 MHz, 13801 MHz, 62.38 W, 875 MiB",
+          "after": "2542 MHz, 13801 MHz, 62.38 W, 875 MiB"
+        },
+        {
+          "A": [
+            0.5702773332595825,
+            0.5659679969151815,
+            0.5663253466288248,
+            0.5669706662495931
+          ],
+          "B": [
+            0.5611519813537598,
+            0.5611519813537598,
+            0.560485323270162,
+            0.5623786846796671
+          ],
+          "order": "ABBABAAB",
+          "before": "2542 MHz, 13801 MHz, 62.24 W, 875 MiB",
+          "after": "2542 MHz, 13801 MHz, 62.24 W, 875 MiB"
+        }
+      ],
+      "summary": {
+        "median_ms": {
+          "A": 0.5672453443209331,
+          "B": 0.5614266594250996
+        },
+        "speedup_a_over_b": 1.0103933669983247,
+        "latency_change_pct": -1.028645608511991,
+        "group_b_over_a": [
+          0.989240447385474,
+          0.9901866404442863,
+          0.9891954482131049,
+          0.9903008128097265
+        ],
+        "order_b_over_a": {
+          "ABBABAAB": 0.9897706300976002,
+          "BAABABBA": 0.9896910443286956
+        },
+        "tolerance": 0.02,
+        "provisional": "within tolerance",
+        "review": [
+          "A timing variation"
+        ]
+      }
+    },
+    "quota": {
+      "metadata": {
+        "A": "256x4 separate barrier",
+        "B": "256x4 combined barrier",
+        "workload": "125 captured quota calls from three 303M windows",
+        "torch_version": "2.15.0+cu132",
+        "cuda_version": "13.2",
+        "device_name": "NVIDIA GeForce RTX 5090",
+        "ordinal": 0
+      },
+      "clock": "cuda",
+      "repeats": 1,
+      "warmup": 5,
+      "gap_s": 4.0,
+      "groups": [
+        {
+          "A": [
+            2.4744958877563477,
+            2.4471359252929688,
+            2.4451839923858643,
+            2.447711944580078
+          ],
+          "B": [
+            2.4236159324645996,
+            2.41593599319458,
+            2.4165120124816895,
+            2.4144959449768066
+          ],
+          "order": "ABBABAAB",
+          "before": "2542 MHz, 13801 MHz, 61.95 W, 883 MiB",
+          "after": "2542 MHz, 13801 MHz, 61.95 W, 883 MiB"
+        },
+        {
+          "A": [
+            2.4590399265289307,
+            2.450239896774292,
+            2.4551360607147217,
+            2.4490559101104736
+          ],
+          "B": [
+            2.458303928375244,
+            2.4163200855255127,
+            2.4171841144561768,
+            2.4175679683685303
+          ],
+          "order": "BAABABBA",
+          "before": "2542 MHz, 13801 MHz, 61.70 W, 883 MiB",
+          "after": "2542 MHz, 13801 MHz, 61.70 W, 883 MiB"
+        },
+        {
+          "A": [
+            2.4668478965759277,
+            2.4479360580444336,
+            2.45084810256958,
+            2.449376106262207
+          ],
+          "B": [
+            2.420543909072876,
+            2.4269440174102783,
+            2.4280319213867188,
+            2.417151927947998
+          ],
+          "order": "BAABABBA",
+          "before": "2542 MHz, 13801 MHz, 61.89 W, 883 MiB",
+          "after": "2542 MHz, 13801 MHz, 61.89 W, 883 MiB"
+        },
+        {
+          "A": [
+            2.452672004699707,
+            2.452255964279175,
+            2.476576089859009,
+            2.448064088821411
+          ],
+          "B": [
+            2.4282240867614746,
+            2.4153919219970703,
+            2.4163520336151123,
+            2.4229118824005127
+          ],
+          "order": "ABBABAAB",
+          "before": "2542 MHz, 13801 MHz, 61.81 W, 883 MiB",
+          "after": "2542 MHz, 13801 MHz, 61.81 W, 883 MiB"
+        }
+      ],
+      "summary": {
+        "median_ms": {
+          "A": 2.450543999671936,
+          "B": 2.4173760414123535
+        },
+        "speedup_a_over_b": 1.0132407430520098,
+        "latency_change_pct": -1.306771677195584,
+        "group_b_over_a": [
+          0.9872519298136234,
+          0.9856027600582815,
+          0.989237985834692,
+          0.9866126366424649
+        ],
+        "order_b_over_a": {
+          "ABBABAAB": 0.9869322832280442,
+          "BAABABBA": 0.9874203729464868
+        },
+        "tolerance": 0.02,
+        "provisional": "within tolerance",
+        "review": []
+      }
+    },
+    "prefetch": {
+      "metadata": {
+        "A": "full_split",
+        "B": 4,
+        "screen": {
+          "null": 9.90337610244751,
+          "0": 9.921583652496338,
+          "1": 9.810880184173584,
+          "4": 9.79591989517212,
+          "7": 9.813632011413574
+        },
+        "torch_version": "2.15.0+cu132",
+        "cuda_version": "13.2",
+        "device_name": "NVIDIA GeForce RTX 5090",
+        "ordinal": 0
+      },
+      "clock": "cuda",
+      "repeats": 1,
+      "warmup": 5,
+      "gap_s": 4.0,
+      "groups": [
+        {
+          "A": [
+            9.690112113952637,
+            9.913311958312988,
+            9.868288040161133,
+            9.872384071350098
+          ],
+          "B": [
+            9.606111526489258,
+            9.792192459106445,
+            9.81503963470459,
+            9.776127815246582
+          ],
+          "order": "ABBABAAB",
+          "before": "2775 MHz, 13801 MHz, 509.10 W, 7671 MiB",
+          "after": "2775 MHz, 13801 MHz, 509.10 W, 7671 MiB"
+        },
+        {
+          "A": [
+            9.688063621520996,
+            9.70032024383545,
+            9.987071990966797,
+            10.054656028747559
+          ],
+          "B": [
+            9.570303916931152,
+            9.712672233581543,
+            9.978879928588867,
+            9.954303741455078
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 59.65 W, 7671 MiB",
+          "after": "2572 MHz, 13801 MHz, 60.58 W, 7671 MiB"
+        },
+        {
+          "A": [
+            9.665535926818848,
+            9.673727989196777,
+            10.12224006652832,
+            10.089471817016602
+          ],
+          "B": [
+            9.589792251586914,
+            10.00550365447998,
+            10.023679733276367,
+            9.968640327453613
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 59.36 W, 7671 MiB",
+          "after": "2572 MHz, 13801 MHz, 59.36 W, 7671 MiB"
+        },
+        {
+          "A": [
+            9.669631958007812,
+            10.050559997558594,
+            10.140671730041504,
+            10.117823600769043
+          ],
+          "B": [
+            9.576448440551758,
+            9.851936340332031,
+            10.009599685668945,
+            9.972736358642578
+          ],
+          "order": "ABBABAAB",
+          "before": "2572 MHz, 13801 MHz, 59.74 W, 7671 MiB",
+          "after": "2572 MHz, 13801 MHz, 59.74 W, 7671 MiB"
+        }
+      ],
+      "summary": {
+        "median_ms": {
+          "A": 9.892848014831543,
+          "B": 9.83348798751831
+        },
+        "speedup_a_over_b": 1.0049078800892113,
+        "latency_change_pct": -0.48839104423936686,
+        "group_b_over_a": [
+          0.991269201160699,
+          0.9989629779545137,
+          1.0106735841254764,
+          0.9829579352416954
+        ],
+        "order_b_over_a": {
+          "ABBABAAB": 0.9871135682011972,
+          "BAABABBA": 1.004818281039995
+        },
+        "tolerance": 0.02,
+        "provisional": "within tolerance",
+        "review": [
+          "direction varies",
+          "group spread",
+          "A timing variation",
+          "B timing variation"
+        ]
+      }
+    },
+    "streaming": {
+      "metadata": {
+        "A": "full_split",
+        "B": 3,
+        "screen": {
+          "0": 9.894544124603271,
+          "1": 9.697056293487549,
+          "2": 9.860447883605957,
+          "3": 9.619808197021484
+        },
+        "torch_version": "2.15.0+cu132",
+        "cuda_version": "13.2",
+        "device_name": "NVIDIA GeForce RTX 5090",
+        "ordinal": 0
+      },
+      "clock": "cuda",
+      "repeats": 1,
+      "warmup": 5,
+      "gap_s": 4.0,
+      "groups": [
+        {
+          "A": [
+            9.692159652709961,
+            9.819104194641113,
+            9.876447677612305,
+            9.900768280029297
+          ],
+          "B": [
+            9.431008338928223,
+            9.41055965423584,
+            9.636832237243652,
+            9.587679862976074
+          ],
+          "order": "ABBABAAB",
+          "before": "2775 MHz, 13801 MHz, 506.72 W, 7571 MiB",
+          "after": "2775 MHz, 13801 MHz, 506.72 W, 7571 MiB"
+        },
+        {
+          "A": [
+            9.655263900756836,
+            9.950240135192871,
+            10.02188777923584,
+            10.01369571685791
+          ],
+          "B": [
+            9.38595199584961,
+            9.769984245300293,
+            9.769599914550781,
+            9.777888298034668
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 59.44 W, 7571 MiB",
+          "after": "2572 MHz, 13801 MHz, 59.44 W, 7571 MiB"
+        },
+        {
+          "A": [
+            9.688063621520996,
+            9.698047637939453,
+            10.04032039642334,
+            10.060799598693848
+          ],
+          "B": [
+            9.402079582214355,
+            9.595935821533203,
+            9.802751541137695,
+            9.786368370056152
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 58.89 W, 7571 MiB",
+          "after": "2572 MHz, 13801 MHz, 69.82 W, 7571 MiB"
+        },
+        {
+          "A": [
+            9.663519859313965,
+            10.033920288085938,
+            10.034175872802734,
+            10.042367935180664
+          ],
+          "B": [
+            9.416704177856445,
+            9.572352409362793,
+            9.767935752868652,
+            9.765567779541016
+          ],
+          "order": "ABBABAAB",
+          "before": "2572 MHz, 13801 MHz, 58.62 W, 7571 MiB",
+          "after": "2572 MHz, 13801 MHz, 58.62 W, 7571 MiB"
+        }
+      ],
+      "summary": {
+        "median_ms": {
+          "A": 9.925504207611084,
+          "B": 9.616384029388428
+        },
+        "speedup_a_over_b": 1.0286067018789704,
+        "latency_change_pct": -2.781111753084453,
+        "group_b_over_a": [
+          0.9656336783686337,
+          0.9787440865696773,
+          0.9819608266421236,
+          0.9636150850518682
+        ],
+        "order_b_over_a": {
+          "ABBABAAB": 0.9646243817102509,
+          "BAABABBA": 0.9803524566059004
+        },
+        "tolerance": 0.02,
+        "provisional": "improvement",
+        "review": [
+          "A timing variation",
+          "B timing variation"
+        ]
+      }
+    },
+    "combined": {
+      "metadata": {
+        "A": "full_split",
+        "B": 7,
+        "screen": {
+          "0": 9.907792091369629,
+          "1": 9.481359958648682,
+          "4": 9.482991695404053,
+          "7": 9.477151870727539,
+          "9": 9.633471965789795
+        },
+        "torch_version": "2.15.0+cu132",
+        "cuda_version": "13.2",
+        "device_name": "NVIDIA GeForce RTX 5090",
+        "ordinal": 0
+      },
+      "clock": "cuda",
+      "repeats": 1,
+      "warmup": 5,
+      "gap_s": 4.0,
+      "groups": [
+        {
+          "A": [
+            9.694208145141602,
+            9.929471969604492,
+            9.890848159790039,
+            9.8887357711792
+          ],
+          "B": [
+            9.314271926879883,
+            9.476096153259277,
+            9.465855598449707,
+            9.420831680297852
+          ],
+          "order": "ABBABAAB",
+          "before": "2730 MHz, 13801 MHz, 400.23 W, 7671 MiB",
+          "after": "2730 MHz, 13801 MHz, 400.23 W, 7671 MiB"
+        },
+        {
+          "A": [
+            9.649151802062988,
+            9.886719703674316,
+            10.064895629882812,
+            10.058752059936523
+          ],
+          "B": [
+            9.289728164672852,
+            9.632767677307129,
+            9.636863708496094,
+            9.61638355255127
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 58.98 W, 7671 MiB",
+          "after": "2572 MHz, 13801 MHz, 58.98 W, 7671 MiB"
+        },
+        {
+          "A": [
+            9.671648025512695,
+            10.116095542907715,
+            10.029760360717773,
+            10.02393627166748
+          ],
+          "B": [
+            9.259039878845215,
+            9.673727989196777,
+            9.62662410736084,
+            9.614336013793945
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 58.86 W, 7671 MiB",
+          "after": "2572 MHz, 13801 MHz, 58.86 W, 7671 MiB"
+        },
+        {
+          "A": [
+            9.638912200927734,
+            9.944064140319824,
+            10.021599769592285,
+            10.056415557861328
+          ],
+          "B": [
+            9.31430435180664,
+            9.344608306884766,
+            9.606111526489258,
+            9.61638355255127
+          ],
+          "order": "ABBABAAB",
+          "before": "2572 MHz, 13801 MHz, 58.80 W, 7671 MiB",
+          "after": "2572 MHz, 13801 MHz, 58.80 W, 7671 MiB"
+        }
+      ],
+      "summary": {
+        "median_ms": {
+          "A": 9.936768054962158,
+          "B": 9.541103839874268
+        },
+        "speedup_a_over_b": 1.0447521419311763,
+        "latency_change_pct": -4.283517605281373,
+        "group_b_over_a": [
+          0.954857662560654,
+          0.9650887909794728,
+          0.9594719853337186,
+          0.9491655233145436
+        ],
+        "order_b_over_a": {
+          "ABBABAAB": 0.9520115929375987,
+          "BAABABBA": 0.9622803881565957
+        },
+        "tolerance": 0.02,
+        "provisional": "improvement",
+        "review": [
+          "A timing variation",
+          "B timing variation"
+        ]
+      }
+    },
+    "tuned_banks": {
+      "metadata": {
+        "A": "v2",
+        "B": "v3",
+        "torch_version": "2.15.0+cu132",
+        "cuda_version": "13.2",
+        "device_name": "NVIDIA GeForce RTX 5090",
+        "ordinal": 0
+      },
+      "clock": "cuda",
+      "repeats": 1,
+      "warmup": 5,
+      "gap_s": 4.0,
+      "groups": [
+        {
+          "A": [
+            9.759712219238281,
+            10.142687797546387,
+            10.097663879394531,
+            10.060480117797852
+          ],
+          "B": [
+            9.127967834472656,
+            9.398303985595703,
+            9.551872253417969,
+            9.406432151794434
+          ],
+          "order": "ABBABAAB",
+          "before": "2580 MHz, 13801 MHz, 89.34 W, 7473 MiB",
+          "after": "2580 MHz, 13801 MHz, 89.34 W, 7473 MiB"
+        },
+        {
+          "A": [
+            9.679840087890625,
+            9.776127815246582,
+            10.036224365234375,
+            10.071040153503418
+          ],
+          "B": [
+            9.11564826965332,
+            9.232416152954102,
+            9.433088302612305,
+            9.43718433380127
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 60.16 W, 7473 MiB",
+          "after": "2572 MHz, 13801 MHz, 60.16 W, 7473 MiB"
+        },
+        {
+          "A": [
+            9.663488388061523,
+            10.105855941772461,
+            10.093279838562012,
+            10.066944122314453
+          ],
+          "B": [
+            9.12384033203125,
+            9.472000122070312,
+            9.461759567260742,
+            9.457663536071777
+          ],
+          "order": "BAABABBA",
+          "before": "2572 MHz, 13801 MHz, 60.45 W, 7473 MiB",
+          "after": "2572 MHz, 13801 MHz, 60.45 W, 7473 MiB"
+        },
+        {
+          "A": [
+            9.704447746276855,
+            9.982975959777832,
+            10.140671730041504,
+            10.084927558898926
+          ],
+          "B": [
+            9.119744300842285,
+            9.138175964355469,
+            9.476096153259277,
+            9.463808059692383
+          ],
+          "order": "ABBABAAB",
+          "before": "2572 MHz, 13801 MHz, 60.24 W, 7473 MiB",
+          "after": "2572 MHz, 13801 MHz, 60.24 W, 7473 MiB"
+        }
+      ],
+      "summary": {
+        "median_ms": {
+          "A": 10.063712120056152,
+          "B": 9.41976022720337
+        },
+        "speedup_a_over_b": 1.0687679986950809,
+        "latency_change_pct": -6.434324266729874,
+        "group_b_over_a": [
+          0.9328604925140555,
+          0.9421145094500984,
+          0.9384530221513471,
+          0.9269520359580856
+        ],
+        "order_b_over_a": {
+          "ABBABAAB": 0.9299062642360705,
+          "BAABABBA": 0.9402837658007228
+        },
+        "tolerance": 0.02,
+        "provisional": "improvement",
+        "review": [
+          "A timing variation",
+          "B timing variation"
+        ]
+      }
+    }
+  },
+  "gpu_pairs": {
+    "compact": {
+      "meta": {
+        "A": {
+          "memory": {
+            "live": 5235625984,
+            "reserved": 7176454144,
+            "peak": 5307454976
+          },
+          "warm": [
+            14.398860096931458,
+            19.13753581047058
+          ],
+          "report": {
+            "tuning": {},
+            "torch": "2.15.0+cu132",
+            "gpu": "NVIDIA GeForce RTX 5090",
+            "lr": 0.00035,
+            "tokens": 7680
+          }
+        },
+        "B": {
+          "memory": {
+            "live": 5235625984,
+            "reserved": 7176454144,
+            "peak": 5307454976
+          },
+          "warm": [
+            14.205336093902588,
+            18.938171863555908
+          ],
+          "report": {
+            "tuning": {},
+            "torch": "2.15.0+cu132",
+            "gpu": "NVIDIA GeForce RTX 5090",
+            "lr": 0.00035,
+            "tokens": 7680
+          }
+        }
+      },
+      "groups": [
+        {
+          "order": "ABBABAAB",
+          "A": [
+            [
+              13.94348394870758,
+              18.654119968414307
+            ],
+            [
+              13.949044227600098,
+              18.657828092575073
+            ],
+            [
+              13.978999853134155,
+              18.687803745269775
+            ],
+            [
+              13.92879605293274,
+              18.63759207725525
+            ]
+          ],
+          "B": [
+            [
+              13.735944032669067,
+              18.441608428955078
+            ],
+            [
+              13.741007924079895,
+              18.444740056991577
+            ],
+            [
+              13.750388145446777,
+              18.45279598236084
+            ],
+            [
+              13.752243995666504,
+              18.455787658691406
+            ]
+          ],
+          "before": {
+            "device": "2827 MHz, 13801 MHz, 394.35 W, 15361 MiB",
+            "memory": {
+              "live": 5235625984,
+              "reserved": 7176454144,
+              "peak": 5307454976
+            }
+          },
+          "after": {
+            "device": "2827 MHz, 13801 MHz, 528.86 W, 15361 MiB",
+            "memory": {
+              "live": 5235625984,
+              "reserved": 7176454144,
+              "peak": 5307454976
+            }
+          }
+        },
+        {
+          "order": "BAABABBA",
+          "A": [
+            [
+              13.957859873771667,
+              18.665267944335938
+            ],
+            [
+              13.964984059333801,
+              18.67362380027771
+            ],
+            [
+              13.968236088752747,
+              18.67598009109497
+            ],
+            [
+              13.962195873260498,
+              18.67113208770752
+            ]
+          ],
+          "B": [
+            [
+              13.759383916854858,
+              18.460875988006592
+            ],
+            [
+              13.756579995155334,
+              18.458696126937866
+            ],
+            [
+              13.742280006408691,
+              18.44508409500122
+            ],
+            [
+              13.733871936798096,
+              18.436784029006958
+            ]
+          ],
+          "before": {
+            "device": "2542 MHz, 13801 MHz, 63.57 W, 15361 MiB",
+            "memory": {
+              "live": 5235625984,
+              "reserved": 7176454144,
+              "peak": 5307454976
+            }
+          },
+          "after": {
+            "device": "2827 MHz, 13801 MHz, 543.21 W, 15361 MiB",
+            "memory": {
+              "live": 5235625984,
+              "reserved": 7176454144,
+              "peak": 5307454976
+            }
+          }
+        },
+        {
+          "order": "BAABABBA",
+          "A": [
+            [
+              13.958500027656555,
+              18.668983936309814
+            ],
+            [
+              13.96639609336853,
+              18.679999828338623
+            ],
+            [
+              13.962200045585632,
+              18.6736843585968
+            ],
+            [
+              13.960584044456482,
+              18.670175790786743
+            ]
+          ],
+          "B": [
+            [
+              13.730347990989685,
+              18.433127880096436
+            ],
+            [
+              13.753484010696411,
+              18.457427740097046
+            ],
+            [
+              13.744471907615662,
+              18.448024034500122
+            ],
+            [
+              13.764259934425354,
+              18.464783906936646
+            ]
+          ],
+          "before": {
+            "device": "2542 MHz, 13801 MHz, 63.80 W, 15361 MiB",
+            "memory": {
+              "live": 5235625984,
+              "reserved": 7176454144,
+              "peak": 5307454976
+            }
+          },
+          "after": {
+            "device": "2827 MHz, 13801 MHz, 424.40 W, 15361 MiB",
+            "memory": {
+              "live": 5235625984,
+              "reserved": 7176454144,
+              "peak": 5307454976
+            }
+          }
+        },
+        {
+          "order": "ABBABAAB",
+          "A": [
+            [
+              13.930180072784424,
+              18.640284061431885
+            ],
+            [
+              13.991544008255005,
+              18.70177984237671
+            ],
+            [
+              13.97328805923462,
+              18.680043935775757
+            ],
+            [
+              13.974660038948059,
+              18.683847904205322
+            ]
+          ],
+          "B": [
+            [
+              13.711156129837036,
+              18.416383981704712
+            ],
+            [
+              13.74837589263916,
+              18.452040195465088
+            ],
+            [
+              13.737056016921997,
+              18.43726396560669
+            ],
+            [
+              13.722732067108154,
+              18.426803827285767
+            ]
+          ],
+          "before": {
+            "device": "2542 MHz, 13801 MHz, 63.22 W, 15361 MiB",
+            "memory": {
+              "live": 5235625984,
+              "reserved": 7176454144,
+              "peak": 5307454976
+            }
+          },
+          "after": {
+            "device": "2827 MHz, 13801 MHz, 543.30 W, 15361 MiB",
+            "memory": {
+              "live": 5235625984,
+              "reserved": 7176454144,
+              "peak": 5307454976
+            }
+          }
+        }
+      ],
+      "summary": {
+        "model": {
+          "median_ms": {
+            "A": 13.962197959423065,
+            "B": 13.743375957012177
+          },
+          "speedup_a_over_b": 1.0155126767752791,
+          "latency_change_pct": -1.5275709629286927,
+          "group_b_over_a": [
+            0.9856186537037638,
+            0.9846629723422101,
+            0.984785608399216,
+            0.9825332431405127
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.9840759484221382,
+            "BAABABBA": 0.9847242903707131
+          },
+          "tolerance": 0.02,
+          "provisional": "within tolerance",
+          "review": []
+        },
+        "step": {
+          "median_ms": {
+            "A": 18.672377943992615,
+            "B": 18.44655406475067
+          },
+          "speedup_a_over_b": 1.011914282075791,
+          "latency_change_pct": -1.177400327955691,
+          "group_b_over_a": [
+            0.9888933158633376,
+            0.9881917646651959,
+            0.9882602287756903,
+            0.9866228055356432
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.9877580606994905,
+            "BAABABBA": 0.9882259967204431
+          },
+          "tolerance": 0.02,
+          "provisional": "within tolerance",
+          "review": []
+        },
+        "optimizer": {
+          "median_ms": {
+            "A": 4.709062039852142,
+            "B": 4.703227877616882
+          },
+          "speedup_a_over_b": 1.0012236071159688,
+          "latency_change_pct": -0.12221117313577778,
+          "group_b_over_a": [
+            0.9989037418648988,
+            0.9987825981583168,
+            0.9983404523019654,
+            0.9987731783789676
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.9988384601219332,
+            "BAABABBA": 0.9985615252301412
+          },
+          "tolerance": 0.02,
+          "provisional": "within tolerance",
+          "review": []
+        }
+      },
+      "control_windows": [
+        [
+          0.3530288636684418,
+          [
+            10,
+            7,
+            8,
+            4,
+            5,
+            4,
+            4,
+            3
+          ],
+          "7488405ae1042fea65ca038939da6dc349d2167b0bb151e897ad162e382838c4"
+        ],
+        [
+          0.45868486166000366,
+          [
+            10,
+            8,
+            5,
+            4,
+            4,
+            4,
+            4,
+            4
+          ],
+          "f75a618caf90f07081058a1246e5d0856804f76fe877a43268cf94ba37a92a9a"
+        ],
+        [
+          0.5917019248008728,
+          [
+            7,
+            6,
+            6,
+            3,
+            4,
+            4,
+            4,
+            4
+          ],
+          "7c90d094369e54d7e8259211672cb017955d6486ec646421bc033ef8a700faaa"
+        ],
+        [
+          0.652862548828125,
+          [
+            9,
+            8,
+            6,
+            5,
+            5,
+            4,
+            4,
+            4
+          ],
+          "a224d7c81eea331d6c963d9e4ac5c28e10ac38b761c183ea511f3b20ec75a7e1"
+        ],
+        [
+          0.24353908002376556,
+          [
+            8,
+            7,
+            4,
+            4,
+            4,
+            4,
+            4,
+            3
+          ],
+          "edcec7236adc19ebafa3312c42bfdab1918b263a57db0c0a78fc8e5f027276b3"
+        ],
+        [
+          0.44581085443496704,
+          [
+            7,
+            7,
+            5,
+            4,
+            5,
+            4,
+            4,
+            4
+          ],
+          "b629a49e89afcd043158ed0883f2df5924525a094b07f83d7e2468b22eded690"
+        ],
+        [
+          0.19718478620052338,
+          [
+            9,
+            8,
+            5,
+            5,
+            4,
+            4,
+            4,
+            4
+          ],
+          "21bf14a94e40b2a99bdf84236546d7e3ea71a4948372718ce66eb40f2e3528eb"
+        ],
+        [
+          0.7232933640480042,
+          [
+            11,
+            7,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4
+          ],
+          "d0d12214d49ede37a4459c84f08f48007669b7902ebd31efb72ce7d812d83208"
+        ],
+        [
+          0.41275301575660706,
+          [
+            9,
+            8,
+            7,
+            4,
+            4,
+            4,
+            4,
+            4
+          ],
+          "e71bbfa96ef9d12e4fd39835813837aad76aed7a6c7f446d70413adb443a2bef"
+        ],
+        [
+          0.2523863911628723,
+          [
+            10,
+            7,
+            8,
+            4,
+            5,
+            4,
+            4,
+            4
+          ],
+          "c9bbe83aef9fadefff19f8d24a4d9243f9bafacb547ab47db68ccd702302ed33"
+        ],
+        [
+          0.3414997458457947,
+          [
+            7,
+            6,
+            6,
+            4,
+            4,
+            4,
+            3,
+            4
+          ],
+          "17036a0c2a857d6324ccb6cfbf7063900233e9d6d231189abaa1a4e6c21c0466"
+        ],
+        [
+          0.2998417615890503,
+          [
+            9,
+            8,
+            5,
+            4,
+            5,
+            4,
+            4,
+            4
+          ],
+          "521298042bd16b8c3549ddadfcd2448ea0036d3f34f6247fdf8036a686689067"
+        ],
+        [
+          0.31453076004981995,
+          [
+            8,
+            7,
+            7,
+            5,
+            4,
+            4,
+            4,
+            4
+          ],
+          "4f966352ea5fba26b10d68a785449d41f826b6f3ff29b9e6289d715d67976416"
+        ],
+        [
+          0.20515023171901703,
+          [
+            8,
+            8,
+            5,
+            5,
+            4,
+            4,
+            4,
+            5
+          ],
+          "bce11f9594e303f9ab32baa361e45d092295c98b8d911fea8ebb6d3423cc1891"
+        ],
+        [
+          0.21227645874023438,
+          [
+            8,
+            7,
+            6,
+            5,
+            4,
+            4,
+            4,
+            4
+          ],
+          "8eac856ca482060ef3f5e9638ba9618b204ff046a8e358967983fbbc03828862"
+        ],
+        [
+          0.44607388973236084,
+          [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261"
+        ]
+      ]
+    },
+    "muon": {
+      "meta": {
+        "A": {
+          "memory": {
+            "live": 5226967552,
+            "reserved": 7249854464,
+            "peak": 5298796544
+          },
+          "warm": [
+            13.727171897888184,
+            24.435420036315918
+          ],
+          "report": {
+            "tuning": {
+              "gate_up": {
+                "columns": 2,
+                "gram_stages": 3,
+                "gram_k": 32,
+                "gram_warps": 4,
+                "poly_stages": 3,
+                "apply_stages": 3,
+                "publish_unroll": 2,
+                "publish_stages": 4,
+                "norm_parts": 5,
+                "min_blocks": 2,
+                "vector_div": 1,
+                "overlap_apply": 1,
+                "overlap_poly": 1
+              },
+              "down": {
+                "columns": 1,
+                "gram_stages": 4,
+                "gram_k": 32,
+                "gram_warps": 4,
+                "poly_stages": 3,
+                "apply_stages": 4,
+                "publish_unroll": 4,
+                "publish_stages": 4,
+                "norm_parts": 0,
+                "min_blocks": 0,
+                "vector_div": 1,
+                "overlap_apply": 1,
+                "overlap_poly": 1
+              }
+            },
+            "torch": "2.15.0+cu132",
+            "gpu": "NVIDIA GeForce RTX 5090",
+            "lr": 0.00035,
+            "tokens": 7680
+          }
+        },
+        "B": {
+          "memory": {
+            "live": 5226181120,
+            "reserved": 7157579776,
+            "peak": 5298010112
+          },
+          "warm": [
+            13.52647602558136,
+            23.738012075424194
+          ],
+          "report": {
+            "tuning": {
+              "gate_up": {
+                "columns": 2,
+                "gram_stages": 3,
+                "gram_k": 32,
+                "gram_warps": 4,
+                "poly_stages": 3,
+                "apply_stages": 3,
+                "publish_unroll": 8,
+                "publish_stages": 4,
+                "norm_parts": 5,
+                "min_blocks": 0,
+                "vector_div": 1,
+                "overlap_apply": 1,
+                "overlap_poly": 1
+              },
+              "down": {
+                "columns": 1,
+                "gram_stages": 4,
+                "gram_k": 32,
+                "gram_warps": 4,
+                "poly_stages": 3,
+                "apply_stages": 4,
+                "publish_unroll": 8,
+                "publish_stages": 4,
+                "norm_parts": 9,
+                "min_blocks": 0,
+                "vector_div": 1,
+                "overlap_apply": 1,
+                "overlap_poly": 1
+              }
+            },
+            "torch": "2.15.0+cu132",
+            "gpu": "NVIDIA GeForce RTX 5090",
+            "lr": 0.00035,
+            "tokens": 7680
+          }
+        }
+      },
+      "groups": [
+        {
+          "order": "ABBABAAB",
+          "A": [
+            [
+              13.718324065208435,
+              24.451728105545044
+            ],
+            [
+              13.742640018463135,
+              24.473527908325195
+            ],
+            [
+              13.741644024848938,
+              24.47667622566223
+            ],
+            [
+              13.737851858139038,
+              24.472804069519043
+            ]
+          ],
+          "B": [
+            [
+              13.518420100212097,
+              23.749647855758667
+            ],
+            [
+              13.487360000610352,
+              23.70029616355896
+            ],
+            [
+              13.508575916290283,
+              23.72005581855774
+            ],
+            [
+              13.53007197380066,
+              23.776012182235718
+            ]
+          ],
+          "before": {
+            "device": "2940 MHz, 13801 MHz, 489.67 W, 15419 MiB",
+            "memory": {
+              "live": 5226967552,
+              "reserved": 7249854464,
+              "peak": 5298796544
+            }
+          },
+          "after": {
+            "device": "2895 MHz, 13801 MHz, 591.54 W, 15419 MiB",
+            "memory": {
+              "live": 5226181120,
+              "reserved": 7157579776,
+              "peak": 5298010112
+            }
+          }
+        },
+        {
+          "order": "BAABABBA",
+          "A": [
+            [
+              13.824259996414185,
+              24.614084243774414
+            ],
+            [
+              13.707596063613892,
+              24.42598795890808
+            ],
+            [
+              13.740815997123718,
+              24.48089599609375
+            ],
+            [
+              13.75382399559021,
+              24.49151635169983
+            ]
+          ],
+          "B": [
+            [
+              13.546640157699585,
+              23.792428016662598
+            ],
+            [
+              13.49755609035492,
+              23.708679914474487
+            ],
+            [
+              13.492808103561401,
+              23.710684061050415
+            ],
+            [
+              13.542320013046265,
+              23.782211780548096
+            ]
+          ],
+          "before": {
+            "device": "2572 MHz, 13801 MHz, 59.46 W, 15419 MiB",
+            "memory": {
+              "live": 5226967552,
+              "reserved": 7249854464,
+              "peak": 5298796544
+            }
+          },
+          "after": {
+            "device": "2887 MHz, 13801 MHz, 590.82 W, 15419 MiB",
+            "memory": {
+              "live": 5226181120,
+              "reserved": 7157579776,
+              "peak": 5298010112
+            }
+          }
+        },
+        {
+          "order": "BAABABBA",
+          "A": [
+            [
+              13.788056254386902,
+              24.54568362236023
+            ],
+            [
+              13.71258020401001,
+              24.4377601146698
+            ],
+            [
+              13.716431975364685,
+              24.44574809074402
+            ],
+            [
+              13.749263882637024,
+              24.491688013076782
+            ]
+          ],
+          "B": [
+            [
+              13.536879897117615,
+              23.77723217010498
+            ],
+            [
+              13.51494824886322,
+              23.727491855621338
+            ],
+            [
+              13.48148000240326,
+              23.70281195640564
+            ],
+            [
+              13.508975863456726,
+              23.731184244155884
+            ]
+          ],
+          "before": {
+            "device": "2572 MHz, 13801 MHz, 59.18 W, 15419 MiB",
+            "memory": {
+              "live": 5226967552,
+              "reserved": 7249854464,
+              "peak": 5298796544
+            }
+          },
+          "after": {
+            "device": "2902 MHz, 13801 MHz, 587.28 W, 15419 MiB",
+            "memory": {
+              "live": 5226181120,
+              "reserved": 7157579776,
+              "peak": 5298010112
+            }
+          }
+        },
+        {
+          "order": "ABBABAAB",
+          "A": [
+            [
+              13.797092080116272,
+              24.565807819366455
+            ],
+            [
+              13.713735938072205,
+              24.439280033111572
+            ],
+            [
+              13.742140054702759,
+              24.513164281845093
+            ],
+            [
+              13.732684016227722,
+              24.468767881393433
+            ]
+          ],
+          "B": [
+            [
+              13.578439831733704,
+              23.805536031723022
+            ],
+            [
+              13.483763933181763,
+              23.68807601928711
+            ],
+            [
+              13.523028016090393,
+              23.740319967269897
+            ],
+            [
+              13.527123808860779,
+              23.784852027893066
+            ]
+          ],
+          "before": {
+            "device": "2572 MHz, 13801 MHz, 59.63 W, 15419 MiB",
+            "memory": {
+              "live": 5226967552,
+              "reserved": 7249854464,
+              "peak": 5298796544
+            }
+          },
+          "after": {
+            "device": "2895 MHz, 13801 MHz, 590.90 W, 15419 MiB",
+            "memory": {
+              "live": 5226181120,
+              "reserved": 7157579776,
+              "peak": 5298010112
+            }
+          }
+        }
+      ],
+      "summary": {
+        "model": {
+          "median_ms": {
+            "A": 13.741230010986328,
+            "B": 13.516684174537659
+          },
+          "speedup_a_over_b": 1.0165449344493687,
+          "latency_change_pct": -1.627565480745874,
+          "group_b_over_a": [
+            0.9835331816707115,
+            0.9834599074789393,
+            0.9839155087143711,
+            0.9845432223739466
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.9840382020223291,
+            "BAABABBA": 0.9836877080966552
+          },
+          "tolerance": 0.02,
+          "provisional": "within tolerance",
+          "review": []
+        },
+        "step": {
+          "median_ms": {
+            "A": 24.475102066993713,
+            "B": 23.73575210571289
+          },
+          "speedup_a_over_b": 1.031129563089263,
+          "latency_change_pct": -3.018976877745483,
+          "group_b_over_a": [
+            0.969831686178318,
+            0.9697887762667724,
+            0.9697826424558412,
+            0.9702592342984608
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.9700454602383894,
+            "BAABABBA": 0.9697857093613068
+          },
+          "tolerance": 0.02,
+          "provisional": "improvement",
+          "review": []
+        },
+        "optimizer": {
+          "median_ms": {
+            "A": 10.735558032989502,
+            "B": 10.221770167350769
+          },
+          "speedup_a_over_b": 1.0501958220333505,
+          "latency_change_pct": -4.779663085705588,
+          "group_b_over_a": [
+            0.9522929319220915,
+            0.9525088257187172,
+            0.9521138063637966,
+            0.950689544996768
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.9514912384594298,
+            "BAABABBA": 0.9523113160412569
+          },
+          "tolerance": 0.02,
+          "provisional": "improvement",
+          "review": []
+        }
+      },
+      "control_windows": [
+        [
+          0.3530288636684418,
+          [
+            10,
+            7,
+            8,
+            4,
+            5,
+            4,
+            4,
+            3
+          ],
+          "7488405ae1042fea65ca038939da6dc349d2167b0bb151e897ad162e382838c4"
+        ],
+        [
+          0.45868486166000366,
+          [
+            10,
+            8,
+            5,
+            4,
+            4,
+            4,
+            4,
+            4
+          ],
+          "f75a618caf90f07081058a1246e5d0856804f76fe877a43268cf94ba37a92a9a"
+        ],
+        [
+          0.5917019248008728,
+          [
+            7,
+            6,
+            6,
+            3,
+            4,
+            4,
+            4,
+            4
+          ],
+          "7c90d094369e54d7e8259211672cb017955d6486ec646421bc033ef8a700faaa"
+        ],
+        [
+          0.652862548828125,
+          [
+            9,
+            8,
+            6,
+            5,
+            5,
+            4,
+            4,
+            4
+          ],
+          "a224d7c81eea331d6c963d9e4ac5c28e10ac38b761c183ea511f3b20ec75a7e1"
+        ],
+        [
+          0.24353908002376556,
+          [
+            8,
+            7,
+            4,
+            4,
+            4,
+            4,
+            4,
+            3
+          ],
+          "edcec7236adc19ebafa3312c42bfdab1918b263a57db0c0a78fc8e5f027276b3"
+        ],
+        [
+          0.44581085443496704,
+          [
+            7,
+            7,
+            5,
+            4,
+            5,
+            4,
+            4,
+            4
+          ],
+          "b629a49e89afcd043158ed0883f2df5924525a094b07f83d7e2468b22eded690"
+        ],
+        [
+          0.19718478620052338,
+          [
+            9,
+            8,
+            5,
+            5,
+            4,
+            4,
+            4,
+            4
+          ],
+          "21bf14a94e40b2a99bdf84236546d7e3ea71a4948372718ce66eb40f2e3528eb"
+        ],
+        [
+          0.7232933640480042,
+          [
+            11,
+            7,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4
+          ],
+          "d0d12214d49ede37a4459c84f08f48007669b7902ebd31efb72ce7d812d83208"
+        ],
+        [
+          0.41275301575660706,
+          [
+            9,
+            8,
+            7,
+            4,
+            4,
+            4,
+            4,
+            4
+          ],
+          "e71bbfa96ef9d12e4fd39835813837aad76aed7a6c7f446d70413adb443a2bef"
+        ],
+        [
+          0.2523863911628723,
+          [
+            10,
+            7,
+            8,
+            4,
+            5,
+            4,
+            4,
+            4
+          ],
+          "c9bbe83aef9fadefff19f8d24a4d9243f9bafacb547ab47db68ccd702302ed33"
+        ],
+        [
+          0.3414997458457947,
+          [
+            7,
+            6,
+            6,
+            4,
+            4,
+            4,
+            3,
+            4
+          ],
+          "17036a0c2a857d6324ccb6cfbf7063900233e9d6d231189abaa1a4e6c21c0466"
+        ],
+        [
+          0.2998417615890503,
+          [
+            9,
+            8,
+            5,
+            4,
+            5,
+            4,
+            4,
+            4
+          ],
+          "521298042bd16b8c3549ddadfcd2448ea0036d3f34f6247fdf8036a686689067"
+        ],
+        [
+          0.31453076004981995,
+          [
+            8,
+            7,
+            7,
+            5,
+            4,
+            4,
+            4,
+            4
+          ],
+          "4f966352ea5fba26b10d68a785449d41f826b6f3ff29b9e6289d715d67976416"
+        ],
+        [
+          0.20515023171901703,
+          [
+            8,
+            8,
+            5,
+            5,
+            4,
+            4,
+            4,
+            5
+          ],
+          "bce11f9594e303f9ab32baa361e45d092295c98b8d911fea8ebb6d3423cc1891"
+        ],
+        [
+          0.21227645874023438,
+          [
+            8,
+            7,
+            6,
+            5,
+            4,
+            4,
+            4,
+            4
+          ],
+          "8eac856ca482060ef3f5e9638ba9618b204ff046a8e358967983fbbc03828862"
+        ],
+        [
+          0.44607388973236084,
+          [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261"
+        ]
+      ]
+    }
+  },
+  "gradient_checks": {
+    "A": [
+      {
+        "norm": 0.5603135824203491,
+        "within": 0.0,
+        "to_A": 0.0,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.560316264629364,
+        "within": 0.009079434908926487,
+        "to_A": 0.009079434908926487,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603030920028687,
+        "within": 0.009901834651827812,
+        "to_A": 0.009901834651827812,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.560324490070343,
+        "within": 0.00929312501102686,
+        "to_A": 0.00929312501102686,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603165030479431,
+        "within": 0.009613697417080402,
+        "to_A": 0.009613697417080402,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603195428848267,
+        "within": 0.009372695349156857,
+        "to_A": 0.009372695349156857,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603079199790955,
+        "within": 0.009030238725244999,
+        "to_A": 0.009030238725244999,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.560373842716217,
+        "within": 0.00906984880566597,
+        "to_A": 0.00906984880566597,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      }
+    ],
+    "B": [
+      {
+        "norm": 0.5603671669960022,
+        "within": 0.0,
+        "to_A": 0.009459365159273148,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603718757629395,
+        "within": 0.009842175990343094,
+        "to_A": 0.009404413402080536,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603353977203369,
+        "within": 0.009479545056819916,
+        "to_A": 0.009884575381875038,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603442192077637,
+        "within": 0.009529565460979939,
+        "to_A": 0.009051105007529259,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603287220001221,
+        "within": 0.009163572452962399,
+        "to_A": 0.009705702774226665,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603331327438354,
+        "within": 0.00937925186008215,
+        "to_A": 0.010050724260509014,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603273510932922,
+        "within": 0.009383260272443295,
+        "to_A": 0.00911338347941637,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      },
+      {
+        "norm": 0.5603693723678589,
+        "within": 0.009315491653978825,
+        "to_A": 0.008986614644527435,
+        "sig": {
+          "rounds": [
+            8,
+            5,
+            7,
+            4,
+            4,
+            4,
+            3,
+            5
+          ],
+          "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+          "loss": 0.44607388973236084
+        }
+      }
+    ]
+  },
+  "final_gpu1": {
+    "metadata": {
+      "A": "compact",
+      "B": "muon",
+      "steps": 8,
+      "route": {
+        "rounds": [
+          8,
+          5,
+          7,
+          4,
+          4,
+          4,
+          3,
+          5
+        ],
+        "ids": "fad09ecd39256e031dfbc90b6c60f411b274421b1519a4405dd5791a23d2f261",
+        "loss": 0.44607388973236084
+      },
+      "grad_between": 0.009213143959641457,
+      "grad_repeat": 0.008995491079986095,
+      "lr": 0.00035,
+      "tuning": {
+        "gate_up": {
+          "columns": 2,
+          "gram_stages": 3,
+          "gram_k": 32,
+          "gram_warps": 4,
+          "poly_stages": 3,
+          "apply_stages": 3,
+          "publish_unroll": 8,
+          "publish_stages": 4,
+          "norm_parts": 5,
+          "min_blocks": 0,
+          "vector_div": 1,
+          "overlap_apply": 1,
+          "overlap_poly": 1
+        },
+        "down": {
+          "columns": 1,
+          "gram_stages": 4,
+          "gram_k": 32,
+          "gram_warps": 4,
+          "poly_stages": 3,
+          "apply_stages": 4,
+          "publish_unroll": 8,
+          "publish_stages": 4,
+          "norm_parts": 9,
+          "min_blocks": 0,
+          "vector_div": 1,
+          "overlap_apply": 1,
+          "overlap_poly": 1
+        }
+      },
+      "torch_version": "2.15.0+cu132",
+      "cuda_version": "13.2",
+      "device_name": "NVIDIA GeForce RTX 5090",
+      "ordinal": 0
+    },
+    "groups": [
+      {
+        "A": [
+          145.42845153808594,
+          145.63279724121094,
+          145.41824340820312,
+          145.3219451904297
+        ],
+        "B": [
+          189.98985290527344,
+          190.13494873046875,
+          189.67347717285156,
+          190.01446533203125
+        ],
+        "order": "ABBABAAB",
+        "before": "2910 MHz, 13801 MHz, 564.97 W, 13893 MiB",
+        "after": "2895 MHz, 13801 MHz, 570.02 W, 13893 MiB"
+      },
+      {
+        "A": [
+          145.70083618164062,
+          145.4632568359375,
+          145.27381896972656,
+          145.5963897705078
+        ],
+        "B": [
+          190.41343688964844,
+          189.88339233398438,
+          189.9366455078125,
+          190.17010498046875
+        ],
+        "order": "BAABABBA",
+        "before": "2572 MHz, 13801 MHz, 60.27 W, 13893 MiB",
+        "after": "2902 MHz, 13801 MHz, 569.86 W, 13893 MiB"
+      },
+      {
+        "A": [
+          145.49398803710938,
+          145.2953643798828,
+          145.3588104248047,
+          145.58578491210938
+        ],
+        "B": [
+          190.68214416503906,
+          189.7277069091797,
+          189.97964477539062,
+          190.05503845214844
+        ],
+        "order": "BAABABBA",
+        "before": "2572 MHz, 13801 MHz, 60.26 W, 13893 MiB",
+        "after": "2887 MHz, 13801 MHz, 567.60 W, 13893 MiB"
+      },
+      {
+        "A": [
+          145.08956909179688,
+          145.29434204101562,
+          145.45510864257812,
+          145.26937866210938
+        ],
+        "B": [
+          190.62847900390625,
+          189.8956756591797,
+          189.77481079101562,
+          190.0431365966797
+        ],
+        "order": "ABBABAAB",
+        "before": "2572 MHz, 13801 MHz, 60.47 W, 13893 MiB",
+        "after": "2917 MHz, 13801 MHz, 504.68 W, 13893 MiB"
+      }
+    ],
+    "summary": {
+      "median_ms": {
+        "A": 145.42334747314453,
+        "B": 190.00215911865234
+      },
+      "speedup_a_over_b": 0.7653547942498785,
+      "latency_change_pct": 30.658357080012344,
+      "group_b_over_a": [
+        1.3065450797282756,
+        1.3059410843106,
+        1.3066220618719713,
+        1.3075920536000114
+      ],
+      "order_b_over_a": {
+        "ABBABAAB": 1.3070685666641435,
+        "BAABABBA": 1.3062815730912858
+      },
+      "tolerance": 0.02,
+      "provisional": "regression",
+      "review": []
+    },
+    "host_0.15": {
+      "digest": "de53be34bcb23b6e25ee119d844cb225f96538bd5950a7138806453b9ef724e2",
+      "step_ms": {
+        "A": [
+          18.499794998206198,
+          18.78064899938181,
+          18.432298995321617,
+          18.37311900453642,
+          18.44352000625804,
+          18.42000600299798,
+          18.314118002308533,
+          18.498411984182894,
+          18.44959199661389,
+          18.293300003279,
+          18.518019001930952,
+          18.428451992804185,
+          18.491138995159417,
+          18.523319013183936,
+          18.445893976604566,
+          18.372216989519075,
+          18.637111003044993,
+          18.899319984484464,
+          18.538467003963888,
+          18.38481001323089,
+          18.408173986244947,
+          18.383196991635486,
+          18.34791200235486,
+          18.44432100187987,
+          18.487080989871174,
+          18.329437007196248,
+          18.443320004735142,
+          18.42709898483008,
+          18.560608994448557,
+          18.497700977604836,
+          18.562401994131505,
+          18.414316000416875,
+          18.539139011409134,
+          18.77645100466907,
+          18.43778000329621,
+          18.408555013593286,
+          18.430736992741004,
+          18.414176010992378,
+          18.390681012533605,
+          18.463999003870413,
+          18.39504999225028,
+          18.34154999232851,
+          18.416418984998018,
+          18.457175989169627,
+          18.44967101351358,
+          18.483445019228384,
+          18.431578006129712,
+          18.460602004779503,
+          18.42277101241052,
+          18.754621007246897,
+          18.39938899502158,
+          18.432891025440767,
+          18.437448976328596,
+          18.45306801260449,
+          18.425677000777796,
+          18.472554977051914,
+          18.345568008953705,
+          18.327783996937796,
+          18.487261986592785,
+          18.427650997182354,
+          18.51287900353782,
+          18.529491004301235,
+          18.51617600186728,
+          18.4848370263353,
+          18.426079011987895,
+          18.703135021496564,
+          18.385262024821714,
+          18.316624977160245,
+          18.388066993793473,
+          18.467424990376458,
+          18.391432997304946,
+          18.381564994342625,
+          18.46702498733066,
+          18.306354992091656,
+          18.405890004942194,
+          18.425716989440843,
+          18.451365001965314,
+          18.40904599521309,
+          18.454912002198398,
+          18.320742005016655,
+          18.405819981126115,
+          18.715568003244698,
+          18.408976000500843,
+          18.45610499731265,
+          18.365705996984616,
+          18.39062201906927,
+          18.345618998864666,
+          18.453769996995106,
+          18.404388014459983,
+          18.287459999555722,
+          18.529421999119222,
+          18.421158980345353,
+          18.378669978119433,
+          18.467415997292846,
+          18.396063009276986,
+          18.360907008172944,
+          18.461524014128372,
+          18.728973023826256,
+          18.36338100838475,
+          18.360737012699246,
+          18.392636004136875,
+          18.465772998752072,
+          18.479398015188053,
+          18.45012401463464,
+          18.43825200921856,
+          18.309941980987787,
+          18.589023005915806,
+          18.759600003249943,
+          18.651639024028555,
+          18.80374300526455,
+          18.62228399841115,
+          18.570918997284025,
+          18.460572988260537,
+          18.742749001830816,
+          18.397404986899346,
+          18.407503986964002,
+          18.418734980514273,
+          18.40739301405847,
+          18.380573979811743,
+          18.5135219944641,
+          18.448941002134234,
+          18.2737150171306,
+          18.553325993707404,
+          18.393436999758705,
+          18.46769597614184,
+          18.60240800306201,
+          18.483344989363104,
+          18.386134004686028,
+          18.437440012348816,
+          18.709177005803213,
+          18.43918298254721,
+          18.402123998384923,
+          18.397586012724787,
+          18.315423018066213,
+          18.313829990802333,
+          18.47559100133367,
+          18.438102008076385,
+          18.288802995812148,
+          18.425297981593758,
+          18.336421984713525,
+          18.46050299354829,
+          18.465442990418524,
+          18.45654600765556,
+          18.43058699159883,
+          18.38370898622088,
+          18.716010003117844,
+          18.436958984239027,
+          18.37813897873275,
+          18.354856001678854,
+          18.36956400074996,
+          18.29538500169292,
+          18.45090600545518,
+          18.32863799063489,
+          18.311755993636325,
+          18.44111699028872,
+          18.38742700056173,
+          18.455363024258986,
+          18.41673199669458,
+          18.50661900243722,
+          18.362789996899664,
+          18.462446983903646,
+          18.77878699451685,
+          18.497532000765204,
+          18.44503401662223,
+          18.381396017502993,
+          18.321914976695552,
+          18.375854997429997,
+          18.326392018934712,
+          18.32123301574029,
+          18.256673007272184,
+          18.369102996075526,
+          18.301896983757615,
+          18.409879005048424,
+          18.408105999697,
+          18.38863900047727,
+          18.37113598594442,
+          18.491310998797417,
+          18.778055004077032,
+          18.41992701520212,
+          18.461314990418032,
+          18.28463500714861,
+          18.356318993028253,
+          18.434384022839367,
+          18.468537979060784,
+          18.466544017428532,
+          18.30299900029786,
+          18.445135006913915,
+          18.414107005810365,
+          18.442569999024272,
+          18.488665984477848,
+          18.41294500627555,
+          18.38465200853534,
+          18.7028759974055,
+          18.685503979213536,
+          18.40434901532717,
+          18.449523020535707,
+          18.33806501235813,
+          18.36005598306656,
+          18.293742992682382,
+          18.469600996468216,
+          18.3428339951206,
+          18.340659997193143,
+          18.406282004434615,
+          18.380884983344004,
+          18.368743010796607,
+          18.457789003150538,
+          18.3954119856935,
+          18.420428998069838,
+          18.557695002527907,
+          18.797541997628286,
+          18.424585985485464,
+          18.50855301017873,
+          18.49371599382721,
+          18.401673005428165,
+          18.420067994156852,
+          18.476603989256546,
+          18.430237978463992,
+          18.38856001268141,
+          18.60956201562658,
+          18.548527004895732,
+          18.636402004631236,
+          18.571741005871445,
+          18.505607993574813,
+          18.605203978950158,
+          18.672920006792992,
+          18.960355984745547,
+          18.498664983781055,
+          18.439724983181804,
+          18.36787097272463,
+          18.37296099984087,
+          18.343636009376496,
+          18.46121600829065,
+          18.477044999599457,
+          18.301648000488058,
+          18.33932800218463,
+          18.393859005300328,
+          18.502633000025526,
+          18.50634897709824,
+          18.37380201322958,
+          18.44590698601678,
+          18.400681990897283,
+          18.691153993131593,
+          18.317016016226262,
+          18.418264982756227,
+          18.405702023301274,
+          18.40367799741216,
+          18.28535698587075,
+          18.48779499414377,
+          18.456967023666948,
+          18.272473011165857,
+          18.444273999193683,
+          18.286028993315995,
+          18.33432898274623,
+          18.419988016830757,
+          18.365786992944777,
+          18.44749998417683
+        ],
+        "B": [
+          24.141878995578736,
+          24.609590996988118,
+          24.179017986170948,
+          24.21322197187692,
+          24.1266000084579,
+          24.078360002022237,
+          24.22867002314888,
+          24.251311988336965,
+          24.380202987231314,
+          23.938769998494536,
+          24.194475990952924,
+          24.0533429896459,
+          24.176622973755002,
+          24.1807310085278,
+          24.11160198971629,
+          24.121169990394264,
+          24.031943001318723,
+          24.376687011681497,
+          24.03720302390866,
+          24.017796997213736,
+          24.156486004358158,
+          24.085493001621217,
+          24.281668971525505,
+          24.271640984807163,
+          24.155674007488415,
+          23.98983499733731,
+          24.049275991274044,
+          24.074992979876697,
+          24.099939997540787,
+          24.283673003083095,
+          24.059976014541462,
+          24.005964980460703,
+          23.995194991584867,
+          24.356648995308205,
+          23.985356994671747,
+          23.92056499957107,
+          24.066338024567813,
+          24.01937998365611,
+          24.071867985185236,
+          24.11354600917548,
+          24.079953000182286,
+          24.033687019255012,
+          24.05265299603343,
+          24.15816902066581,
+          24.12621901021339,
+          24.244359985459596,
+          24.14683799725026,
+          24.10091197816655,
+          23.958177014719695,
+          24.34724199702032,
+          23.91927398275584,
+          23.97030801512301,
+          24.03153298655525,
+          23.985106003237888,
+          23.97141099208966,
+          24.121210008161142,
+          24.019489996135235,
+          24.101463000988588,
+          24.20516702113673,
+          24.524282023776323,
+          24.425137002253905,
+          24.52712698141113,
+          24.36184900579974,
+          24.255872005596757,
+          24.129685974912718,
+          24.15710798231885,
+          24.080805014818907,
+          24.113877007039264,
+          24.050960026215762,
+          23.94857900799252,
+          24.13548799813725,
+          24.336783011676744,
+          24.09476100001484,
+          23.90425602789037,
+          24.097575980704278,
+          24.33361698058434,
+          24.183225992601365,
+          24.018048017751426,
+          24.01953100343235,
+          23.890840995591134,
+          23.924223001813516,
+          24.320933007402346,
+          24.003422004170716,
+          23.99459498701617,
+          23.97041901713237,
+          23.980628000572324,
+          24.051150016020983,
+          24.074663990177214,
+          23.958176985615864,
+          23.929532995680347,
+          24.044488003710285,
+          24.07544499146752,
+          23.926648020278662,
+          24.031111999647692,
+          24.100322014419362,
+          24.030550994211808,
+          24.188776995288208,
+          24.626764003187418,
+          24.06562800751999,
+          24.054596025962383,
+          24.065235978923738,
+          24.04586100601591,
+          24.1387739952188,
+          24.23441200517118,
+          24.309653003001586,
+          24.037524999585003,
+          24.145086004864424,
+          24.03856601449661,
+          24.182204011594877,
+          24.336462025530636,
+          24.342023010831326,
+          24.28003799286671,
+          24.15195800131187,
+          24.452829995425418,
+          24.073742009932175,
+          24.319430987816304,
+          24.239641992608085,
+          24.339447991224006,
+          24.3741019803565,
+          24.368523008888587,
+          24.318989977473393,
+          24.25063299597241,
+          24.415929976385087,
+          24.3077389895916,
+          24.348445003852248,
+          24.260690988739952,
+          24.093438987620175,
+          24.13043798878789,
+          24.19789499253966,
+          24.268987006507814,
+          23.93489400856197,
+          24.179660016670823,
+          24.162137997336686,
+          24.03913898160681,
+          24.08086700597778,
+          24.10057300585322,
+          24.117935012327507,
+          23.966462002135813,
+          24.373402004130185,
+          24.0202639834024,
+          23.9616839971859,
+          23.9743780111894,
+          24.075516004813835,
+          23.86177799780853,
+          23.88271698146127,
+          24.202673026593402,
+          23.91044801333919,
+          24.023850011872128,
+          23.877856991020963,
+          23.88638397678733,
+          23.968747991602868,
+          24.09289899514988,
+          23.926317982841283,
+          23.99640899966471,
+          23.961884988239035,
+          23.8487430033274,
+          23.9558540051803,
+          24.14070800296031,
+          24.030772008700296,
+          23.905940004624426,
+          23.896172002423555,
+          24.282091995701194,
+          23.91480701044202,
+          23.897765000583604,
+          23.923603002913296,
+          23.93972300342284,
+          24.10196600249037,
+          24.00973401381634,
+          23.979817982763052,
+          23.85287100332789,
+          23.987741995370016,
+          24.060298019321635,
+          24.1183869948145,
+          24.163822003174573,
+          24.058405018877238,
+          23.798399983206764,
+          24.04333697631955,
+          24.227801011875272,
+          23.89251600834541,
+          23.959018988534808,
+          23.995577008463442,
+          23.939383012475446,
+          24.0254930104129,
+          24.067872000159696,
+          24.01081600692123,
+          23.954990989295766,
+          24.102356022922322,
+          24.057152011664584,
+          24.185401009162888,
+          24.26857699174434,
+          24.079513998003677,
+          24.117774999467656,
+          23.885251983301714,
+          24.21045899973251,
+          23.96517200395465,
+          23.921460000565276,
+          23.968327994225547,
+          23.975541000254452,
+          23.894769983598962,
+          24.02093500131741,
+          24.01028500753455,
+          23.847450996981934,
+          24.00285200565122,
+          24.02687698486261,
+          24.118047003867105,
+          24.19814601307735,
+          24.116403015796095,
+          23.942759988131,
+          24.008081993088126,
+          24.373122985707596,
+          23.92442600103095,
+          23.902935994556174,
+          23.923683998873457,
+          23.98533801897429,
+          24.07433500047773,
+          24.075937981251627,
+          23.99739099200815,
+          23.805984004866332,
+          24.09447298850864,
+          23.971262999111786,
+          24.087469995720312,
+          24.00557600776665,
+          24.136159976478666,
+          23.94913200987503,
+          24.11727499566041,
+          24.341814016224816,
+          23.992211994482204,
+          24.082240008283406,
+          24.125780997565016,
+          24.09397199517116,
+          24.035843991441652,
+          24.115231994073838,
+          24.13166200858541,
+          23.979377991054207,
+          24.00899399071932,
+          24.10527301253751,
+          24.089793994789943,
+          24.229364993516356,
+          24.182496999856085,
+          24.200831016059965,
+          23.92119899741374,
+          24.2997859895695,
+          23.96803698502481,
+          23.91959700617008,
+          23.888177995104343,
+          24.05251399613917,
+          24.0378669986967,
+          24.096345994621515,
+          23.935556993819773,
+          23.864253016654402,
+          23.981642007129267,
+          24.047325015999377,
+          24.043197015998885,
+          24.130759993568063,
+          24.020924989599735,
+          23.945274006109685
+        ]
+      },
+      "summary": {
+        "median_ms": {
+          "A": 295.196145,
+          "B": 385.42118700000003
+        },
+        "speedup_a_over_b": 0.7654996883140803,
+        "latency_change_pct": 30.633626017846982,
+        "group_b_over_a": [
+          1.308073933570049,
+          1.3092429299237038,
+          1.3045985867868903,
+          1.301828834064161
+        ],
+        "order_b_over_a": {
+          "ABBABAAB": 1.3049513838171052,
+          "BAABABBA": 1.306920758355297
+        },
+        "tolerance": 0.02,
+        "provisional": "regression",
+        "review": []
+      }
+    },
+    "host_0.3": {
+      "digest": "5c595486b241fd963e89ecf42e504c7c75bd3c89ea946287db80cf030ce20955",
+      "step_ms": {
+        "A": [
+          18.520976998843253,
+          18.507892003981397,
+          18.418405001284555,
+          18.227708991616964,
+          18.356980988755822,
+          18.377379019511864,
+          18.287029990460724,
+          18.483917985577136,
+          18.447459995513782,
+          18.373622006038204,
+          18.30655601224862,
+          18.32156500313431,
+          18.389581993687898,
+          18.381036003120244,
+          18.376868014456704,
+          18.31389099243097,
+          18.50952600943856,
+          18.53705698158592,
+          18.383360002189875,
+          18.241756013594568,
+          18.420067994156852,
+          18.413425976177678,
+          18.31187601783313,
+          18.487013003323227,
+          18.322896998142824,
+          18.32981000188738,
+          18.317557987757027,
+          18.366108008194715,
+          18.39772702078335,
+          18.398518004687503,
+          18.292339984327555,
+          18.340801005251706,
+          18.429646006552503,
+          18.496050004614517,
+          18.33298700512387,
+          18.247145984787494,
+          18.339367990847677,
+          18.38607498211786,
+          18.383319984422997,
+          18.457939993822947,
+          18.436468992149457,
+          18.27701198635623,
+          18.32194600137882,
+          18.31749698612839,
+          18.366919015534222,
+          18.40952897327952,
+          18.369324010564014,
+          18.365786992944777,
+          18.428034003591165,
+          18.539782002335414,
+          18.41034000972286,
+          18.29741001711227,
+          18.314110988285393,
+          18.411812983686104,
+          18.281641008798033,
+          18.455113982781768,
+          18.38158699683845,
+          18.355196982156485,
+          18.31880901590921,
+          18.367590993875638,
+          18.363262992352247,
+          18.313951004529372,
+          18.322085990803316,
+          18.38067499920726,
+          18.48012098344043,
+          18.53890100028366,
+          18.32101499894634,
+          18.31720699556172,
+          18.354425992583856,
+          18.426671013003215,
+          18.371568992733955,
+          18.428253999445587,
+          18.374184001004323,
+          18.280329008121043,
+          18.32038300926797,
+          18.43034799094312,
+          18.429727002512664,
+          18.50303402170539,
+          18.316936999326572,
+          18.372028978774324,
+          18.434807017911226,
+          18.51675900979899,
+          18.629819998750463,
+          18.27191299526021,
+          18.369083991274238,
+          18.627876008395106,
+          18.57565902173519,
+          18.71779400971718,
+          18.410410993965343,
+          18.361580005148426,
+          18.295156012754887,
+          18.340259994147345,
+          18.3666990196798,
+          18.35060998564586,
+          18.4317110106349,
+          18.278736009960994,
+          18.43763201031834,
+          18.45223898999393,
+          18.314632994588464,
+          18.250403023557737,
+          18.395142978988588,
+          18.402437010081485,
+          18.335761997150257,
+          18.511028989451006,
+          18.426982016535476,
+          18.385584990028292,
+          18.289335974259302,
+          18.307719990843907,
+          18.409279000479728,
+          18.361950991675258,
+          18.292321008630097,
+          18.331564991967753,
+          18.458620994351804,
+          18.510136986151338,
+          18.354457017267123,
+          18.255763017805293,
+          18.416191975120455,
+          18.338836991460994,
+          18.36907397955656,
+          18.460474006133154,
+          18.416261998936534,
+          18.31901099649258,
+          18.351601000176743,
+          18.31026398576796,
+          18.425188987748697,
+          18.3814569900278,
+          18.3735319878906,
+          18.455655983416364,
+          18.50571998511441,
+          18.563074991106987,
+          18.411283002933487,
+          18.253718997584656,
+          18.395363993477076,
+          18.359636975219473,
+          18.295588000910357,
+          18.587121012387797,
+          18.38052601669915,
+          18.44946399796754,
+          18.33850800176151,
+          18.313931999728084,
+          18.325081997318193,
+          18.392227997537702,
+          18.431942007737234,
+          18.396104977000505,
+          18.419810017803684,
+          18.540284014306962,
+          18.33636299124919,
+          18.18648399785161,
+          18.402968009468168,
+          18.4205400000792,
+          18.33053200971335,
+          18.444936024025083,
+          18.345240008784458,
+          18.37374400929548,
+          18.34255500580184,
+          18.39428098173812,
+          18.454904988175258,
+          18.44920398434624,
+          18.416172999422997,
+          18.431371019687504,
+          18.466376001015306,
+          18.483627995010465,
+          18.406805000267923,
+          18.27889701235108,
+          18.394863000139594,
+          18.38649800629355,
+          18.3804560219869,
+          18.459251994499937,
+          18.352372979279608,
+          18.27585097635165,
+          18.36795298731886,
+          18.390735000139102,
+          18.422313005430624,
+          18.429407005896792,
+          18.360638990998268,
+          18.327937985304743,
+          18.49315600702539,
+          18.536998017225415,
+          18.354576983256266,
+          18.27675200183876,
+          18.404319998808205,
+          18.477225996321067,
+          18.34404800320044,
+          18.4785490273498,
+          18.409369979053736,
+          18.3262650098186,
+          18.363795010372996,
+          18.450747011229396,
+          18.37698998861015,
+          18.395082995994017,
+          18.372420978266746,
+          18.34835601039231,
+          18.7157720210962,
+          18.50963698234409,
+          18.353155988734215,
+          18.244191975099966,
+          18.39881099294871,
+          18.40900900424458,
+          18.32390099298209,
+          18.435178993968293,
+          18.335312022827566,
+          18.345150019740686,
+          18.306999991182238,
+          18.258298019645736,
+          18.401164998067543,
+          18.29718198860064,
+          18.356440996285528,
+          18.37643899489194,
+          18.487376015400514,
+          18.561914999736473,
+          18.442572007188573,
+          18.270440981723368,
+          18.415451020700857,
+          18.489219015464187,
+          18.27378702000715,
+          18.485071981558576,
+          18.370267003774643,
+          18.31342198420316,
+          18.375728017417714,
+          18.439445993863046,
+          18.44404498115182,
+          18.35683299577795,
+          18.333329004235566,
+          18.38369300821796,
+          18.50616099545732,
+          18.52947400766425,
+          18.377911008428782,
+          18.229104025522247,
+          18.413818994304165,
+          18.402457993943244,
+          18.327948986552656,
+          18.466527020791546,
+          18.456638004863635,
+          18.353396008023992,
+          18.37468601297587,
+          18.358425004407763,
+          18.44837298267521,
+          18.32214801106602,
+          18.288384977495298,
+          18.366850999882445,
+          18.423166999127716,
+          18.457459984347224,
+          18.443804001435637,
+          18.322709016501904,
+          18.4121549827978,
+          18.400303000817075,
+          18.358726025326177,
+          18.41005199821666,
+          18.382470996584743,
+          18.295658024726436,
+          18.436791986459866,
+          18.29325401922688,
+          18.411694007227197,
+          18.36396599537693,
+          18.351761973463,
+          18.401957000605762
+        ],
+        "B": [
+          23.919717001263052,
+          24.07397498609498,
+          24.221009021857753,
+          23.86684902012348,
+          23.86944301542826,
+          23.94244898459874,
+          23.919044993817806,
+          24.152650992618874,
+          23.93073699204251,
+          23.961183993378654,
+          23.93335200031288,
+          23.90925699728541,
+          23.952959018060938,
+          23.963359009940177,
+          23.8884289865382,
+          23.896854021586478,
+          23.945774999447167,
+          23.998894001124427,
+          23.912222997751087,
+          23.759267991408706,
+          24.007169995456934,
+          24.03652499197051,
+          23.926068999571726,
+          23.979418008821085,
+          24.012880021473393,
+          23.87771802023053,
+          23.99079900351353,
+          23.924264998640865,
+          24.02367099421099,
+          23.883139016106725,
+          23.88124499702826,
+          23.91468800487928,
+          23.917932994663715,
+          24.091528001008555,
+          23.969260015292093,
+          23.829619021853432,
+          24.014964990783483,
+          24.013421993004158,
+          23.85711998795159,
+          24.044841004069895,
+          23.901873995782807,
+          23.82319699972868,
+          23.907825001515448,
+          23.974128998816013,
+          24.009043991100043,
+          23.87723798165098,
+          23.884570982772857,
+          23.89763601240702,
+          23.931539995828643,
+          24.054558016359806,
+          23.922371998196468,
+          23.79927199217491,
+          23.94220797577873,
+          23.946406989125535,
+          23.92902399878949,
+          24.03578397934325,
+          24.02569499099627,
+          23.99185099056922,
+          24.020405020564795,
+          23.948670976096764,
+          23.910388990771025,
+          23.96428000065498,
+          23.91985699068755,
+          23.93559698248282,
+          24.16229000664316,
+          24.184721987694502,
+          24.057205009739846,
+          23.808811005437747,
+          23.998114018468186,
+          24.00791199761443,
+          24.024102982366458,
+          24.328681000042707,
+          24.06976799829863,
+          23.96846900228411,
+          24.055120011325926,
+          24.181996996048838,
+          24.31102702394128,
+          24.009835993638262,
+          23.916581994853914,
+          23.936819983646274,
+          23.94685900071636,
+          23.994617979042232,
+          23.89071398647502,
+          23.799312999472022,
+          23.923204018501565,
+          24.009354994632304,
+          23.87728900066577,
+          23.923735978314653,
+          23.864384973421693,
+          23.937240010127425,
+          23.9446549967397,
+          23.958239995408803,
+          23.94357300363481,
+          23.875946004409343,
+          23.794123000698164,
+          23.99001899175346,
+          23.911532014608383,
+          24.067413003649563,
+          23.901453998405486,
+          23.858814995037392,
+          24.00984600535594,
+          23.996832023840398,
+          23.990709974896163,
+          24.132353981258348,
+          24.047816987149417,
+          24.03294900432229,
+          23.94666799227707,
+          23.944283981109038,
+          24.02910200180486,
+          23.968588997377083,
+          23.888869996881112,
+          23.991722002392635,
+          23.97073301835917,
+          24.02426299522631,
+          23.984108003787696,
+          23.816906003048643,
+          23.94480400835164,
+          23.84728199103847,
+          23.884212016128004,
+          24.07285399385728,
+          24.044179008342326,
+          23.945475986693054,
+          23.909748997539282,
+          23.973898991243914,
+          23.98342700325884,
+          23.952007992193103,
+          23.89177499571815,
+          24.000067001907155,
+          24.18030399712734,
+          24.10733900615014,
+          24.023061007028446,
+          23.864263988798484,
+          24.021238001296297,
+          24.17008500196971,
+          24.082982999971136,
+          24.084475997369736,
+          23.974229989107698,
+          24.076861998764798,
+          24.40043500973843,
+          24.193810008000582,
+          24.068346014246345,
+          24.09420401090756,
+          23.95073600928299,
+          23.932352021802217,
+          23.938242986332625,
+          24.10025501740165,
+          23.93863399629481,
+          23.784045013599098,
+          24.072482978226617,
+          23.997373005840927,
+          23.840860987547785,
+          24.02748999884352,
+          23.921751999296248,
+          23.975332005647942,
+          23.95633698324673,
+          23.84780498687178,
+          23.989137989701703,
+          24.00935601326637,
+          23.975413001608104,
+          24.097499990602955,
+          23.927953996462747,
+          24.00771202519536,
+          23.98136301781051,
+          23.79765099612996,
+          23.88038599747233,
+          23.98118400014937,
+          23.798904003342614,
+          24.061253003310412,
+          23.975983989657834,
+          23.89455199590884,
+          23.94714899128303,
+          23.91059201909229,
+          24.009375978494063,
+          23.945747001562268,
+          23.929687013151124,
+          23.88931199675426,
+          23.974871000973508,
+          24.084706004941836,
+          23.97068400750868,
+          23.90092398854904,
+          23.957528988830745,
+          24.03207801398821,
+          23.865687020588666,
+          24.08812299836427,
+          24.020726996241137,
+          24.027138977544382,
+          24.058467999566346,
+          24.11322999978438,
+          24.119802023051307,
+          24.00371601106599,
+          24.017130985157564,
+          24.02214999892749,
+          23.951197013957426,
+          24.046766018727794,
+          23.916232981719077,
+          23.792091000359505,
+          23.949224007083103,
+          24.05081401229836,
+          23.892058001365513,
+          24.0361460018903,
+          23.928655980853364,
+          23.980352998478338,
+          23.91227599582635,
+          23.9738299860619,
+          23.991201975150034,
+          23.951087991008535,
+          23.916944017400965,
+          24.04307998949662,
+          23.985031992197037,
+          23.975953983608633,
+          23.97602397832088,
+          23.85903598042205,
+          23.943692998727784,
+          24.004016013350338,
+          23.971816000994295,
+          24.160317989299074,
+          23.978529003215954,
+          23.99108198005706,
+          23.988447006559,
+          23.956146993441507,
+          24.02067801449448,
+          23.99038098519668,
+          23.919709987239912,
+          23.92773499013856,
+          23.95817099022679,
+          24.15151201421395,
+          23.970884998561814,
+          23.921924002934247,
+          23.958221019711345,
+          24.032549001276493,
+          24.068426981102675,
+          24.035966023802757,
+          23.986504005733877,
+          24.00766298524104,
+          23.955545999342576,
+          24.005349026992917,
+          24.012351990677416,
+          23.9409789792262,
+          23.879143001977354,
+          23.855329025536776,
+          23.959493992151693,
+          23.984088998986408,
+          23.950225993758067,
+          23.919878993183374,
+          24.013543996261433,
+          23.980522993952036,
+          23.94718100549653,
+          24.14291599416174,
+          23.952390009071678,
+          23.897848004708067,
+          23.975473013706505,
+          24.009186017792672,
+          24.053088010987267,
+          23.91772498958744,
+          23.938835016451776,
+          24.06865797820501
+        ]
+      },
+      "summary": {
+        "median_ms": {
+          "A": 294.2019795,
+          "B": 383.449383
+        },
+        "speedup_a_over_b": 0.7670427972867366,
+        "latency_change_pct": 30.370822011145115,
+        "group_b_over_a": [
+          1.3033140305082114,
+          1.3033300114232138,
+          1.3040864287996885,
+          1.3041761573829136
+        ],
+        "order_b_over_a": {
+          "ABBABAAB": 1.3037450939455626,
+          "BAABABBA": 1.3037082201114512
+        },
+        "tolerance": 0.02,
+        "provisional": "regression",
+        "review": []
+      }
+    }
+  }
+}
