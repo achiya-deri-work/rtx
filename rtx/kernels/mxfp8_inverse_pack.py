@@ -31,20 +31,30 @@ def finish(g, w, n, m):
 class InverseQKVPack:
     """One CTA per 32 tokens and head. Only fixed Q/K affine and gain."""
 
+    sequence_panel: bool = False
+
     @cute.jit
     def __call__(self, q, args, t: Int32, d: Int32, stream):
         grid = (36, t // 32, 1)
+        if cutlass.const_expr(self.sequence_panel):
+            grid = (36 * 16, t // 512, 1)
         self.kernel(q, args, t).launch(grid=grid, block=(256, 1, 1), stream=stream)
 
     @cute.kernel
     def kernel(self, dq, args, t: Int32):
         dkv, w, gain, sin, cos, q, qs, qr, k, ks, kr, y, sy, yt, syt = args
         h, group, _ = cute.arch.block_idx()
+        if cutlass.const_expr(self.sequence_panel):
+            # Adjacent CTAs write consecutive token groups of the transposed
+            # operand. Interleave the Q, K and lighter V work within each head.
+            group = group * 16 + h % 16
+            head = h // 16
+            h = (head % 3) * 12 + head // 3
         lane = cute.arch.lane_idx()
         warp = cute.arch.warp_idx()
         ys = exchange(1)
         zs = exchange(1)
-        for i in cutlass.range(4, unroll=1):
+        for i in cutlass.range(4, unroll=4 if self.sequence_panel else 1):
             r = warp + 8 * i
             token = group * 32 + r
             src = (token * 12 + h % 12) * 64 + lane

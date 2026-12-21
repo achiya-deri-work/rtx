@@ -13,7 +13,7 @@ def test_training_schedules():
     from rtx import _mxfp8_cute as mx
     from rtx._moe_execution import layout, plan
     from rtx._nvfp4_moe import _config, _striped_backward
-    from rtx.autotune._cute_panels import candidates
+    from rtx.autotune._cute_panels import _distinct_trials, candidates
 
     for n, c in ((15360, 1024), (30720, 2048), (30720, 2176)):
         shape = n, 768, 60, c, 4, 256
@@ -35,8 +35,12 @@ def test_training_schedules():
         args = dict(hq=12, hk=12, bound=512, batch=n // 512)
         seed = mx.native_plan(64, True, **args)
         assert mx.BWD[seed.backward].raster == 3
+        assert mx.BWD[seed.backward].stage_stats
         plans = candidates(True, **args)
         assert plans[1] == seed
+        assert seed._replace(backward=32) in plans
+        assert list(_distinct_trials([1, 2], plans, False, n // 512, staged=False)) == [1]
+        assert list(_distinct_trials([1, 2], plans, False, n // 512)) == [1, 2]
         assert seed._replace(backward=31) in plans
         assert mx.native_plan(64, True, hq=12, hk=12) in plans
         for d, opts in ((128, {}), (64, {"causal": True}), (64, {"hk": 4}),
@@ -45,6 +49,79 @@ def test_training_schedules():
             assert mx.BWD[other.backward].raster not in (2, 3)
     assert not _striped_backward(7680, 768, 60, 512, 4, 256)
     assert not _striped_backward(15360, 768, 60, 1024, 4, 128)
+
+
+@gpu
+@pytest.mark.parametrize("batch", [30, 60])
+def test_staged_statistics(batch, monkeypatch):
+    from rtx import _mxfp8_cute as mx
+    from rtx.kernels import mx_attention_cute as kernel
+    from rtx.kernels.qk_mxfp8_projection import dgrad_zero_dq
+
+    torch.manual_seed(844)
+    n = batch * 512
+    plan = mx.native_plan(64, hq=12, hk=12, bound=512, batch=batch)
+    cu = torch.arange(0, n + 1, 512, dtype=torch.int32, device="cuda")
+
+    def bf(*shape):
+        return torch.randn(*shape, device="cuda", dtype=torch.bfloat16)
+
+    q, k, v = bf(n, 36, 64).chunk(3, 1)
+    angle = torch.randn(n, 32, device="cuda")
+    tables = [
+        torch.ones(2, 1, 64, device="cuda"),
+        torch.zeros(12, 1, 1, device="cuda"),
+        angle.sin(),
+        angle.cos(),
+    ]
+    o, mxs, inv, scales, *pack = mx._forward(
+        q, k, v, cu, 512, 0, False, tables, 1e-5, list(plan), None, 0, True
+    )
+    y, ys, delta, dq = dgrad_zero_dq(bf(n, 768), bf(768, 768) * 0.02, o, cu, 512, True, scales)
+    args = [*pack[:6], cu, mxs, inv, y.view(torch.uint8), ys, delta, dq]
+
+    def run(index):
+        dq.zero_()
+        kv = torch.empty(n, 36, 64, dtype=torch.bfloat16, device="cuda")
+        op = kernel.Backward(12, 64, False, 0, hq=12, combined=True, **mx.BWD[index]._asdict())
+        kernel.launch(op, n, 512, batch, *args, kv, kv)
+        return dq.clone(), kv[:, 12:]
+
+    ref, kv = run(32)
+    grad, got = run(plan.backward)
+    assert torch.equal(kv, got)
+    # FP32 dQ atomics may land in a different order.
+    assert (grad - ref).norm() < 1e-6 * ref.norm()
+
+    # Exercise all four bytes of the scale register independently. Random
+    # normalized inputs often give adjacent 32-token squares the same code.
+    tile = torch.arange(n // 32, device="cuda")[:, None, None]
+    for scale, offsets in ((args[1], (0, 1)), (args[10], (2, 3))):
+        codes = scale.view(torch.uint8).view(n // 32, 32, 12, 2)
+        shift = (tile + torch.tensor(offsets, device="cuda")) % 4
+        codes.copy_(codes[:, :1].int() - shift[:, None])
+    ref, kv = run(32)
+    grad, got = run(plan.backward)
+    assert torch.equal(kv, got)
+    assert (grad - ref).norm() < 1e-6 * ref.norm()
+
+    seen = []
+
+    def record(op, *unused):
+        seen.append(op)
+        return lambda *args: None
+
+    monkeypatch.setattr(kernel, "_compile", record)
+    op = kernel.Backward(12, 64, False, 0, hq=12, **mx.BWD[plan.backward]._asdict())
+    kernel.launch(op, n, 512, batch, *args)
+    assert seen[-1].stage_stats
+    kernel.launch(op, n - 1, 512, batch, *args)
+    assert not seen[-1].stage_stats and not seen[-1].full
+    for field in (7, 8, 11):
+        sliced = args.copy()
+        sliced[field] = args[field].view(-1)[2:]
+        kernel.launch(op, n, 512, batch, *sliced)
+        assert not seen[-1].stage_stats and seen[-1].prefetch_stats
 
 
 @gpu

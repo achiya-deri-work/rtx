@@ -2,6 +2,9 @@
 
 [Paired samples, traces and learning curves](sparse_sequence_ordered.json) · [Previous profile](sparse_sequence_postsave.md) · [SwiGLU and attention changes](sparse_sequence_followup.md)
 
+The [backward kernel follow-up](sparse_sequence_backward.md) repeats the
+4× training run with three schedule changes and the same Muon configuration.
+
 ## Training
 
 4× reached **548.14k tokens/s**, a 4.60% steady gain and 0.34% below the
@@ -90,7 +93,7 @@ expert dY and X preparation (2.76 ms) and inverse RoPE with QKV packing
 
 ## Reproduction
 
-Use the existing 2× or 4× Sequence recipe with
+Use revision `3ac3756` to reproduce the timings above. Use the 2× or 4× Sequence recipe with
 `--inverse-pack --swiglu-pack recompute --ordered-combine-norm`.
 The quota path is selected automatically for the measured 120- and
 240-segment, top-4, 512-slot schedules with the 256-thread cached selector.

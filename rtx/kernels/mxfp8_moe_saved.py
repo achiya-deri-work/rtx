@@ -33,11 +33,16 @@ class Prepare:
     route_dot: bool = False
     reuse_index: bool = False
     stripe: int = 0
+    panel_rows: int = 0
 
     @cute.jit
     def __call__(self, x, args, m: Int32, d: Int32, stream):
         grid = (d // 32, m // (32 * self.groups), self.experts)
-        if cutlass.const_expr(self.stripe > 0):
+        if cutlass.const_expr(self.panel_rows > 0):
+            # Finish all feature tiles for a 256-slot panel across experts
+            # while the selected tokens' dY and X rows are still in L2.
+            grid = (d // 32 * (self.panel_rows // 32), self.experts, m // self.panel_rows)
+        elif cutlass.const_expr(self.stripe > 0):
             # Sweep a few feature tiles across experts before advancing.
             # The same token's X and dY are shared across its selected slots.
             grid = (self.stripe * grid[1], grid[2], grid[0] // self.stripe)
@@ -53,7 +58,11 @@ class Prepare:
         tile, panel, expert = cute.arch.block_idx()
         if cutlass.const_expr(self.token_first):
             panel, tile, expert = cute.arch.block_idx()
-        if cutlass.const_expr(self.stripe > 0):
+        if cutlass.const_expr(self.panel_rows > 0):
+            linear, expert, chunk = cute.arch.block_idx()
+            tile = linear % (d // 32)
+            panel = chunk * (self.panel_rows // 32) + linear // (d // 32)
+        elif cutlass.const_expr(self.stripe > 0):
             linear, expert, stripe = cute.arch.block_idx()
             tile = stripe * self.stripe + linear % self.stripe
             panel = linear // self.stripe
@@ -226,7 +235,16 @@ def compile_prepare(n, d, e, c, k, capacity, indexed, route_dot=False, reuse_ind
         raise ValueError("Feature stripes require full tiles and a prepared index")
     # Non-indexed routing also stages X. Cap the combined tiles at 16 KiB.
     groups = min(4 if indexed else 2, scale_groups(capacity))
-    op = Prepare(n, e, c, k, indexed, groups, indexed and groups > 1, route_dot, reuse_index, stripe)
+    panel_rows = 0
+    # At 1024 slots the existing two-group stripes win in the training graph.
+    if (
+        stripe == 4
+        and not route_dot
+        and c == capacity
+        and (n, d, e, c, k) == (30720, 768, 60, 2048, 4)
+    ):
+        groups, panel_rows = 1, 256
+    op = Prepare(n, e, c, k, indexed, groups, indexed and groups > 1, route_dot, reuse_index, stripe, panel_rows)
 
     def run(x, dy, ids, inverse, weights, index, y, sy, yt, syt, xt, sxt, *extra):
         launch(op, capacity, d, x, dy, ids, inverse, weights, index, y, sy, yt, syt, xt, sxt, *extra)

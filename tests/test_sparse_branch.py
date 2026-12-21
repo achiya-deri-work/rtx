@@ -79,7 +79,7 @@ def test_inverse_pack_matches_separate_operands(batch):
     run(VectorQuad(n, 2304, 768), n, 2304, joint, wt, x, *outs)
     actual = [torch.full_like(a, 255) for a in outs]
     y, w, yt, xt, sy, sw, syt, sxt = actual
-    run(InverseQKVPack(), n, 64, *args, y, sy, yt, syt)
+    run(InverseQKVPack(sequence_panel=True), n, 64, *args, y, sy, yt, syt)
     run(GateTransposes(n, 2304, 768), n, 2304, x, wt, xt, w, sxt, sw)
     for expected, got in zip(outs, actual, strict=True):
         assert torch.equal(expected, got)

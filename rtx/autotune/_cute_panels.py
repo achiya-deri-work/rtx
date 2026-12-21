@@ -36,9 +36,9 @@ def _sources():
 def _opening(d, rotary, hk, causal, batch, bound, hq=8):
     seed = mx.native_plan(d, rotary, hq=hq, hk=hk, causal=causal, batch=batch, bound=bound)
     normal = mx.native_plan(d, rotary, hq=hq, hk=hk, causal=causal)
-    if seed.backward == 32:
+    if seed.backward == 33:
         return (
-            seed, seed._replace(backward=31), normal,
+            seed, seed._replace(backward=32), seed._replace(backward=31), normal,
             seed._replace(forward=8), seed._replace(forward=12), seed._replace(backward=8),
         )
     if seed != normal:
@@ -122,7 +122,7 @@ def candidates(rotary, d=64, allow_mixed=False, *, hk=8, hq=8, causal=False, bat
     )
 
 
-def _distinct_trials(order, plans, full_d128, batch=4, *, pack_active=True):
+def _distinct_trials(order, plans, full_d128, batch=4, *, pack_active=True, staged=True):
     # Full D128 panels legalize plan 30 to direct loads. Keep the first
     # occurrence so the remaining budget goes to a different kernel.
     seen = set()
@@ -130,6 +130,10 @@ def _distinct_trials(order, plans, full_d128, batch=4, *, pack_active=True):
         plan = plans[i]
         if full_d128 and plan.backward == 30:
             plan = plan._replace(backward=9)
+        # Ragged batches, cross attention and gain correction use the
+        # previous stats loader even if the seed requests staged copies.
+        if not staged and plan.backward == 33:
+            plan = plan._replace(backward=32)
         if batch % 3 and plan.backward == 32:
             plan = plan._replace(backward=31)
         if batch % 4 and plan.forward in (20, 21):
@@ -178,6 +182,7 @@ def _search(
     full_d128,
     *,
     pack_active=True,
+    staged=True,
     hint=None,
     hq=8,
 ):
@@ -216,6 +221,9 @@ def _search(
         ]
         return -max([(1.0, 0), *scored])[1]
 
+    def distinct(order):
+        return _distinct_trials(order, plans, full_d128, batch, pack_active=pack_active, staged=staged)
+
     # A tie, failed validation or timeout preserves public dispatch.
     if quick:
         order = _quick_order(plans, d, causal, hint)
@@ -224,9 +232,7 @@ def _search(
         # would accidentally promote the first neighbor to an opening seed.
         seeds = {mx.CONTROL, *_opening(d, rotary, hk, causal, batch, bound, hq)}
         order = (i for i, plan in enumerate(plans) if plan in seeds)
-    opening = tuple(_distinct_trials(order, plans, full_d128, batch, pack_active=pack_active))[
-        : policy.max_trials
-    ]
+    opening = tuple(distinct(order))[: policy.max_trials]
     results = measure(opening[1:])
     remaining = policy.max_trials - len(opening)
     if not stopped and remaining > 0 and time.monotonic() - start < policy.max_seconds:
@@ -237,7 +243,7 @@ def _search(
         neighbors = _neighbors(anchor, d, rotary, allow_mixed, hk, causal, mode, hq)
         # Only one-hop neighbors of the original seeds are registered.
         order = (*opening, *(indices[p] for p in neighbors if p in indices), *range(len(plans)))
-        trials = _distinct_trials(order, plans, full_d128, batch, pack_active=pack_active)
+        trials = distinct(order)
         extra = [i for i in trials if i not in opening][:remaining]
         results.update(measure(extra))
     winner = best()
@@ -387,6 +393,7 @@ def tune(
             mode,
             hq=h,
             pack_active=pack_active,
+            staged=not cross and mode == 0 and t == batch * bound,
             hint=_HINTS.peek(hint_key) if hint_key else None,
             full_d128=not cross and d == 128 and t == batch * bound and bound % 128 == 0,
         )

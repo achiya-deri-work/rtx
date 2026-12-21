@@ -129,6 +129,22 @@ def launch(op, tokens, bound, batch, *args):
                 and (op.d != 64 or any(args[i].data_ptr() % 8 for i in (7, 8, 11)))
             ):
                 op = replace(op, prefetch_stats=False)
+        if isinstance(op, Backward) and op.stage_stats:
+            # The staged plan issues 16-byte copies and executes exactly
+            # sixteen 32-token iterations. Fall back for explicit plans
+            # on partial, shifted, differently shaped or sliced inputs.
+            if not (
+                op.full
+                and not op.cross
+                and not op.causal
+                and op.mode == 0
+                and (op.hq, op.hk, op.d, op.group, op.warps, op.stages) == (12, 12, 64, 1, 8, 2)
+                and bound == 512
+                and batch in (30, 60)
+                and tokens == batch * bound
+                and all(args[i].data_ptr() % 16 == 0 for i in (7, 8, 11))
+            ):
+                op = replace(op, stage_stats=False, reload_mask=1)
     with torch.cuda.device(args[0].device):
         fn = _compile(op, tuple(_DTYPES[x.dtype] for x in args), args[0].device.index)
         fn(args[0].view(-1), tuple(x.view(-1) for x in args[1:]), tokens, bound, batch)
@@ -777,6 +793,20 @@ class Forward:
                         _store_pair(out, idx, acc[i, j, 0] * r, acc[i, j, 1] * r)
 
 
+@cute.jit
+def _stage_stats(sm, slot, maximum, inverse, delta, offset):
+    # Eight lanes copy the three 32-token rows once for all eight warps.
+    # The subsequent Q/dO commit and wait also cover these copies.
+    tid = cute.arch.thread_idx()[0]
+    if tid < 8:
+        for i in cutlass.range_constexpr(3):
+            src = (maximum, inverse, delta)[i].iterator + offset + tid * 4
+            dst = sm.iterator + slot * 96 + i * 32 + tid * 4
+            nvvm.inline_ptx_hl(
+                "cp.async.cg.shared.global [{$r0}], [{$r1}], 16;", read_only_args=[dst.toint(), src]
+            )
+
+
 @dataclass(frozen=True)
 class Backward:
     hk: int
@@ -795,6 +825,7 @@ class Backward:
     combined: bool = False
     cross: bool = False
     hq: int = 8
+    stage_stats: bool = False
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
@@ -860,6 +891,10 @@ class Backward:
         peaks = cutlass.memory.SmemAllocator().allocate_tensor(
             Int32, cute.make_layout((self.warps + self.warps // 2,))
         )
+        if cutlass.const_expr(self.stage_stats):
+            stats_s = cutlass.memory.SmemAllocator().allocate_tensor(
+                Float32, cute.make_layout((self.stages * 96,)), byte_alignment=128
+            )
         if start < end:
             _stage_pair(k, v, sm, 0, start, end, kh, self.hk, n, d, self.warps, self.full)
             row = start + warp * 16
@@ -898,6 +933,8 @@ class Backward:
                     skip = cutlass.max(0, start - shift - q_first)
                     lo = cutlass.min(q_end, q_first + (skip // 32) * 32)
             for z in cutlass.range_constexpr(self.stages - 1):
+                if cutlass.const_expr(self.stage_stats):
+                    _stage_stats(stats_s, z, mx, inv, delta, h0 * t + lo + z * 32)
                 _stage_pair(
                     q,
                     dy,
@@ -919,10 +956,16 @@ class Backward:
             # Consecutive query heads share one KV tile. When the entire
             # group is local the FP32 dK/dV accumulators are final, so only
             # dQ needs a global reduction. Keep every head's dS square separate.
-            for tile in cutlass.range(cute.ceil_div(q_end - lo, 32) * self.group, unroll=1):
+            tiles = cute.ceil_div(q_end - lo, 32) * self.group
+            if cutlass.const_expr(self.stage_stats):
+                tiles = cutlass.const_expr(16)
+            for tile in cutlass.range(tiles, unroll=1):
                 query_head = h0 + tile % self.group
                 col = lo + (tile // self.group) * 32
                 new = tile + self.stages - 1
+                if cutlass.const_expr(self.stage_stats):
+                    if lo + new * 32 < q_end:
+                        _stage_stats(stats_s, new % self.stages, mx, inv, delta, h0 * t + lo + new * 32)
                 _stage_pair(
                     q,
                     dy,
@@ -944,7 +987,7 @@ class Backward:
                 if cutlass.const_expr(self.prefetch_stats and not self.full):
                     where = query_head * t + cutlass.min(col + lane, q_end - 1)
                     row_max, row_inv, row_delta = mx[where], inv[where], delta[where]
-                if cutlass.const_expr(self.prefetch_stats and self.full):
+                if cutlass.const_expr(self.prefetch_stats and self.full and not self.stage_stats):
                     stats = cute.make_rmem_tensor((4, 2, 3), Float32)
                     for part in cutlass.range_constexpr(4):
                         where = query_head * t + col + part * 8 + lane % 4 * 2
@@ -975,6 +1018,10 @@ class Backward:
                 ds = cute.make_rmem_tensor((2, 4, 2), Float32)
                 ds.fill(0.0)
                 _gemm(vals, dout, sv, sy, ds)
+                if cutlass.const_expr(self.stage_stats):
+                    # Shorten the serial max chain without changing the dS scale.
+                    local_peak = cute.make_rmem_tensor((4,), Int32)
+                    local_peak.fill(0)
                 peak = Int32(0)
                 for j in cutlass.range_constexpr(4):
                     for l in cutlass.range_constexpr(2):
@@ -985,6 +1032,9 @@ class Backward:
                             maximum = cute.arch.shuffle_sync(row_max, owner)
                             reciprocal = cute.arch.shuffle_sync(row_inv, owner)
                             correction = cute.arch.shuffle_sync(row_delta, owner)
+                        elif cutlass.const_expr(self.stage_stats):
+                            off = (tile % self.stages) * 96 + j * 8 + lane % 4 * 2 + l
+                            maximum, reciprocal, correction = stats_s[off], stats_s[off + 32], stats_s[off + 64]
                         elif cutlass.const_expr(self.prefetch_stats):
                             maximum, reciprocal, correction = stats[j, l, 0], stats[j, l, 1], stats[j, l, 2]
                         else:
@@ -1008,7 +1058,15 @@ class Backward:
                             scores[i, j, l] = p
                             diff = p * (ds[i, j, l] - correction) * gk[i] * gq
                             ds[i, j, l] = diff
-                            peak = cutlass.max(peak, diff.bitcast(Int32) & 0x7FFFFFFF)
+                            magnitude = diff.bitcast(Int32) & 0x7FFFFFFF
+                            if cutlass.const_expr(self.stage_stats):
+                                local_peak[j] = cutlass.max(local_peak[j], magnitude)
+                            else:
+                                peak = cutlass.max(peak, magnitude)
+                if cutlass.const_expr(self.stage_stats):
+                    peak = cutlass.max(
+                        cutlass.max(local_peak[0], local_peak[1]), cutlass.max(local_peak[2], local_peak[3])
+                    )
                 peak = _warp_max(peak)
                 if lane == 0:
                     peaks[warp] = peak

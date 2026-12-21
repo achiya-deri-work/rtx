@@ -88,7 +88,7 @@ def _backward(
         dx, dw = runner.dx, runner.dw
         q, qs, k, ks = state[3:7]
         launch(
-            InverseQKVPack(),
+            InverseQKVPack(sequence_panel=True),
             t,
             64,
             dq,
