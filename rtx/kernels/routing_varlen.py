@@ -159,7 +159,12 @@ class VarlenSinkhorn(SinkhornKernel):
                     limit=self.n if self.axis==0 else self.b*self.e
                     if vector<limit:
                         mass=Float32(self.k)
-                        if cutlass.const_expr(self.axis==1):mass=Float32(length*self.k//self.e)
+                        if cutlass.const_expr(self.axis==1):
+                            # Ordinary packed schedules have integral quotas. Soft-only
+                            # sequence pools can have fractional mass before grouped QB.
+                            mass=Float32(length*self.k//self.e)
+                            if length*self.k%self.e!=0:
+                                mass=Float32(length*self.k)/Float32(self.e)
                         offset=Float32(0)
                         if length>0:offset=cute.log(mass)-normalizer
                         shift[vector]=offset
@@ -679,23 +684,23 @@ class MetadataAdjoint:
 
 
 class VarlenCondition:
-    def __init__(self,groups,rounds):self.groups,self.rounds=groups,rounds
+    def __init__(self,groups,rounds):self.groups,self.rounds=groups,rounds;self.threads=512 if groups>1024 else 128
     @cute.jit
     def __call__(self,loads,phase,handle:Uint64,stream):
-        self.kernel(loads,phase,handle).launch(grid=(1,1,1),block=(128,1,1),stream=stream)
+        self.kernel(loads,phase,handle).launch(grid=(1,1,1),block=(self.threads,1,1),stream=stream)
     @cute.kernel
     def kernel(self,loads,phase,handle:Uint64):
         tidx,_,_=cute.arch.thread_idx()
-        smem=cutlass.memory.SmemAllocator();scratch=smem.allocate_tensor(Int32,cute.make_layout((4,)))
+        smem=cutlass.memory.SmemAllocator();scratch=smem.allocate_tensor(Int32,cute.make_layout((self.threads//32,)))
         active=Int32(0)
-        for i in cutlass.range(tidx,self.groups,128,unroll=1):
+        for i in cutlass.range(tidx,self.groups,self.threads,unroll=1):
             if loads[i]!=loads[self.groups+i]:active=Int32(1)
         any_warp=cute.arch.vote_any_sync(active!=0)
         if tidx%32==0:scratch[tidx//32]=Int32(any_warp)
         cute.arch.sync_threads()
         if tidx==0:
             needed=Int32(0)
-            for w in cutlass.range_constexpr(4):needed+=scratch[w]
+            for w in cutlass.range_constexpr(self.threads//32):needed+=scratch[w]
             set_graph_condition(handle,Uint32(needed>0 and phase[0]<self.rounds))
 
 

@@ -1,4 +1,4 @@
-"""Static single-pool row/column Sinkhorn variants, preserving saved FP32 states."""
+"""Static fixed-pool row/column Sinkhorn variants, preserving saved FP32 states."""
 from functools import lru_cache
 import cutlass
 import cutlass.cute as cute
@@ -82,7 +82,8 @@ class CachedFlatColumns(FlatColumns):
 
 class FlatRows:
     """Packed warp-row reduction on one static pool; no length or sequence buffers."""
-    def __init__(self,n,e,k,threads,mode):
+    def __init__(self,n,e,k,threads,mode,pool_rows=0):
+        self.pool_rows=pool_rows
         self.n,self.e,self.k,self.threads,self.mode=n,e,k,threads,mode
         self.items=cute.ceil_div(e,32);self.warps=threads//32;self.logmass=math.log(k)
 
@@ -103,7 +104,9 @@ class FlatRows:
                 col=lane+item*32
                 if col<self.e:
                     value=source[row*self.e+col]
-                    if cutlass.const_expr(self.mode=='forward'):value+=other[col]
+                    if cutlass.const_expr(self.mode=='forward'):
+                        if cutlass.const_expr(self.pool_rows):value+=other[(row//self.pool_rows)*self.e+col]
+                        else:value+=other[col]
                     values[item]=value
                 if cutlass.const_expr(self.mode=='forward'):maximum=cute.arch.fmax(maximum,values[item])
                 else:total+=values[item]

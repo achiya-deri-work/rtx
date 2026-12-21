@@ -372,13 +372,16 @@ class HardPlan:
     current:torch.Tensor
     load_caps:torch.Tensor
     phase:torch.Tensor
-    def __init__(self,scores,scheduled,sequence,local,key,qb_rounds,rounds,policy,*,split_repair=None,warp_topk=None):
+    fixed_tie:torch.Tensor | None = None
+    def __init__(self,scores,scheduled,sequence,local,key,qb_rounds,rounds,policy,*,split_repair=None,warp_topk=None,fixed_rows=0,segmented_wide=False):
         from ._routing_hard import _compile_body
         from ._routing_graph import ConditionalRoutingGraph
         from .runtime import load_kernel_symbol
         from .routing import RoutingKernelConfig
         execution=RoutingKernelConfig.from_token(policy)
         t,b,e,k,n,c,*_=key;self.key=key;self.lock=RLock();self.graph=None
+        if fixed_rows and (b*fixed_rows!=n or t!=n or fixed_rows*k%e):
+            raise ValueError('Fixed QB pools require equal, unpadded integral capacities')
         if split_repair is None:split_repair=execution.packed_repair_backend!='mixed'
         if warp_topk is None:
             warp_topk=execution.packed_repair_backend=='split_warp' and packed_warp_repair_supported(n,e,k)
@@ -386,7 +389,12 @@ class HardPlan:
         items=execution.quota_cache_items if segmented else 0
         early=execution.quota_early_exit if segmented else False
         if not segmented and n*k>4096:raise ValueError('Direct packed quota ranking is bounded to 4096 proposals')
-        if (items or early) and b*e>1024:raise ValueError('Cached packed quotas support B*E<=1024; choose streaming quotas')
+        if segmented_wide and not (
+                not fixed_rows and 0 < n <= 32768 and b <= 64 and 32 < e <= 64 and k == 4
+                and split_repair and warp_topk and execution.qb_backend == 'native_warp_wide'
+                and segmented and (items, execution.quota_threads, early) == (4, 256, True)):
+            raise ValueError('Invalid segmented wide routing plan')
+        if (items or early) and b*e>1024 and not segmented_wide:raise ValueError('Cached packed quotas support B*E<=1024; choose streaming quotas')
         self.stream=torch.cuda.current_stream(scores.device)
         self.scores=torch.empty_like(scores);self.scheduled=torch.empty_like(scheduled)
         self.sequence=torch.empty_like(sequence);self.local=torch.empty_like(local)
@@ -404,6 +412,16 @@ class HardPlan:
                 chosen=torch.arange(e,device=value.device).expand(n,-1)
             else:
                 for _ in range(qb_rounds):
+                    if segmented_wide:
+                        from ._routing_sequence import segmented_qb
+                        prices=segmented_qb(values,prices,cu,seq,k,execution.qb_threads)
+                        continue
+                    if fixed_rows and execution.qb_backend=='native_warp_wide':
+                        from ._routing_sequence import qb_rows
+                        from ._routing_hard import quantile
+                        column_values=qb_rows(values,prices,k,execution.qb_threads)
+                        prices=quantile(column_values.view(b,fixed_rows,e),fixed_rows*k//e,1024,True)
+                        continue
                     margins=values-prices[seq]
                     if execution.qb_backend in ('native_warp','native_warp_wide'):
                         from ._routing_hard import warp_quantile
@@ -428,24 +446,40 @@ class HardPlan:
             mask=active[:,None].expand(n,k).to(torch.int64)
             loads=torch.zeros(b*e,device=value.device,dtype=torch.int64).scatter_add(0,ids.flatten(),mask.flatten())
             return ids,loads,caps
-        def body(value,cu,seq,pos,current,loads,caps,phase,stage='mixed'):
+        # The tie perturbation depends only on the within-pool row and expert.
+        # Reuse one immutable table across equal pools and all early rounds.
+        fixed_four = fixed_rows and split_repair and warp_topk and k==4 and 32<e<=64
+        self.fixed_tie = (_tie(torch.arange(fixed_rows or n,device=scores.device),e,1e-6)
+                          if fixed_four or segmented_wide else None)
+        def body(value,cu,seq,pos,current,loads,caps,phase,tie,stage='mixed'):
             active=torch.arange(n,device=value.device)<cu[-1]
             surplus=(loads-caps).clamp_min(0);deficit=(caps-loads).clamp_min(0)
-            held=torch.zeros_like(value,dtype=torch.bool).scatter(1,current%e,True)
-            eligible=(deficit.reshape(b,e)[seq]>0)&~held&active[:,None]
-            pv,pt=_select_row((value+_tie(pos,e,1e-6)).masked_fill(~eligible,float('-inf')),min(e,max(2*k,16)),warp_topk)
-            targets,target_values=_repair_targets(pv,pt,pos,phase,k,stage,warp_topk)
+            if segmented_wide and stage=='early':
+                from ._routing_sequence import segmented_repair_four
+                targets,target_values=segmented_repair_four(value,tie,current,deficit,seq,pos,cu)
+            elif fixed_four and stage=='early':
+                from ._routing_topk import repair_four
+                targets,target_values=repair_four(value,tie,current,deficit,fixed_rows)
+            else:
+                held=torch.zeros_like(value,dtype=torch.bool).scatter(1,current%e,True)
+                eligible=(deficit.reshape(b,e)[seq]>0)&~held&active[:,None]
+                pv,pt=_select_row((value+_tie(pos,e,1e-6)).masked_fill(~eligible,float('-inf')),min(e,max(2*k,16)),warp_topk)
+                targets,target_values=_repair_targets(pv,pt,pos,phase,k,stage,warp_topk)
             targets=targets+seq[:,None]*e
             source_values,slots=value.gather(1,current%e).masked_fill(surplus[current]<=0,float('inf')).sort(dim=1,stable=True)
             sources=current.gather(1,slots)
             gains=(target_values-source_values).flatten()
+            if fixed_rows or segmented_wide:
+                from ._routing_hard import quota_apply
+                return quota_apply(sources.flatten(),targets.flatten(),gains,surplus,deficit,
+                                   slots,loads,phase,segmented,items,execution.quota_threads,early)
             return _quota(sources.flatten(),targets.flatten(),gains,surplus,deficit,slots,loads,phase,
                           execution.quota_threads,segmented,items,early)
         self.init_op=_compile_body(initialize,(self.scores,self.scheduled,self.sequence,self.local))
-        examples=(self.scores,self.scheduled,self.sequence,self.local,self.current,self.loads,self.caps,self.phase)
+        examples=(self.scores,self.scheduled,self.sequence,self.local,self.current,self.loads,self.caps,self.phase,self.fixed_tie)
         def compile_stage(stage):
-            def selected(value,cu,seq,pos,current,loads,caps,phase):
-                return body(value,cu,seq,pos,current,loads,caps,phase,stage)
+            def selected(value,cu,seq,pos,current,loads,caps,phase,tie):
+                return body(value,cu,seq,pos,current,loads,caps,phase,tie,stage)
             return _compile_body(selected,examples)
         needs_late=split_repair and rounds>16
         self.body_op=compile_stage('late' if needs_late else 'early' if split_repair else 'mixed')
@@ -475,7 +509,7 @@ class HardPlan:
         self.current.copy_(ids);self.loads.copy_(loads);self.caps.copy_(caps);self.phase.zero_()
 
     def body(self,op=None):
-        ids,loads,phase=(self.body_op if op is None else op)(self.scores,self.scheduled,self.sequence,self.local,self.current,self.loads,self.caps,self.phase)
+        ids,loads,phase=(self.body_op if op is None else op)(self.scores,self.scheduled,self.sequence,self.local,self.current,self.loads,self.caps,self.phase,self.fixed_tie)
         self.current.copy_(ids);self.loads.copy_(loads);self.phase.copy_(phase)
 
     def launch(self,inputs,out,status):
@@ -499,12 +533,12 @@ class HardPlan:
 
 @torch.library.custom_op('rtx_routing::varlen_hard',mutates_args=('out','status'),device_types='cuda')
 @guard_submission
-def hard_execute(inputs:list[torch.Tensor],out:torch.Tensor,status:torch.Tensor,config:list[int],qb:int,rounds:int,policy:list[int],owner:int)->None:
+def hard_execute(inputs:list[torch.Tensor],out:torch.Tensor,status:torch.Tensor,config:list[int],qb:int,rounds:int,policy:list[int],owner:int,fixed_rows:int=0,segmented_wide:bool=False)->None:
     from concurrent.futures import ThreadPoolExecutor
     from ._managed import install
     install()
     key=_decode_config(tuple(config));scores=inputs[0]
-    identity=(scores.device.index,torch.cuda.current_stream(scores.device).cuda_stream,owner,key,qb,rounds,tuple(policy))
+    identity=(scores.device.index,torch.cuda.current_stream(scores.device).cuda_stream,owner,key,qb,rounds,tuple(policy),fixed_rows,segmented_wide)
     with _LOCK:
         plan=_PLANS.get(identity)
         if plan is None:
@@ -512,7 +546,7 @@ def hard_execute(inputs:list[torch.Tensor],out:torch.Tensor,status:torch.Tensor,
             stream=torch.cuda.current_stream(scores.device)
             def prepare():
                 with torch.cuda.device(scores.device),torch.cuda.stream(stream),torch.no_grad():
-                    return HardPlan(*inputs,key,qb,rounds,tuple(policy))
+                    return HardPlan(*inputs,key,qb,rounds,tuple(policy),fixed_rows=fixed_rows,segmented_wide=segmented_wide)
             with ThreadPoolExecutor(max_workers=1,thread_name_prefix='rtx-varlen-routing') as worker:
                 plan=worker.submit(prepare).result()
             _PLANS[identity]=plan
@@ -520,7 +554,7 @@ def hard_execute(inputs:list[torch.Tensor],out:torch.Tensor,status:torch.Tensor,
 
 
 @hard_execute.register_fake
-def _hard_fake(inputs,out,status,config,qb,rounds,policy,owner):pass
+def _hard_fake(inputs,out,status,config,qb,rounds,policy,owner,fixed_rows=0,segmented_wide=False):pass
 
 
 @torch.library.custom_op('rtx_routing::varlen_metadata',mutates_args=('buffers',),device_types='cuda')

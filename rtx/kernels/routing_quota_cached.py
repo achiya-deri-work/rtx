@@ -19,11 +19,13 @@ from .routing_selection import (QuotaKernel,compile_quota,compile_quota_kernels,
                                 histogram_add,parallel_radix,update_radix)
 
 
-class CachedQuotaSelect:
-    def __init__(self,m,e,k,threads=128,items=8,target=False,early_exit=False,fused=False):
-        if (type(m) is not int or not 0<m<2**31 or type(e) is not int or not 1<=e<=1024
+class CachedQuotaSelect(QuotaKernel):
+    def __init__(self,m,e,k,threads=128,items=8,target=False,early_exit=False,fused=False,stride=0):
+        self.stride=stride
+        limit = 4096 if fused and early_exit and (threads, items) == (256, 4) else 1024
+        if (type(m) is not int or not 0<m<2**31 or type(e) is not int or not 1<=e<=limit
                 or type(k) is not int or k<1 or m%k):
-            raise ValueError('Cached quota selection requires positive M/K, E<=1024 and M<2**31')
+            raise ValueError('Cached quota selection requires positive M/K, supported segment count and M<2**31')
         if type(threads) is not int or threads not in (64,128,256):
             raise ValueError('Cached quota selection threads must be 64/128/256')
         if type(items) is not int or items not in (0,4,8,16):
@@ -45,7 +47,7 @@ class CachedQuotaSelect:
             grid=(self.e,1,1),block=(self.threads,1,1),stream=stream)
 
     @cute.jit
-    def radix_pass(self,keys,cached,offsets,count,expert,hist,prefix,rank,tidx,step):
+    def radix_pass(self,keys,cached,base,count,expert,hist,prefix,rank,tidx,step):
         if tidx<16:hist[tidx]=Int32(0)
         cute.arch.sync_threads()
         shift=60-step*4
@@ -65,7 +67,7 @@ class CachedQuotaSelect:
                 element=tidx+item*self.threads
                 digit=Int32(16)
                 if element<count:
-                    key=keys[offsets[expert]+element]
+                    key=keys[base+element]
                     if (key&mask)==wanted:digit=Int32((key>>Uint64(shift))&Uint64(15))
                 histogram_add(hist,digit,tidx)
         if cutlass.const_expr(self.fused):
@@ -74,7 +76,7 @@ class CachedQuotaSelect:
             update_radix(hist,prefix,rank,tidx,shift)
 
     @cute.jit
-    def recover_unique_key(self,keys,cached,offsets,count,expert,prefix,thresholds,tidx,shift):
+    def recover_unique_key(self,keys,cached,base,count,expert,prefix,thresholds,tidx,shift):
         # The chosen prefix contains exactly one proposal. Its entire key is
         # copied by that one owner; no atomic or approximate threshold is used.
         mask=(~Uint64(0))<<Uint64(shift)
@@ -88,7 +90,7 @@ class CachedQuotaSelect:
             for item in cutlass.range(0,cute.ceil_div(count,self.threads),unroll=1):
                 element=tidx+item*self.threads
                 if element<count:
-                    key=keys[offsets[expert]+element]
+                    key=keys[base+element]
                     if (key&mask)==wanted:thresholds[expert]=key
 
     @cute.kernel
@@ -96,15 +98,40 @@ class CachedQuotaSelect:
                counts,offsets,keys,thresholds,source_mask,target_mask,result,new_loads,new_phase):
         tidx,_,_=cute.arch.thread_idx()
         expert,_,_=cute.arch.block_idx()
-        # Source scatter used counts as cursors. Reset every expert here,
-        # before any CTA can start the combined mark/count pass.
+        if cutlass.const_expr(self.stride>0):
+            count=counts[expert]
+            base=Int32(expert*self.stride)
+            # All threads must see the old cursor before clearing for targets.
+            cute.arch.sync_threads()
+        else:
+            base=offsets[expert]
+            count=offsets[expert+1]-base
         if cutlass.const_expr(self.fused and not self.target):
             if tidx==0:counts[expert]=Int32(0)
-        count=offsets[expert+1]-offsets[expert]
         quotas=deficit if self.target else surplus
         take=Int32(quotas[expert])
         if count>take and take>0:
             smem=cutlass.memory.SmemAllocator()
+            if cutlass.const_expr(self.stride>0):
+                # Rare overflow: compact this expert again into the shared tail.
+                # Each pass needs at most m keys, with independent allocation
+                # cursors. Source and target selection run in separate launches.
+                state=smem.allocate_tensor(Int32,cute.make_layout((2,)))
+                if count>self.stride:
+                    if tidx==0:
+                        state[0]=cute.arch.atomic_add(offsets.iterator+int(self.target),count)
+                        state[1]=Int32(0)
+                    cute.arch.sync_threads()
+                    base=self.stride*self.e+state[0]
+                    groups=targets if self.target else sources
+                    for tile in cutlass.range(0,cute.ceil_div(self.m,self.threads),unroll=1):
+                        idx=tile*self.threads+tidx
+                        if idx<self.m:
+                            if groups[idx]==expert:
+                                if self.active(groups,gains,quotas,source_mask,idx):
+                                    pos=cute.arch.atomic_add(state.iterator+1,Int32(1))
+                                    keys[base+pos]=self.key(gains,idx)
+                    cute.arch.sync_threads()
             hist=smem.allocate_tensor(Int32,cute.make_layout((16,)))
             prefix=smem.allocate_tensor(Uint64,cute.make_layout((1,)))
             rank=smem.allocate_tensor(Int32,cute.make_layout((1,)))
@@ -113,29 +140,32 @@ class CachedQuotaSelect:
             if count<=self.capacity:
                 for item in cutlass.range_constexpr(self.items):
                     element=tidx+item*self.threads
-                    if element<count:cached[item]=keys[offsets[expert]+element]
+                    if element<count:cached[item]=keys[base+element]
             if tidx==0:prefix[0]=Uint64(0);rank[0]=take-1
             if cutlass.const_expr(self.early_exit):
                 done=smem.allocate_tensor(Int32,cute.make_layout((1,)))
                 if tidx==0:done[0]=Int32(0)
             cute.arch.sync_threads()
-            for step in cutlass.range(0,16,unroll=1):
-                if cutlass.const_expr(self.early_exit):
-                    if done[0]==0:
-                        self.radix_pass(keys,cached,offsets,count,expert,hist,prefix,rank,tidx,step)
-                        shift=60-step*4
-                        if tidx==0:
-                            chosen=Int32((prefix[0]>>Uint64(shift))&Uint64(15))
-                            if hist[chosen]==1:done[0]=Int32(1)
-                        cute.arch.sync_threads()
-                        if done[0]!=0:
-                            self.recover_unique_key(keys,cached,offsets,count,expert,prefix,
-                                                    thresholds,tidx,shift)
-                else:
-                    self.radix_pass(keys,cached,offsets,count,expert,hist,prefix,rank,tidx,step)
             if cutlass.const_expr(self.early_exit):
-                if tidx==0 and done[0]==0:thresholds[expert]=prefix[0]
+                # The CTA agrees on done after each digit. Stop the entire
+                # loop once there is a unique key, then recover its low bits.
+                step=Int32(0)
+                while step<16 and done[0]==0:
+                    self.radix_pass(keys,cached,base,count,expert,hist,prefix,rank,tidx,step)
+                    shift=60-step*4
+                    if tidx==0:
+                        chosen=Int32((prefix[0]>>Uint64(shift))&Uint64(15))
+                        if hist[chosen]==1:done[0]=Int32(1)
+                    cute.arch.sync_threads()
+                    step+=1
+                if done[0]!=0:
+                    self.recover_unique_key(keys,cached,base,count,expert,prefix,
+                                            thresholds,tidx,64-4*step)
+                else:
+                    if tidx==0:thresholds[expert]=prefix[0]
             else:
+                for step in cutlass.range(0,16,unroll=1):
+                    self.radix_pass(keys,cached,base,count,expert,hist,prefix,rank,tidx,step)
                 if tidx==0:thresholds[expert]=prefix[0]
         else:
             if tidx==0:thresholds[expert]=Uint64(0)
@@ -155,8 +185,14 @@ def compile_quota_cached(m,e,k,threads=128,items=8,early_exit=False,fused=False)
     if items==0 and not early_exit:return compile_quota(m,e,k,threads,True)
     kernels=[CachedQuotaSelect(m,e,k,threads,items,target,early_exit,fused) for target in (False,True)]
     if fused:
+        # The 256 x 4 radix variant spends the same 1024 cached keys
+        # across twice as many lanes. Keep the pointwise passes at 128
+        # and aggregate the more contended source atomics by peer group.
+        grouped=threads==256 and items==4 and early_exit
         def stage(mode,target=False):
-            return QuotaKernel(m,e,k,threads,mode,target)
+            if grouped and not target and mode in ('count','scatter'):
+                mode='group_'+mode
+            return QuotaKernel(m,e,k,128 if grouped else threads,mode,target)
         return compile_quota_kernels(m,e,(
             stage('init'),stage('count'),stage('prefix'),stage('scatter'),kernels[0],
             stage('mark_count'),stage('prefix',True),stage('scatter',True),kernels[1],
@@ -165,3 +201,21 @@ def compile_quota_cached(m,e,k,threads=128,items=8,early_exit=False,fused=False)
     stages=list(compile_quota(m,e,k,threads,True))
     stages[4],stages[9]=compile_quota_kernels(m,e,kernels)
     return tuple(stages)
+
+
+@lru_cache(maxsize=8)
+def compile_quota_direct_bins(m,e,k,stride):
+    """Six exact stages using e fixed bins and m overflow keys."""
+    if not 0 < stride or e*stride+m >= 2**31:
+        raise ValueError("Invalid direct quota key workspace")
+
+    def stage(mode,target=False):
+        return QuotaKernel(m,e,k,128,mode,target,stride=stride)
+
+    def select(target):
+        return CachedQuotaSelect(m,e,k,256,4,target,True,True,stride=stride)
+
+    return compile_quota_kernels(m,e,(
+        stage('init'),stage('group_scatter'),select(False),
+        stage('mark_count'),select(True),stage('mark_apply',True),
+    ),key_count=e*stride+m)

@@ -13,7 +13,10 @@ from cutlass.experimental.primitives import nvvm_wrapper as nvvm
 
 
 class SelectRows:
-    def __init__(self, width, slots, threads):
+    def __init__(self, width, slots, threads, repair=False, pool_rows=0, segmented=False):
+        self.repair = repair
+        self.segmented = segmented
+        self.pool_rows = pool_rows
         self.items = width // 32
         self.levels = width.bit_length() - 1
         self.banks = slots // 32
@@ -101,13 +104,40 @@ class SelectRows:
         block = cute.arch.block_idx()[0]
         lane = tid % 32
         row = block * (self.threads // 32) + tid // 32
+        if cutlass.const_expr(self.repair):
+            offset = Int32(0)
+            local = row
+            active = row < n
+            if cutlass.const_expr(self.segmented):
+                source, tie, current, deficit, sequence, positions, cu = src
+                if row < n:
+                    offset = Int32(sequence[row]) * e
+                    local = Int32(positions[row])
+                    active = row < cu[cute.size(cu) - 1]
+            else:
+                source, tie, current, deficit = src
+            if cutlass.const_expr(self.pool_rows > 0):
+                offset = (row // self.pool_rows) * e
+                local = row % self.pool_rows
+            held = cute.make_rmem_tensor((4,), Int32)
+            held.fill(-1)
+            if row < n:
+                for j in cutlass.range_constexpr(4):
+                    held[j] = Int32(current[row * 4 + j])
         keys = cute.make_rmem_tensor((self.items,), Uint32)
         scores = cute.make_rmem_tensor((self.items,), Float32)
         for i in cutlass.range_constexpr(self.items):
             col = lane + i * 32
             x = Float32(float('-inf'))
             if row < n and col < e:
-                x = src[row * e + col]
+                if cutlass.const_expr(self.repair):
+                    eligible = active & (deficit[offset + col] > 0)
+                    for j in cutlass.range_constexpr(4):
+                        eligible = eligible & (held[j] != offset + col)
+                    if eligible:
+                        x = source[row * e + col] + tie[local * e + col]
+                else:
+                    x = src[row * e + col]
             scores[i] = x
             # Radix selection distinguishes signed zeros, unlike QB quantiles.
             bits = nvvm.inline_ptx_hl('mov.b32 {$w0}, {$r0};', write_only_types=[Uint32], read_only_args=[x])
@@ -154,9 +184,12 @@ class SelectRows:
             self._sort_long(vals, indices, lane)
         for j in cutlass.range_constexpr(self.banks):
             pos = lane + j * 32
-            if row < n and pos < k:
-                values[row * k + pos] = vals[j]
-                ids[row * k + pos] = Int64(indices[j] & 127)
+            # Early repair consumes four winners but ties depend on the
+            # full 16-entry radix partition and its 32-lane bitonic sort.
+            keep = 4 if cutlass.const_expr(self.repair) else k
+            if row < n and pos < keep:
+                values[row * keep + pos] = vals[j]
+                ids[row * keep + pos] = Int64(indices[j] & 127)
 
 
 class SelectWide(SelectRows):
@@ -255,12 +288,15 @@ class SelectWide(SelectRows):
 
 
 @lru_cache(maxsize=24)
-def _compile_banks(width, slots, threads):
+def _compile_banks(width, slots, threads, repair=False, pool_rows=0, segmented=False):
     def tensor(dtype):
         return cute.runtime.make_fake_tensor(dtype, (cute.sym_int32(),), stride=(1,),
                                              assumed_align=4 if dtype == Float32 else 8)
-    kernel = SelectWide(width, slots == 32) if width > 128 else SelectRows(width, slots, threads)
-    return cute.compile(kernel, tensor(Float32), tensor(Float32),
+    kernel = SelectWide(width, slots == 32) if width > 128 else SelectRows(width, slots, threads, repair, pool_rows, segmented)
+    src = (tensor(Float32), tensor(Float32), tensor(Int64), tensor(Int64)) if repair else tensor(Float32)
+    if segmented:
+        src = (*src, tensor(Int64), tensor(Int64), tensor(Int32))
+    return cute.compile(kernel, src, tensor(Float32),
                         tensor(Int64), Int32(1), Int32(1), Int32(1),
                         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
                         options='--enable-tvm-ffi --opt-level 3')
@@ -278,3 +314,8 @@ def compile_select(n, e, k, threads=128):
     def launch(src, values, ids):
         fn(src, values, ids, n, e, k)
     return launch
+
+
+@lru_cache(maxsize=16)
+def compile_repair_four(pool_rows=0, segmented=False):
+    return _compile_banks(64, 32, 128, True, pool_rows, segmented)

@@ -17,6 +17,15 @@ PACKED_REPAIR_BACKENDS=('mixed','split','split_warp')
 ROUTING_TOKEN_SIZE=26
 
 
+def _byte_columns(rows, experts):
+    """Bound the 1024-thread byte selector to 32 cached FP32 keys per lane."""
+    return 4096 <= rows <= 32768 and 32 < experts <= 64
+
+
+def _wide_columns(rows, experts):
+    return rows <= 8192 or _byte_columns(rows, experts)
+
+
 def _flat_cached_items(rows, threads, groups, shards):
     """Return the exact register tile length, or zero for the streaming path."""
     if not shards:
@@ -111,7 +120,7 @@ class RoutingKernelConfig:
     solver budgets, saved-state ownership or precision. The warp_cached
     variant retains uniform column shards in registers for 16–128 values
     per thread. native_warp_wide uses a 1024-thread parallel radix scan for
-    flat columns of up to 8192 tokens with ordinary warp row selection.
+    flat columns up to 8192 tokens, or 32768 with 33–64 experts.
     """
     forward: SinkhornKernelConfig = field(default_factory=SinkhornKernelConfig)
     backward: SinkhornKernelConfig = field(default_factory=SinkhornKernelConfig)

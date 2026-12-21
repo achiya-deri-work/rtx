@@ -8,7 +8,20 @@ pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="SM120 req
 
 @pytest.mark.parametrize(
     "n,e,rank",
-    [(4096, 33, 0), (7680, 60, 512), (7681, 60, 1), (8191, 64, 8190), (8192, 48, 4096)],
+    [
+        (4096, 33, 0),
+        (7680, 60, 512),
+        (7681, 60, 1),
+        (8191, 64, 8190),
+        (8192, 48, 4096),
+        (15360, 60, 1024),
+        (15361, 60, 1),
+        (16384, 64, 8192),
+        (16385, 33, 16384),
+        (30720, 60, 2048),
+        (30721, 60, 1),
+        (32768, 64, 0),
+    ],
 )
 def test_column_prices(n, e, rank):
     from rtx._routing_hard import quantile

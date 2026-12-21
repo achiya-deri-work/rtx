@@ -1,0 +1,82 @@
+"""Fixed-size, unpadded Sinkhorn columns. Preserve the staged FP32 sum tree."""
+
+from functools import lru_cache
+
+import cutlass
+import cutlass.cute as cute
+from cutlass import Float32, Int32
+
+from .routing_flat import FlatRows
+from .routing_sinkhorn import SinkhornKernel
+from .routing_varlen import build, fake
+
+
+class FixedColumns(SinkhornKernel):
+    def __init__(self, n, e, k, length, threads, groups, mode, steps):
+        super().__init__(n, e, axis=1, threads=threads, groups=groups, mode=mode)
+        self.k, self.length, self.steps = k, length, steps
+        self.stride = threads // groups
+        self.items = length // self.stride
+
+    @cute.jit
+    def __call__(self, x, row, col, history, out, prob, iteration: Int32, stream):
+        self.kernel(x, row, col, history, out, prob, iteration).launch(
+            grid=(self.n // self.length * self.e // self.groups, 1, 1),
+            block=(self.threads, 1, 1), stream=stream,
+        )
+
+    @cute.kernel
+    def kernel(self, x, row, col, history, out, prob, iteration: Int32):
+        tid = cute.arch.thread_idx()[0]
+        vector = cute.arch.block_idx()[0] * self.groups + tid % self.groups
+        first = vector // self.e * self.length + tid // self.groups
+        expert = vector % self.e
+        base = (2 * iteration + 1) * self.n * self.e
+        scratch = cutlass.memory.SmemAllocator().allocate_tensor(
+            Float32, cute.make_layout((self.groups * (self.threads // 32),)))
+        values = cute.make_rmem_tensor((self.items,), Float32)
+        total = Float32(0)
+        maximum = Float32(float("-inf"))
+        for i in cutlass.range_constexpr(self.items):
+            r = first + i * self.stride
+            value = x[r * self.e + expert]
+            if cutlass.const_expr(self.mode == "forward"):
+                value += row[r]
+                maximum = cute.arch.fmax(maximum, value)
+            else:
+                total += value
+            values[i] = value
+        if cutlass.const_expr(self.mode == "forward"):
+            maximum = self.reduce(maximum, scratch, tid, True)
+            for i in cutlass.range_constexpr(self.items):
+                total += cute.exp(values[i] - maximum)
+        total = self.reduce(total, scratch, tid, False)
+        if cutlass.const_expr(self.mode == "forward"):
+            norm = maximum + cute.log(total)
+            shift = cute.log(Float32(self.length * self.k) / Float32(self.e)) - norm
+            if tid < self.groups:
+                col[vector] = shift
+        for i in cutlass.range_constexpr(self.items):
+            idx = (first + i * self.stride) * self.e + expert
+            if cutlass.const_expr(self.mode == "forward"):
+                history[base + idx] = cute.exp(values[i] - norm)
+                if iteration == self.steps - 1:
+                    logp = values[i] + shift
+                    out[idx] = logp
+                    prob[idx] = cute.exp(logp)
+            else:
+                out[idx] = values[i] - history[base + idx] * total
+
+
+@lru_cache(maxsize=64)
+def compile_fixed(n, e, k, length, steps, threads, groups, backward):
+    mode = "backward" if backward else "forward"
+    matrix = fake(Float32, n * e)
+    history = fake(Float32, 2 * steps * n * e)
+    row = fake(Float32, 1 if backward else n)
+    col = fake(Float32, 1 if backward else n // length * e)
+    rows = build(FlatRows(n, e, k, threads, mode, length),
+                 matrix, col, row, history, matrix, Int32(0))
+    columns = build(FixedColumns(n, e, k, length, threads, groups, mode, steps),
+                    matrix, row, col, history, matrix, matrix, Int32(0))
+    return rows, columns

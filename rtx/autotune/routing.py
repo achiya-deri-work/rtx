@@ -17,10 +17,10 @@ from .core import DiscreteKernelAdapter,KernelContext,stable_id,ComposableTuning
 from .effort import AutotunePolicy,make_effort_autotuner,effort_residual_root
 from .outcomes import TrialOutcome,raise_if_fatal_device_context_error
 from .store import ResidualTuningStore
-from ..routing import RoutingKernelConfig,SinkhornKernelConfig,_flat_cached_items
+from ..routing import RoutingKernelConfig,SinkhornKernelConfig,_flat_cached_items,_wide_columns
 
 ROUTING_KERNEL_REVISION=3
-FLAT_BACKWARD_OPENING_REVISION=5
+FLAT_BACKWARD_OPENING_REVISION=7
 MEASUREMENT_CONTRACT=dict(revision=2,timing='cuda_graph',calibration='caller_and_sigmoid_normal',
                           oracle='independent_fp64',saved_state='all_normalization_probabilities',
                           objective='native_routing_and_metadata_stages',nrms_floor=1e-12,graph_warmup_ms=200)
@@ -71,7 +71,7 @@ def make_routing_adapter(n,e,k,evaluator,*,initial=None,phase='train',device=Non
             if not any(_flat_cached_items(n,getattr(c,d).threads,getattr(c,d).column_groups,
                              getattr(c,'flat_column_shards_'+d)) for d in directions):
                 row='warp'
-        backend='native_warp' if n>8192 and c.qb_backend=='native_warp_wide' else c.qb_backend
+        backend='native_warp' if not _wide_columns(n,e) and c.qb_backend=='native_warp_wide' else c.qb_backend
         return replace(c,flat_row_backend=row,qb_backend=backend,segmented_quotas=packed,quota_threshold=0,
                        qb_threads=128 if c.qb_backend=='torch' else c.qb_threads,
                        quota_cache_items=c.quota_cache_items if packed else 0,
@@ -95,7 +95,7 @@ def make_routing_adapter(n,e,k,evaluator,*,initial=None,phase='train',device=Non
         axes.update({'backward.threads':(64,128,256),'backward.row_groups':(1,2,4,8),
                      'backward.column_groups':(1,2,4,8)})
     axes['flat_row_backend']=('cta','warp','warp_cached')
-    if 2048<=n<=8192 and e<=128:axes['qb_backend']+=('native_warp_wide',)
+    if 2048<=n and e<=128 and _wide_columns(n,e):axes['qb_backend']+=('native_warp_wide',)
     axes['flat_column_shards_forward']=(0,4,8,16,32,64,128)
     if phase=='train':axes['flat_column_shards_backward']=(0,4,8,16,32,64,128)
     context=KernelContext('balanced_routing',ROUTING_KERNEL_REVISION,
@@ -143,6 +143,7 @@ def structural_seeds(initial):
     yield replace(initial,metadata_backend='cute')
     yield replace(initial,quota_cache_items=8,quota_early_exit=True,segmented_quotas=True)
     yield replace(initial,metadata_backend='cute',quota_cache_items=8,quota_early_exit=True,segmented_quotas=True)
+    yield replace(initial,quota_cache_items=4,quota_threads=256,quota_early_exit=True,segmented_quotas=True)
     yield replace(initial,quota_cache_items=0,quota_early_exit=True,segmented_quotas=True)
     for threads in (64,256):
         yield replace(initial,quota_cache_items=8,quota_early_exit=True,segmented_quotas=True,quota_threads=threads)
@@ -223,17 +224,23 @@ def flat_geometry_opening(adapter):
             # Couple cheap warp order statistics with stable slot construction
             # and cached quota repair. Shard counts stay small on medium pools.
             shards=8
+            if rows>8192 and _wide_columns(rows,experts):
+                shards=32 if rows>16384 else 16
             coupled=replace(initial,flat_row_backend='warp',qb_backend='native_warp',
                 metadata_backend='cute',segmented_quotas=True,quota_cache_items=8,
                 quota_early_exit=True,flat_column_shards_forward=shards,
                 flat_column_shards_backward=shards if w['phase']=='train' else 0)
             # Keep the parallel geometry contrast first on large pools.
             coupled_cell=('warp_cached_metadata',coupled)
-            if rows > 8192:
+            if not _wide_columns(rows,experts):
                 cells=(cells[0],coupled_cell,*cells[1:])
             else:
                 cached=replace(coupled,flat_row_backend='warp_cached',qb_backend='native_warp_wide')
-                cells=(('cached_columns_wide_radix',cached),coupled_cell,*cells)
+                wide_cell=('cached_columns_wide_radix',cached)
+                if rows>8192:
+                    cells=(cells[0],wide_cell,coupled_cell,*cells[1:])
+                else:
+                    cells=(wide_cell,coupled_cell,*cells)
         return [Proposal(c,'region_coverage',metadata=dict(opening_role='geometry',
                     opening_family='flat_parallel_transport',contrast=name,
                     revision=FLAT_BACKWARD_OPENING_REVISION)) for name,c in cells]

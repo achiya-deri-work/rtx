@@ -41,3 +41,32 @@ def _repair_targets(pv,pt,pos,phase,k,stage,warp=False):
     ids,values=pt.gather(1,diverse),pv.gather(1,diverse)
     if stage=='late':return ids,values
     return torch.where(phase>=16,ids,pt[:,:k]),torch.where(phase>=16,values,pv[:,:k])
+
+
+@torch.library.custom_op("rtx_routing::repair_four", mutates_args=(), device_types="cuda")
+def repair_four(scores: torch.Tensor, tie: torch.Tensor, current: torch.Tensor,
+                deficit: torch.Tensor, pool_rows: int = 0) -> tuple[torch.Tensor, torch.Tensor]:
+    """Mask and select early repair proposals in one warp per token."""
+    from .runtime import load_kernel_symbol
+
+    n, e = scores.shape
+    if not (0 < n and 32 < e <= 64 and n * e < 2**31 and tie.shape == (pool_rows or n, e)
+            and 0 <= pool_rows <= n and n % (pool_rows or n) == 0
+            and current.shape == (n, 4) and deficit.shape == (n // (pool_rows or n) * e,)
+            and scores.dtype == tie.dtype == torch.float32
+            and current.dtype == deficit.dtype == torch.int64
+            and all(t.device == scores.device and t.is_contiguous()
+                    for t in (scores, tie, current, deficit))):
+        raise ValueError("Invalid four-way repair state")
+    with torch.cuda.device(scores.device):
+        values = scores.new_empty((n, 4))
+        ids = torch.empty_like(current)
+        fn = load_kernel_symbol("routing_topk", "compile_repair_four")(pool_rows)
+        fn(tuple(t.view(-1) for t in (scores, tie, current, deficit)),
+           values.view(-1), ids.view(-1), n, e, 16)
+    return ids, values
+
+
+@repair_four.register_fake
+def _repair_four_fake(scores, tie, current, deficit, pool_rows=0):
+    return torch.empty_like(current), scores.new_empty(current.shape)

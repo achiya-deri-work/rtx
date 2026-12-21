@@ -8,9 +8,10 @@ from threading import RLock
 from concurrent.futures import ThreadPoolExecutor
 import torch
 from . import _routing_reference as reference
+from .routing import _byte_columns, _wide_columns
 from .runtime import BoundedCache,tensor_storage_bytes,runner_cache_limit,runner_cache_byte_limit
 from ._managed import guard_submission
-from ._routing_topk import _repair_targets, _select_row
+from ._routing_topk import _repair_targets, _select_row, repair_four
 
 _quota_stages=BoundedCache(runner_cache_limit('quota',128,namespace='ROUTING'))
 _quantile_stages=BoundedCache(runner_cache_limit('quantile',128,namespace='ROUTING'))
@@ -31,30 +32,35 @@ def _compile_body(function,examples):
 
 @torch.library.custom_op('rtx_routing::quantile',mutates_args=(),device_types='cuda')
 def quantile(matrix:torch.Tensor,rank:int,threads:int,column:bool)->torch.Tensor:
-    if matrix.ndim!=2 or matrix.dtype!=torch.float32 or not matrix.is_contiguous():
-        raise ValueError('Quantile requires contiguous CUDA FP32 [N,E]')
-    n,e=matrix.shape
+    if matrix.ndim not in (2,3) or matrix.dtype!=torch.float32 or not matrix.is_contiguous():
+        raise ValueError('Quantile requires contiguous CUDA FP32 [N,E] or [B,N,E]')
+    n,e=matrix.shape[-2:]
+    pools=matrix.shape[0] if matrix.ndim==3 else 1
+    if matrix.ndim==3 and not (column and threads==1024 and _byte_columns(n,e)
+                              and pools>=1 and matrix.numel()<2**31):
+        raise ValueError('Batched quantiles require eligible wide columns')
     length=n if column else e
-    if (threads not in (64,128,256) and not (column and threads==1024 and n<=8192)) or not 0<=rank<length:
+    if (threads not in (64,128,256) and not (column and threads==1024 and _wide_columns(n,e))) or not 0<=rank<length:
         raise ValueError('Unsupported native quantile geometry/rank')
     with torch.cuda.device(matrix.device):
         from .routing import _validate_native_device
         from .runtime import load_kernel_symbol
         _validate_native_device(matrix.device.index)
         compile_quantile=load_kernel_symbol('routing_selection','compile_quantile')
-        result=torch.empty(e if column else n,device=matrix.device,dtype=torch.float32)
-        key=('quantile',matrix.device.index,n,e,rank,threads,column)
+        result=torch.empty(pools*e if column else n,device=matrix.device,dtype=torch.float32)
+        key=('quantile',matrix.device.index,n,e,rank,threads,column,pools)
         function=_quantile_stages.get(key)
         if function is None:
             if torch.cuda.is_current_stream_capturing():raise RuntimeError('Warm routing quantiles before capture')
-            function=compile_quantile(n,e,rank,threads,column,threads==1024,direct=threads==1024)
+            function=compile_quantile(n,e,rank,threads,column,threads==1024,direct=threads==1024,pools=pools)
             _quantile_stages[key]=function
         function(matrix.view(-1),result)
-    return result
+    return result.view(pools,e) if matrix.ndim==3 else result
 
 
 @quantile.register_fake
 def _quantile_fake(matrix,rank,threads,column):
+    if matrix.ndim==3:return matrix.new_empty((matrix.shape[0],matrix.shape[2]))
     return torch.empty(matrix.shape[1] if column else matrix.shape[0],device=matrix.device,dtype=matrix.dtype)
 
 
@@ -108,7 +114,7 @@ def _initialize_native(scores,k,iterations,backend,threads):
         if backend in ('native_warp','native_warp_wide'):cutoff=warp_quantile(margins,k,threads)[:,None]
         elif backend=='native':cutoff=quantile(margins,k,threads,False)[:,None]
         else:cutoff=torch.topk(margins,k+1,dim=1).values[:,k:k+1]
-        prices=quantile(values-cutoff,capacity,1024 if backend=="native_warp_wide" and n<=8192 else threads,True)
+        prices=quantile(values-cutoff,capacity,1024 if backend=="native_warp_wide" and _wide_columns(n,e) else threads,True)
     _,ids=_select_row(values-prices[None,:],k,_native_row_selection(backend,e))
     return ids,reference.assignment_loads(ids,e)
 
@@ -148,8 +154,19 @@ def repair_step(scores, tie_break, current, loads, phase, token):
     return result, new_loads, phase+1
 
 
+def _quota_stride(m, e, k, segmented, items, threads, early):
+    # Fixed 15-sequence repair groups at 2× and 4×. Larger bins reduce
+    # overflow rescans at the cost of a bounded extra 1.875 or 3.75 MiB.
+    if (segmented and early and (k, items, threads) == (4, 4, 256)
+            and (m, e) in ((61440, 120), (122880, 240))):
+        return 2048
+    return 0
+
+
 def prepare_quota(m,e,device,k=1,segmented=True,cache_items=0,threads=128,early_exit=False):
-    if not 1<=e<=1024 or not 0<=m<2**31:raise ValueError('Quota kernel supports E<=1024, M<2**31')
+    # The segmented prefix scan tiles the vector of (pool, expert) counts.
+    limit = 4096 if segmented and early_exit and (threads, cache_items) == (256, 4) else 1024
+    if not 1<=e<=limit or not 0<=m<2**31:raise ValueError('Invalid quota segment or proposal count')
     dev=torch.device(device)
     if dev.type!='cuda':raise ValueError('CUDA device required')
     if not segmented and m>4096:raise ValueError('Direct quota implementation supports at most 4096 proposals')
@@ -157,15 +174,19 @@ def prepare_quota(m,e,device,k=1,segmented=True,cache_items=0,threads=128,early_
         raise ValueError('Invalid quota cache/thread/early-exit geometry')
     cache_items=cache_items if segmented else 0
     early_exit=early_exit if segmented else False
-    key=('quota',dev.index if dev.index is not None else torch.cuda.current_device(),m,e,k,segmented,cache_items,threads,early_exit)
+    stride=_quota_stride(m,e,k,segmented,cache_items,threads,early_exit)
+    key=('quota',stride,dev.index if dev.index is not None else torch.cuda.current_device(),m,e,k,segmented,cache_items,threads,early_exit)
     stages=_quota_stages.get(key)
     if stages is None:
         if torch.cuda.is_current_stream_capturing():raise RuntimeError('Prepare quota workspace before capture')
         from .runtime import load_kernel_symbol
-        if segmented and (cache_items or early_exit):
+        if stride:
+            compile_quota=load_kernel_symbol('routing_quota_cached','compile_quota_direct_bins')
+            stages=compile_quota(m,e,k,stride)
+        elif segmented and (cache_items or early_exit):
             compile_quota=load_kernel_symbol('routing_quota_cached','compile_quota_cached')
             stages=compile_quota(m,e,k,threads=threads,items=cache_items,early_exit=early_exit,
-                                 fused=early_exit and cache_items==8 and threads==128)
+                                 fused=early_exit and (threads,cache_items) in ((128,8),(256,4)))
         else:
             compile_quota=load_kernel_symbol('routing_selection','compile_quota')
             stages=compile_quota(m,e,k,threads=threads,segmented=segmented)
@@ -191,7 +212,8 @@ def quota_apply(sources:torch.Tensor,targets:torch.Tensor,gains:torch.Tensor,
     stages=prepare_quota(m,e,sources.device,k,segmented,cache_items,threads,early_exit);device=sources.device
     counts=torch.empty(e,device=device,dtype=torch.int32)
     offsets=torch.empty(e+1,device=device,dtype=torch.int32)
-    keys=torch.empty(m,device=device,dtype=torch.uint64)
+    stride=_quota_stride(m,e,k,segmented,cache_items,threads,early_exit)
+    keys=torch.empty(m+e*stride,device=device,dtype=torch.uint64)
     thresholds=torch.empty(e,device=device,dtype=torch.uint64)
     source_mask=torch.empty(m,device=device,dtype=torch.bool);target_mask=torch.empty_like(source_mask)
     result=torch.empty((n,k),device=device,dtype=torch.int64)
@@ -216,11 +238,14 @@ def _repair_step_fused(scores, tie_break, current, loads, phase, token,segmented
     pool_size = min(e, max(2 * k, 16))
     surplus = (loads - capacity).clamp_min(0)
     deficit = (capacity - loads).clamp_min(0)
-    held = torch.zeros_like(scores, dtype=torch.bool).scatter(1, current, True)
-    eligible = (deficit[None, :] > 0) & ~held
-    proposals=(scores + tie_break).masked_fill(~eligible, float('-inf'))
-    pool_values,pool_targets=_select_row(proposals,pool_size,native_topk)
-    targets,target_values=_repair_targets(pool_values,pool_targets,token.view(-1),phase,k,stage,native_topk)
+    if stage == "early" and native_topk and k == 4 and 32 < e <= 64 and n * e < 2**31:
+        targets,target_values=repair_four(scores,tie_break,current,deficit)
+    else:
+        held = torch.zeros_like(scores, dtype=torch.bool).scatter(1, current, True)
+        eligible = (deficit[None, :] > 0) & ~held
+        proposals=(scores + tie_break).masked_fill(~eligible, float('-inf'))
+        pool_values,pool_targets=_select_row(proposals,pool_size,native_topk)
+        targets,target_values=_repair_targets(pool_values,pool_targets,token.view(-1),phase,k,stage,native_topk)
     source_values, source_slots = torch.sort(scores.gather(1, current).masked_fill(surplus[current] <= 0, float('inf')), dim=1, stable=True)
     sources = current.gather(1, source_slots)
     gains = (target_values - source_values).flatten()

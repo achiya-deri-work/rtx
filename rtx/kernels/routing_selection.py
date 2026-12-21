@@ -74,6 +74,9 @@ def parallel_radix(hist, prefix, rank, tid, shift):
             previous = cute.arch.shuffle_sync_up(end, 1 << level)
             if tid >= (1 << level):
                 end += previous
+        # All lanes must finish reading the old rank and prefix before
+        # the selected lane overwrites those shared values.
+        cute.arch.sync_warp()
         if tid < 16 and end - count <= target and target < end:
             rank[0] = target - (end - count)
             prefix[0] = old | (Uint64(15 - tid) << Uint64(shift))
@@ -146,25 +149,38 @@ class QuantileKernel:
 
 
 class ByteQuantileKernel(QuantileKernel):
-    """Four byte passes for the wide column schedule, caching eight keys per lane."""
+    """Four byte passes for the wide column schedule, caching up to 32 keys per lane."""
+
+    def __init__(self, *args, pools=1):
+        super().__init__(*args)
+        self.vectors *= pools
 
     @cute.kernel
     def kernel(self, src, dst):
         tid = cute.arch.thread_idx()[0]
-        expert = cute.arch.block_idx()[0]
+        vector = cute.arch.block_idx()[0]
+        expert = vector
+        base = Int32(0)
+        if cutlass.const_expr(self.vectors != self.e):
+            expert = vector % self.e
+            base = (vector // self.e) * self.n
+        self.select(src, dst, vector, base, expert, Int32(self.n), Int32(self.rank), tid, self.threads, self.items)
+
+    @cute.jit
+    def select(self, src, dst, vector, base, expert, length, target_rank, tid, threads: cutlass.Constexpr, items: cutlass.Constexpr):
         smem = cutlass.memory.SmemAllocator()
         hist = smem.allocate_tensor(Int32, cute.make_layout((256,)))
         prefix = smem.allocate_tensor(Uint32, cute.make_layout((1,)))
         rank = smem.allocate_tensor(Int32, cute.make_layout((1,)))
         if tid == 0:
-            rank[0] = Int32(self.rank)
+            rank[0] = target_rank
             prefix[0] = Uint32(0)
-        keys = cute.make_rmem_tensor((self.items,), Uint32)
-        for i in cutlass.range_constexpr(self.items):
-            row = tid + i * self.threads
+        keys = cute.make_rmem_tensor((items,), Uint32)
+        for i in cutlass.range_constexpr(items):
+            row = tid + i * threads
             keys[i] = Uint32(0)
-            if row < self.n:
-                keys[i] = ordered_float(src[row * self.e + expert])
+            if row < length:
+                keys[i] = ordered_float(src[(base + row) * self.e + expert])
         for step in cutlass.range(0, 4, unroll=1):
             if tid < 256:
                 hist[tid] = Int32(0)
@@ -174,9 +190,9 @@ class ByteQuantileKernel(QuantileKernel):
             if step > 0:
                 mask = Uint32(0xffffffff) << Uint32(shift + 8)
             wanted = prefix[0]
-            for i in cutlass.range_constexpr(self.items):
+            for i in cutlass.range_constexpr(items):
                 key = keys[i]
-                if (key & mask) == wanted and tid + i * self.threads < self.n:
+                if (key & mask) == wanted and tid + i * threads < length:
                     digit = Int32((key >> Uint32(shift)) & Uint32(255))
                     cute.arch.atomic_add(hist.iterator + digit, Int32(1))
             cute.arch.sync_threads()
@@ -204,16 +220,83 @@ class ByteQuantileKernel(QuantileKernel):
                     left += counts[i]
             cute.arch.sync_threads()
         if tid == 0:
-            dst[expert] = unordered_float(prefix[0])
+            dst[vector] = unordered_float(prefix[0])
+
+
+class SegmentedByteQuantile(ByteQuantileKernel):
+    """Use small CTAs for short pools and one large CTA per long column.
+
+    Each long pool owns exactly one grid point, the first multiple of
+    short_rows in its half-open interval. Its pool index is already available
+    in the row map. Empty and inactive intervals never participate.
+    """
+    short_rows = 3072
+
+    @cute.jit
+    def __call__(self, args, dst, stream: cuda.CUstream):
+        src, cu, sequence = args
+        self.small(src, cu, dst).launch(
+            grid=(self.vectors, 1, 1), block=(256, 1, 1), stream=stream)
+        self.large(src, cu, sequence, dst).launch(
+            grid=(cute.ceil_div(self.n, self.short_rows)*self.e, 1, 1),
+            block=(1024, 1, 1), stream=stream)
+
+    @cute.kernel
+    def small(self, src, cu, dst):
+        tid = cute.arch.thread_idx()[0]
+        vector = cute.arch.block_idx()[0]
+        pool = vector // self.e
+        base = cu[pool]
+        length = cu[pool + 1] - base
+        if length > 0 and length <= self.short_rows:
+            self.select(src, dst, vector, base, vector % self.e, length,
+                        length * self.rank // self.e, tid, 256, self.short_rows // 256)
+        elif length == 0 and tid == 0:
+            dst[vector] = Float32(0)
+
+    @cute.kernel
+    def large(self, src, cu, sequence, dst):
+        tid = cute.arch.thread_idx()[0]
+        block = cute.arch.block_idx()[0]
+        anchor = (block // self.e) * self.short_rows
+        expert = block % self.e
+        pool = Int32(sequence[anchor])
+        base = cu[pool]
+        end = cu[pool+1]
+        length = end - base
+        if length > self.short_rows and anchor < end and anchor - self.short_rows < base:
+            self.select(src, dst, pool*self.e+expert, base, expert, length,
+                        length * self.rank // self.e, tid, 1024, self.items)
+
+
+@lru_cache(maxsize=64)
+def compile_segmented_byte(n, e, k, pools):
+    if not (0 < n <= 32768 and 32 < e <= 64 and 0 < k < e and 0 < pools <= 64):
+        raise ValueError("Invalid segmented byte selector geometry")
+    def fake(dtype, length):
+        return cute.runtime.make_fake_tensor(dtype,(length,),stride=(1,),assumed_align=4)
+    kernel = SegmentedByteQuantile(n, e, k, 1024, True, True, True, pools=pools)
+    return cute.compile(kernel, (fake(Float32, n*e), fake(Int32, pools+1), fake(Int64, n)),
+                        fake(Float32, pools*e), cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
+                        options='--enable-tvm-ffi --opt-level 3')
 
 
 @lru_cache(maxsize=128)
-def compile_quantile(n,e,rank,threads,column,parallel=False,direct=False):
-    src=cute.runtime.make_fake_tensor(Float32,(n*e,),stride=(1,),assumed_align=16)
-    dst=cute.runtime.make_fake_tensor(Float32,(e if column else n,),stride=(1,),assumed_align=4)
+def compile_quantile(n,e,rank,threads,column,parallel=False,direct=False,pools=1):
+    from ..routing import _byte_columns
+    src=cute.runtime.make_fake_tensor(Float32,(pools*n*e,),stride=(1,),assumed_align=16)
+    dst=cute.runtime.make_fake_tensor(Float32,(pools*e if column else n,),stride=(1,),assumed_align=4)
     wide = column and parallel and direct and threads == 1024
-    kernel = ByteQuantileKernel if wide and 4096 <= n <= 8192 and 32 < e <= 64 else QuantileKernel
-    return cute.compile(kernel(n,e,rank,threads,column,parallel,direct),src,dst,
+    if wide and _byte_columns(n,e):
+        # Multiple pools add independent column CTAs. Use half blocks when
+        # this still leaves at most sixteen keys per lane.
+        if pools > 1 and n <= 8192:
+            threads = 512
+        kernel=ByteQuantileKernel(n,e,rank,threads,column,parallel,direct,pools=pools)
+    else:
+        if pools!=1:raise ValueError('Multiple pools require the byte selector')
+        kernel=QuantileKernel(n,e,rank,threads,column,parallel,direct)
+    return cute.compile(kernel,src,dst,
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),options='--enable-tvm-ffi --opt-level 3')
 
 
@@ -223,7 +306,9 @@ class WarpQuantileKernel:
     Sorting operates on the same ordered FP32 keys as radix selection. Padding
     keys are below every valid ordered value; descending rank is unchanged.
     """
-    def __init__(self,n,e,rank,threads):
+    def __init__(self,n,e,rank,threads,pool_rows=0,pools=0):
+        self.pools=pools
+        self.pool_rows=pool_rows
         if n<1 or not 1<=e<=128 or not 0<=rank<e or threads not in (64,128,256):
             raise ValueError('Warp quantile requires N>0, E=1..128, a valid rank and 64/128/256 threads')
         self.n,self.e,self.rank,self.threads=n,e,rank,threads
@@ -244,10 +329,24 @@ class WarpQuantileKernel:
         row=block*(self.threads//32)+tidx//32
         keys=cute.make_rmem_tensor((self.items,),Uint32)
         updated=cute.make_rmem_tensor((self.items,),Uint32)
+        if cutlass.const_expr(self.pool_rows>0 or self.pools>0):
+            pool=Int32(0)
+            if cutlass.const_expr(self.pools>0):
+                matrix,prices,sequence=src
+                if row<self.n:pool=Int32(sequence[row])
+            else:
+                matrix,prices=src
+                pool=row//self.pool_rows
+            values=cute.make_rmem_tensor((self.items,),Float32)
+            values.fill(Float32(0))
         for item in cutlass.range_constexpr(self.items):
             column=lane+item*32
             key=Uint32(0)
-            if row<self.n and column<self.e:key=ordered_float(src[row*self.e+column])
+            if row<self.n and column<self.e:
+                if cutlass.const_expr(self.pool_rows>0 or self.pools>0):
+                    values[item]=matrix[row*self.e+column]
+                    key=ordered_float(values[item]-prices[pool*self.e+column])
+                else:key=ordered_float(src[row*self.e+column])
             keys[item]=key
         for level in cutlass.range_constexpr(self.levels):
             width=1<<(level+1)
@@ -269,20 +368,33 @@ class WarpQuantileKernel:
                 # each comparator layer, not a partner already overwritten.
                 for item in cutlass.range_constexpr(self.items):keys[item]=updated[item]
         target=self.width-1-self.rank
-        if row<self.n and lane==target%32:
-            dst[row]=unordered_float(keys[target//32])
+        if cutlass.const_expr(self.pool_rows>0 or self.pools>0):
+            cutoff=cute.arch.shuffle_sync(unordered_float(keys[target//32]),target%32)
+            for item in cutlass.range_constexpr(self.items):
+                column=lane+item*32
+                if row<self.n and column<self.e:
+                    dst[row*self.e+column]=values[item]-cutoff
+        else:
+            if row<self.n and lane==target%32:
+                dst[row]=unordered_float(keys[target//32])
 
 
 @lru_cache(maxsize=128)
-def compile_warp_quantile(n,e,rank,threads):
+def compile_warp_quantile(n,e,rank,threads,pool_rows=0,pools=0):
     src=cute.runtime.make_fake_tensor(Float32,(n*e,),stride=(1,),assumed_align=4)
-    dst=cute.runtime.make_fake_tensor(Float32,(n,),stride=(1,),assumed_align=4)
-    return cute.compile(WarpQuantileKernel(n,e,rank,threads),src,dst,
+    dst=cute.runtime.make_fake_tensor(Float32,(n*e if pool_rows or pools else n,),stride=(1,),assumed_align=4)
+    if pool_rows:
+        src=(src,cute.runtime.make_fake_tensor(Float32,(n//pool_rows*e,),stride=(1,),assumed_align=4))
+    elif pools:
+        src=(src,cute.runtime.make_fake_tensor(Float32,(pools*e,),stride=(1,),assumed_align=4),
+             cute.runtime.make_fake_tensor(Int64,(n,),stride=(1,),assumed_align=8))
+    return cute.compile(WarpQuantileKernel(n,e,rank,threads,pool_rows,pools),src,dst,
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),options='--enable-tvm-ffi --opt-level 3')
 
 
 class QuotaKernel:
-    def __init__(self,m,e,k,threads,mode,target=False):
+    def __init__(self,m,e,k,threads,mode,target=False,stride=0):
+        self.stride=stride
         self.m,self.e,self.k,self.threads=m,e,k,threads
         self.mode,self.target=mode,target
 
@@ -324,7 +436,36 @@ class QuotaKernel:
         quotas=deficit if self.target else surplus
         if cutlass.const_expr(self.mode=='init'):
             if index<self.e:counts[index]=Int32(0);new_loads[index]=loads[index]
-            if index==0:new_phase[0]=phase[0]+Int64(1)
+            if index==0:
+                new_phase[0]=phase[0]+Int64(1)
+                if cutlass.const_expr(self.stride>0):
+                    offsets[0]=Int32(0)
+                    offsets[1]=Int32(0)
+        elif cutlass.const_expr(self.mode in ('group_count','group_scatter')):
+            # All lanes, including a partial final warp, participate. The
+            # inactive group never reserves positions. Each other leader
+            # reserves a contiguous interval, ordered by lane within a warp.
+            group=Int32(-1)
+            if self.active(groups,gains,quotas,source_mask,index):
+                group=Int32(groups[index])
+            peers=nvvm.inline_ptx_hl('match.any.sync.b32 {$w0}, {$r0}, 0xffffffff;',
+                write_only_types=[Uint32],read_only_args=[Uint32(group)])
+            lane=tidx%32
+            previous=(Uint32(1)<<Uint32(lane))-Uint32(1)
+            rank=Int32(cute.arch.popc(peers&previous))
+            pos=Int32(0)
+            if rank==0 and group>=0:
+                pos=cute.arch.atomic_add(counts.iterator+group,Int32(cute.arch.popc(peers)))
+            if cutlass.const_expr(self.mode=='group_scatter'):
+                first=nvvm.inline_ptx_hl('bfind.u32 {$w0}, {$r0};',
+                    write_only_types=[Uint32],read_only_args=[peers&(~peers+Uint32(1))])
+                pos=cute.arch.shuffle_sync(pos,Int32(first))
+                if group>=0:
+                    if cutlass.const_expr(self.stride>0):
+                        if pos+rank<self.stride:
+                            keys[group*self.stride+pos+rank]=self.key(gains,index)
+                    else:
+                        keys[offsets[group]+pos+rank]=self.key(gains,index)
         elif cutlass.const_expr(self.mode=='count'):
             if self.active(groups,gains,quotas,source_mask,index):
                 cute.arch.atomic_add(counts.iterator+groups[index],Int32(1))
@@ -404,7 +545,11 @@ class QuotaKernel:
                     if accept:
                         dst=targets[index]
                         if dst>=0 and dst<self.e:
-                            if deficit[dst]>0:cute.arch.atomic_add(counts.iterator+dst,Int32(1))
+                            if deficit[dst]>0:
+                                pos=cute.arch.atomic_add(counts.iterator+dst,Int32(1))
+                                if cutlass.const_expr(self.stride>0):
+                                    if pos<self.stride:
+                                        keys[dst*self.stride+pos]=self.key(gains,index)
                 elif cutlass.const_expr(self.mode=='mark_apply'):
                     self.apply(index,accept,slots,targets,sources,result,new_loads)
                 elif cutlass.const_expr(self.target):target_mask[index]=accept
@@ -440,12 +585,12 @@ class QuotaKernel:
             cute.arch.atomic_add(new_loads.iterator+targets[index],Int64(1))
 
 
-def compile_quota_kernels(m,e,kernels):
+def compile_quota_kernels(m,e,kernels,*,key_count=None):
     """Compile only the selected passes against the shared scratch ABI."""
     def fake(dtype,size):return cute.runtime.make_fake_tensor(dtype,(size,),stride=(1,),assumed_align=8 if dtype in (Int64,Uint64) else 4 if dtype!=Boolean else 1)
     tensors=[fake(Int64,m),fake(Int64,m),fake(Float32,m),fake(Int64,e),fake(Int64,e),
              fake(Int64,m),fake(Int64,e),fake(Int64,1),fake(Int32,e),fake(Int32,e+1),
-             fake(Uint64,m),fake(Uint64,e),fake(Boolean,m),fake(Boolean,m),fake(Int64,m),
+             fake(Uint64,key_count or m),fake(Uint64,e),fake(Boolean,m),fake(Boolean,m),fake(Int64,m),
              fake(Int64,e),fake(Int64,1)]
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
     return tuple(cute.compile(kernel,*tensors,stream,options='--enable-tvm-ffi --opt-level 3')
