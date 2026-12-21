@@ -1,0 +1,246 @@
+"""Direct BF16 Muon application on SM120, with FP32 accumulation."""
+
+from dataclasses import dataclass
+
+import cutlass
+from cutlass import BFloat16, Float32, Int32, Uint16, Uint32, cute
+from cutlass.experimental.primitives import nvvm_wrapper as nvvm
+
+from .expert_adamw import fma, read_f4, record_peak, write_f4
+from .expert_gram import _mac, _pack
+from .expert_gram_sym import _addr32, _bf16_mac, _tile32
+from .mxfp8_saved import store_bf4
+
+
+@cute.jit
+def _combine(lo, hi, old):
+    left = Float32(Uint16(old).bitcast(BFloat16))
+    right = Float32(Uint16(old >> 16).bitcast(BFloat16))
+    # Lt rounds beta * X to FP32 before adding the accumulator. Contracting
+    # this multiplication with the addition can change the final BF16 value.
+    lo = lo + nvvm.inline_ptx_hl(
+        "mul.rn.f32 {$w0}, {$r0}, {$r1};",
+        write_only_types=[Float32],
+        read_only_args=[Float32(3.4445), left],
+    )
+    hi = hi + nvvm.inline_ptx_hl(
+        "mul.rn.f32 {$w0}, {$r0}, {$r1};",
+        write_only_types=[Float32],
+        read_only_args=[Float32(3.4445), right],
+    )
+    return nvvm.inline_ptx_hl(
+        "cvt.rn.bf16x2.f32 {$w0}, {$r0}, {$r1};",
+        write_only_types=[Uint32],
+        read_only_args=[hi, lo],
+    )
+
+
+@dataclass(frozen=True)
+class BF16Apply:
+    """Apply Z X + a X or X Z + a X in physical storage order.
+
+    Each warp computes a 32x32 subtile. Gate/up reuses Z over 128 columns
+    with eight warps. Down uses a 64x64 CTA with four warps.
+    """
+
+    down: bool
+    columns: int = 2
+    stages: int = 4
+    publish_unroll: int = 0
+    min_blocks: int = 0
+
+    single_barrier: bool = False
+    pair_mode: str = ""
+
+    def __post_init__(self):
+        if self.pair_mode not in ("", "cast", "apply") or (
+            self.pair_mode == "cast" and self.publish_unroll
+        ):
+            raise ValueError("Invalid paired application mode")
+        if self.single_barrier and self.stages < 3:
+            raise ValueError("Overlapped copies require at least three stages")
+        if self.min_blocks not in (0, 2, 3):
+            raise ValueError("Invalid apply launch bound")
+        if self.publish_unroll not in (0, 2, 4, 8) or (
+            self.publish_unroll and self.columns != 2
+        ):
+            raise ValueError("Publication needs a complete 128-element peak group")
+        if self.columns not in (1, 2) or self.stages not in (3, 4):
+            raise ValueError(
+                "Expected one or two 64-column panels and three or four stages"
+            )
+
+    @cute.jit
+    def __call__(self, x, args, n: Int32, d: Int32, stream):
+        grid = (48 // self.columns, n, 1)
+        block = (128 * self.columns, 1, 1)
+        if cutlass.const_expr(self.min_blocks > 0):
+            self.kernel(x, args[0], args[1:]).launch(
+                grid=grid,
+                block=block,
+                stream=stream,
+                max_number_threads=block,
+                min_blocks_per_mp=self.min_blocks,
+            )
+        else:
+            self.kernel(x, args[0], args[1:]).launch(
+                grid=grid, block=block, stream=stream
+            )
+
+    @cute.jit
+    def load(
+        self, sm, x, off, stride: cutlass.Constexpr, slot, left: cutlass.Constexpr
+    ):
+        threads = cutlass.const_expr(128 * self.columns)
+        for v in cutlass.range_constexpr(256 // threads):
+            i = v * threads + cute.arch.thread_idx()[0]
+            row, col = i // 8, i % 8 * 4
+            if cutlass.const_expr(left):
+                row, col = i // 4, i % 4 * 4
+            nvvm.inline_ptx_hl(
+                "cp.async.cg.shared.global [{$r0}], [{$r1}], 16;",
+                read_only_args=[
+                    (sm.iterator + _addr32(slot, row, col, left)).toint(),
+                    x.iterator + off + row * stride + col,
+                ],
+            )
+
+    @cute.jit
+    def panel(self, sm, lhs, rhs, row, col, acc):
+        for k in cutlass.range_constexpr(0, 32, 16):
+            a = cute.make_rmem_tensor((2, 4), Uint32)
+            for i in cutlass.range_constexpr(2):
+                a[i, 0], a[i, 1], a[i, 2], a[i, 3] = _tile32(
+                    sm, lhs, row + 16 * i, k, False, True
+                )
+            for j in cutlass.range_constexpr(2):
+                b0, b1, b2, b3 = _tile32(sm, rhs, k, col + 16 * j, True, False)
+                for i in cutlass.range_constexpr(2):
+                    f = (a[i, 0], a[i, 1], a[i, 2], a[i, 3])
+                    if cutlass.const_expr(self.pair_mode == "apply"):
+                        _mac(f, b0, b1, acc, (i * 2 + j) * 8)
+                        _mac(f, b2, b3, acc, (i * 2 + j) * 8 + 4)
+                    else:
+                        _bf16_mac(f, b0, b1, acc, (i * 2 + j) * 8)
+                        _bf16_mac(f, b2, b3, acc, (i * 2 + j) * 8 + 4)
+
+    @cute.kernel
+    def kernel(self, x, y, outputs):
+        tile, b, _ = cute.arch.block_idx()
+        warp, lane = cute.arch.warp_idx(), cute.arch.lane_idx()
+        nr = cutlass.const_expr(12 if self.down else 4)
+        nc = cutlass.const_expr(4 if self.down else 12)
+        r = tile // (nc // self.columns)
+        c = tile % (nc // self.columns) * self.columns
+        wr = warp // (self.columns * 2) * 2
+        wc = warp % (self.columns * 2) * 2
+        row = wr % 4 * 16
+        col = wc % 4 * 16
+        sm = cutlass.memory.SmemAllocator().allocate_tensor(
+            Uint32,
+            cute.make_layout(1024 * self.stages * (1 + self.columns)),
+            byte_alignment=128,
+        )
+        acc = cute.make_rmem_tensor(32, Float32)
+        acc.fill(0.0)
+        old = cute.make_rmem_tensor(16, Uint32)
+        old.fill(0)
+        for t in cutlass.range_constexpr(self.stages + 7):
+            # With a spare panel, the barrier before issuing a new copy
+            # protects both the current read and the previous panel's reuse.
+            if cutlass.const_expr(self.single_barrier and t >= self.stages - 1):
+                cute.arch.cp_async_wait_group(self.stages - 2)
+                cute.arch.sync_threads()
+            if cutlass.const_expr(t < 8):
+                slot = t % self.stages * (1 + self.columns)
+                self.load(sm, x, b * nr * 8192 + r * 8192 + t * 16, 128, slot, True)
+                for j in cutlass.range_constexpr(self.columns):
+                    self.load(
+                        sm,
+                        y,
+                        b * nc * 8192 + t * 1024 * nc + (c + j) * 32,
+                        32 * nc,
+                        slot + 1 + j,
+                        False,
+                    )
+            cute.arch.cp_async_commit_group()
+            if cutlass.const_expr(t >= self.stages - 1):
+                if cutlass.const_expr(not self.single_barrier):
+                    cute.arch.cp_async_wait_group(self.stages - 2)
+                    cute.arch.sync_threads()
+                base = (t + 1) % self.stages * (1 + self.columns)
+                lhs = base + wr // 4
+                rhs = base + 1 + wc // 4
+                if cutlass.const_expr(self.pair_mode != "apply"):  # noqa: SIM102
+                    # The original X tile passes through shared memory once.
+                    # Preserve it in registers for the residual term.
+                    if (
+                        2 * c + wc // 2
+                        if cutlass.const_expr(self.down)
+                        else 2 * r + wr // 2
+                    ) == t - self.stages + 1:
+                        for i in cutlass.range_constexpr(2):
+                            for j in cutlass.range_constexpr(2):
+                                p = (i * 2 + j) * 4
+                                old[p], old[p + 1], old[p + 2], old[p + 3] = _tile32(
+                                    sm,
+                                    lhs if cutlass.const_expr(self.down) else rhs,
+                                    (row if cutlass.const_expr(self.down) else row % 32)
+                                    + i * 16,
+                                    (col % 32 if cutlass.const_expr(self.down) else col)
+                                    + j * 16,
+                                    False,
+                                    self.down,
+                                )
+                self.panel(sm, lhs, rhs, row, col, acc)
+                if cutlass.const_expr(not self.single_barrier and t < self.stages + 6):
+                    cute.arch.sync_threads()
+        if cutlass.const_expr(self.publish_unroll != 0):
+            # Stage the rounded direction in the now-dead operand panels.
+            # One warp can then update a full contiguous 128-element group.
+            cute.arch.sync_threads()
+        for i in cutlass.range_constexpr(16):
+            u = wr * 16 + i // 8 * 16 + i % 2 * 8 + lane // 4
+            v = wc * 8 + i // 2 % 4 * 4 + lane % 4
+            if cutlass.const_expr(self.pair_mode == "apply"):
+                # The pair polynomial includes its diagonal. The result
+                # still crosses the usual BF16 publication boundary.
+                value = nvvm.inline_ptx_hl(
+                    "cvt.rn.bf16x2.f32 {$w0}, {$r0}, {$r1};",
+                    write_only_types=[Uint32],
+                    read_only_args=[acc[2 * i + 1], acc[2 * i]],
+                )
+            else:
+                value = _combine(acc[2 * i], acc[2 * i + 1], old[i])
+                if cutlass.const_expr(self.pair_mode == "cast"):
+                    value = _pack(
+                        Float32(Uint16(value).bitcast(BFloat16)),
+                        Float32(Uint16(value >> 16).bitcast(BFloat16)),
+                    )
+            if cutlass.const_expr(self.publish_unroll != 0):
+                sm[u * 64 + (v ^ ((u % 8) * 4))] = value
+            else:
+                outputs[0][b * 98304 + (r * 64 + u) * nc * 32 + c * 32 + v] = value
+        if cutlass.const_expr(self.publish_unroll != 0):
+            cute.arch.sync_threads()
+            self.publish(sm, b, r, c, nc, *outputs)
+
+    @cute.jit
+    def publish(self, sm, b, r, c, nc: cutlass.Constexpr, master, model, peaks, rates):
+        warp, lane = cute.arch.warp_idx(), cute.arch.lane_idx()
+        for t in cutlass.range(8, unroll=self.publish_unroll):
+            u = t * 8 + warp
+            pos = b * 196608 + (r * 64 + u) * nc * 64 + c * 64 + lane * 4
+            w = read_f4(master, pos)
+            off = u * 64 + ((lane * 2) ^ ((u % 8) * 4))
+            step = cute.make_rmem_tensor(4, Float32)
+            for j in cutlass.range_constexpr(2):
+                packed = sm[off + j]
+                step[2 * j] = Float32(Uint16(packed).bitcast(BFloat16))
+                step[2 * j + 1] = Float32(Uint16(packed >> 16).bitcast(BFloat16))
+            values = cute.make_rmem_tensor(4, Float32)
+            for j in cutlass.range_constexpr(4):
+                values[j] = fma(rates[1], step[j], w[j] * rates[0])
+            write_f4(master, pos, values)
+            store_bf4(model, pos, values)
+            record_peak(values, peaks, pos)
