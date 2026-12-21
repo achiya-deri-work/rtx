@@ -1,0 +1,5375 @@
+{
+  "revision": "7a3b819",
+  "torch": "2.15.0+cu132",
+  "gpu": "RTX 5090",
+  "arms": {
+    "2": {
+      "seed": 841,
+      "replay_gpu": 1,
+      "training_gpu": 0,
+      "controls": {
+        "attention": "mxfp8",
+        "backward": "mxfp8",
+        "corpus_sha256": "8ef2d4a24f2ad29d290edc52f7d0f39b983ebf11fe51e8caa2e717cb2d0d8e0d",
+        "data_offsets": "10990394dd691ab16e3c6c1805d49139901336b952a0679e02b5d0077fd6566c",
+        "expert_optimizer": "full_split",
+        "forward": "nvfp4",
+        "initial": "0a8208fd91693e13ad5a47856d94789651dd4ceda5e82fdcc07f0fc92db65ad4",
+        "muon": {
+          "adjust_lr_fn": "match_rms_adamw",
+          "eps": 1e-07,
+          "momentum": 0.95,
+          "nesterov": true,
+          "ns_coefficients": [
+            3.4445,
+            -4.775,
+            2.0315
+          ],
+          "ns_steps": 5,
+          "weight_decay": 0.1
+        },
+        "optimizer": "AdamW on non-experts only, FP32 beta=.9/.95 matrix wd=.1, global clip=1",
+        "outer_scales": "hybrid",
+        "peak_lr": 0.00035,
+        "qkv": "vector",
+        "seed": 841,
+        "validation": "d7388cf23f90d6acb0e7ee98b2bb39f9b8d1cd6b4e7fb4c23edadeb6feaa80a3",
+        "warp_norm": true
+      },
+      "documents": 420,
+      "holdout_stream": "1e1e3cf26a5a6bc84a2e6f99bbd2fc33202f2a0c1ac8a76c15ab1c4e0e6a399b",
+      "train_group": 15,
+      "train_sinkhorn": 512,
+      "muon_schedules": {
+        "down": {
+          "apply_stages": 4,
+          "columns": 1,
+          "gram_k": 32,
+          "gram_stages": 4,
+          "gram_warps": 4,
+          "min_blocks": 0,
+          "norm_parts": 9,
+          "overlap_apply": 1,
+          "overlap_poly": 1,
+          "poly_stages": 3,
+          "publish_stages": 4,
+          "publish_unroll": 8,
+          "vector_div": 1
+        },
+        "gate_up": {
+          "apply_stages": 3,
+          "columns": 2,
+          "gram_k": 32,
+          "gram_stages": 3,
+          "gram_warps": 4,
+          "min_blocks": 0,
+          "norm_parts": 5,
+          "overlap_apply": 1,
+          "overlap_poly": 1,
+          "poly_stages": 3,
+          "publish_stages": 4,
+          "publish_unroll": 8,
+          "vector_div": 1
+        }
+      },
+      "control": {
+        "training": {
+          "peak_bytes": 5701675520,
+          "points": [
+            {
+              "accuracy": 0.0,
+              "loss": 5.633868306251478,
+              "tokens": 0
+            },
+            {
+              "accuracy": 0.6310954093933105,
+              "loss": 1.3081591222914188,
+              "tokens": 7680000
+            },
+            {
+              "accuracy": 0.721282958984375,
+              "loss": 0.9803195963316749,
+              "tokens": 15360000
+            },
+            {
+              "accuracy": 0.7522152662277222,
+              "loss": 0.8763068083140084,
+              "tokens": 23040000
+            },
+            {
+              "accuracy": 0.7714324593544006,
+              "loss": 0.7937010887063499,
+              "tokens": 30720000
+            },
+            {
+              "accuracy": 0.7868442535400391,
+              "loss": 0.7373797761961376,
+              "tokens": 38400000
+            },
+            {
+              "accuracy": 0.7983962893486023,
+              "loss": 0.7050286097560897,
+              "tokens": 46080000
+            },
+            {
+              "accuracy": 0.8048110604286194,
+              "loss": 0.6762655308175974,
+              "tokens": 53760000
+            },
+            {
+              "accuracy": 0.8065778613090515,
+              "loss": 0.6666970318759968,
+              "tokens": 61440000
+            },
+            {
+              "accuracy": 0.8130470514297485,
+              "loss": 0.6408924126574836,
+              "tokens": 69120000
+            },
+            {
+              "accuracy": 0.813400387763977,
+              "loss": 0.6415236426042973,
+              "tokens": 76800000
+            },
+            {
+              "accuracy": 0.8234031200408936,
+              "loss": 0.6037422752126821,
+              "tokens": 84480000
+            },
+            {
+              "accuracy": 0.8354443907737732,
+              "loss": 0.5541791795582576,
+              "tokens": 92160000
+            }
+          ],
+          "steady_median_tok_s": 424862.2951594469,
+          "steps": 6000,
+          "stream": "2724f3dd5f28d9afd02f1c9c6372d33e83165f960e912161a55dd71e2755427a",
+          "tokens": 92160000,
+          "train_seconds": 217.1052051918814,
+          "train_tok_s": 424494.6587924844,
+          "wall_seconds": 228.40986202395288,
+          "wall_tok_s": 403485.20498793246
+        },
+        "sequence": {
+          "accuracy": 0.8808073938981793,
+          "bits": 0.5728267282795668,
+          "loss": 0.39705323165635964,
+          "targets": 32351
+        }
+      },
+      "candidate": {
+        "training": {
+          "peak_bytes": 5505931264,
+          "points": [
+            {
+              "accuracy": 0.0,
+              "loss": 5.633868306251478,
+              "tokens": 0
+            },
+            {
+              "accuracy": 0.6349551677703857,
+              "loss": 1.2814455762007342,
+              "tokens": 7680000
+            },
+            {
+              "accuracy": 0.721799373626709,
+              "loss": 0.9751188038524062,
+              "tokens": 15360000
+            },
+            {
+              "accuracy": 0.7541179656982422,
+              "loss": 0.8733373699668764,
+              "tokens": 23040000
+            },
+            {
+              "accuracy": 0.7730905413627625,
+              "loss": 0.7969958500074412,
+              "tokens": 30720000
+            },
+            {
+              "accuracy": 0.7837727665901184,
+              "loss": 0.7397395826918692,
+              "tokens": 38400000
+            },
+            {
+              "accuracy": 0.7940472960472107,
+              "loss": 0.706399949575838,
+              "tokens": 46080000
+            },
+            {
+              "accuracy": 0.8037509918212891,
+              "loss": 0.6732246618324015,
+              "tokens": 53760000
+            },
+            {
+              "accuracy": 0.8087523579597473,
+              "loss": 0.656953857414228,
+              "tokens": 61440000
+            },
+            {
+              "accuracy": 0.8135091066360474,
+              "loss": 0.6383163274719715,
+              "tokens": 69120000
+            },
+            {
+              "accuracy": 0.8101930022239685,
+              "loss": 0.6460376770786695,
+              "tokens": 76800000
+            },
+            {
+              "accuracy": 0.8246806263923645,
+              "loss": 0.6007143728817795,
+              "tokens": 84480000
+            },
+            {
+              "accuracy": 0.8360424041748047,
+              "loss": 0.5505570725550241,
+              "tokens": 92160000
+            }
+          ],
+          "steady_median_tok_s": 435075.1034301265,
+          "steps": 6000,
+          "stream": "2724f3dd5f28d9afd02f1c9c6372d33e83165f960e912161a55dd71e2755427a",
+          "tokens": 92160000,
+          "train_seconds": 211.69260652485536,
+          "train_tok_s": 435348.2226559446,
+          "wall_seconds": 223.23405050695874,
+          "wall_tok_s": 412840.2445357553
+        },
+        "sequence": {
+          "accuracy": 0.882291119285339,
+          "bits": 0.5758444791466429,
+          "loss": 0.39914497716150577,
+          "targets": 32351
+        }
+      },
+      "paired_replay": {
+        "metadata": {
+          "tag": "all",
+          "lr": 3.5e-05,
+          "seed": 841,
+          "order": "BA",
+          "updates": 6,
+          "checks": [
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      10,
+                      6,
+                      6,
+                      6,
+                      4,
+                      5,
+                      3,
+                      4
+                    ],
+                    "ids": "c3d1111c12c14b21260149d50d631b98d95cf305c124b6f43a8d2b64459b335b",
+                    "loss": 0.45244359970092773,
+                    "hits": 2044
+                  },
+                  0.42119988799095154
+                ],
+                [
+                  {
+                    "rounds": [
+                      10,
+                      6,
+                      6,
+                      6,
+                      4,
+                      5,
+                      3,
+                      4
+                    ],
+                    "ids": "c3d1111c12c14b21260149d50d631b98d95cf305c124b6f43a8d2b64459b335b",
+                    "loss": 0.45244359970092773,
+                    "hits": 2044
+                  },
+                  0.421188086271286
+                ],
+                [
+                  {
+                    "rounds": [
+                      10,
+                      6,
+                      6,
+                      6,
+                      4,
+                      5,
+                      3,
+                      4
+                    ],
+                    "ids": "c3d1111c12c14b21260149d50d631b98d95cf305c124b6f43a8d2b64459b335b",
+                    "loss": 0.45244359970092773,
+                    "hits": 2044
+                  },
+                  0.4211873412132263
+                ]
+              ],
+              "aa": 0.013661982491612434,
+              "ab": 0.014771305955946445,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      7,
+                      6,
+                      6,
+                      5,
+                      5,
+                      4,
+                      3,
+                      4
+                    ],
+                    "ids": "5a51e34510d00cd64dcf4e974e666acd81f3eac326512cc76ff7ffd52c778a4d",
+                    "loss": 0.28657957911491394,
+                    "hits": 2055
+                  },
+                  0.394226610660553
+                ],
+                [
+                  {
+                    "rounds": [
+                      7,
+                      6,
+                      6,
+                      5,
+                      5,
+                      4,
+                      3,
+                      4
+                    ],
+                    "ids": "5a51e34510d00cd64dcf4e974e666acd81f3eac326512cc76ff7ffd52c778a4d",
+                    "loss": 0.28657957911491394,
+                    "hits": 2055
+                  },
+                  0.3942655920982361
+                ],
+                [
+                  {
+                    "rounds": [
+                      7,
+                      6,
+                      6,
+                      5,
+                      5,
+                      4,
+                      3,
+                      4
+                    ],
+                    "ids": "5a51e34510d00cd64dcf4e974e666acd81f3eac326512cc76ff7ffd52c778a4d",
+                    "loss": 0.28657957911491394,
+                    "hits": 2055
+                  },
+                  0.3942300081253052
+                ]
+              ],
+              "aa": 0.01714187115430832,
+              "ab": 0.01207054778933525,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      8,
+                      5,
+                      5,
+                      4,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "0bec48276b37247d5e675a0ca782d2187942774097f0e967f80da0e763c38d43",
+                    "loss": 0.2915629744529724,
+                    "hits": 2092
+                  },
+                  0.3532043397426605
+                ],
+                [
+                  {
+                    "rounds": [
+                      8,
+                      5,
+                      5,
+                      4,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "0bec48276b37247d5e675a0ca782d2187942774097f0e967f80da0e763c38d43",
+                    "loss": 0.2915629744529724,
+                    "hits": 2092
+                  },
+                  0.35320353507995605
+                ],
+                [
+                  {
+                    "rounds": [
+                      8,
+                      5,
+                      5,
+                      4,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "0bec48276b37247d5e675a0ca782d2187942774097f0e967f80da0e763c38d43",
+                    "loss": 0.2915629744529724,
+                    "hits": 2092
+                  },
+                  0.3531925082206726
+                ]
+              ],
+              "aa": 0.015651002526283264,
+              "ab": 0.011979842558503151,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      10,
+                      6,
+                      5,
+                      7,
+                      5,
+                      4,
+                      3,
+                      4
+                    ],
+                    "ids": "0af219b22fb9f4cd5a185536664b6ba4371528733481fab1c288848b80e1512f",
+                    "loss": 0.3443288505077362,
+                    "hits": 2103
+                  },
+                  0.4203183948993683
+                ],
+                [
+                  {
+                    "rounds": [
+                      10,
+                      6,
+                      5,
+                      7,
+                      5,
+                      4,
+                      3,
+                      4
+                    ],
+                    "ids": "0af219b22fb9f4cd5a185536664b6ba4371528733481fab1c288848b80e1512f",
+                    "loss": 0.3443288505077362,
+                    "hits": 2103
+                  },
+                  0.4203002154827118
+                ],
+                [
+                  {
+                    "rounds": [
+                      10,
+                      6,
+                      5,
+                      7,
+                      5,
+                      4,
+                      3,
+                      4
+                    ],
+                    "ids": "0af219b22fb9f4cd5a185536664b6ba4371528733481fab1c288848b80e1512f",
+                    "loss": 0.3443288505077362,
+                    "hits": 2103
+                  },
+                  0.42031899094581604
+                ]
+              ],
+              "aa": 0.012799668125808239,
+              "ab": 0.012230408377945423,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      9,
+                      6,
+                      5,
+                      5,
+                      4,
+                      4,
+                      3,
+                      4
+                    ],
+                    "ids": "5ee9cfc79293b13c3b8cac2777e49b0a513d023c2cfedf42764d4cced6662a54",
+                    "loss": 0.19208934903144836,
+                    "hits": 2214
+                  },
+                  0.3217487037181854
+                ],
+                [
+                  {
+                    "rounds": [
+                      9,
+                      6,
+                      5,
+                      5,
+                      4,
+                      4,
+                      3,
+                      4
+                    ],
+                    "ids": "5ee9cfc79293b13c3b8cac2777e49b0a513d023c2cfedf42764d4cced6662a54",
+                    "loss": 0.19208934903144836,
+                    "hits": 2214
+                  },
+                  0.32172706723213196
+                ],
+                [
+                  {
+                    "rounds": [
+                      9,
+                      6,
+                      5,
+                      5,
+                      4,
+                      4,
+                      3,
+                      4
+                    ],
+                    "ids": "5ee9cfc79293b13c3b8cac2777e49b0a513d023c2cfedf42764d4cced6662a54",
+                    "loss": 0.19208934903144836,
+                    "hits": 2214
+                  },
+                  0.32175424695014954
+                ]
+              ],
+              "aa": 0.016483772546052933,
+              "ab": 0.016051754355430603,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      10,
+                      6,
+                      6,
+                      5,
+                      5,
+                      4,
+                      3,
+                      5
+                    ],
+                    "ids": "88ae547c7f724b704006246159ab9453c36dc81fea486113ce91d05e015a5319",
+                    "loss": 0.25211530923843384,
+                    "hits": 2067
+                  },
+                  0.3445965349674225
+                ],
+                [
+                  {
+                    "rounds": [
+                      10,
+                      6,
+                      6,
+                      5,
+                      5,
+                      4,
+                      3,
+                      5
+                    ],
+                    "ids": "88ae547c7f724b704006246159ab9453c36dc81fea486113ce91d05e015a5319",
+                    "loss": 0.25211530923843384,
+                    "hits": 2067
+                  },
+                  0.3445875644683838
+                ],
+                [
+                  {
+                    "rounds": [
+                      10,
+                      6,
+                      6,
+                      5,
+                      5,
+                      4,
+                      3,
+                      5
+                    ],
+                    "ids": "88ae547c7f724b704006246159ab9453c36dc81fea486113ce91d05e015a5319",
+                    "loss": 0.25211530923843384,
+                    "hits": 2067
+                  },
+                  0.34456637501716614
+                ]
+              ],
+              "aa": 0.01632484793663025,
+              "ab": 0.016300955787301064,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          ],
+          "torch_version": "2.15.0+cu132",
+          "cuda_version": "13.2",
+          "device_name": "NVIDIA GeForce RTX 5090",
+          "ordinal": 0
+        },
+        "clock": "cuda",
+        "repeats": 1,
+        "warmup": 1,
+        "gap_s": 4,
+        "groups": [
+          {
+            "A": [
+              206.53225708007812,
+              203.680419921875,
+              204.12725830078125,
+              204.03919982910156
+            ],
+            "B": [
+              200.49404907226562,
+              199.40663146972656,
+              197.791748046875,
+              198.18666076660156
+            ],
+            "order": "ABBABAAB",
+            "before": "2910 MHz, 13801 MHz, 461.17 W, 19003 MiB",
+            "after": "2812 MHz, 13801 MHz, 602.28 W, 19003 MiB"
+          },
+          {
+            "A": [
+              204.1616973876953,
+              203.1913299560547,
+              203.38380432128906,
+              203.55343627929688
+            ],
+            "B": [
+              198.07192993164062,
+              197.52105712890625,
+              197.7422332763672,
+              197.9407958984375
+            ],
+            "order": "BAABABBA",
+            "before": "2572 MHz, 13801 MHz, 58.81 W, 19003 MiB",
+            "after": "2812 MHz, 13801 MHz, 600.59 W, 19003 MiB"
+          },
+          {
+            "A": [
+              204.40371704101562,
+              203.77500915527344,
+              203.44886779785156,
+              203.50466918945312
+            ],
+            "B": [
+              198.35289001464844,
+              197.3329620361328,
+              197.49888610839844,
+              197.75897216796875
+            ],
+            "order": "BAABABBA",
+            "before": "2572 MHz, 13801 MHz, 58.71 W, 19003 MiB",
+            "after": "2835 MHz, 13801 MHz, 593.53 W, 19003 MiB"
+          },
+          {
+            "A": [
+              204.51388549804688,
+              203.39779663085938,
+              203.39605712890625,
+              203.51641845703125
+            ],
+            "B": [
+              198.47532653808594,
+              197.29373168945312,
+              197.5377960205078,
+              197.56402587890625
+            ],
+            "order": "ABBABAAB",
+            "before": "2572 MHz, 13801 MHz, 59.09 W, 19003 MiB",
+            "after": "2842 MHz, 13801 MHz, 601.57 W, 19003 MiB"
+          }
+        ],
+        "summary": {
+          "median_ms": {
+            "A": 203.61692810058594,
+            "B": 197.77536010742188
+          },
+          "speedup_a_over_b": 1.0291692751254236,
+          "latency_change_pct": -2.8342543671320497,
+          "group_b_over_a": [
+            0.9740959461931333,
+            0.9723441103370841,
+            0.970482642008512,
+            0.9709708023202749
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.9725333742567042,
+            "BAABABBA": 0.9714133761727981
+          },
+          "tolerance": 0.02,
+          "provisional": "improvement",
+          "review": []
+        }
+      },
+      "trace": {
+        "phase": [
+          {
+            "phase": "Forward",
+            "mean_ms": 7.407818,
+            "min_ms": 7.294638,
+            "max_ms": 7.559693,
+            "launches": 1003.8
+          },
+          {
+            "phase": "Backward",
+            "mean_ms": 14.670447,
+            "min_ms": 14.515065,
+            "max_ms": 14.813241,
+            "launches": 431
+          },
+          {
+            "phase": "Model",
+            "mean_ms": 0.644849,
+            "min_ms": 0.6248,
+            "max_ms": 0.663904,
+            "launches": 0
+          },
+          {
+            "phase": "Update",
+            "mean_ms": 10.523909,
+            "min_ms": 10.366417,
+            "max_ms": 10.636242,
+            "launches": 741
+          }
+        ],
+        "component": [
+          {
+            "phase": "Forward",
+            "component": "Residual and RMSNorm",
+            "mean_ms": 0.150884,
+            "min_ms": 0.1456,
+            "max_ms": 0.154624,
+            "launches": 10
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "mean_ms": 2.118026,
+            "min_ms": 2.066051,
+            "max_ms": 2.189507,
+            "launches": 65
+          },
+          {
+            "phase": "Forward",
+            "component": "Router",
+            "mean_ms": 0.390855,
+            "min_ms": 0.386561,
+            "max_ms": 0.393473,
+            "launches": 88
+          },
+          {
+            "phase": "Forward",
+            "component": "Sinkhorn",
+            "mean_ms": 0.357143,
+            "min_ms": 0.35168,
+            "max_ms": 0.362208,
+            "launches": 80
+          },
+          {
+            "phase": "Forward",
+            "component": "QB",
+            "mean_ms": 0.787687,
+            "min_ms": 0.78,
+            "max_ms": 0.794978,
+            "launches": 192
+          },
+          {
+            "phase": "Forward",
+            "component": "Repair",
+            "mean_ms": 0.975266,
+            "min_ms": 0.909346,
+            "max_ms": 1.033985,
+            "launches": 475.8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "mean_ms": 2.523579,
+            "min_ms": 2.518469,
+            "max_ms": 2.534468,
+            "launches": 88
+          },
+          {
+            "phase": "Forward",
+            "component": "LM head",
+            "mean_ms": 0.104378,
+            "min_ms": 0.101536,
+            "max_ms": 0.106816,
+            "launches": 5
+          },
+          {
+            "phase": "Backward",
+            "component": "LM head",
+            "mean_ms": 0.21593,
+            "min_ms": 0.212929,
+            "max_ms": 0.221089,
+            "launches": 9
+          },
+          {
+            "phase": "Backward",
+            "component": "Residual and RMSNorm",
+            "mean_ms": 1.130078,
+            "min_ms": 1.12394,
+            "max_ms": 1.134533,
+            "launches": 50
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "mean_ms": 6.110534,
+            "min_ms": 6.098248,
+            "max_ms": 6.121,
+            "launches": 72
+          },
+          {
+            "phase": "Backward",
+            "component": "Router",
+            "mean_ms": 0.700908,
+            "min_ms": 0.694784,
+            "max_ms": 0.705984,
+            "launches": 104
+          },
+          {
+            "phase": "Backward",
+            "component": "Sinkhorn",
+            "mean_ms": 0.569968,
+            "min_ms": 0.561824,
+            "max_ms": 0.57552,
+            "launches": 80
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "mean_ms": 5.857758,
+            "min_ms": 5.725007,
+            "max_ms": 5.979336,
+            "launches": 80
+          },
+          {
+            "phase": "Backward",
+            "component": "Publication",
+            "mean_ms": 0.066445,
+            "min_ms": 0.065888,
+            "max_ms": 0.067392,
+            "launches": 32
+          },
+          {
+            "phase": "Backward",
+            "component": "Metrics",
+            "mean_ms": 0.018826,
+            "min_ms": 0.0184,
+            "max_ms": 0.019552,
+            "launches": 4
+          },
+          {
+            "phase": "Model",
+            "component": "Graph overhead",
+            "mean_ms": 0.644849,
+            "min_ms": 0.6248,
+            "max_ms": 0.663904,
+            "launches": 0
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "mean_ms": 0.92916,
+            "min_ms": 0.926113,
+            "max_ms": 0.93133,
+            "launches": 56
+          },
+          {
+            "phase": "Update",
+            "component": "Graph overhead",
+            "mean_ms": 0.065427,
+            "min_ms": 0.063136,
+            "max_ms": 0.068192,
+            "launches": 0
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "mean_ms": 9.529321,
+            "min_ms": 9.370607,
+            "max_ms": 9.638864,
+            "launches": 685
+          }
+        ],
+        "operation": [
+          {
+            "phase": "Forward",
+            "component": "Residual and RMSNorm",
+            "op": "Embedding and RMSNorm",
+            "mean_ms": 0.024768,
+            "min_ms": 0.018208,
+            "max_ms": 0.027104,
+            "launches": 1
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "RoPE table",
+            "mean_ms": 0.002998,
+            "min_ms": 0.002304,
+            "max_ms": 0.005792,
+            "launches": 1
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "QKV pack",
+            "mean_ms": 0.101011,
+            "min_ms": 0.098624,
+            "max_ms": 0.103424,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "QKV GEMM",
+            "mean_ms": 0.621092,
+            "min_ms": 0.596704,
+            "max_ms": 0.660897,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "Q norm, RoPE and pack",
+            "mean_ms": 0.151748,
+            "min_ms": 0.147808,
+            "max_ms": 0.159841,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "K norm, RoPE and pack",
+            "mean_ms": 0.171888,
+            "min_ms": 0.16976,
+            "max_ms": 0.1744,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "V pack",
+            "mean_ms": 0.139488,
+            "min_ms": 0.137632,
+            "max_ms": 0.14048,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "MXFP8 core",
+            "mean_ms": 0.584657,
+            "min_ms": 0.566656,
+            "max_ms": 0.604256,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "Output weight pack",
+            "mean_ms": 0.013834,
+            "min_ms": 0.013472,
+            "max_ms": 0.014336,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "Output projection",
+            "mean_ms": 0.33131,
+            "min_ms": 0.326721,
+            "max_ms": 0.335521,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Residual and RMSNorm",
+            "op": "Pre-router norm",
+            "mean_ms": 0.079325,
+            "min_ms": 0.077665,
+            "max_ms": 0.08064,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Router",
+            "op": "Affinity and setup",
+            "mean_ms": 0.232887,
+            "min_ms": 0.228769,
+            "max_ms": 0.235936,
+            "launches": 48
+          },
+          {
+            "phase": "Forward",
+            "component": "Sinkhorn",
+            "op": "Rows",
+            "mean_ms": 0.126247,
+            "min_ms": 0.124224,
+            "max_ms": 0.127744,
+            "launches": 40
+          },
+          {
+            "phase": "Forward",
+            "component": "Sinkhorn",
+            "op": "Columns",
+            "mean_ms": 0.230897,
+            "min_ms": 0.227456,
+            "max_ms": 0.234464,
+            "launches": 40
+          },
+          {
+            "phase": "Forward",
+            "component": "QB",
+            "op": "Checks, prices and loads",
+            "mean_ms": 0.172768,
+            "min_ms": 0.170528,
+            "max_ms": 0.173985,
+            "launches": 104
+          },
+          {
+            "phase": "Forward",
+            "component": "QB",
+            "op": "Row quantiles",
+            "mean_ms": 0.140099,
+            "min_ms": 0.137568,
+            "max_ms": 0.143392,
+            "launches": 40
+          },
+          {
+            "phase": "Forward",
+            "component": "QB",
+            "op": "Column quantiles",
+            "mean_ms": 0.427998,
+            "min_ms": 0.425314,
+            "max_ms": 0.43085,
+            "launches": 40
+          },
+          {
+            "phase": "Forward",
+            "component": "QB",
+            "op": "Initial top-k",
+            "mean_ms": 0.046822,
+            "min_ms": 0.045984,
+            "max_ms": 0.047872,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Repair",
+            "op": "Condition",
+            "mean_ms": 0.046784,
+            "min_ms": 0.04496,
+            "max_ms": 0.0488,
+            "launches": 57.8
+          },
+          {
+            "phase": "Forward",
+            "component": "Repair",
+            "op": "Proposals",
+            "mean_ms": 0.112048,
+            "min_ms": 0.105024,
+            "max_ms": 0.11872,
+            "launches": 125.4
+          },
+          {
+            "phase": "Forward",
+            "component": "Repair",
+            "op": "Top-k",
+            "mean_ms": 0.28883,
+            "min_ms": 0.26813,
+            "max_ms": 0.310433,
+            "launches": 41.8
+          },
+          {
+            "phase": "Forward",
+            "component": "Repair",
+            "op": "Quota",
+            "mean_ms": 0.527604,
+            "min_ms": 0.491232,
+            "max_ms": 0.562016,
+            "launches": 250.8
+          },
+          {
+            "phase": "Forward",
+            "component": "Router",
+            "op": "Metadata and checks",
+            "mean_ms": 0.157969,
+            "min_ms": 0.157537,
+            "max_ms": 0.158336,
+            "launches": 40
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Pack X",
+            "mean_ms": 0.120039,
+            "min_ms": 0.119296,
+            "max_ms": 0.121056,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Gather",
+            "mean_ms": 0.137267,
+            "min_ms": 0.136641,
+            "max_ms": 0.137728,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Pack gate/up weights",
+            "mean_ms": 0.27618,
+            "min_ms": 0.274752,
+            "max_ms": 0.278432,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Gate/up GEMM",
+            "mean_ms": 0.373936,
+            "min_ms": 0.372256,
+            "max_ms": 0.375872,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "SwiGLU and AMAX",
+            "mean_ms": 0.246903,
+            "min_ms": 0.245825,
+            "max_ms": 0.248033,
+            "launches": 17
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Product scale",
+            "mean_ms": 0.050746,
+            "min_ms": 0.050208,
+            "max_ms": 0.051616,
+            "launches": 15
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Pack product and down weights",
+            "mean_ms": 0.255242,
+            "min_ms": 0.252897,
+            "max_ms": 0.260448,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Down GEMM",
+            "mean_ms": 0.411166,
+            "min_ms": 0.409665,
+            "max_ms": 0.41229,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Combine, residual and next norm",
+            "mean_ms": 0.58739,
+            "min_ms": 0.583233,
+            "max_ms": 0.591264,
+            "launches": 7
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Combine",
+            "mean_ms": 0.06471,
+            "min_ms": 0.064,
+            "max_ms": 0.065568,
+            "launches": 1
+          },
+          {
+            "phase": "Forward",
+            "component": "Residual and RMSNorm",
+            "op": "Residual and next norm",
+            "mean_ms": 0.04679,
+            "min_ms": 0.045408,
+            "max_ms": 0.048736,
+            "launches": 1
+          },
+          {
+            "phase": "Forward",
+            "component": "LM head",
+            "op": "Tied projection",
+            "mean_ms": 0.086122,
+            "min_ms": 0.083424,
+            "max_ms": 0.088576,
+            "launches": 3
+          },
+          {
+            "phase": "Forward",
+            "component": "LM head",
+            "op": "Cross entropy",
+            "mean_ms": 0.018256,
+            "min_ms": 0.018112,
+            "max_ms": 0.018464,
+            "launches": 2
+          },
+          {
+            "phase": "Backward",
+            "component": "LM head",
+            "op": "Cross entropy",
+            "mean_ms": 0.018848,
+            "min_ms": 0.018656,
+            "max_ms": 0.019104,
+            "launches": 4
+          },
+          {
+            "phase": "Backward",
+            "component": "LM head",
+            "op": "Tied projection",
+            "mean_ms": 0.150784,
+            "min_ms": 0.148129,
+            "max_ms": 0.154017,
+            "launches": 2
+          },
+          {
+            "phase": "Backward",
+            "component": "Residual and RMSNorm",
+            "op": "Final norm and expert boundary",
+            "mean_ms": 0.119226,
+            "min_ms": 0.118624,
+            "max_ms": 0.120128,
+            "launches": 2
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Transpose and pack weights",
+            "mean_ms": 0.548206,
+            "min_ms": 0.543296,
+            "max_ms": 0.550464,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Route weight gradient",
+            "mean_ms": 0.750637,
+            "min_ms": 0.739424,
+            "max_ms": 0.76688,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Gather and pack dY and X",
+            "mean_ms": 1.191331,
+            "min_ms": 1.172384,
+            "max_ms": 1.201416,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Down dX",
+            "mean_ms": 0.459428,
+            "min_ms": 0.455104,
+            "max_ms": 0.464674,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "GLU gradient and pack",
+            "mean_ms": 0.774284,
+            "min_ms": 0.769952,
+            "max_ms": 0.779488,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Gate/up dX",
+            "mean_ms": 0.787009,
+            "min_ms": 0.782816,
+            "max_ms": 0.790562,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Reduce dX",
+            "mean_ms": 0.38648,
+            "min_ms": 0.384352,
+            "max_ms": 0.389824,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Down dW",
+            "mean_ms": 0.512081,
+            "min_ms": 0.508768,
+            "max_ms": 0.515232,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Gate/up dW",
+            "mean_ms": 0.701078,
+            "min_ms": 0.69248,
+            "max_ms": 0.7088,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Router",
+            "op": "Metadata",
+            "mean_ms": 0.031632,
+            "min_ms": 0.031072,
+            "max_ms": 0.032224,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Sinkhorn",
+            "op": "Columns",
+            "mean_ms": 0.406906,
+            "min_ms": 0.400864,
+            "max_ms": 0.411936,
+            "launches": 40
+          },
+          {
+            "phase": "Backward",
+            "component": "Sinkhorn",
+            "op": "Rows",
+            "mean_ms": 0.163062,
+            "min_ms": 0.16096,
+            "max_ms": 0.164001,
+            "launches": 40
+          },
+          {
+            "phase": "Backward",
+            "component": "Router",
+            "op": "Affinity and projection",
+            "mean_ms": 0.669276,
+            "min_ms": 0.663168,
+            "max_ms": 0.674176,
+            "launches": 96
+          },
+          {
+            "phase": "Backward",
+            "component": "Residual and RMSNorm",
+            "op": "Pre-router norm and residual",
+            "mean_ms": 0.406597,
+            "min_ms": 0.404769,
+            "max_ms": 0.408869,
+            "launches": 24
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "Restore O",
+            "mean_ms": 0.088957,
+            "min_ms": 0.087584,
+            "max_ms": 0.090115,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "Output dW",
+            "mean_ms": 0.708331,
+            "min_ms": 0.691493,
+            "max_ms": 0.721472,
+            "launches": 24
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "Output dX and pack",
+            "mean_ms": 0.697642,
+            "min_ms": 0.679905,
+            "max_ms": 0.709056,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "MXFP8 core",
+            "mean_ms": 1.688788,
+            "min_ms": 1.662496,
+            "max_ms": 1.713568,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "Inverse RoPE and QKV gradient pack",
+            "mean_ms": 1.021228,
+            "min_ms": 1.013312,
+            "max_ms": 1.028263,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "QKV weight and X pack",
+            "mean_ms": 0.186458,
+            "min_ms": 0.183329,
+            "max_ms": 0.19024,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "QKV dX",
+            "mean_ms": 0.651602,
+            "min_ms": 0.621219,
+            "max_ms": 0.686688,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "QKV dW",
+            "mean_ms": 0.814751,
+            "min_ms": 0.777829,
+            "max_ms": 0.850272,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Residual and RMSNorm",
+            "op": "Pre-attention norm and residual",
+            "mean_ms": 0.604256,
+            "min_ms": 0.599008,
+            "max_ms": 0.606976,
+            "launches": 24
+          },
+          {
+            "phase": "Backward",
+            "component": "LM head",
+            "op": "Embedding",
+            "mean_ms": 0.046298,
+            "min_ms": 0.045344,
+            "max_ms": 0.047968,
+            "launches": 3
+          },
+          {
+            "phase": "Backward",
+            "component": "Publication",
+            "op": "Gradient copies",
+            "mean_ms": 0.066445,
+            "min_ms": 0.065888,
+            "max_ms": 0.067392,
+            "launches": 32
+          },
+          {
+            "phase": "Backward",
+            "component": "Metrics",
+            "op": "Accuracy",
+            "mean_ms": 0.018826,
+            "min_ms": 0.0184,
+            "max_ms": 0.019552,
+            "launches": 4
+          },
+          {
+            "phase": "Model",
+            "component": "Graph overhead",
+            "op": "MEMCPY",
+            "mean_ms": 0.131878,
+            "min_ms": 0.127872,
+            "max_ms": 0.135968,
+            "launches": 0
+          },
+          {
+            "phase": "Model",
+            "component": "Graph overhead",
+            "op": "MEMSET",
+            "mean_ms": 0.007504,
+            "min_ms": 0.007424,
+            "max_ms": 0.007616,
+            "launches": 0
+          },
+          {
+            "phase": "Model",
+            "component": "Graph overhead",
+            "op": "Gaps",
+            "mean_ms": 0.505466,
+            "min_ms": 0.489376,
+            "max_ms": 0.52048,
+            "launches": 0
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "LR fills",
+            "mean_ms": 0.001136,
+            "min_ms": 0.001088,
+            "max_ms": 0.001248,
+            "launches": 2
+          },
+          {
+            "phase": "Update",
+            "component": "Graph overhead",
+            "op": "Gaps",
+            "mean_ms": 0.047031,
+            "min_ms": 0.044832,
+            "max_ms": 0.0496,
+            "launches": 0
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "Global norm",
+            "mean_ms": 0.394849,
+            "min_ms": 0.393984,
+            "max_ms": 0.396353,
+            "launches": 7
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "Clip",
+            "mean_ms": 0.067795,
+            "min_ms": 0.066752,
+            "max_ms": 0.06912,
+            "launches": 5
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "AdamW",
+            "mean_ms": 0.372142,
+            "min_ms": 0.369665,
+            "max_ms": 0.374368,
+            "launches": 4
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "Small parameter writeback",
+            "mean_ms": 0.083475,
+            "min_ms": 0.082784,
+            "max_ms": 0.08384,
+            "launches": 32
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Momentum and norm",
+            "mean_ms": 2.475798,
+            "min_ms": 2.440548,
+            "max_ms": 2.501731,
+            "launches": 277
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Finish norm",
+            "mean_ms": 0.022021,
+            "min_ms": 0.021152,
+            "max_ms": 0.023056,
+            "launches": 24
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Normalize",
+            "mean_ms": 0.21703,
+            "min_ms": 0.211248,
+            "max_ms": 0.223376,
+            "launches": 24
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Gram",
+            "mean_ms": 1.977211,
+            "min_ms": 1.91837,
+            "max_ms": 2.012195,
+            "launches": 120
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Polynomial",
+            "mean_ms": 0.794869,
+            "min_ms": 0.766656,
+            "max_ms": 0.817602,
+            "launches": 120
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Apply",
+            "mean_ms": 2.487673,
+            "min_ms": 2.418515,
+            "max_ms": 2.535235,
+            "launches": 96
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Apply and publish",
+            "mean_ms": 1.55472,
+            "min_ms": 1.546435,
+            "max_ms": 1.56637,
+            "launches": 24
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "Hybrid scale refresh",
+            "mean_ms": 0.009763,
+            "min_ms": 0.009504,
+            "max_ms": 0.010144,
+            "launches": 6
+          },
+          {
+            "phase": "Update",
+            "component": "Graph overhead",
+            "op": "MEMCPY",
+            "mean_ms": 0.018397,
+            "min_ms": 0.017888,
+            "max_ms": 0.018816,
+            "launches": 0
+          }
+        ]
+      },
+      "rates": [
+        [
+          [
+            1,
+            425788.9972662854
+          ],
+          [
+            50,
+            425544.848903649
+          ],
+          [
+            100,
+            424328.5442493503
+          ],
+          [
+            150,
+            427115.81929237547
+          ],
+          [
+            200,
+            428213.7019064921
+          ],
+          [
+            250,
+            429613.1551286447
+          ],
+          [
+            300,
+            429172.28197681974
+          ],
+          [
+            350,
+            428460.5177823573
+          ],
+          [
+            400,
+            428435.34703632747
+          ],
+          [
+            450,
+            427644.10141977767
+          ],
+          [
+            500,
+            428019.4411335886
+          ],
+          [
+            550,
+            424379.29832782544
+          ],
+          [
+            600,
+            425493.18883846665
+          ],
+          [
+            650,
+            427293.19670837163
+          ],
+          [
+            700,
+            427848.2184923367
+          ],
+          [
+            750,
+            427043.10492566146
+          ],
+          [
+            800,
+            426140.698011858
+          ],
+          [
+            850,
+            423246.5630912938
+          ],
+          [
+            900,
+            423886.7696661928
+          ],
+          [
+            950,
+            426832.21757439565
+          ],
+          [
+            1000,
+            427267.6385432733
+          ],
+          [
+            1050,
+            424774.46937417495
+          ],
+          [
+            1100,
+            426632.189341408
+          ],
+          [
+            1150,
+            427226.8488892205
+          ],
+          [
+            1200,
+            424207.74108112225
+          ],
+          [
+            1250,
+            425136.739135201
+          ],
+          [
+            1300,
+            426313.620250342
+          ],
+          [
+            1350,
+            426891.1537800023
+          ],
+          [
+            1400,
+            427017.42352874513
+          ],
+          [
+            1450,
+            426915.4817928932
+          ],
+          [
+            1500,
+            426727.9991024631
+          ],
+          [
+            1550,
+            423843.4583529933
+          ],
+          [
+            1600,
+            426048.07089729473
+          ],
+          [
+            1650,
+            423793.3388762603
+          ],
+          [
+            1700,
+            426011.5151525505
+          ],
+          [
+            1750,
+            426138.9376283724
+          ],
+          [
+            1800,
+            422849.4286937653
+          ],
+          [
+            1850,
+            422686.8152878761
+          ],
+          [
+            1900,
+            425842.72510414524
+          ],
+          [
+            1950,
+            426410.05688222277
+          ],
+          [
+            2000,
+            425101.63916398224
+          ],
+          [
+            2050,
+            423747.74951029365
+          ],
+          [
+            2100,
+            425564.2856545372
+          ],
+          [
+            2150,
+            425301.69630706
+          ],
+          [
+            2200,
+            425308.4825542149
+          ],
+          [
+            2250,
+            425553.7037704814
+          ],
+          [
+            2300,
+            425486.9186074624
+          ],
+          [
+            2350,
+            426032.92872838146
+          ],
+          [
+            2400,
+            426069.7197912198
+          ],
+          [
+            2450,
+            423425.67082896066
+          ],
+          [
+            2500,
+            425691.65021099953
+          ],
+          [
+            2550,
+            424892.369003591
+          ],
+          [
+            2600,
+            425030.9856903143
+          ],
+          [
+            2650,
+            425070.3567413355
+          ],
+          [
+            2700,
+            421686.82961263036
+          ],
+          [
+            2750,
+            424864.7475327943
+          ],
+          [
+            2800,
+            425702.88337951706
+          ],
+          [
+            2850,
+            425542.67936279776
+          ],
+          [
+            2900,
+            425694.07016830845
+          ],
+          [
+            2950,
+            425878.4347821989
+          ],
+          [
+            3000,
+            425611.4949044508
+          ],
+          [
+            3050,
+            423619.27107390674
+          ],
+          [
+            3100,
+            425040.0224477053
+          ],
+          [
+            3150,
+            425848.43273480877
+          ],
+          [
+            3200,
+            425346.250826619
+          ],
+          [
+            3250,
+            422447.0870276443
+          ],
+          [
+            3300,
+            424521.82862935856
+          ],
+          [
+            3350,
+            421847.93382016855
+          ],
+          [
+            3400,
+            423529.58421536436
+          ],
+          [
+            3450,
+            425444.12390055525
+          ],
+          [
+            3500,
+            425328.59236984886
+          ],
+          [
+            3550,
+            422753.3655919842
+          ],
+          [
+            3600,
+            424859.8427860994
+          ],
+          [
+            3650,
+            425062.3006470617
+          ],
+          [
+            3700,
+            425606.27572596946
+          ],
+          [
+            3750,
+            425199.431462449
+          ],
+          [
+            3800,
+            424795.770049848
+          ],
+          [
+            3850,
+            424071.51672900835
+          ],
+          [
+            3900,
+            424567.7236587955
+          ],
+          [
+            3950,
+            424061.930815805
+          ],
+          [
+            4000,
+            422539.1249118564
+          ],
+          [
+            4050,
+            422900.48108729447
+          ],
+          [
+            4100,
+            424289.9808765498
+          ],
+          [
+            4150,
+            422981.86928925244
+          ],
+          [
+            4200,
+            424729.5842819215
+          ],
+          [
+            4250,
+            422155.01418598334
+          ],
+          [
+            4300,
+            424950.3580372826
+          ],
+          [
+            4350,
+            424836.6389360609
+          ],
+          [
+            4400,
+            423088.10264914687
+          ],
+          [
+            4450,
+            421916.8556299925
+          ],
+          [
+            4500,
+            424390.0113550069
+          ],
+          [
+            4550,
+            422855.45658349193
+          ],
+          [
+            4600,
+            424565.15194780123
+          ],
+          [
+            4650,
+            424421.9954076663
+          ],
+          [
+            4700,
+            424087.6839086741
+          ],
+          [
+            4750,
+            424028.8006836166
+          ],
+          [
+            4800,
+            423536.6433414249
+          ],
+          [
+            4850,
+            422927.2459322555
+          ],
+          [
+            4900,
+            422456.92912967043
+          ],
+          [
+            4950,
+            419501.09436675516
+          ],
+          [
+            5000,
+            420157.02540943294
+          ],
+          [
+            5050,
+            419621.35512372
+          ],
+          [
+            5100,
+            421464.9659560133
+          ],
+          [
+            5150,
+            420113.03058844776
+          ],
+          [
+            5200,
+            420574.8170887251
+          ],
+          [
+            5250,
+            421051.38481560483
+          ],
+          [
+            5300,
+            422481.91103667946
+          ],
+          [
+            5350,
+            422537.8014467922
+          ],
+          [
+            5400,
+            423306.2191986351
+          ],
+          [
+            5450,
+            422344.5021343879
+          ],
+          [
+            5500,
+            423280.73192917794
+          ],
+          [
+            5550,
+            421419.05383037793
+          ],
+          [
+            5600,
+            421367.0490105182
+          ],
+          [
+            5650,
+            421343.68234324676
+          ],
+          [
+            5700,
+            423577.07290554134
+          ],
+          [
+            5750,
+            423328.8517935713
+          ],
+          [
+            5800,
+            422096.73737849836
+          ],
+          [
+            5850,
+            423608.86187063216
+          ],
+          [
+            5900,
+            422262.27408338065
+          ],
+          [
+            5950,
+            422757.07219832577
+          ],
+          [
+            6000,
+            422028.30919812946
+          ]
+        ],
+        [
+          [
+            1,
+            437363.1109064448
+          ],
+          [
+            50,
+            437826.7104202611
+          ],
+          [
+            100,
+            442035.5181736966
+          ],
+          [
+            150,
+            441211.946234552
+          ],
+          [
+            200,
+            441301.7556218506
+          ],
+          [
+            250,
+            441656.89118410734
+          ],
+          [
+            300,
+            440493.11061132397
+          ],
+          [
+            350,
+            440475.4739087851
+          ],
+          [
+            400,
+            440260.47286851367
+          ],
+          [
+            450,
+            439142.71335226524
+          ],
+          [
+            500,
+            438908.9459087706
+          ],
+          [
+            550,
+            436039.08430684067
+          ],
+          [
+            600,
+            436922.2359859325
+          ],
+          [
+            650,
+            438403.5442465974
+          ],
+          [
+            700,
+            439783.1180242516
+          ],
+          [
+            750,
+            439539.1846069992
+          ],
+          [
+            800,
+            438955.3768105964
+          ],
+          [
+            850,
+            438646.43415168714
+          ],
+          [
+            900,
+            435722.7444068517
+          ],
+          [
+            950,
+            433924.287837188
+          ],
+          [
+            1000,
+            433409.80472863704
+          ],
+          [
+            1050,
+            431949.2356862381
+          ],
+          [
+            1100,
+            433519.7580700975
+          ],
+          [
+            1150,
+            433289.42694784724
+          ],
+          [
+            1200,
+            433249.9313754258
+          ],
+          [
+            1250,
+            433836.22312415583
+          ],
+          [
+            1300,
+            434865.20377441234
+          ],
+          [
+            1350,
+            438449.1383781318
+          ],
+          [
+            1400,
+            437899.44250735355
+          ],
+          [
+            1450,
+            435645.16343990294
+          ],
+          [
+            1500,
+            433772.1788312202
+          ],
+          [
+            1550,
+            433625.9434020016
+          ],
+          [
+            1600,
+            436318.8593832924
+          ],
+          [
+            1650,
+            433780.59344916826
+          ],
+          [
+            1700,
+            437321.81841114024
+          ],
+          [
+            1750,
+            437797.14241238876
+          ],
+          [
+            1800,
+            437160.5275974932
+          ],
+          [
+            1850,
+            437248.5354806236
+          ],
+          [
+            1900,
+            437449.3653134803
+          ],
+          [
+            1950,
+            435084.26121138595
+          ],
+          [
+            2000,
+            435234.4349601892
+          ],
+          [
+            2050,
+            435017.86559905275
+          ],
+          [
+            2100,
+            437490.32183924137
+          ],
+          [
+            2150,
+            436316.6886842772
+          ],
+          [
+            2200,
+            435041.74643592926
+          ],
+          [
+            2250,
+            433699.6216439616
+          ],
+          [
+            2300,
+            436217.93412233266
+          ],
+          [
+            2350,
+            436842.1234395892
+          ],
+          [
+            2400,
+            433630.10829334584
+          ],
+          [
+            2450,
+            437026.5786047232
+          ],
+          [
+            2500,
+            437277.141858766
+          ],
+          [
+            2550,
+            435874.7622069567
+          ],
+          [
+            2600,
+            435756.40016146324
+          ],
+          [
+            2650,
+            436029.0217435241
+          ],
+          [
+            2700,
+            435630.92297580146
+          ],
+          [
+            2750,
+            434232.15381749824
+          ],
+          [
+            2800,
+            435840.26030618226
+          ],
+          [
+            2850,
+            436622.1206234552
+          ],
+          [
+            2900,
+            436157.8030832332
+          ],
+          [
+            2950,
+            436668.57914842525
+          ],
+          [
+            3000,
+            436540.833256855
+          ],
+          [
+            3050,
+            434615.7451745071
+          ],
+          [
+            3100,
+            436050.82119090535
+          ],
+          [
+            3150,
+            435254.73392841866
+          ],
+          [
+            3200,
+            431807.8428073454
+          ],
+          [
+            3250,
+            435963.2548836703
+          ],
+          [
+            3300,
+            434025.8885900517
+          ],
+          [
+            3350,
+            435162.1016297446
+          ],
+          [
+            3400,
+            435419.8201089859
+          ],
+          [
+            3450,
+            436145.21656978835
+          ],
+          [
+            3500,
+            436097.46031526726
+          ],
+          [
+            3550,
+            433828.5332061444
+          ],
+          [
+            3600,
+            435223.8042642112
+          ],
+          [
+            3650,
+            435065.94564886705
+          ],
+          [
+            3700,
+            435179.33019227814
+          ],
+          [
+            3750,
+            435671.9754226538
+          ],
+          [
+            3800,
+            434837.92819261283
+          ],
+          [
+            3850,
+            433301.7949123732
+          ],
+          [
+            3900,
+            432323.2649606905
+          ],
+          [
+            3950,
+            433994.460120422
+          ],
+          [
+            4000,
+            432746.2399782104
+          ],
+          [
+            4050,
+            433799.28095177974
+          ],
+          [
+            4100,
+            434959.3801366924
+          ],
+          [
+            4150,
+            434534.40724397136
+          ],
+          [
+            4200,
+            434953.33083278517
+          ],
+          [
+            4250,
+            435006.897053795
+          ],
+          [
+            4300,
+            434363.7005048238
+          ],
+          [
+            4350,
+            434772.7098795074
+          ],
+          [
+            4400,
+            434517.594048629
+          ],
+          [
+            4450,
+            434200.0706869779
+          ],
+          [
+            4500,
+            434308.7941301127
+          ],
+          [
+            4550,
+            430190.576348631
+          ],
+          [
+            4600,
+            433847.4385539196
+          ],
+          [
+            4650,
+            433126.37721266877
+          ],
+          [
+            4700,
+            435287.90195320465
+          ],
+          [
+            4750,
+            432351.17183659965
+          ],
+          [
+            4800,
+            434433.0354493457
+          ],
+          [
+            4850,
+            434939.16784981935
+          ],
+          [
+            4900,
+            434972.84086678905
+          ],
+          [
+            4950,
+            435346.0506005485
+          ],
+          [
+            5000,
+            432428.4865330372
+          ],
+          [
+            5050,
+            432734.26946470485
+          ],
+          [
+            5100,
+            434969.80257038143
+          ],
+          [
+            5150,
+            434967.2974130632
+          ],
+          [
+            5200,
+            434724.5952117738
+          ],
+          [
+            5250,
+            434312.1970035732
+          ],
+          [
+            5300,
+            435546.5833939332
+          ],
+          [
+            5350,
+            435013.52272257017
+          ],
+          [
+            5400,
+            433311.3373803648
+          ],
+          [
+            5450,
+            433716.3885054207
+          ],
+          [
+            5500,
+            433751.2690472662
+          ],
+          [
+            5550,
+            430533.7651936162
+          ],
+          [
+            5600,
+            432893.10966328933
+          ],
+          [
+            5650,
+            432889.10289032216
+          ],
+          [
+            5700,
+            432688.30762945313
+          ],
+          [
+            5750,
+            431562.1458238301
+          ],
+          [
+            5800,
+            432678.12076521415
+          ],
+          [
+            5850,
+            431344.2146138097
+          ],
+          [
+            5900,
+            433408.7478668519
+          ],
+          [
+            5950,
+            433616.63652776007
+          ],
+          [
+            6000,
+            433508.7252407949
+          ]
+        ]
+      ]
+    },
+    "4": {
+      "seed": 842,
+      "replay_gpu": 0,
+      "training_gpu": 1,
+      "controls": {
+        "attention": "mxfp8",
+        "backward": "mxfp8",
+        "corpus_sha256": "8ef2d4a24f2ad29d290edc52f7d0f39b983ebf11fe51e8caa2e717cb2d0d8e0d",
+        "data_offsets": "c5f6f84e104b06f2c30d475e9a573e8ca4895fe3c49e6327e60dc4524faebe1f",
+        "expert_optimizer": "full_split",
+        "forward": "nvfp4",
+        "initial": "373604f2003f8141feab307e4014775d55622405b4d0700c70aaa1d46ef47305",
+        "muon": {
+          "adjust_lr_fn": "match_rms_adamw",
+          "eps": 1e-07,
+          "momentum": 0.95,
+          "nesterov": true,
+          "ns_coefficients": [
+            3.4445,
+            -4.775,
+            2.0315
+          ],
+          "ns_steps": 5,
+          "weight_decay": 0.1
+        },
+        "optimizer": "AdamW on non-experts only, FP32 beta=.9/.95 matrix wd=.1, global clip=1",
+        "outer_scales": "hybrid",
+        "peak_lr": 0.00035,
+        "qkv": "vector",
+        "seed": 842,
+        "validation": "d7388cf23f90d6acb0e7ee98b2bb39f9b8d1cd6b4e7fb4c23edadeb6feaa80a3",
+        "warp_norm": true
+      },
+      "documents": 420,
+      "holdout_stream": "1e1e3cf26a5a6bc84a2e6f99bbd2fc33202f2a0c1ac8a76c15ab1c4e0e6a399b",
+      "train_group": 15,
+      "train_sinkhorn": 512,
+      "muon_schedules": {
+        "down": {
+          "apply_stages": 4,
+          "columns": 1,
+          "gram_k": 32,
+          "gram_stages": 4,
+          "gram_warps": 4,
+          "min_blocks": 0,
+          "norm_parts": 9,
+          "overlap_apply": 1,
+          "overlap_poly": 1,
+          "poly_stages": 3,
+          "publish_stages": 4,
+          "publish_unroll": 8,
+          "vector_div": 1
+        },
+        "gate_up": {
+          "apply_stages": 3,
+          "columns": 2,
+          "gram_k": 32,
+          "gram_stages": 3,
+          "gram_warps": 4,
+          "min_blocks": 0,
+          "norm_parts": 5,
+          "overlap_apply": 1,
+          "overlap_poly": 1,
+          "poly_stages": 3,
+          "publish_stages": 4,
+          "publish_unroll": 8,
+          "vector_div": 1
+        }
+      },
+      "control": {
+        "training": {
+          "peak_bytes": 6033734144,
+          "points": [
+            {
+              "accuracy": 0.0010057081235572696,
+              "loss": 5.6624114887064385,
+              "tokens": 0
+            },
+            {
+              "accuracy": 0.7091872692108154,
+              "loss": 1.0230220970526829,
+              "tokens": 15360000
+            },
+            {
+              "accuracy": 0.7692307829856873,
+              "loss": 0.8143985485756777,
+              "tokens": 30720000
+            },
+            {
+              "accuracy": 0.7898613810539246,
+              "loss": 0.7403500011285449,
+              "tokens": 46080000
+            },
+            {
+              "accuracy": 0.8071215152740479,
+              "loss": 0.6696781409648683,
+              "tokens": 61440000
+            },
+            {
+              "accuracy": 0.8123403191566467,
+              "loss": 0.6445060843227673,
+              "tokens": 76800000
+            },
+            {
+              "accuracy": 0.8347377181053162,
+              "loss": 0.5615258704626906,
+              "tokens": 92160000
+            }
+          ],
+          "steady_median_tok_s": 524013.05125487206,
+          "steps": 3000,
+          "stream": "36b4c12e3b2eae125b0fcf597dd4e6c7c8c438f7fd8ba18e274bf0b7b238fb3b",
+          "tokens": 92160000,
+          "train_seconds": 175.9559242092073,
+          "train_tok_s": 523767.53106888296,
+          "wall_seconds": 182.9403428370133,
+          "wall_tok_s": 503770.78434857825
+        },
+        "sequence": {
+          "accuracy": 0.8788600043275324,
+          "bits": 0.587456739769443,
+          "loss": 0.4071939828721269,
+          "targets": 32351
+        }
+      },
+      "candidate": {
+        "training": {
+          "peak_bytes": 5648283648,
+          "points": [
+            {
+              "accuracy": 0.0010057081235572696,
+              "loss": 5.6624114887064385,
+              "tokens": 0
+            },
+            {
+              "accuracy": 0.7078282237052917,
+              "loss": 1.0232034734958344,
+              "tokens": 15360000
+            },
+            {
+              "accuracy": 0.7695297598838806,
+              "loss": 0.8136045077218734,
+              "tokens": 30720000
+            },
+            {
+              "accuracy": 0.7892090082168579,
+              "loss": 0.7396227901559966,
+              "tokens": 46080000
+            },
+            {
+              "accuracy": 0.8057352304458618,
+              "loss": 0.6770568881257781,
+              "tokens": 61440000
+            },
+            {
+              "accuracy": 0.8126664757728577,
+              "loss": 0.642165690738243,
+              "tokens": 76800000
+            },
+            {
+              "accuracy": 0.8333786129951477,
+              "loss": 0.5594777077784775,
+              "tokens": 92160000
+            }
+          ],
+          "steady_median_tok_s": 548140.7304505341,
+          "steps": 3000,
+          "stream": "36b4c12e3b2eae125b0fcf597dd4e6c7c8c438f7fd8ba18e274bf0b7b238fb3b",
+          "tokens": 92160000,
+          "train_seconds": 168.13002515002154,
+          "train_tok_s": 548147.185000217,
+          "wall_seconds": 177.3283124360023,
+          "wall_tok_s": 519713.96295366256
+        },
+        "sequence": {
+          "accuracy": 0.880343729714692,
+          "bits": 0.5811630559849749,
+          "loss": 0.402831533701587,
+          "targets": 32351
+        }
+      },
+      "paired_replay": {
+        "metadata": {
+          "tag": "all",
+          "lr": 3.5e-05,
+          "seed": 842,
+          "order": "AB",
+          "updates": 6,
+          "checks": [
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      8,
+                      10,
+                      7,
+                      7,
+                      5,
+                      5,
+                      4,
+                      4
+                    ],
+                    "ids": "9486881fb9f52a9c53d9a5a535d68039b3af3d0853a44724d37adb35f15fe4be",
+                    "loss": 0.31456032395362854,
+                    "hits": 4150
+                  },
+                  0.3651010990142822
+                ],
+                [
+                  {
+                    "rounds": [
+                      8,
+                      10,
+                      7,
+                      7,
+                      5,
+                      5,
+                      4,
+                      4
+                    ],
+                    "ids": "9486881fb9f52a9c53d9a5a535d68039b3af3d0853a44724d37adb35f15fe4be",
+                    "loss": 0.31456032395362854,
+                    "hits": 4150
+                  },
+                  0.36507195234298706
+                ],
+                [
+                  {
+                    "rounds": [
+                      8,
+                      10,
+                      7,
+                      7,
+                      5,
+                      5,
+                      4,
+                      4
+                    ],
+                    "ids": "9486881fb9f52a9c53d9a5a535d68039b3af3d0853a44724d37adb35f15fe4be",
+                    "loss": 0.31456032395362854,
+                    "hits": 4150
+                  },
+                  0.3651081323623657
+                ]
+              ],
+              "aa": 0.01520073413848877,
+              "ab": 0.012396274134516716,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      8,
+                      10,
+                      6,
+                      7,
+                      6,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "f607920c40584c695a55365b7369115b2ec3523cec95587c462e3afa46882828",
+                    "loss": 0.38330408930778503,
+                    "hits": 4142
+                  },
+                  0.3852083384990692
+                ],
+                [
+                  {
+                    "rounds": [
+                      8,
+                      10,
+                      6,
+                      7,
+                      6,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "f607920c40584c695a55365b7369115b2ec3523cec95587c462e3afa46882828",
+                    "loss": 0.38330408930778503,
+                    "hits": 4142
+                  },
+                  0.3851906657218933
+                ],
+                [
+                  {
+                    "rounds": [
+                      8,
+                      10,
+                      6,
+                      7,
+                      6,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "f607920c40584c695a55365b7369115b2ec3523cec95587c462e3afa46882828",
+                    "loss": 0.38330408930778503,
+                    "hits": 4142
+                  },
+                  0.3852046728134155
+                ]
+              ],
+              "aa": 0.01309745479375124,
+              "ab": 0.0126531682908535,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      8,
+                      8,
+                      7,
+                      7,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "81b14f32901a39f01ba6fa14b9b23e81ba4f2906514cf11415614a6b99ad3766",
+                    "loss": 0.30988889932632446,
+                    "hits": 4152
+                  },
+                  0.34712597727775574
+                ],
+                [
+                  {
+                    "rounds": [
+                      8,
+                      8,
+                      7,
+                      7,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "81b14f32901a39f01ba6fa14b9b23e81ba4f2906514cf11415614a6b99ad3766",
+                    "loss": 0.30988889932632446,
+                    "hits": 4152
+                  },
+                  0.34712663292884827
+                ],
+                [
+                  {
+                    "rounds": [
+                      8,
+                      8,
+                      7,
+                      7,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "81b14f32901a39f01ba6fa14b9b23e81ba4f2906514cf11415614a6b99ad3766",
+                    "loss": 0.30988889932632446,
+                    "hits": 4152
+                  },
+                  0.34712842106819153
+                ]
+              ],
+              "aa": 0.013231996446847916,
+              "ab": 0.013847795315086842,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      8,
+                      9,
+                      8,
+                      6,
+                      6,
+                      4,
+                      4,
+                      5
+                    ],
+                    "ids": "614846e5fe43236b6f1e3e69b0128a1ace6ad8c407583477d6dc7da8470888bd",
+                    "loss": 0.3477625548839569,
+                    "hits": 4090
+                  },
+                  0.36100366711616516
+                ],
+                [
+                  {
+                    "rounds": [
+                      8,
+                      9,
+                      8,
+                      6,
+                      6,
+                      4,
+                      4,
+                      5
+                    ],
+                    "ids": "614846e5fe43236b6f1e3e69b0128a1ace6ad8c407583477d6dc7da8470888bd",
+                    "loss": 0.3477625548839569,
+                    "hits": 4090
+                  },
+                  0.3609853684902191
+                ],
+                [
+                  {
+                    "rounds": [
+                      8,
+                      9,
+                      8,
+                      6,
+                      6,
+                      4,
+                      4,
+                      5
+                    ],
+                    "ids": "614846e5fe43236b6f1e3e69b0128a1ace6ad8c407583477d6dc7da8470888bd",
+                    "loss": 0.3477625548839569,
+                    "hits": 4090
+                  },
+                  0.36097896099090576
+                ]
+              ],
+              "aa": 0.014704718254506588,
+              "ab": 0.012876981869339943,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      7,
+                      9,
+                      6,
+                      7,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "8acb1b92533cb70da92857ed5c6e3aca8e591a58de7744bf06c634147b084f21",
+                    "loss": 0.4345485270023346,
+                    "hits": 3987
+                  },
+                  0.44139939546585083
+                ],
+                [
+                  {
+                    "rounds": [
+                      7,
+                      9,
+                      6,
+                      7,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "8acb1b92533cb70da92857ed5c6e3aca8e591a58de7744bf06c634147b084f21",
+                    "loss": 0.4345485270023346,
+                    "hits": 3987
+                  },
+                  0.441399484872818
+                ],
+                [
+                  {
+                    "rounds": [
+                      7,
+                      9,
+                      6,
+                      7,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "8acb1b92533cb70da92857ed5c6e3aca8e591a58de7744bf06c634147b084f21",
+                    "loss": 0.4345485270023346,
+                    "hits": 3987
+                  },
+                  0.44138598442077637
+                ]
+              ],
+              "aa": 0.012227404862642288,
+              "ab": 0.013627101667225361,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "signatures": [
+                [
+                  {
+                    "rounds": [
+                      7,
+                      9,
+                      6,
+                      6,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "b1c9da2f14ddfc2f37fef809f891e3bc43dba8ceec396126a45c1dc10f8ed408",
+                    "loss": 0.32867202162742615,
+                    "hits": 4176
+                  },
+                  0.3554622530937195
+                ],
+                [
+                  {
+                    "rounds": [
+                      7,
+                      9,
+                      6,
+                      6,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "b1c9da2f14ddfc2f37fef809f891e3bc43dba8ceec396126a45c1dc10f8ed408",
+                    "loss": 0.32867202162742615,
+                    "hits": 4176
+                  },
+                  0.35546326637268066
+                ],
+                [
+                  {
+                    "rounds": [
+                      7,
+                      9,
+                      6,
+                      6,
+                      5,
+                      4,
+                      4,
+                      4
+                    ],
+                    "ids": "b1c9da2f14ddfc2f37fef809f891e3bc43dba8ceec396126a45c1dc10f8ed408",
+                    "loss": 0.32867202162742615,
+                    "hits": 4176
+                  },
+                  0.35546237230300903
+                ]
+              ],
+              "aa": 0.013717793859541416,
+              "ab": 0.013572268187999725,
+              "changed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          ],
+          "torch_version": "2.15.0+cu132",
+          "cuda_version": "13.2",
+          "device_name": "NVIDIA GeForce RTX 5090",
+          "ordinal": 0
+        },
+        "clock": "cuda",
+        "repeats": 1,
+        "warmup": 1,
+        "gap_s": 4,
+        "groups": [
+          {
+            "A": [
+              352.7635498046875,
+              354.72076416015625,
+              354.76751708984375,
+              354.4934387207031
+            ],
+            "B": [
+              337.5830993652344,
+              338.4330139160156,
+              338.06439208984375,
+              338.3876037597656
+            ],
+            "order": "ABBABAAB",
+            "before": "2700 MHz, 13801 MHz, 584.83 W, 25673 MiB",
+            "after": "2655 MHz, 13801 MHz, 599.41 W, 25673 MiB"
+          },
+          {
+            "A": [
+              353.89404296875,
+              354.55450439453125,
+              354.7740173339844,
+              354.9952087402344
+            ],
+            "B": [
+              336.28533935546875,
+              338.3818359375,
+              338.75457763671875,
+              338.8241882324219
+            ],
+            "order": "BAABABBA",
+            "before": "2542 MHz, 13801 MHz, 64.40 W, 25673 MiB",
+            "after": "2640 MHz, 13801 MHz, 600.32 W, 25673 MiB"
+          },
+          {
+            "A": [
+              353.9517517089844,
+              354.42791748046875,
+              354.96038818359375,
+              355.0689392089844
+            ],
+            "B": [
+              336.17919921875,
+              338.2220764160156,
+              338.49652099609375,
+              338.54107666015625
+            ],
+            "order": "BAABABBA",
+            "before": "2550 MHz, 13801 MHz, 64.26 W, 25673 MiB",
+            "after": "2632 MHz, 13801 MHz, 600.40 W, 25673 MiB"
+          },
+          {
+            "A": [
+              353.2615661621094,
+              354.73309326171875,
+              355.1754150390625,
+              355.1405944824219
+            ],
+            "B": [
+              337.5728759765625,
+              338.50469970703125,
+              338.8835754394531,
+              339.0535888671875
+            ],
+            "order": "ABBABAAB",
+            "before": "2542 MHz, 13801 MHz, 64.64 W, 25673 MiB",
+            "after": "2640 MHz, 13801 MHz, 600.29 W, 25673 MiB"
+          }
+        ],
+        "summary": {
+          "median_ms": {
+            "A": 354.7269287109375,
+            "B": 338.4103088378906
+          },
+          "speedup_a_over_b": 1.0481167300886185,
+          "latency_change_pct": -4.590779701088277,
+          "group_b_over_a": [
+            0.9538049197292321,
+            0.9546160810285056,
+            0.9539466495414373,
+            0.9542377564367973
+          ],
+          "order_b_over_a": {
+            "ABBABAAB": 0.9540213380830147,
+            "BAABABBA": 0.9542813652849714
+          },
+          "tolerance": 0.02,
+          "provisional": "improvement",
+          "review": []
+        }
+      },
+      "trace": {
+        "phase": [
+          {
+            "phase": "Forward",
+            "mean_ms": 15.631926,
+            "min_ms": 15.369484,
+            "max_ms": 15.792747,
+            "launches": 1079.7
+          },
+          {
+            "phase": "Backward",
+            "mean_ms": 30.056951,
+            "min_ms": 29.433659,
+            "max_ms": 30.335866,
+            "launches": 431
+          },
+          {
+            "phase": "Model",
+            "mean_ms": 0.735977,
+            "min_ms": 0.710655,
+            "max_ms": 0.751712,
+            "launches": 0
+          },
+          {
+            "phase": "Update",
+            "mean_ms": 10.938156,
+            "min_ms": 10.618227,
+            "max_ms": 11.093746,
+            "launches": 741
+          }
+        ],
+        "component": [
+          {
+            "phase": "Forward",
+            "component": "Residual and RMSNorm",
+            "mean_ms": 0.453535,
+            "min_ms": 0.445407,
+            "max_ms": 0.456478,
+            "launches": 10
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "mean_ms": 4.718663,
+            "min_ms": 4.51033,
+            "max_ms": 4.794521,
+            "launches": 65
+          },
+          {
+            "phase": "Forward",
+            "component": "Router",
+            "mean_ms": 0.717356,
+            "min_ms": 0.706848,
+            "max_ms": 0.724959,
+            "launches": 88
+          },
+          {
+            "phase": "Forward",
+            "component": "Sinkhorn",
+            "mean_ms": 0.676258,
+            "min_ms": 0.6592,
+            "max_ms": 0.682687,
+            "launches": 80
+          },
+          {
+            "phase": "Forward",
+            "component": "QB",
+            "mean_ms": 1.412773,
+            "min_ms": 1.384479,
+            "max_ms": 1.425088,
+            "launches": 192
+          },
+          {
+            "phase": "Forward",
+            "component": "Repair",
+            "mean_ms": 1.668068,
+            "min_ms": 1.549342,
+            "max_ms": 1.739581,
+            "launches": 551.7
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "mean_ms": 5.783657,
+            "min_ms": 5.766904,
+            "max_ms": 5.793114,
+            "launches": 88
+          },
+          {
+            "phase": "Forward",
+            "component": "LM head",
+            "mean_ms": 0.201616,
+            "min_ms": 0.196544,
+            "max_ms": 0.203807,
+            "launches": 5
+          },
+          {
+            "phase": "Backward",
+            "component": "LM head",
+            "mean_ms": 0.618652,
+            "min_ms": 0.611648,
+            "max_ms": 0.622336,
+            "launches": 9
+          },
+          {
+            "phase": "Backward",
+            "component": "Residual and RMSNorm",
+            "mean_ms": 2.606045,
+            "min_ms": 2.59507,
+            "max_ms": 2.612093,
+            "launches": 50
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "mean_ms": 12.249658,
+            "min_ms": 12.078544,
+            "max_ms": 12.332944,
+            "launches": 72
+          },
+          {
+            "phase": "Backward",
+            "component": "Router",
+            "mean_ms": 1.177144,
+            "min_ms": 1.164476,
+            "max_ms": 1.184351,
+            "launches": 104
+          },
+          {
+            "phase": "Backward",
+            "component": "Sinkhorn",
+            "mean_ms": 0.905961,
+            "min_ms": 0.89888,
+            "max_ms": 0.911648,
+            "launches": 80
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "mean_ms": 12.397955,
+            "min_ms": 11.977968,
+            "max_ms": 12.580497,
+            "launches": 80
+          },
+          {
+            "phase": "Backward",
+            "component": "Publication",
+            "mean_ms": 0.070653,
+            "min_ms": 0.069792,
+            "max_ms": 0.071328,
+            "launches": 32
+          },
+          {
+            "phase": "Backward",
+            "component": "Metrics",
+            "mean_ms": 0.030883,
+            "min_ms": 0.030624,
+            "max_ms": 0.031168,
+            "launches": 4
+          },
+          {
+            "phase": "Model",
+            "component": "Graph overhead",
+            "mean_ms": 0.735977,
+            "min_ms": 0.710655,
+            "max_ms": 0.751712,
+            "launches": 0
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "mean_ms": 0.923202,
+            "min_ms": 0.921374,
+            "max_ms": 0.925247,
+            "launches": 56
+          },
+          {
+            "phase": "Update",
+            "component": "Graph overhead",
+            "mean_ms": 0.067923,
+            "min_ms": 0.066176,
+            "max_ms": 0.070624,
+            "launches": 0
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "mean_ms": 9.947031,
+            "min_ms": 9.627252,
+            "max_ms": 10.103411,
+            "launches": 685
+          }
+        ],
+        "operation": [
+          {
+            "phase": "Forward",
+            "component": "Residual and RMSNorm",
+            "op": "Embedding and RMSNorm",
+            "mean_ms": 0.056909,
+            "min_ms": 0.04896,
+            "max_ms": 0.059168,
+            "launches": 1
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "RoPE table",
+            "mean_ms": 0.005203,
+            "min_ms": 0.004384,
+            "max_ms": 0.00576,
+            "launches": 1
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "QKV pack",
+            "mean_ms": 0.270047,
+            "min_ms": 0.266336,
+            "max_ms": 0.275168,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "QKV GEMM",
+            "mean_ms": 1.422878,
+            "min_ms": 1.312125,
+            "max_ms": 1.46851,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "Q norm, RoPE and pack",
+            "mean_ms": 0.401878,
+            "min_ms": 0.396671,
+            "max_ms": 0.404032,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "K norm, RoPE and pack",
+            "mean_ms": 0.407647,
+            "min_ms": 0.405375,
+            "max_ms": 0.409536,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "V pack",
+            "mean_ms": 0.314211,
+            "min_ms": 0.310048,
+            "max_ms": 0.318496,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "MXFP8 core",
+            "mean_ms": 1.221845,
+            "min_ms": 1.154173,
+            "max_ms": 1.249854,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "Output weight pack",
+            "mean_ms": 0.014758,
+            "min_ms": 0.014272,
+            "max_ms": 0.015328,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Attention",
+            "op": "Output projection",
+            "mean_ms": 0.660195,
+            "min_ms": 0.622623,
+            "max_ms": 0.678175,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Residual and RMSNorm",
+            "op": "Pre-router norm",
+            "mean_ms": 0.248255,
+            "min_ms": 0.246815,
+            "max_ms": 0.249983,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Router",
+            "op": "Affinity and setup",
+            "mean_ms": 0.413513,
+            "min_ms": 0.403072,
+            "max_ms": 0.421535,
+            "launches": 48
+          },
+          {
+            "phase": "Forward",
+            "component": "Sinkhorn",
+            "op": "Rows",
+            "mean_ms": 0.200646,
+            "min_ms": 0.19552,
+            "max_ms": 0.202303,
+            "launches": 40
+          },
+          {
+            "phase": "Forward",
+            "component": "Sinkhorn",
+            "op": "Columns",
+            "mean_ms": 0.475612,
+            "min_ms": 0.46368,
+            "max_ms": 0.480415,
+            "launches": 40
+          },
+          {
+            "phase": "Forward",
+            "component": "QB",
+            "op": "Checks, prices and loads",
+            "mean_ms": 0.219824,
+            "min_ms": 0.217248,
+            "max_ms": 0.221856,
+            "launches": 104
+          },
+          {
+            "phase": "Forward",
+            "component": "QB",
+            "op": "Row quantiles",
+            "mean_ms": 0.276688,
+            "min_ms": 0.264864,
+            "max_ms": 0.281024,
+            "launches": 40
+          },
+          {
+            "phase": "Forward",
+            "component": "QB",
+            "op": "Column quantiles",
+            "mean_ms": 0.824562,
+            "min_ms": 0.813855,
+            "max_ms": 0.829886,
+            "launches": 40
+          },
+          {
+            "phase": "Forward",
+            "component": "QB",
+            "op": "Initial top-k",
+            "mean_ms": 0.091699,
+            "min_ms": 0.088512,
+            "max_ms": 0.09344,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Repair",
+            "op": "Condition",
+            "mean_ms": 0.065152,
+            "min_ms": 0.061984,
+            "max_ms": 0.067231,
+            "launches": 64.7
+          },
+          {
+            "phase": "Forward",
+            "component": "Repair",
+            "op": "Proposals",
+            "mean_ms": 0.180022,
+            "min_ms": 0.165792,
+            "max_ms": 0.187232,
+            "launches": 146.1
+          },
+          {
+            "phase": "Forward",
+            "component": "Repair",
+            "op": "Top-k",
+            "mean_ms": 0.638367,
+            "min_ms": 0.589983,
+            "max_ms": 0.668992,
+            "launches": 48.7
+          },
+          {
+            "phase": "Forward",
+            "component": "Repair",
+            "op": "Quota",
+            "mean_ms": 0.784527,
+            "min_ms": 0.731583,
+            "max_ms": 0.818111,
+            "launches": 292.2
+          },
+          {
+            "phase": "Forward",
+            "component": "Router",
+            "op": "Metadata and checks",
+            "mean_ms": 0.303843,
+            "min_ms": 0.302975,
+            "max_ms": 0.304703,
+            "launches": 40
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Pack X",
+            "mean_ms": 0.261283,
+            "min_ms": 0.260224,
+            "max_ms": 0.26384,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Gather",
+            "mean_ms": 0.269385,
+            "min_ms": 0.268704,
+            "max_ms": 0.270048,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Pack gate/up weights",
+            "mean_ms": 0.307641,
+            "min_ms": 0.306303,
+            "max_ms": 0.3088,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Gate/up GEMM",
+            "mean_ms": 0.974805,
+            "min_ms": 0.968093,
+            "max_ms": 0.983808,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "SwiGLU and AMAX",
+            "mean_ms": 0.860344,
+            "min_ms": 0.855998,
+            "max_ms": 0.864223,
+            "launches": 17
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Product scale",
+            "mean_ms": 0.090147,
+            "min_ms": 0.088768,
+            "max_ms": 0.091008,
+            "launches": 15
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Pack product and down weights",
+            "mean_ms": 0.398774,
+            "min_ms": 0.390943,
+            "max_ms": 0.40368,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Down GEMM",
+            "mean_ms": 1.054121,
+            "min_ms": 1.051168,
+            "max_ms": 1.056639,
+            "launches": 8
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Combine, residual and next norm",
+            "mean_ms": 1.402097,
+            "min_ms": 1.39875,
+            "max_ms": 1.407998,
+            "launches": 7
+          },
+          {
+            "phase": "Forward",
+            "component": "Experts",
+            "op": "Combine",
+            "mean_ms": 0.165059,
+            "min_ms": 0.164544,
+            "max_ms": 0.165664,
+            "launches": 1
+          },
+          {
+            "phase": "Forward",
+            "component": "Residual and RMSNorm",
+            "op": "Residual and next norm",
+            "mean_ms": 0.148371,
+            "min_ms": 0.147296,
+            "max_ms": 0.149376,
+            "launches": 1
+          },
+          {
+            "phase": "Forward",
+            "component": "LM head",
+            "op": "Tied projection",
+            "mean_ms": 0.169552,
+            "min_ms": 0.1648,
+            "max_ms": 0.171455,
+            "launches": 3
+          },
+          {
+            "phase": "Forward",
+            "component": "LM head",
+            "op": "Cross entropy",
+            "mean_ms": 0.032064,
+            "min_ms": 0.031744,
+            "max_ms": 0.032352,
+            "launches": 2
+          },
+          {
+            "phase": "Backward",
+            "component": "LM head",
+            "op": "Cross entropy",
+            "mean_ms": 0.045062,
+            "min_ms": 0.044416,
+            "max_ms": 0.045952,
+            "launches": 4
+          },
+          {
+            "phase": "Backward",
+            "component": "LM head",
+            "op": "Tied projection",
+            "mean_ms": 0.46774,
+            "min_ms": 0.461664,
+            "max_ms": 0.471487,
+            "launches": 2
+          },
+          {
+            "phase": "Backward",
+            "component": "Residual and RMSNorm",
+            "op": "Final norm and expert boundary",
+            "mean_ms": 0.227712,
+            "min_ms": 0.226751,
+            "max_ms": 0.228384,
+            "launches": 2
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Transpose and pack weights",
+            "mean_ms": 0.536783,
+            "min_ms": 0.534559,
+            "max_ms": 0.539295,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Route weight gradient",
+            "mean_ms": 1.417697,
+            "min_ms": 1.413023,
+            "max_ms": 1.422332,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Gather and pack dY and X",
+            "mean_ms": 2.755737,
+            "min_ms": 2.751356,
+            "max_ms": 2.760316,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Down dX",
+            "mean_ms": 0.893458,
+            "min_ms": 0.882463,
+            "max_ms": 0.904928,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "GLU gradient and pack",
+            "mean_ms": 1.782258,
+            "min_ms": 1.778397,
+            "max_ms": 1.78899,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Down dW",
+            "mean_ms": 0.873029,
+            "min_ms": 0.848412,
+            "max_ms": 0.884926,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Gate/up dX",
+            "mean_ms": 1.458677,
+            "min_ms": 1.438912,
+            "max_ms": 1.473023,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Gate/up dW",
+            "mean_ms": 1.485192,
+            "min_ms": 1.361788,
+            "max_ms": 1.539487,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Experts",
+            "op": "Reduce dX",
+            "mean_ms": 1.046827,
+            "min_ms": 1.035007,
+            "max_ms": 1.061151,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Router",
+            "op": "Metadata",
+            "mean_ms": 0.06855,
+            "min_ms": 0.066688,
+            "max_ms": 0.06992,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Sinkhorn",
+            "op": "Columns",
+            "mean_ms": 0.625296,
+            "min_ms": 0.61936,
+            "max_ms": 0.63072,
+            "launches": 40
+          },
+          {
+            "phase": "Backward",
+            "component": "Sinkhorn",
+            "op": "Rows",
+            "mean_ms": 0.280665,
+            "min_ms": 0.2784,
+            "max_ms": 0.281951,
+            "launches": 40
+          },
+          {
+            "phase": "Backward",
+            "component": "Router",
+            "op": "Affinity and projection",
+            "mean_ms": 1.108594,
+            "min_ms": 1.097788,
+            "max_ms": 1.115103,
+            "launches": 96
+          },
+          {
+            "phase": "Backward",
+            "component": "Residual and RMSNorm",
+            "op": "Pre-router norm and residual",
+            "mean_ms": 0.96382,
+            "min_ms": 0.960607,
+            "max_ms": 0.967198,
+            "launches": 24
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "Restore O",
+            "mean_ms": 0.268048,
+            "min_ms": 0.264576,
+            "max_ms": 0.272096,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "Output dW",
+            "mean_ms": 1.358879,
+            "min_ms": 1.337504,
+            "max_ms": 1.367837,
+            "launches": 24
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "Output dX and pack",
+            "mean_ms": 1.412426,
+            "min_ms": 1.380508,
+            "max_ms": 1.428445,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "MXFP8 core",
+            "mean_ms": 3.481564,
+            "min_ms": 3.37654,
+            "max_ms": 3.531996,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "Inverse RoPE and QKV gradient pack",
+            "mean_ms": 2.108542,
+            "min_ms": 2.063293,
+            "max_ms": 2.130943,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "QKV weight and X pack",
+            "mean_ms": 0.343855,
+            "min_ms": 0.339359,
+            "max_ms": 0.350782,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "QKV dX",
+            "mean_ms": 1.51448,
+            "min_ms": 1.417376,
+            "max_ms": 1.551262,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Attention",
+            "op": "QKV dW",
+            "mean_ms": 1.910162,
+            "min_ms": 1.784764,
+            "max_ms": 1.970398,
+            "launches": 8
+          },
+          {
+            "phase": "Backward",
+            "component": "Residual and RMSNorm",
+            "op": "Pre-attention norm and residual",
+            "mean_ms": 1.414514,
+            "min_ms": 1.40704,
+            "max_ms": 1.422175,
+            "launches": 24
+          },
+          {
+            "phase": "Backward",
+            "component": "LM head",
+            "op": "Embedding",
+            "mean_ms": 0.10585,
+            "min_ms": 0.104352,
+            "max_ms": 0.108128,
+            "launches": 3
+          },
+          {
+            "phase": "Backward",
+            "component": "Publication",
+            "op": "Gradient copies",
+            "mean_ms": 0.070653,
+            "min_ms": 0.069792,
+            "max_ms": 0.071328,
+            "launches": 32
+          },
+          {
+            "phase": "Backward",
+            "component": "Metrics",
+            "op": "Accuracy",
+            "mean_ms": 0.030883,
+            "min_ms": 0.030624,
+            "max_ms": 0.031168,
+            "launches": 4
+          },
+          {
+            "phase": "Model",
+            "component": "Graph overhead",
+            "op": "MEMCPY",
+            "mean_ms": 0.167622,
+            "min_ms": 0.161632,
+            "max_ms": 0.171744,
+            "launches": 0
+          },
+          {
+            "phase": "Model",
+            "component": "Graph overhead",
+            "op": "MEMSET",
+            "mean_ms": 0.017539,
+            "min_ms": 0.016736,
+            "max_ms": 0.018912,
+            "launches": 0
+          },
+          {
+            "phase": "Model",
+            "component": "Graph overhead",
+            "op": "Gaps",
+            "mean_ms": 0.550815,
+            "min_ms": 0.531423,
+            "max_ms": 0.56256,
+            "launches": 0
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "LR fills",
+            "mean_ms": 0.001194,
+            "min_ms": 0.001152,
+            "max_ms": 0.001312,
+            "launches": 2
+          },
+          {
+            "phase": "Update",
+            "component": "Graph overhead",
+            "op": "Gaps",
+            "mean_ms": 0.049114,
+            "min_ms": 0.047648,
+            "max_ms": 0.051616,
+            "launches": 0
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "Global norm",
+            "mean_ms": 0.393503,
+            "min_ms": 0.392831,
+            "max_ms": 0.394111,
+            "launches": 7
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "Clip",
+            "mean_ms": 0.068173,
+            "min_ms": 0.067232,
+            "max_ms": 0.069248,
+            "launches": 5
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "AdamW",
+            "mean_ms": 0.368739,
+            "min_ms": 0.367392,
+            "max_ms": 0.370336,
+            "launches": 4
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "Small parameter writeback",
+            "mean_ms": 0.08137,
+            "min_ms": 0.080448,
+            "max_ms": 0.0824,
+            "launches": 32
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Momentum and norm",
+            "mean_ms": 2.48669,
+            "min_ms": 2.451868,
+            "max_ms": 2.545565,
+            "launches": 277
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Finish norm",
+            "mean_ms": 0.022432,
+            "min_ms": 0.021776,
+            "max_ms": 0.023456,
+            "launches": 24
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Normalize",
+            "mean_ms": 0.166797,
+            "min_ms": 0.163744,
+            "max_ms": 0.169232,
+            "launches": 24
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Gram",
+            "mean_ms": 2.083456,
+            "min_ms": 2.008862,
+            "max_ms": 2.119996,
+            "launches": 120
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Polynomial",
+            "mean_ms": 0.900975,
+            "min_ms": 0.844287,
+            "max_ms": 0.948079,
+            "launches": 120
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Apply",
+            "mean_ms": 2.737265,
+            "min_ms": 2.607467,
+            "max_ms": 2.840237,
+            "launches": 96
+          },
+          {
+            "phase": "Update",
+            "component": "Muon",
+            "op": "Apply and publish",
+            "mean_ms": 1.549416,
+            "min_ms": 1.52912,
+            "max_ms": 1.563455,
+            "launches": 24
+          },
+          {
+            "phase": "Update",
+            "component": "Optimizer",
+            "op": "Hybrid scale refresh",
+            "mean_ms": 0.010224,
+            "min_ms": 0.010016,
+            "max_ms": 0.010656,
+            "launches": 6
+          },
+          {
+            "phase": "Update",
+            "component": "Graph overhead",
+            "op": "MEMCPY",
+            "mean_ms": 0.018809,
+            "min_ms": 0.0184,
+            "max_ms": 0.019136,
+            "launches": 0
+          }
+        ]
+      },
+      "rates": [
+        [
+          [
+            1,
+            520156.6015659363
+          ],
+          [
+            50,
+            521952.8084921174
+          ],
+          [
+            100,
+            524586.7247435574
+          ],
+          [
+            150,
+            527604.1770319653
+          ],
+          [
+            200,
+            527477.4350841158
+          ],
+          [
+            250,
+            526538.541034408
+          ],
+          [
+            300,
+            526083.5727190047
+          ],
+          [
+            350,
+            524217.482725505
+          ],
+          [
+            400,
+            523834.61801938683
+          ],
+          [
+            450,
+            526631.3969374462
+          ],
+          [
+            500,
+            526112.2058256316
+          ],
+          [
+            550,
+            523121.2113438675
+          ],
+          [
+            600,
+            526453.329013359
+          ],
+          [
+            650,
+            524576.5138370753
+          ],
+          [
+            700,
+            525984.5997709484
+          ],
+          [
+            750,
+            524832.7196413669
+          ],
+          [
+            800,
+            524392.4753147368
+          ],
+          [
+            850,
+            525398.9555204908
+          ],
+          [
+            900,
+            525697.342317071
+          ],
+          [
+            950,
+            525573.6892955006
+          ],
+          [
+            1000,
+            524334.1767541673
+          ],
+          [
+            1050,
+            523971.5875521933
+          ],
+          [
+            1100,
+            525216.1042209396
+          ],
+          [
+            1150,
+            522178.7920240383
+          ],
+          [
+            1200,
+            524870.4585630762
+          ],
+          [
+            1250,
+            524553.5064504592
+          ],
+          [
+            1300,
+            524001.1962587275
+          ],
+          [
+            1350,
+            525279.702264307
+          ],
+          [
+            1400,
+            525089.3653895946
+          ],
+          [
+            1450,
+            524481.5572021162
+          ],
+          [
+            1500,
+            524629.3332129004
+          ],
+          [
+            1550,
+            522445.21549792384
+          ],
+          [
+            1600,
+            522663.48886379536
+          ],
+          [
+            1650,
+            522836.8393442791
+          ],
+          [
+            1700,
+            521215.52517322777
+          ],
+          [
+            1750,
+            523562.86010738526
+          ],
+          [
+            1800,
+            524013.33692376345
+          ],
+          [
+            1850,
+            524446.9499768227
+          ],
+          [
+            1900,
+            523474.7186871717
+          ],
+          [
+            1950,
+            523607.10233384534
+          ],
+          [
+            2000,
+            524328.1125062143
+          ],
+          [
+            2050,
+            521329.51559676963
+          ],
+          [
+            2100,
+            520352.7253561511
+          ],
+          [
+            2150,
+            524012.76558598067
+          ],
+          [
+            2200,
+            523187.6078535099
+          ],
+          [
+            2250,
+            522778.6011033038
+          ],
+          [
+            2300,
+            523342.32084148907
+          ],
+          [
+            2350,
+            523867.88109389314
+          ],
+          [
+            2400,
+            523269.59124599694
+          ],
+          [
+            2450,
+            522883.8309465618
+          ],
+          [
+            2500,
+            522166.8271020501
+          ],
+          [
+            2550,
+            521864.95430436044
+          ],
+          [
+            2600,
+            521474.046078963
+          ],
+          [
+            2650,
+            520900.8138226552
+          ],
+          [
+            2700,
+            522345.9662075351
+          ],
+          [
+            2750,
+            521306.6433595336
+          ],
+          [
+            2800,
+            521184.0549005657
+          ],
+          [
+            2850,
+            520997.86550136696
+          ],
+          [
+            2900,
+            522646.7306256803
+          ],
+          [
+            2950,
+            522002.39589242707
+          ],
+          [
+            3000,
+            522239.67658101086
+          ]
+        ],
+        [
+          [
+            1,
+            546211.2787779553
+          ],
+          [
+            50,
+            548247.1363925268
+          ],
+          [
+            100,
+            547559.3179674956
+          ],
+          [
+            150,
+            548973.4504595334
+          ],
+          [
+            200,
+            547857.9082121849
+          ],
+          [
+            250,
+            546179.9195189773
+          ],
+          [
+            300,
+            546124.8555347993
+          ],
+          [
+            350,
+            546982.4850821778
+          ],
+          [
+            400,
+            546974.2126866565
+          ],
+          [
+            450,
+            549947.8941431583
+          ],
+          [
+            500,
+            551006.92146813
+          ],
+          [
+            550,
+            546465.6369027493
+          ],
+          [
+            600,
+            548456.7781836088
+          ],
+          [
+            650,
+            548906.8357406849
+          ],
+          [
+            700,
+            551237.8740458812
+          ],
+          [
+            750,
+            551262.7391425057
+          ],
+          [
+            800,
+            551314.6808308669
+          ],
+          [
+            850,
+            548805.1505792172
+          ],
+          [
+            900,
+            548962.4462927262
+          ],
+          [
+            950,
+            551737.4809037035
+          ],
+          [
+            1000,
+            548819.9950284672
+          ],
+          [
+            1050,
+            548729.8214001643
+          ],
+          [
+            1100,
+            549592.3583995554
+          ],
+          [
+            1150,
+            550225.1591813545
+          ],
+          [
+            1200,
+            550613.5636205297
+          ],
+          [
+            1250,
+            549637.5182561903
+          ],
+          [
+            1300,
+            550330.3835388862
+          ],
+          [
+            1350,
+            547658.5461183966
+          ],
+          [
+            1400,
+            550058.2403204537
+          ],
+          [
+            1450,
+            549682.5494264963
+          ],
+          [
+            1500,
+            549939.3994932227
+          ],
+          [
+            1550,
+            546972.1125784451
+          ],
+          [
+            1600,
+            547909.9457007076
+          ],
+          [
+            1650,
+            546613.9697823924
+          ],
+          [
+            1700,
+            546483.9271106498
+          ],
+          [
+            1750,
+            548336.7455446231
+          ],
+          [
+            1800,
+            549601.7302262222
+          ],
+          [
+            1850,
+            547525.0768624975
+          ],
+          [
+            1900,
+            549642.4068000035
+          ],
+          [
+            1950,
+            548413.7126228636
+          ],
+          [
+            2000,
+            548256.9881115153
+          ],
+          [
+            2050,
+            545720.8622716465
+          ],
+          [
+            2100,
+            545673.2146968523
+          ],
+          [
+            2150,
+            545759.8511834997
+          ],
+          [
+            2200,
+            546683.4010116069
+          ],
+          [
+            2250,
+            547471.6788055169
+          ],
+          [
+            2300,
+            547295.901130366
+          ],
+          [
+            2350,
+            547637.064295497
+          ],
+          [
+            2400,
+            548193.7011832817
+          ],
+          [
+            2450,
+            548087.7597177866
+          ],
+          [
+            2500,
+            544067.3023173221
+          ],
+          [
+            2550,
+            546194.9522798612
+          ],
+          [
+            2600,
+            546878.424802395
+          ],
+          [
+            2650,
+            546225.5589313448
+          ],
+          [
+            2700,
+            547614.244248562
+          ],
+          [
+            2750,
+            547751.553660405
+          ],
+          [
+            2800,
+            544763.3462041355
+          ],
+          [
+            2850,
+            548274.6457405154
+          ],
+          [
+            2900,
+            547927.414260754
+          ],
+          [
+            2950,
+            546913.5562184548
+          ],
+          [
+            3000,
+            548002.8231950448
+          ]
+        ]
+      ]
+    }
+  },
+  "p3_only": {
+    "metadata": {
+      "tag": "p3",
+      "lr": 3.5e-05,
+      "seed": 842,
+      "order": "AB",
+      "updates": 6,
+      "checks": [
+        {
+          "signatures": [
+            [
+              {
+                "rounds": [
+                  8,
+                  10,
+                  7,
+                  7,
+                  5,
+                  5,
+                  4,
+                  4
+                ],
+                "ids": "9486881fb9f52a9c53d9a5a535d68039b3af3d0853a44724d37adb35f15fe4be",
+                "loss": 0.31456032395362854,
+                "hits": 4150
+              },
+              0.36510175466537476
+            ],
+            [
+              {
+                "rounds": [
+                  8,
+                  10,
+                  7,
+                  7,
+                  5,
+                  5,
+                  4,
+                  4
+                ],
+                "ids": "9486881fb9f52a9c53d9a5a535d68039b3af3d0853a44724d37adb35f15fe4be",
+                "loss": 0.31456032395362854,
+                "hits": 4150
+              },
+              0.365105539560318
+            ],
+            [
+              {
+                "rounds": [
+                  8,
+                  10,
+                  7,
+                  7,
+                  5,
+                  5,
+                  4,
+                  4
+                ],
+                "ids": "9486881fb9f52a9c53d9a5a535d68039b3af3d0853a44724d37adb35f15fe4be",
+                "loss": 0.31456032395362854,
+                "hits": 4150
+              },
+              0.36510542035102844
+            ]
+          ],
+          "aa": 0.010376513935625553,
+          "ab": 0.010765797458589077,
+          "changed": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "signatures": [
+            [
+              {
+                "rounds": [
+                  8,
+                  10,
+                  6,
+                  7,
+                  6,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "f607920c40584c695a55365b7369115b2ec3523cec95587c462e3afa46882828",
+                "loss": 0.38330408930778503,
+                "hits": 4142
+              },
+              0.3851950764656067
+            ],
+            [
+              {
+                "rounds": [
+                  8,
+                  10,
+                  6,
+                  7,
+                  6,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "f607920c40584c695a55365b7369115b2ec3523cec95587c462e3afa46882828",
+                "loss": 0.38330408930778503,
+                "hits": 4142
+              },
+              0.38519665598869324
+            ],
+            [
+              {
+                "rounds": [
+                  8,
+                  10,
+                  6,
+                  7,
+                  6,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "f607920c40584c695a55365b7369115b2ec3523cec95587c462e3afa46882828",
+                "loss": 0.38330408930778503,
+                "hits": 4142
+              },
+              0.38518184423446655
+            ]
+          ],
+          "aa": 0.007419153582304716,
+          "ab": 0.008944207802414894,
+          "changed": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "signatures": [
+            [
+              {
+                "rounds": [
+                  8,
+                  8,
+                  7,
+                  7,
+                  5,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "81b14f32901a39f01ba6fa14b9b23e81ba4f2906514cf11415614a6b99ad3766",
+                "loss": 0.30988889932632446,
+                "hits": 4152
+              },
+              0.3471240699291229
+            ],
+            [
+              {
+                "rounds": [
+                  8,
+                  8,
+                  7,
+                  7,
+                  5,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "81b14f32901a39f01ba6fa14b9b23e81ba4f2906514cf11415614a6b99ad3766",
+                "loss": 0.30988889932632446,
+                "hits": 4152
+              },
+              0.3471340239048004
+            ],
+            [
+              {
+                "rounds": [
+                  8,
+                  8,
+                  7,
+                  7,
+                  5,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "81b14f32901a39f01ba6fa14b9b23e81ba4f2906514cf11415614a6b99ad3766",
+                "loss": 0.30988889932632446,
+                "hits": 4152
+              },
+              0.34713214635849
+            ]
+          ],
+          "aa": 0.00938508566468954,
+          "ab": 0.00937163457274437,
+          "changed": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "signatures": [
+            [
+              {
+                "rounds": [
+                  8,
+                  9,
+                  8,
+                  6,
+                  6,
+                  4,
+                  4,
+                  5
+                ],
+                "ids": "614846e5fe43236b6f1e3e69b0128a1ace6ad8c407583477d6dc7da8470888bd",
+                "loss": 0.3477625548839569,
+                "hits": 4090
+              },
+              0.36097943782806396
+            ],
+            [
+              {
+                "rounds": [
+                  8,
+                  9,
+                  8,
+                  6,
+                  6,
+                  4,
+                  4,
+                  5
+                ],
+                "ids": "614846e5fe43236b6f1e3e69b0128a1ace6ad8c407583477d6dc7da8470888bd",
+                "loss": 0.3477625548839569,
+                "hits": 4090
+              },
+              0.3609743118286133
+            ],
+            [
+              {
+                "rounds": [
+                  8,
+                  9,
+                  8,
+                  6,
+                  6,
+                  4,
+                  4,
+                  5
+                ],
+                "ids": "614846e5fe43236b6f1e3e69b0128a1ace6ad8c407583477d6dc7da8470888bd",
+                "loss": 0.3477625548839569,
+                "hits": 4090
+              },
+              0.3609856069087982
+            ]
+          ],
+          "aa": 0.006883126217871904,
+          "ab": 0.009324312210083008,
+          "changed": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "signatures": [
+            [
+              {
+                "rounds": [
+                  7,
+                  9,
+                  6,
+                  7,
+                  5,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "8acb1b92533cb70da92857ed5c6e3aca8e591a58de7744bf06c634147b084f21",
+                "loss": 0.4345485270023346,
+                "hits": 3987
+              },
+              0.4413905739784241
+            ],
+            [
+              {
+                "rounds": [
+                  7,
+                  9,
+                  6,
+                  7,
+                  5,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "8acb1b92533cb70da92857ed5c6e3aca8e591a58de7744bf06c634147b084f21",
+                "loss": 0.4345485270023346,
+                "hits": 3987
+              },
+              0.4413934350013733
+            ],
+            [
+              {
+                "rounds": [
+                  7,
+                  9,
+                  6,
+                  7,
+                  5,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "8acb1b92533cb70da92857ed5c6e3aca8e591a58de7744bf06c634147b084f21",
+                "loss": 0.4345485270023346,
+                "hits": 3987
+              },
+              0.44140323996543884
+            ]
+          ],
+          "aa": 0.008383355103433132,
+          "ab": 0.008942355401813984,
+          "changed": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "signatures": [
+            [
+              {
+                "rounds": [
+                  7,
+                  9,
+                  6,
+                  6,
+                  5,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "b1c9da2f14ddfc2f37fef809f891e3bc43dba8ceec396126a45c1dc10f8ed408",
+                "loss": 0.32867202162742615,
+                "hits": 4176
+              },
+              0.3554628789424896
+            ],
+            [
+              {
+                "rounds": [
+                  7,
+                  9,
+                  6,
+                  6,
+                  5,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "b1c9da2f14ddfc2f37fef809f891e3bc43dba8ceec396126a45c1dc10f8ed408",
+                "loss": 0.32867202162742615,
+                "hits": 4176
+              },
+              0.3554694652557373
+            ],
+            [
+              {
+                "rounds": [
+                  7,
+                  9,
+                  6,
+                  6,
+                  5,
+                  4,
+                  4,
+                  4
+                ],
+                "ids": "b1c9da2f14ddfc2f37fef809f891e3bc43dba8ceec396126a45c1dc10f8ed408",
+                "loss": 0.32867202162742615,
+                "hits": 4176
+              },
+              0.35546875
+            ]
+          ],
+          "aa": 0.007853548042476177,
+          "ab": 0.007239002734422684,
+          "changed": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "torch_version": "2.15.0+cu132",
+      "cuda_version": "13.2",
+      "device_name": "NVIDIA GeForce RTX 5090",
+      "ordinal": 0
+    },
+    "clock": "cuda",
+    "repeats": 1,
+    "warmup": 1,
+    "gap_s": 4,
+    "groups": [
+      {
+        "A": [
+          342.7993469238281,
+          344.5166320800781,
+          344.62066650390625,
+          344.6476745605469
+        ],
+        "B": [
+          339.44122314453125,
+          339.5703430175781,
+          339.4170837402344,
+          339.736572265625
+        ],
+        "order": "ABBABAAB",
+        "before": "2745 MHz, 13801 MHz, 580.33 W, 25047 MiB",
+        "after": "2662 MHz, 13801 MHz, 600.36 W, 25047 MiB"
+      },
+      {
+        "A": [
+          343.6502990722656,
+          344.2974853515625,
+          344.7316589355469,
+          344.792724609375
+        ],
+        "B": [
+          337.7940368652344,
+          339.4170837402344,
+          339.986083984375,
+          339.5662536621094
+        ],
+        "order": "BAABABBA",
+        "before": "2542 MHz, 13801 MHz, 63.56 W, 25047 MiB",
+        "after": "2640 MHz, 13801 MHz, 598.87 W, 25047 MiB"
+      },
+      {
+        "A": [
+          343.7073059082031,
+          344.48590087890625,
+          344.80743408203125,
+          345.1678771972656
+        ],
+        "B": [
+          338.0476379394531,
+          339.9741516113281,
+          339.7652893066406,
+          340.0704040527344
+        ],
+        "order": "BAABABBA",
+        "before": "2542 MHz, 13801 MHz, 63.52 W, 25047 MiB",
+        "after": "2655 MHz, 13801 MHz, 599.90 W, 25047 MiB"
+      },
+      {
+        "A": [
+          342.8792419433594,
+          344.7603454589844,
+          345.1678771972656,
+          344.60467529296875
+        ],
+        "B": [
+          338.9696044921875,
+          339.61370849609375,
+          340.00689697265625,
+          339.94342041015625
+        ],
+        "order": "ABBABAAB",
+        "before": "2542 MHz, 13801 MHz, 63.02 W, 25047 MiB",
+        "after": "2655 MHz, 13801 MHz, 600.38 W, 25047 MiB"
+      }
+    ],
+    "summary": {
+      "median_ms": {
+        "A": 344.6126708984375,
+        "B": 339.59202575683594
+      },
+      "speedup_a_over_b": 1.014614035606175,
+      "latency_change_pct": -1.4403541734413272,
+      "group_b_over_a": [
+        0.9853066545045799,
+        0.9854203454700609,
+        0.9861395815708704,
+        0.9857725710611125
+      ],
+      "order_b_over_a": {
+        "ABBABAAB": 0.9855396127828462,
+        "BAABABBA": 0.9857799635204656
+      },
+      "tolerance": 0.02,
+      "provisional": "within tolerance",
+      "review": []
+    }
+  }
+}

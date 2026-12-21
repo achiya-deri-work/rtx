@@ -2,6 +2,11 @@
 
 20 December 2026 · [Measurements and learning curves](sparse_swiglu.json.gz) · [Hybrid recipe](sparse_outer_training.md) · [Original profile](sparse_moe_profile.md)
 
+For direct MXFP8 packing of the down weight-gradient operand, see the
+[dual packing measurements](sparse_dual_pack.md). To drop the saved BF16
+product and rebuild it inside the derivative kernel, see the
+[SwiGLU recomputation study](sparse_sequence_followup.md#recomputing-the-swiglu-product-in-expert-backward).
+
 ## What changed
 
 The static sparse trainer supports `--swiglu-pack power2` and
