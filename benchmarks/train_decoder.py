@@ -180,12 +180,15 @@ def _atomic_json(path: Path, value: object) -> None:
 
 def _atomic_torch_save(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
+    handle = tempfile.NamedTemporaryFile(
         "wb", dir=path.parent, prefix=f".{path.name}.", delete=False
-    ) as handle:
-        temporary = Path(handle.name)
+    )
+    temporary = Path(handle.name)
     try:
-        torch.save(value, temporary)
+        # Reopening the existing temporary path can stall Python for seconds
+        # in the native zip writer's close. Let Python own the file throughout.
+        with handle:
+            torch.save(value, handle)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)

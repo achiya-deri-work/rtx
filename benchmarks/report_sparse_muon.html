@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Expert optimizer study · 303M byte MLM</title>
+<style>
+*{box-sizing:border-box}
+body{font:15px/1.5 system-ui,sans-serif;color:#192e3e;background:#f5f6f6;margin:0}
+main{max-width:1200px;padding:22px;margin:auto}
+h1,h2,h3,p{margin:0 0 9px}h1{font-size:clamp(22px,4vw,35px);letter-spacing:-.04em}h2{margin-top:24px;font-size:21px}
+header{position:sticky;top:0;background:#192e3e;color:white;z-index:2}
+header div{margin:auto;max-width:1200px;padding:12px 22px;display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+header label{margin-left:auto}small,p{color:#465f70}
+strong{font-weight:650} .key{font-weight:700} .key:before{content:'●';margin-right:7px;color:var(--color)}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr))}
+article,.scroll{background:#fff;border:1px solid #d7dfe3;border-radius:10px;padding:12px;margin-top:8px}
+svg{display:block;width:100%;font:12px system-ui;fill:#536879}
+select,input,button{border:1px solid #b2c2ca;border-radius:5px;background:white;padding:7px;font:inherit;max-width:100%;margin:4px}
+.scroll{overflow:auto;max-height:430px} table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:14px}
+td,th{text-align:right;padding:6px 10px;border-bottom:1px solid #e6ebee}
+th{background:#edf2f4;position:sticky;top:-12px}
+tr:hover{background:#f2f7fc}#tag{color:#156952;letter-spacing:.07em;font-size:13px;font-weight:650}
+#hint{background:#152c3c;color:white;padding:7px 11px;position:fixed;pointer-events:none;border-radius:5px;display:none;z-index:3}
+</style>
+<header><div><strong>303M · BYTE MLM</strong><span class="key" style="--color:#74acfc">Torch Muon</span><span class="key" style="--color:#ff996b">Dion3</span><span id="double" hidden class="key" style="--color:#59e3bb">Dion3 2×</span>
+<label><input type="checkbox" id="matched" checked>Matched steps only</label></div></header>
+<main>
+<div id="tag"></div>
+<h1>Expert optimizer comparison</h1>
+<p id="context"></p>
+<p>Only the routed gate, up and down projections use these optimizers. Torch uses independent BF16 Newton–Schulz solves. Dion3 uses 64 of 256 rows and FP16 Gram solves. All use FP32 masters and momentum, Nesterov 0.95, AdamW learning-rate matching and a global clip of 1. All other weights use AdamW. <span id="control" hidden>2× doubles only the selected-row matrix update. Weight decay and the AdamW LR stay fixed.</span></p>
+<p id="state"></p>
+<div id="online" hidden>
+<a href="/seeds.html" id="seeds" hidden>All seeds</a>
+<a href="paired.csv" download>Download matched CSV</a> · <a href="comparison.json">Comparison JSON</a>
+<button id="newer" hidden>New checkpoint available · reload</button>
+</div>
+<h2>Learning curves</h2>
+<label>Show from step <select id="start"><option value="0">0</option></select></label>
+<p>Loss is in nats per masked byte. Hover over a curve for its values. Training points cover the preceding log interval. Validation uses the same held-out bytes every time.</p>
+<div id="gap" hidden>
+<h3 id="anchor"></h3>
+<div id="gapTable" class="scroll"></div>
+<small>Gap closed measures the reduction in absolute distance to Torch from doubling the selected-row LR. A negative percentage means the result moved further away. Projection L2 values are medians across 480 matrices.</small>
+</div>
+<div class="grid" id="curves"></div>
+<h2>Matched checkpoints</h2>
+<p>Δ is Dion3 minus Torch. Negative loss differences favor Dion3. The table includes only saved checkpoints with matching stream and mask hashes, plus initialization.</p>
+<div id="scores" class="scroll"></div>
+<h2>Matrix explorer</h2>
+<p>Search by block, expert or projection. Weight values come from FP32 masters. Visible values are the weights used by the model. Gradients are from the last training batch before clipping. Change is measured from the preceding checkpoint.</p>
+<input type="search" placeholder="Filter e.g. 03_down" aria-label="Filter matrices" id="filter">
+<select id="matrix" aria-label="Matrix"></select>
+<select id="family" aria-label="Tensor"><option value="">Master weight</option><option value="visible_">Visible weight</option><option value="grad_">Gradient</option></select>
+<div class="grid" id="details"></div>
+<div id="matrixTable" class="scroll"></div>
+<h2>Distribution across 480 matrices per projection</h2>
+<select id="agg" aria-label="Statistic"></select><select id="which" aria-label="Reduction"><option>median</option><option>min</option><option>max</option></select>
+<div class="grid" id="roles"></div>
+<h2>Additional diagnostics</h2>
+<select id="extra" aria-label="Additional diagnostic"></select><div class="grid" id="other"></div>
+<p>Step times exclude validation, matrix diagnostics and checkpoint writes. Torch and Dion3 use different RTX 5090 cards. These learning curves represent one paired seed.</p>
+</main><div id="hint"></div>
+<script>
+const data=/*PAYLOAD*/;
+const el=id=>document.getElementById(id), {runs,keys,names,pairs,cfg}=data, end=pairs.at(-1).step;
+const fmt=x=>x==null?'—':x===0?'0':Math.abs(x)<.001?x.toExponential(3):+x.toPrecision(6);
+const colors=['#215bae','#bf4e17','#008466'], methods=['Torch','Dion3','Dion3 2×'].slice(0,runs.length);
+const arms=['torch','dion3','dion3x2'].slice(0,runs.length);
+el('double').hidden=el('control').hidden=runs.length<3;
+function option(id,title,value=title){el(id).add(new Option(title,value))}
+const last=r=>Math.max(...Object.keys(r.val));
+el('tag').textContent=(data.done?'COMPLETE':'IN PROGRESS')+'  ·  MATCHED THROUGH STEP '+end.toLocaleString();
+el('context').textContent='Seed '+cfg.seed+'  ·  '+cfg.tokens.toLocaleString()+' tokens per step  ·  '+cfg.targets.toLocaleString()+' validation targets  ·  '+cfg.steps.toLocaleString()+' steps per run';
+el('state').textContent=methods.map((m,i)=>m+' through step '+last(runs[i]).toLocaleString()).join('   ·   ')+(data.done?'':'. Reload the report to see newly saved checkpoints.');
+function table(id,headers,rows){
+ el(id).innerHTML='<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+(typeof x==='string'?x:fmt(x))+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+}
+if(runs.length===3&&end){
+ el('gap').hidden=false;
+ el('anchor').textContent='Effect of 2× at step '+end.toLocaleString();
+ const metrics=[['Validation loss','val/loss'],['Global weight L2','weights/l2'],['Gate L2','experts/gate/l2/median'],['Up L2','experts/up/l2/median'],['Down L2','experts/down/l2/median']];
+ table('gapTable',['Metric',...methods,'Gap closed'],metrics.map(([label,key])=>{
+  const [ref,one,two]=runs.map(r=>r.val[end][key]);
+  const base=Math.abs(one-ref);
+  return [label,ref,one,two,base?((1-Math.abs(two-ref)/base)*100).toFixed(1)+'%':'—'];
+ }))
+}
+const scores=[['val/loss','loss'],['val/bits','bits'],['val/accuracy','acc. %'],['weights/l2','L2']];
+const headings=['Step',...scores.flatMap(([k,title])=>methods.map(m=>m+' '+title)),'Δ loss',...(runs.length>2?['Δ 2× loss']:[])];
+table('scores',headings,pairs.slice().reverse().map(p=>[p.step,...scores.flatMap(([k])=>arms.map(a=>p[a+'/'+k]*(k==='val/accuracy'?100:1))),p['delta/val/loss'],...(runs.length>2?[p['delta2x/val/loss']]:[])]));
+function series(src,fun){
+ return runs.map(r=>Object.entries(r[src]).filter(([s])=>+s>=+el('start').value&&(!el('matched').checked||+s<=end)).map(([s,v])=>[+s,fun(v)]).filter(p=>Number.isFinite(p[1])))
+}
+function plot(id,label,lines){
+ const box=document.createElement('article');el(id).append(box);
+ const pts=lines.flat(),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+ if(!pts.length){box.textContent=label+' · Awaiting checkpoint';return}
+ let a=Math.min(...xs),b=Math.max(...xs),l=Math.min(...ys),h=Math.max(...ys);
+ const pad=(h-l)*.09||Math.abs(h)*.03||.01;l-=pad;h+=pad;
+ const x=s=>72+376*(s-a)/(b-a||1),y=v=>176-155*(v-l)/(h-l);
+ let drawing='';
+ for(let j=0;j<5;j++){
+  const v=l+(h-l)*j/4;
+  drawing+='<path d="M72 '+y(v)+'h376" stroke="#dbe4ea"/><text text-anchor="end" x="66" y="'+(y(v)+4)+'">'+Number(v.toPrecision(4))+'</text>';
+  if(b-a>=4||!j) drawing+='<text text-anchor="middle" x="'+(72+j*94)+'" y="198">'+Math.round(a+(b-a)*j/4)+'</text>'
+ }
+ lines.forEach((line,i)=>{
+  drawing+='<polyline fill="none" stroke="'+colors[i]+'" stroke-width="2.2" points="'+line.map(([s,v])=>x(s)+','+y(v)).join(' ')+'"/>';
+  if(line.length<40)for(const [s,v] of line)drawing+='<circle r="3" fill="'+colors[i]+'" cx="'+x(s)+'" cy="'+y(v)+'"/>'
+ });
+ box.innerHTML='<strong>'+label+'</strong><svg viewBox="0 0 478 210">'+drawing+'</svg>';
+ const svg=box.querySelector('svg'),hint=el('hint');
+ svg.onpointermove=e=>{
+  const rect=svg.getBoundingClientRect(), px=(e.clientX-rect.left)*478/rect.width;
+  const step=xs.reduce((r,s)=>Math.abs(x(s)-px)<Math.abs(x(r)-px)?s:r);
+  hint.textContent='Step '+step+'  ·  '+lines.map((line,i)=>methods[i]+' '+fmt(line.find(p=>p[0]===step)?.[1])).join('  /  ');
+  hint.style.display='block';hint.style.left=Math.max(0,Math.min(innerWidth-hint.offsetWidth-8,e.clientX+12))+'px';hint.style.top=Math.max(0,e.clientY-45)+'px'
+ };
+ svg.onpointerleave=()=>hint.style.display='none'
+}
+function matrix(){
+ const i=+el('matrix').value,f=el('family').value;
+ el('details').replaceChildren();
+ if(el('matrix').selectedIndex<0){el('matrixTable').textContent='No matching name';return}
+ const fields=['l2','rms','min','max','median','mean'].map(k=>f+k).concat(['change_l2','change_over_prior']);
+ for(const field of fields)plot('details',field.replaceAll('_',' '),series('mat',m=>m[i][keys.indexOf(field)]));
+ const rows=[];
+ for(const s of runs.flatMap(r=>Object.keys(r.mat)).filter((s,i,list)=>i===list.indexOf(s)).sort((a,b)=>b-a)){
+  if(+s<+el('start').value||(el('matched').checked&&s>end))continue;
+  runs.forEach((r,j)=>{if(r.mat[s])rows.push([s,methods[j],...fields.map(k=>r.mat[s][i][keys.indexOf(k)])])})
+ }
+ table('matrixTable',['Step','Arm',...fields],rows)
+}
+function filter(){
+ el('matrix').replaceChildren();
+ names.forEach((n,i)=>{if(n.toLowerCase().includes(el('filter').value.toLowerCase()))option('matrix',n,i)});
+ if(!el('filter').value)el('matrix').value=names.findIndex(n=>n.includes('expert_00_gate'));
+ matrix()
+}
+function roles(){
+ el('roles').replaceChildren();
+ for(const role of ['gate','up','down']){
+  const k='experts/'+role+'/'+el('agg').value+'/'+el('which').value;
+  plot('roles',k,series('val',v=>v[k]))
+ }
+}
+function extra(){
+ el('other').replaceChildren();const k=el('extra').value;
+ plot('other',k,series(k.startsWith('train/')||k.startsWith('speed/')||k.startsWith('memory/')?'train':'val',v=>v[k]))
+}
+function render(){
+ el('curves').replaceChildren();
+ for(const [key,label] of [['val/loss','Validation loss'],['train/loss','Training loss'],['val/bits','Validation bits per masked byte'],['val/accuracy','Validation accuracy'],['speed/train_s','Cumulative training seconds'],['weights/l2','Global weight L2'],['train/grad_norm','Mean gradient L2'],['speed/step_ms','Training step · ms']])plot('curves',label,series(key.startsWith('train/')||key.startsWith('speed/')?'train':'val',r=>r[key]));
+ if(runs.length>2){
+  for(const [k,label] of [['val/loss','Validation loss gap'],['weights/l2','Global weight L2 gap']]){
+   plot('curves',label+' · relative to Torch',arms.map(a=>pairs.filter(p=>p.step>=+el('start').value).map(p=>[p.step,p[a+'/'+k]-p['torch/'+k]])))
+  }
+ }
+ matrix();roles();extra()
+}
+for(const k of ['l2','rms','min','median','max','grad_l2','change_over_prior'])option('agg',k);
+for(const k of [...new Set(runs.flatMap(r=>[...Object.values(r.val),...Object.values(r.train)].flatMap(v=>Object.keys(v))))].sort())
+ if(k.includes('/')&&!k.startsWith('experts/')&&!k.endsWith('_grad_rms'))option('extra',k);
+el('extra').value='layer0/router_entropy';
+for(const p of pairs.slice(1))option('start',p.step);
+el('start').onchange=el('matched').onchange=render;el('filter').oninput=filter;el('matrix').onchange=el('family').onchange=matrix;
+el('agg').onchange=el('which').onchange=roles;el('extra').onchange=extra;
+filter();render()
+if(location.protocol==='http:'||location.protocol==='https:'){
+ el('online').hidden=false;
+ fetch('/seeds.html',{method:'HEAD'}).then(r=>{el('seeds').hidden=!r.ok}).catch(()=>{});
+ el('newer').onclick=()=>location.reload();
+ if(!data.done){
+  const poll=setInterval(async()=>{
+   try{
+    const r=await fetch('comparison.json',{cache:'no-cache'});
+    if(!r.ok)return;
+    const status=await r.json();
+    if(status.matched_through>end||status.complete||arms.some((a,i)=>status.available?.[a]>last(runs[i]))){
+     el('newer').hidden=false;clearInterval(poll);
+    }
+   }catch{ /* A forwarded port may be temporarily disconnected. */ }
+  },30000);
+ }
+}
+</script></html>

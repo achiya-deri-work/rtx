@@ -15,6 +15,7 @@ from torch import nn
 from torch.nn import functional as F
 
 import rtx
+from benchmarks.sparse_checkpoint import CheckpointWriter
 from benchmarks.train_byte_attention import IGNORE, MASK, examples, step_policy
 from benchmarks.train_decoder import _atomic_json, _atomic_torch_save, _sha256
 from benchmarks.train_moe_convergence import Trainer, digest
@@ -47,8 +48,11 @@ def mx_config():
     )
 
 
+SWIGLU_PACKS = ("separate", "recompute", "power2", "exact", "power2_mxfp8")
+
+
 def configure_swiglu_pack(model, policy):
-    if policy not in ("separate", "power2", "exact"):
+    if policy not in SWIGLU_PACKS:
         raise ValueError("Unknown SwiGLU packing policy")
     for b in model.blocks:
         if policy != "separate" and (
@@ -97,8 +101,19 @@ def configure_qkv(model, mode, *, warp_norm=False):
         block.qkv_options = options
 
 
+def damp_residual(branch, k, *, group_size=None):
+    """Scale each token's branch before adding it to the unmodified skip."""
+    if not k:
+        return branch
+    a = branch.float()
+    if group_size is not None:
+        a = a.unflatten(-1, (-1, group_size))
+    inv = torch.rsqrt(1.0 + (k * k) * a.square().mean(dim=-1, keepdim=True))
+    return (a * inv).reshape_as(branch).to(branch.dtype)
+
+
 class Block(nn.Module):
-    def __init__(self, activation, precision="nvfp4", *, attention="bf16"):
+    def __init__(self, activation, precision="nvfp4", *, attention="bf16", residual_k=None, moe_group64_k=None):
         super().__init__()
         if precision not in FORMATS.values() or (
             precision != "nvfp4" and activation != "silu"
@@ -116,7 +131,15 @@ class Block(nn.Module):
             self.register_buffer(
                 "zero_gain", torch.zeros(D // 64, 1, 1), persistent=False
             )
+        if residual_k is not None and moe_group64_k is not None:
+            raise ValueError("Choose either all-branch or grouped MoE damping")
+        if (residual_k if moe_group64_k is None else moe_group64_k) not in (None, 0.0, 0.5, 1.0, 2.0):
+            raise ValueError("Invalid branch damping factor")
+        self.residual_k = residual_k
+        self.moe_group64_k = moe_group64_k
+        self.inverse_pack = None
         self.qkv_mode = "bf16"
+        self.sequence_transport = False
         self.qkv_options = {}
         self.swiglu_pack = "separate"
         self.rms_pack = False
@@ -139,7 +162,8 @@ class Block(nn.Module):
             config=RoutingKernelConfig(
                 qb_backend="native_warp",
                 metadata_backend="cute",
-                quota_cache_items=8,
+                quota_cache_items=4,
+                quota_threads=256,
                 quota_early_exit=True,
                 flat_row_backend="warp",
                 flat_column_shards_forward=8,
@@ -158,17 +182,37 @@ class Block(nn.Module):
             )
             nn.init.trunc_normal_(p, std=std, a=-2 * std, b=2 * std)
 
+    def expert_output(self, y):
+        """Dampen the combined expert update once, before the skip or deferred add."""
+        if self.moe_group64_k is not None:
+            return damp_residual(y, self.moe_group64_k, group_size=64)
+        return damp_residual(y, self.residual_k)
+
     def attention(self, x, sin, cos, cu=None, *, add_residual=True, normalized=None):
+        if add_residual and self.residual_k is not None:
+            branch = self.attention(x, sin, cos, cu, add_residual=False, normalized=normalized)
+            return x + damp_residual(branch, self.residual_k)
         if self.mx_attention:
             z = self.pre(x.float()).bfloat16() if normalized is None else normalized
             if self.qkv_mode != "bf16":
                 from rtx._mxfp8_cute_projected import projected_cute
 
+                if self.inverse_pack and torch.is_grad_enabled() and x.size(0) in (2 * TOKENS, 4 * TOKENS):
+                    from benchmarks.sparse_qkv import joint
+
+                    return joint(
+                        z, self.qkv.weight, self.out.weight, self.unit_qk,
+                        self.zero_gain, sin, cos, cu, x if add_residual else None,
+                        *self.inverse_pack,
+                    )
                 # Same native projected attention schedule as the combined BF16
                 # control. Keep the single QKV parameter visible to AdamW.
                 qkv = rtx.mxfp8_linear(
                     z, self.qkv.weight, autotune="off", **self.qkv_options
                 )
+                # Decode O once for delta and dW. The FP32 GEMM result is
+                # temporary and fits under the measured 2×/4× training peak.
+                restore = x.size(0) in (2 * TOKENS, 4 * TOKENS)
                 return projected_cute(
                     qkv.view(x.size(0), -1, 64),
                     None,
@@ -183,7 +227,7 @@ class Block(nn.Module):
                     False,
                     1e-5,
                     x if add_residual else None,
-                    (0, True, False),
+                    (0, True, restore, restore),
                     None,
                     0,
                     None,
@@ -215,10 +259,25 @@ class Block(nn.Module):
             return torch.cat((a * cos - b * sin, a * sin + b * cos), -1).bfloat16()
 
         a = F.scaled_dot_product_attention(rotate(q), rotate(k), v)
-        update = self.out(a.transpose(1, 2).reshape(TOKENS, D))
+        update = self.out(a.transpose(1, 2).reshape(-1, D))
         return x + update if add_residual else update
 
-    def forward(self, x, sin, cos, cu=None, *, defer=False, branch=None):
+    def route(self, z):
+        if self.sequence_transport:
+            if hasattr(self, "hard_layout") and z.shape[0] == 4 * TOKENS:
+                from benchmarks.sparse_random_groups import route
+
+                return route(self.router, z, self.hard_layout, wide=self.segmented_wide)
+            from rtx._routing_sequence import route
+            return route(self.router, z, LENGTH)
+        return self.router(z)
+
+    def forward(
+        self, x, sin, cos, cu=None, *, defer=False, branch=None,
+        normalized=None, next_norm=None, ordered_norm=False,
+    ):
+        if next_norm is not None and (self.residual_k is not None or self.moe_group64_k is not None):
+            raise ValueError("Branch damping requires a separate expert output")
         packed_input = None
         if defer:
             from rtx._rms_residual import residual_norm
@@ -227,7 +286,10 @@ class Block(nn.Module):
                 raise ValueError(
                     "Warp norm needs ordinary FP32 expert gradients and separate packing"
                 )
-            z, x = residual_norm(x, branch, self.pre)
+            if normalized is None:
+                z, x = residual_norm(x, branch, self.pre)
+            else:
+                z = normalized
             x = self.attention(x, sin, cos, cu, normalized=z)
             z, x = residual_norm(x, None, self.mid)
         else:
@@ -241,7 +303,7 @@ class Block(nn.Module):
             packed_input = (token, scales)
         elif not defer:
             z = self.mid(x.float()).bfloat16()
-        route = self.router(z)
+        route = self.route(z)
         gu = self.gu.view(E, 2 * H, D)
         down = self.down.view(E, D, H)
         if self.precision == "bf16":
@@ -279,14 +341,23 @@ class Block(nn.Module):
                 if hasattr(self, "gu_packed")
                 else None,
                 route_dot=getattr(self, "route_dot", False),
+                ordered_norm=ordered_norm,
+                residual_norm=(
+                    None if next_norm is None else (x, next_norm.weight, next_norm.eps)
+                ),
             )
         else:
+            if next_norm is not None:
+                raise ValueError("Combine norm requires prepared NVFP4 experts")
             y = rtx.nvfp4_routed_experts(z, gu, down, route, activation=self.activation)
+        if next_norm is not None:
+            return y
+        y = self.expert_output(y)
         return (x, y) if defer else x + y.bfloat16()
 
 
 class Encoder(nn.Module):
-    def __init__(self, activation, precision="nvfp4", *, attention="bf16"):
+    def __init__(self, activation, precision="nvfp4", *, attention="bf16", residual_k=None, moe_group64_k=None):
         super().__init__()
         self.embed = nn.Embedding(MASK + 1, D)
         nn.init.trunc_normal_(self.embed.weight, std=0.02, a=-0.04, b=0.04)
@@ -294,9 +365,12 @@ class Encoder(nn.Module):
         self.register_buffer("sin", phase.sin())
         self.register_buffer("cos", phase.cos())
         self.warp_norm = False
+        self.combine_norm = False
         self.attention_mode = attention
         self.blocks = nn.ModuleList(
-            Block(activation, precision, attention=attention) for _ in range(DEPTH)
+            Block(activation, precision, attention=attention, residual_k=residual_k,
+                  moe_group64_k=moe_group64_k)
+            for _ in range(DEPTH)
         )
         self.norm = nn.RMSNorm(D, eps=1e-5)
 
@@ -317,9 +391,18 @@ class Encoder(nn.Module):
         if self.warp_norm:
             # The next norm owns both residual inputs. Its backward returns
             # the unrounded FP32 gradient to the expert and BF16 to the skip.
-            branch = None
-            for layer in self.blocks:
-                x, branch = layer(x, *tables, defer=True, branch=branch)
+            branch = normalized = None
+            fuse = self.combine_norm and self.training and ids.size(0) in (2 * TOKENS, 4 * TOKENS)
+            for i, layer in enumerate(self.blocks):
+                if fuse and i + 1 < len(self.blocks):
+                    x, normalized = layer(
+                        x, *tables, defer=True, normalized=normalized,
+                        next_norm=self.blocks[i + 1].pre, ordered_norm=self.combine_norm == "ordered",
+                    )
+                else:
+                    x, branch = layer(
+                        x, *tables, defer=True, branch=branch, normalized=normalized
+                    )
             x = x + branch.bfloat16()
         else:
             for layer in self.blocks:
@@ -327,6 +410,34 @@ class Encoder(nn.Module):
         return F.linear(
             self.norm(x.float()).bfloat16(), self.embed.weight[:MASK].bfloat16()
         ).float()
+
+
+def configure_wide_qb(model):
+    """Change just the column selector, preserving the optimizer and transport."""
+    for block in model.blocks:
+        router = block.router
+        router.config = replace(router.config, qb_backend="native_warp_wide")
+        router._refresh_selection_spec()
+
+
+def configure_sequence_transport(model, length=LENGTH):
+    """Use the same two routing scopes in training, validation and diagnostics."""
+    from rtx._routing_sequence import group_size
+
+    if length != LENGTH:
+        raise ValueError("Sequence transport requires the encoder's fixed length")
+    group = group_size(length, E, K)
+    if TOKENS % (group * length):
+        raise ValueError("Validation window must contain full assignment groups")
+    for block in model.blocks:
+        block.sequence_transport = True
+        block.router.config = replace(
+            block.router.config,
+            packed_row_backend="warp",
+            packed_repair_backend="split_warp",
+        )
+        block.router._refresh_selection_spec()
+    return group
 
 
 def fingerprint(tensors):
@@ -347,7 +458,7 @@ def diagnostics(model, ids, previous):
     tables = model.attention_inputs(ids)
     for i, b in enumerate(model.blocks):
         z = b.mid(b.attention(x, *tables).float()).bfloat16()
-        route = b.router(z)
+        route = b.route(z)
         slots = route.inverse
         choices = slots // route.expert_ids.size(1)
         weights = route.route_weights.flatten()[slots]
@@ -361,7 +472,10 @@ def diagnostics(model, ids, previous):
                     z.requires_grad_(), gu, b.down.view(E, D, H), route, config=b.cfg
                 )
                 pre = y.grad_fn.saved_tensors[8].detach()
-                assert pre.shape == (TOKENS * K, 2 * H) and pre.dtype == torch.bfloat16
+                assert (
+                    pre.shape == (ids.numel() * K, 2 * H)
+                    and pre.dtype == torch.bfloat16
+                )
                 del y
         else:
             # The optimizer already reduced each 128-element weight block.
@@ -418,8 +532,64 @@ def diagnostics(model, ids, previous):
     return dict(zip(stats, torch.stack(list(stats.values())).tolist(), strict=True))
 
 
+def join_windows(*windows):
+    """One routing pool, preserving each window's segment and position resets."""
+    if len(windows) == 1:
+        return windows[0]
+    ids, labels, pos, cu = zip(*windows, strict=True)
+    boundaries = [cu[0]]
+    offset = ids[0].numel()
+    for tokens, ends in zip(ids[1:], cu[1:], strict=True):
+        boundaries.append(ends[1:] + offset)
+        offset += tokens.numel()
+    return torch.cat(ids), torch.cat(labels), torch.cat(pos), torch.cat(boundaries)
+
+
+def validation_replay(model, example):
+    """Keep a separate forward graph so validation never binds optimizer gradients."""
+    buf = tuple(t.cuda() for t in example)
+
+    def forward():
+        ids, labels, pos, cu = buf
+        # Preserve the training forward dispatch, including quantization.
+        logits = model(ids, pos, cu).detach()
+        return F.cross_entropy(logits, labels), (logits.argmax(-1) == labels).sum()
+
+    for _ in range(2):
+        reference = forward()
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+        result = forward()
+    graph.replay()
+    torch.testing.assert_close(result, reference)
+
+    def replay(batch):
+        for dst, src in zip(buf, batch, strict=True):
+            dst.copy_(src, non_blocking=True)
+        graph.replay()
+        return result
+
+    return replay
+
+
 def run(args):
+    archive = getattr(args, "checkpoint_archive", None)
+    with CheckpointWriter(
+        args.out / args.arm,
+        background=getattr(args, "async_checkpoint", False) or archive is not None,
+        retain=getattr(args, "keep_eval_checkpoints", False),
+        archive=archive / args.arm if archive is not None else None,
+        max_pending=getattr(args, "archive_max_pending", 16),
+    ) as writer:
+        return _run(args, writer)
+
+
+def _run(args, writer):
     started = time.monotonic()
+    windows_per_update = getattr(args, "windows_per_update", 1)
+    if windows_per_update not in (1, 2, 4):
+        raise ValueError("Expected one, two or four windows per update")
+    train_tokens = TOKENS * windows_per_update
     trim_warmup = getattr(args, "trim_warmup", False)
     torch.manual_seed(args.seed)
     path = args.out / args.arm
@@ -430,7 +600,11 @@ def run(args):
     if data.dtype != np.uint16:
         raise ValueError("Expected uint16 FineWeb")
     offsets, validation = windows(
-        data, args.steps, args.val_batches, args.seed, tokens=TOKENS
+        data,
+        args.steps * windows_per_update,
+        args.val_batches,
+        args.seed,
+        tokens=TOKENS,
     )
 
     def batch(start, rate, seed, evaluation=False):
@@ -446,7 +620,12 @@ def run(args):
 
     valid = [batch(o, 0.15, 901 + i, True) for i, o in enumerate(validation)]
     targets = [(v[1] != IGNORE).sum().item() for v in valid]
-    model = Encoder(act, precision, attention=getattr(args, "attention", "bf16")).cuda()
+    residual_k = getattr(args, "residual_k", None)
+    moe_group64_k = getattr(args, "moe_group64_k", None)
+    if (residual_k is not None or moe_group64_k is not None) and getattr(args, "combine_norm", False):
+        raise ValueError("Branch damping cannot be combined with --combine-norm")
+    model = Encoder(act, precision, attention=getattr(args, "attention", "bf16"),
+                    residual_k=residual_k, moe_group64_k=moe_group64_k).cuda()
     count = sum(p.numel() for p in model.parameters())
     cfg = {
         "arm": args.arm,
@@ -454,7 +633,7 @@ def run(args):
         "seed": args.seed,
         "steps": args.steps,
         "peak_lr": args.lr,
-        "tokens": TOKENS,
+        "tokens": train_tokens,
         "length": LENGTH,
         "depth": DEPTH,
         "d": D,
@@ -480,6 +659,13 @@ def run(args):
         "optimizer": "AdamW fp32 masters beta=.9/.95 wd=.1 clip=1",
         "source": _sha256(Path(__file__)),
     }
+    if windows_per_update > 1:
+        cfg.update(windows_per_update=windows_per_update, validation_tokens=TOKENS)
+    if writer.archive is not None:
+        cfg["checkpoint_archive"] = str(writer.archive.resolve())
+        cfg["archive_max_pending"] = writer.max_pending
+    if writer.pool is not None:
+        cfg["async_checkpoint"] = True
     qkv = getattr(args, "qkv", "bf16")
     warp_norm = getattr(args, "warp_norm", False)
     configure_qkv(model, qkv, warp_norm=warp_norm)
@@ -528,8 +714,55 @@ def run(args):
             cfg["outer_scales"] = outer_scales
         cfg["execution"] = args.execution
         cfg["expert_moments"] = "bf16" if args.execution == "compact" else "fp32"
+    if getattr(args, "inverse_pack", False):
+        if windows_per_update not in (2, 4):
+            raise ValueError("Inverse packing requires 2× or 4× windows")
+        from benchmarks.sparse_qkv import enable
+        enable(model)
+        cfg["inverse_pack"] = True
+    if residual_k is not None:
+        cfg["residual_k"] = residual_k
+    if moe_group64_k is not None:
+        cfg["moe_group64_k"] = moe_group64_k
+    if getattr(args, "combine_norm", False):
+        if (not warp_norm or outer_scales != "hybrid" or windows_per_update not in (2, 4)
+                or bf16_residual_grad or rms_pack):
+            raise ValueError("Combine norm needs 2× or 4× hybrid warp norm with FP32 expert gradients")
+        model.combine_norm = args.combine_norm
+        cfg["combine_norm"] = args.combine_norm
+    if getattr(args, "auto_wide_qb", False):
+        configure_wide_qb(model)
+        cfg["qb_backend"] = "native_warp_wide"
+    randomized = getattr(args, "randomized_groups", None)
+    if randomized or getattr(args, "sequence_transport", False):
+        group = configure_sequence_transport(model)
+        if randomized:
+            from benchmarks.sparse_random_groups import PATTERNS, Schedule
+
+            if windows_per_update != 4 or args.execution != "wide":
+                raise ValueError("Randomized groups require four windows and wide execution")
+            cfg.update(sinkhorn_tokens=LENGTH, assignment_patterns=PATTERNS,
+                       grouping_seed=870000 + args.seed, validation_group=group,
+                       randomized_groups=randomized)
+        else:
+            cfg.update(sinkhorn_tokens=LENGTH, assignment_sequences=group)
     if trim_warmup:
         cfg["trim_warmup"] = True
+    comparison = getattr(args, "expert_optimizer", "adamw") != "adamw"
+    if comparison:
+        from benchmarks.sparse_muon_study import MatrixLog, configure
+
+        trainer_type = configure(args, cfg)
+    windows_to_save = getattr(args, "capture_muon_windows", ())
+    if windows_to_save:
+        if args.expert_optimizer != "full_overlap" or any(
+            end < 4 or end > args.steps for end in windows_to_save
+        ):
+            raise ValueError(
+                "Capture requires full_overlap and complete four-step windows"
+            )
+        cfg["capture_muon_windows"] = list(windows_to_save)
+    capture_steps = {end - j for end in windows_to_save for j in range(4)}
     _atomic_json(path / "config.json", cfg)
     print(cfg, flush=True)
     trainer = trainer_type(
@@ -537,11 +770,44 @@ def run(args):
             model, fullgraph=True, dynamic=False, options={"triton.cudagraphs": False}
         )
     )
-    trainer.capture(valid[0], trim_warmup=trim_warmup)
+    if windows_per_update > 1:
+        evaluate = validation_replay(trainer.model, valid[0])
+        # Keep 120 elements per thread in the cached column reduction.
+        for layer in model.blocks:
+            router = layer.router
+            if router.config.flat_row_backend == "warp_cached":
+                router.config = replace(
+                    router.config,
+                    flat_column_shards_forward=8 * windows_per_update,
+                    flat_column_shards_backward=8 * windows_per_update,
+                )
+                router._refresh_selection_spec()
+        example = join_windows(*([valid[0], valid[-1]] * (windows_per_update // 2)))
+        if randomized:
+            schedule = Schedule(model, args.seed, args.steps, wide=randomized == "wide")
+            _atomic_json(path / "groups.json", schedule.entries)
+        trainer.capture(example, trim_warmup=trim_warmup)
+        if randomized:
+            schedule.check(trainer, example)
+    else:
+        trainer.capture(valid[0], trim_warmup=trim_warmup)
+        evaluate = trainer.replay
+    if capture_steps:
+        # Separate graph-owned slots. Reuse the normalized lookahead before
+        # the solver overwrites either of the ping-pong buffers.
+        trainer.capture_inputs = [
+            torch.empty_like(p).view(-1, 768 if i % 2 else 256, p.size(1))
+            for i, (p, _, _) in enumerate(trainer.large)
+        ]
     trainer.prepare_update()
+    if getattr(trainer, "tuning_info", None):
+        _atomic_json(path / "muon_tuning.json", trainer.tuning_info)
     trainer.reset_optimizer()
     if fingerprint(model.parameters()) != cfg["initial"]:
         raise RuntimeError("warmup changed model")
+    if comparison:
+        trainer.check_peaks()
+        matrix_log = MatrixLog(model, trainer, path)
     if trim_warmup:
         torch.cuda.empty_cache()
     _atomic_json(
@@ -563,15 +829,23 @@ def run(args):
 
     def emit(row):
         line = json.dumps(row, allow_nan=False)
-        print({k: v for k, v in row.items() if not k.startswith("layer")}, flush=True)
+        print(
+            {k: v for k, v in row.items() if not k.startswith(("layer", "experts/"))},
+            flush=True,
+        )
         log.write(line + "\n")
 
     def validate(step):
         nonlocal best
+        extra = {}
+        if comparison:
+            # Record the last training gradients before any validation replay.
+            trainer.check_peaks()
+            extra = matrix_log.write(step)
         if trim_warmup:
             torch.cuda.empty_cache()
         values = (
-            torch.stack([torch.stack(trainer.replay(v)) for v in valid]).cpu().numpy()
+            torch.stack([torch.stack(evaluate(v)) for v in valid]).cpu().numpy()
         )
         bits = float(values[:, 0] @ np.array(targets) / sum(targets) / math.log(2))
         acc = float(values[:, 1].sum() / sum(targets))
@@ -587,41 +861,49 @@ def run(args):
         emit(
             {
                 "step": step,
-                "tokens": step * TOKENS,
+                "tokens": step * train_tokens,
                 "stream": stream.hexdigest(),
                 "val/bits": bits,
                 "val/accuracy": acc,
                 "val/loss": bits * math.log(2),
+                **extra,
                 **probe,
             }
         )
-        if step and bits < best:
+        improved = step and bits < best
+        save = step and (step % args.save_every == 0 or step == args.steps)
+        if improved or save:
+            weights = model.state_dict()
+        best_state = latest = None
+        if improved:
             best = bits
-            _atomic_torch_save(
-                path / "best.pt",
-                {
-                    "model": model.state_dict(),
-                    "config": cfg,
-                    "step": step,
-                    "bits": bits,
-                },
-            )
-        if step and (step % args.save_every == 0 or step == args.steps):
-            _atomic_torch_save(
-                path / "latest.pt",
-                {
-                    "model": model.state_dict(),
-                    "config": cfg,
-                    "step": step,
-                    "master": trainer.master,
-                    "optimizer": trainer.opt.state_dict(),
-                    "stream": stream.hexdigest(),
-                    "best": best,
-                },
-            )
-            if getattr(args, "keep_eval_checkpoints", False):
-                # The next atomic replacement of latest.pt leaves this inode intact.
-                os.link(path / "latest.pt", path / f"step-{step}.pt")
+            best_state = {"model": weights, "config": cfg, "step": step, "bits": bits}
+        if save:
+            latest = {
+                "model": weights,
+                "config": cfg,
+                "step": step,
+                "master": trainer.master,
+                "optimizer": trainer.opt.state_dict(),
+                **(
+                    {
+                        "expert_optimizer": trainer.expert_state_dict(),
+                        "master_names": [
+                            name for name, _ in model.named_parameters()
+                        ],
+                        "rng": torch.get_rng_state(),
+                        "cuda_rng": torch.cuda.get_rng_state(),
+                        "lr": lr,
+                        "val_bits": bits,
+                        "val_accuracy": acc,
+                    }
+                    if comparison
+                    else {}
+                ),
+                "stream": stream.hexdigest(),
+                "best": best,
+            }
+        writer.submit(best_state, latest)
         return bits, acc
 
     validate(0)
@@ -629,14 +911,29 @@ def run(args):
     t0 = train
     history = []
     elapsed = 0
-    for i, start in enumerate(offsets, 1):
+    for i in range(1, args.steps + 1):
         lr, rate = step_policy(i, args.steps, args.lr)
-        draw = batch(start, rate, args.seed + i)
-        digest(stream, draw)
+        j = (i - 1) * windows_per_update
+        draws = []
+        for index in range(j, j + windows_per_update):
+            window = batch(offsets[index], rate, args.seed + index + 1)
+            digest(stream, window)
+            draws.append(window)
+        draw = join_windows(*draws)
         n = int((draw[1] != IGNORE).sum())
         trainer.lr.fill_(lr)
+        if randomized:
+            schedule.step(i)
         loss, hit = trainer.replay(draw)
-        trainer.update_graph.replay()
+        if comparison:
+            trainer.optimizer_step(lr)
+            if i in capture_steps:
+                _atomic_torch_save(
+                    path / "lookaheads" / f"{i}.pt",
+                    (i, lr, [x.cpu() for x in trainer.capture_inputs]),
+                )
+        else:
+            trainer.update_graph.replay()
         loss, norm, hit = torch.stack([loss, trainer.norm, hit]).tolist()
         if not math.isfinite(loss + norm):
             raise FloatingPointError((i, loss, norm))
@@ -650,7 +947,7 @@ def run(args):
             mean = float(a[:, 0] @ a[:, 3] / t)
             row = {
                 "step": i,
-                "tokens": i * TOKENS,
+                "tokens": i * train_tokens,
                 "train/loss": mean,
                 "train/bits": mean / math.log(2),
                 "train/accuracy": float(sum(a[:, 2]) / t),
@@ -659,7 +956,7 @@ def run(args):
                 "train/grad_norm": float(a[:, 1].mean()),
                 "train/grad_max": float(a[:, 1].max()),
                 "train/clip_fraction": float((a[:, 1] > 1).mean()),
-                "speed/tok_s": TOKENS * len(a) / dt,
+                "speed/tok_s": train_tokens * len(a) / dt,
                 "speed/step_ms": dt * 1000 / len(a),
                 "speed/train_s": elapsed,
                 "memory/allocated_gib": torch.cuda.max_memory_allocated() / 2**30,
@@ -683,6 +980,7 @@ def run(args):
                 bits, acc = validate(i)
             t0 = time.monotonic()
     log.close()
+    writer.flush()
     _atomic_json(
         path / "done.json",
         {
@@ -700,6 +998,18 @@ def run(args):
     )
 
 
+def resolve_execution(args):
+    """Keep explicit control arms intact, including the narrow reference."""
+    args.auto_wide_qb = False
+    if args.execution is None:
+        if args.outer_scales == "hybrid" or args.expert_optimizer != "adamw":
+            # These recipes already require wide execution or explicit compact.
+            args.execution = "wide"
+        else:
+            args.execution = "reference"
+            args.auto_wide_qb = args.windows_per_update > 1 or args.sequence_transport
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("out", type=Path)
@@ -710,7 +1020,9 @@ if __name__ == "__main__":
     p.add_argument(
         "--execution",
         choices=("reference", "columns", "wide", "compact"),
-        default="reference",
+        help="Default to wide for hybrid scales or expert optimizer studies. "
+        "Otherwise keep the reference optimizer and use wide QB for multiple "
+        "windows or sequence transport. Explicit reference keeps narrow QB.",
     )
     p.add_argument(
         "--outer-scales",
@@ -721,9 +1033,9 @@ if __name__ == "__main__":
     p.add_argument("--weight-pack", choices=("forward", "writeback"), default="forward")
     p.add_argument(
         "--swiglu-pack",
-        choices=("separate", "power2", "exact"),
+        choices=SWIGLU_PACKS,
         default="separate",
-        help="Fused H256 SwiGLU with per-row NVFP4 outer factors",
+        help="H256 SwiGLU product policy. recompute rebuilds the BF16 product during backward",
     )
     p.add_argument("--rms-pack", action="store_true")
     p.add_argument("--fast-backward", action="store_true")
@@ -733,19 +1045,95 @@ if __name__ == "__main__":
         help="Round residual gradients to BF16 at the expert boundary with --fast-backward",
     )
     p.add_argument("--warp-norm", action="store_true")
+    p.add_argument("--inverse-pack", action="store_true",
+                   help="Pack QKV gradients directly during inverse RoPE for the vector QKV study")
+    damping = p.add_mutually_exclusive_group()
+    damping.add_argument("--moe-group64-k", type=float, choices=(0.0, 0.5, 1.0, 2.0),
+                         help="Dampen only the combined MoE update per token and 64 channels")
+    damping.add_argument("--residual-k", type=float, choices=(0.0, 0.5, 1.0, 2.0),
+                   help="Dampen attention and MoE branches before addition. Zero is the unfused control.")
+    combine = p.add_mutually_exclusive_group()
+    combine.add_argument("--ordered-combine-norm", dest="combine_norm", action="store_const",
+                         const="ordered", default=False, help="Use the D768 compiled reduction order")
+    combine.add_argument("--combine-norm", action="store_true",
+                   help="Fuse expert combine, residual and next RMSNorm in 2×/4× hybrid training")
     p.add_argument("--qkv", choices=QKV_MODES, default="bf16")
     p.add_argument("--attention", choices=("bf16", "mxfp8"), default="bf16")
     p.add_argument("--steps", type=int, default=12000)
+    p.add_argument(
+        "--sequence-transport", action="store_true",
+        help="Per-sequence Sinkhorn with QB and repair over minimal whole-sequence groups",
+    )
+    p.add_argument(
+        "--randomized-groups", choices=("wide", "reference"),
+        help="Randomize hard group sizes for 4× sequence training. Both modes use the same partitions.",
+    )
+    p.add_argument(
+        "--windows-per-update",
+        type=int,
+        choices=(1, 2, 4),
+        default=1,
+        help="Train on 1, 2 or 4 windows of 7,680 tokens per optimizer update",
+    )
     p.add_argument(
         "--trim-warmup",
         action="store_true",
         help="Release unused eager buffers before capture and before training",
     )
     p.add_argument("--seed", type=int, default=841)
+    p.add_argument(
+        "--expert-optimizer",
+        choices=(
+            "adamw",
+            "dion3",
+            "torch",
+            "dion3x2",
+            "full",
+            "gram",
+            "full_sym",
+            "full_pair",
+            "full_overlap",
+            "full_split",
+            "full_three",
+            "full_four",
+            "delayed_three",
+            "delayed_four",
+            "full_pair_overlap",
+            "gram_sym",
+        ),
+        default="adamw",
+    )
+    p.add_argument(
+        "--torch-muon-streams",
+        type=int,
+        default=0,
+        help="Concurrent stock Newton-Schulz solves, 0 runs stock Muon.step",
+    )
+    p.add_argument(
+        "--capture-muon-windows",
+        type=int,
+        nargs="+",
+        default=(),
+        metavar="END",
+        help="Save four normalized full_overlap inputs ending at each END. Adds 540 MiB per saved step and changes timing.",
+    )
     p.add_argument("--lr", type=float, default=0.00035)
     p.add_argument("--eval-every", type=int, default=500)
     p.add_argument("--log-every", type=int, default=25)
+    p.add_argument(
+        "--async-checkpoint",
+        action="store_true",
+        help="Stage one immutable CPU snapshot and overlap disk I/O with training",
+    )
     p.add_argument("--save-every", type=int, default=3000)
+    p.add_argument(
+        "--checkpoint-archive", type=Path,
+        help="Write to the SSD output directory and move retained steps to this HDD root in a separate process",
+    )
+    p.add_argument(
+        "--archive-max-pending", type=int, default=16,
+        help="Maximum unarchived step files per run on SSD (default 16)",
+    )
     p.add_argument(
         "--keep-eval-checkpoints",
         action="store_true",
@@ -753,6 +1141,20 @@ if __name__ == "__main__":
     )
     p.add_argument("--val-batches", type=int, default=32)
     args = p.parse_args()
+    resolve_execution(args)
+    if args.checkpoint_archive and not args.keep_eval_checkpoints:
+        p.error("--checkpoint-archive requires --keep-eval-checkpoints")
+    if args.archive_max_pending < 1:
+        p.error("--archive-max-pending must be positive")
+    if args.torch_muon_streams and (
+        args.expert_optimizer != "torch" or not 1 <= args.torch_muon_streams <= 32
+    ):
+        p.error(
+            "--torch-muon-streams requires --expert-optimizer torch and 1 to 32 streams"
+        )
+    if args.expert_optimizer != "adamw":
+        torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = False
+        torch.backends.cuda.matmul.allow_fp16_accumulation = False
     if (
         min(
             args.steps,

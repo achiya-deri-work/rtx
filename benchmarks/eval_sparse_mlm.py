@@ -21,6 +21,8 @@ from benchmarks.train_sparse_mlm import (
     E,
     Encoder,
     H,
+    configure_sequence_transport,
+    configure_wide_qb,
     configure_qkv,
     configure_swiglu_pack,
     fingerprint,
@@ -77,7 +79,7 @@ def bf16_experts(model, ids):
     for b in model.blocks:
         x = b.attention(x, *tables)
         z = b.mid(x.float()).bfloat16()
-        idx, w, inv = b.router(z)
+        idx, w, inv = b.route(z)
         g, u = torch.bmm(z[idx], b.gu.view(E, 2 * H, D).mT).float().chunk(2, -1)
         h = (
             F.silu(g) * u
@@ -86,7 +88,7 @@ def bf16_experts(model, ids):
         )
         out = torch.bmm(h.bfloat16(), b.down.view(E, D, H).mT)
         y = (out.view(-1, D)[inv].float() * w.flatten()[inv][..., None]).sum(1)
-        x = x + y.bfloat16()
+        x = x + b.expert_output(y).bfloat16()
     return F.linear(
         model.norm(x.float()).bfloat16(), model.embed.weight[:MASK].bfloat16()
     ).float()
@@ -123,7 +125,7 @@ def evaluate(root, corpus, single=None):
             root / arm / "latest.pt", map_location="cpu", weights_only=True, mmap=True
         )
         if (
-            ckpt["config"] != recipe
+            json.loads(json.dumps(ckpt["config"])) != recipe
             or ckpt["step"] != recipe["steps"]
             or ckpt["stream"] != history[recipe["steps"]]["stream"]
         ):
@@ -132,6 +134,8 @@ def evaluate(root, corpus, single=None):
             "situ" if arm == "situ" else "silu",
             recipe["forward"],
             attention=recipe.get("attention", "bf16"),
+            residual_k=recipe.get("residual_k"),
+            moe_group64_k=recipe.get("moe_group64_k"),
         )
         model.load_state_dict(ckpt["model"])
         model.cuda().eval()
@@ -139,6 +143,13 @@ def evaluate(root, corpus, single=None):
             model, recipe.get("qkv", "bf16"), warp_norm=recipe.get("warp_norm", False)
         )
         configure_swiglu_pack(model, recipe.get("swiglu_pack", "separate"))
+        if (recipe.get("qb_backend") == "native_warp_wide"
+                or recipe.get("execution") in ("wide", "compact")):
+            configure_wide_qb(model)
+        if "sinkhorn_tokens" in recipe:
+            group = configure_sequence_transport(model, recipe["sinkhorn_tokens"])
+            if group != recipe["assignment_sequences"]:
+                raise ValueError("Checkpoint assignment group mismatch")
         for block in model.blocks:
             block.rms_pack = recipe.get("rms_pack", False)
         if recipe.get("outer_scales") == "hybrid":

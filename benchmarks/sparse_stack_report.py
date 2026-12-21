@@ -484,7 +484,7 @@ METRICS = dict(
 )
 
 
-def read_ncu(path, traffic=False):
+def read_ncu(path, traffic=False, *, only=None):
     import ast
 
     records = []
@@ -494,6 +494,8 @@ def read_ncu(path, traffic=False):
         for src in reader:
             values = {}
             for key, col in METRICS.items():
+                if only is not None and key not in only:
+                    continue
                 if traffic and key not in ("read", "write"):
                     continue
                 unit = (
