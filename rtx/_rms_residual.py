@@ -83,3 +83,52 @@ def residual_norm(x, branch, norm, rows=4, warps=4):
     ):
         raise ValueError("Expected FP32 expert output matching the residual")
     return _Norm.apply(x, branch, norm.weight, norm.eps, rows, warps)
+
+
+@torch.library.custom_op("rtx::expert_combine_norm", mutates_args=(), device_types="cuda")
+def _combine_norm(
+    source: Tensor, inverse: Tensor, weights: Tensor, skip: Tensor, gain: Tensor,
+    ordered: bool = False,
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Combine dense physical slots and normalize the rounded D768 residual."""
+    from .runtime import load_kernel_symbol
+
+    if skip.ndim != 2:
+        raise ValueError("Expected a residual matrix")
+    n = skip.size(0)
+    if (
+        skip.shape != (n, 768)
+        or n == 0
+        or n % 16
+        or skip.dtype != torch.bfloat16
+        or source.shape != (weights.numel(), 768)
+        or source.dtype != torch.bfloat16
+        or not 0 < source.numel() < 2**31
+        or skip.numel() >= 2**31
+        or weights.ndim != 2
+        or weights.dtype != torch.float32
+        or inverse.shape != (n, 4)
+        or inverse.dtype != torch.int64
+        or gain.shape != (768,)
+        or gain.dtype != torch.float32
+        or any(
+            t.device != skip.device or not t.is_contiguous()
+            for t in (source, inverse, weights, skip, gain)
+        )
+    ):
+        raise ValueError("Expected D768 BF16 slots, four inverse indices and FP32 weights")
+    kernel = load_kernel_symbol("rms_residual", "CombineNorm")
+    op = kernel(4, 32, ordered=True) if ordered else kernel(8, 64)
+    launch = load_kernel_symbol("mxfp8_saved", "launch")
+    outputs = _combine_fake(source, inverse, weights, skip, gain)
+    aligned = [
+        a if a.data_ptr() % (4 * a.element_size()) == 0 else a.clone()
+        for a in (source, skip, gain)
+    ]
+    launch(op, n, 768, aligned[0], inverse, weights, aligned[1], aligned[2], *outputs)
+    return outputs
+
+
+@_combine_norm.register_fake
+def _combine_fake(source, inverse, weights, skip, gain, ordered=False):
+    return torch.empty_like(skip), torch.empty_like(skip), gain.new_empty((skip.size(0), 1))

@@ -113,6 +113,8 @@ def launch(op, tokens, bound, batch, *args):
         # constructing the grid, including calls made with an explicit plan.
         if op.raster == 4 and batch % 4:
             op = replace(op, raster=1)
+        if isinstance(op, Backward) and op.raster == 3 and batch % 3:
+            op = replace(op, raster=2)
         if isinstance(op, Backward) and (op.group not in (1, 4) or op.hq % (op.hk * op.group)):
             raise ValueError("a CTA cannot span unrelated KV heads")
         tile = op.warps * (op.rows if isinstance(op, Forward) else 16)
@@ -785,7 +787,7 @@ class Backward:
     stages: int = 2
     compiler: int = 0
     full: bool = False
-    raster: int = 0  # Tile first, costliest tile first (1) or four sequences at once (4).
+    raster: int = 0  # Tile first (0), costliest first (1), heads first (2), or grouped sequences (3, 4).
     vector_kv: bool = False
     group: int = 1
     reload_mask: int = 0  # K transpose, V, K in bits 0, 1 and 2.
@@ -798,10 +800,14 @@ class Backward:
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
         tiles = cute.ceil_div(bound, self.warps * 16)
         grid = (tiles, self.hq // self.group, batch)
+        # Advance heads before moving to the next K tile. Concurrent CTAs
+        # update independent dQ heads while reusing the sequence's Q/dO rows.
+        if cutlass.const_expr(self.raster == 2):
+            grid = (self.hq // self.group, tiles, batch)
         if cutlass.const_expr(self.raster == 1):
             grid = (self.hq // self.group, batch, tiles)
-        if cutlass.const_expr(self.raster == 4):
-            group = cutlass.const_expr(4)
+        if cutlass.const_expr(self.raster in (3, 4)):
+            group = cutlass.const_expr(self.raster)
             grid = (group * (self.hq // self.group), tiles, cute.ceil_div(batch, group))
         self.kernel((x, *args), t, bound).launch(
             grid=grid,
@@ -813,13 +819,15 @@ class Backward:
     def kernel(self, args, t: Int32, bound: Int32):
         q, qs, k, ks, v, vs, cu, mx, inv, dy, dys, delta, dq, dk, dv = args[:15]
         block, h, b = cute.arch.block_idx()
+        if cutlass.const_expr(self.raster == 2):
+            h, block, b = cute.arch.block_idx()
         if cutlass.const_expr(self.raster == 1):
             h, b, panel = cute.arch.block_idx()
             block = panel
-        if cutlass.const_expr(self.raster == 4):
+        if cutlass.const_expr(self.raster in (3, 4)):
             flat, panel, group_id = cute.arch.block_idx()
             h = flat % (self.hq // self.group)
-            b = group_id * 4 + flat // (self.hq // self.group)
+            b = group_id * self.raster + flat // (self.hq // self.group)
             block = panel
         lane = cute.arch.lane_idx()
         warp = cute.arch.make_warp_uniform(cute.arch.warp_idx())

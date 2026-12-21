@@ -165,7 +165,10 @@ class _Projected(torch.autograd.Function):
             d, hq=q.size(1), hk=k.size(1), causal=causal, bound=max(bound, bound_k), batch=cu.numel() - 1
         )
         plan = plan._replace(inverse=2)
-        forward_schedule, packed_output, restore = schedule
+        # The sparse training recipe budgets a temporary FP32 dW in addition
+        # to dense O. Existing three-field plans only budget the latter.
+        forward_schedule, packed_output, restore = schedule[:3]
+        ctx.fp32_dw = len(schedule) == 4 and schedule[3]
         ctx.packed_output = packed_output
         ctx.restore = restore and ctx.needs_input_grad[3]
         if forward_schedule:
@@ -190,7 +193,12 @@ class _Projected(torch.autograd.Function):
         n = 6 if ctx.cross else 4
         tables, state = saved[:n], saved[n:]
         out, codes, _ = _backward_output(state[0], (scales,) if ctx.packed_output else (), ctx.restore)
-        dweight = _project_dw(out, codes, None, dy) if ctx.needs_input_grad[3] else None
+        if ctx.fp32_dw and ctx.restore and ctx.packed_output:
+            # FP32 output prevents reduced-precision split-K in the BF16 GEMM.
+            # Share the restored O with the delta kernel and round dW once.
+            dweight = torch.mm(dy.T, out.flatten(1), out_dtype=torch.float32).bfloat16()
+        else:
+            dweight = _project_dw(out, codes, None, dy) if ctx.needs_input_grad[3] else None
         y, ys, delta, scratch = dgrad_zero_dq(
             dy, weight, out, cu, ctx.options[0], head_major=True, out_scales=codes
         )

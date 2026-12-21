@@ -36,6 +36,11 @@ def _sources():
 def _opening(d, rotary, hk, causal, batch, bound, hq=8):
     seed = mx.native_plan(d, rotary, hq=hq, hk=hk, causal=causal, batch=batch, bound=bound)
     normal = mx.native_plan(d, rotary, hq=hq, hk=hk, causal=causal)
+    if seed.backward == 32:
+        return (
+            seed, seed._replace(backward=31), normal,
+            seed._replace(forward=8), seed._replace(forward=12), seed._replace(backward=8),
+        )
     if seed != normal:
         # For short causal MHA128 the seed already uses raster 4.
         # Compare the other forward order without changing backward.
@@ -78,7 +83,7 @@ def _neighbors(seed, d, rotary, allow_mixed, hk, causal, mode, hq=8):
         (16, 13, 11, 14, 15, 10, 9, 8, 12, 6, 7) if d == 128 else (12, 10, 18, 17, 6, 7, 9, 8, 11, 1, 3)
     )
     if hk == hq and not causal:
-        backward = ((9, 30) if d == 128 else (8, 29)) + backward
+        backward = ((9, 30) if d == 128 else (31, 32, 8, 29)) + backward
     if mode:
         # Direct per-score loads remain legal for both gain policies.
         forward = (22 if d == 128 else 23, *forward)
@@ -125,6 +130,8 @@ def _distinct_trials(order, plans, full_d128, batch=4, *, pack_active=True):
         plan = plans[i]
         if full_d128 and plan.backward == 30:
             plan = plan._replace(backward=9)
+        if batch % 3 and plan.backward == 32:
+            plan = plan._replace(backward=31)
         if batch % 4 and plan.forward in (20, 21):
             # launch() converts four-sequence grids to the single-sequence raster.
             plan = plan._replace(forward=plan.forward - 2)

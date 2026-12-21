@@ -498,8 +498,8 @@ class Builder:
         # Consume the large per-slot dX immediately, before either weight
         # gradient can displace it from L2. The logical output order is fixed.
         early_dx = (
-            self.phase in ("nvfp4_backward_local", "nvfp4_backward_situ_local")
-            and (d, c, k, h) == (768, 512, 4, 256)
+            self.phase in ("nvfp4_backward_local", "nvfp4_backward_situ_local", "nvfp4_backward_striped")
+            and (d, k, h) == (768, 4, 256) and c in (512, 1024)
         )
         ddown=self.tensor((e*d,h),output=True)
         if not early_dx:

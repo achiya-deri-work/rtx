@@ -94,3 +94,26 @@ def compile_vector_quad(m, n, k):
         launch(op, m, n, *sources, *outputs)
 
     return run
+
+
+@dataclass(frozen=True)
+class GateTransposes(VectorQuad):
+    """Pack W.T for dX and X.T for dW after the derivative emits both dP views."""
+
+    @cute.jit
+    def __call__(self, x, args, m: Int32, n: Int32, stream):
+        blocks = (self.m + self.n) * self.k // (1024 * self.groups)
+        self.kernel(x, *args).launch(
+            grid=(blocks, 1, 1), block=(256, 1, 1), stream=stream
+        )
+
+    @cute.kernel
+    def kernel(self, x, w, xt, wt, sxt, swt):
+        block = cute.arch.block_idx()[0]
+        border = cutlass.const_expr(self.m * self.k // (1024 * self.groups))
+        buf = exchange(self.groups)
+        # The row-output arguments are dead at compile time in both sections.
+        if block < border:
+            self.tile(x, xt, sxt, xt, sxt, buf, block, self.m, self.k, False)
+        else:
+            self.tile(w, wt, swt, wt, swt, buf, block - border, self.n, self.k, False)

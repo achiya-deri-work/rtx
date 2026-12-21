@@ -128,6 +128,8 @@ BWD = (
     Bwd(8, 3, 3, 1, raster=1, group=4),
     Bwd(8, 2, 1, prefetch_stats=True),
     Bwd(8, 2, 3, 1, prefetch_stats=True),
+    Bwd(8, 2, 1, raster=2, prefetch_stats=True),
+    Bwd(8, 2, 1, raster=3, prefetch_stats=True),
 )
 ROWS = (
     None,
@@ -149,6 +151,8 @@ def native_plan(d, rotary=True, *, hk=8, hq=8, causal=False, bound=0, batch=1):
             return Plan(2, 18 if d == 128 else 19, 2, 20 if d == 128 else 19, int(rotary))
         return Plan(2, 20 if d == 128 else 19, 2, 24 if d == 128 else 21, int(rotary))
     if hk == hq and not causal:
+        if d == 64 and hk == 12 and bound == 512 and batch in (30, 60):
+            return Plan(2, 9, 2, 32, int(rotary))
         return Plan(2, 8, 2, 30, int(rotary)) if d == 128 else Plan(2, 9, 2, 29, int(rotary))
     return Plan(2, 8, 2, 9, int(rotary)) if d == 128 else Plan(2, 9, 2, 8, int(rotary))
 

@@ -9,6 +9,12 @@ from ._grouped_lowp import _mm
 from ._moe_execution import Builder, allocate, execute, layout
 
 
+def _striped_backward(n, d, e, c, k, h):
+    return (d, e, k, h) == (768, 60, 4, 256) and (n, c) in (
+        (15360, 1024), (30720, 2048), (30720, 2176)
+    )
+
+
 class NVBuilder(Builder):
     def movement(self, source, out, kind, extra=None, auxiliary=None):
         if kind == "route_grad" and self.phase.endswith(("_fast", "_local")):
@@ -25,6 +31,9 @@ class NVBuilder(Builder):
 
     def build(self):
         n, d, e, c, k, h = self.shape
+        # Reuse the same route and GEMM schedule, including early dX.
+        recompute = self.phase.endswith("_recompute")
+        self.phase = self.phase.removesuffix("_recompute")
         cs = self.config.prepared.physical_capacity(c)
         if self.phase == "nvfp4_gather":
             self.movement(-1, self.tensor((e * cs, d), output=True), "gather")
@@ -35,9 +44,11 @@ class NVBuilder(Builder):
             )
             return self
         fast = self.phase.endswith("_fast")
-        if self.phase.removesuffix("_local").removesuffix("_fast").removesuffix("_dot") not in (
+        base = self.phase.removesuffix("_striped").removesuffix("_local")
+        if base.removesuffix("_fast").removesuffix("_dot") not in (
             "nvfp4_backward",
             "nvfp4_backward_situ",
+            "nvfp4_backward_dual",
         ):
             raise ValueError("Invalid routed phase")
         # Inputs after dY are original rounded gate/up, product and output.
@@ -55,6 +66,20 @@ class NVBuilder(Builder):
             )
         )
         index = self.route_index = self.tensor((e * cs, 1), torch.int32)
+        # Validate each slot once in the route-gradient warp. All 24
+        # feature tiles reuse its index without another metadata launch.
+        local = self.phase.endswith("_local")
+        striped = self.phase.endswith("_striped")
+        route_first = striped or (local and d == 768 and c == cs and c in (512, 1024) and k == 4)
+        dr = None
+        if route_first:
+            dr = self.tensor((e, c), torch.float32, output=True)
+            self.step(
+                "nvfp4_moe_backward",
+                "compile_route_from_index",
+                (e, d, c, cs, n, k, 128 if striped else 0),
+                (-7, index, self.saved_output_ref(), dr, -4, -6),
+            )
         qdy, qdyt, qxt = self.pair(cs, d), self.pair(d, cs), self.pair(d, cs)
         extra = ()
         if self.phase.endswith("_dot"):
@@ -63,19 +88,22 @@ class NVBuilder(Builder):
         self.step(
             "mxfp8_moe_saved",
             "compile_prepare",
-            (n, d, e, c, k, cs, False, bool(extra)),
+            (n, d, e, c, k, cs, False, bool(extra), route_first, 4 if striped else 0),
             (-1, -7, -4, -6, -5, index, *qdy, *qdyt, *qxt, *extra),
         )
-        # Reuse dY and the validated route indices while they are hot.
-        # Allocate the output here so the workspace planner sees its birth.
-        dr = self.route_gradient(None, None, index, True) if self.phase.endswith("_local") else None
+        if local and not route_first:
+            dr = self.route_gradient(None, None, index, True)
         dh = self.tensor((e * cs, h))
         self.gemm(qdy, qdt, dh, "down_dx", cs, h, d)
-        qp, qpt, qht = self.pair(cs, 2 * h), self.pair(2 * h, cs), self.pair(h, cs)
+        qp, qpt = self.pair(cs, 2 * h), self.pair(2 * h, cs)
+        dual = self.phase.startswith("nvfp4_backward_dual")
+        # Slots 9 and 11 carry the token-axis MXFP8 pair. Keep the saved
+        # projection in slot 10 for every route-gradient implementation.
+        qht = (-9, -11) if dual else self.pair(h, cs)
         self.step(
             "mxfp8_moe_saved",
             "compile_derivative",
-            (e, cs, h, False, True, self.phase.startswith("nvfp4_backward_situ")),
+            (e, cs, h, False, True, self.phase.startswith("nvfp4_backward_situ"), dual, recompute),
             (dh, -8, -8, -9, -9, *qp, *qpt, *qht),
         )
         return self.finish_backward(
@@ -131,6 +159,9 @@ class _Prepared(torch.autograd.Function):
         token_scales,
         fast_backward,
         bf16_residual,
+        ordered_norm,
+        residual,
+        norm_gain,
     ):
         from .fp4 import _outer_tensor_scale
 
@@ -169,13 +200,20 @@ class _Prepared(torch.autograd.Function):
             )
             pre = _gate(x, gu, ids, inverse, factors, mode)
         ctx.phase = "nvfp4_backward_situ" if activation == "situ" else "nvfp4_backward"
+        product_scales = None
+        if swiglu_pack == "power2_mxfp8":
+            ctx.phase = "nvfp4_backward_dual"
         if route_dot:
             ctx.phase += "_dot"
         elif fast_backward:
             ctx.phase += "_fast"
-        elif d == 768 and c == 512 and k == 4:
+        elif ctx.phase == "nvfp4_backward" and _striped_backward(*shape):
+            ctx.phase += "_striped"
+        elif d == 768 and c in (512, 1024) and k == 4:
             ctx.phase += "_local"
-        if swiglu_pack not in ("separate", "epilogue"):
+        if swiglu_pack == "recompute":
+            ctx.phase += "_recompute"
+        if swiglu_pack not in ("separate", "recompute", "epilogue"):
             weight_scale = (
                 outer[2:]
                 if outer is not None
@@ -183,7 +221,10 @@ class _Prepared(torch.autograd.Function):
                     down if down_peak is None else down_peak, "power2"
                 )
             )
-            product, out = _swiglu_down(pre, down, weight_scale, swiglu_pack)
+            if swiglu_pack == "power2_mxfp8":
+                product, product_scales, out = _swiglu_down_dual(pre, down, weight_scale)
+            else:
+                product, out = _swiglu_down(pre, down, weight_scale, swiglu_pack)
         else:
             if swiglu_pack != "epilogue":
                 gate, up = pre.float().chunk(2, -1)
@@ -214,15 +255,36 @@ class _Prepared(torch.autograd.Function):
                 else:
                     out = _packed_down(product, down, factors, down_data, down_scales)
         out = out.flatten(0, 1)
+        if swiglu_pack == "recompute":
+            product = None
+        extra = () if product_scales is None else (product_scales,)
+        ctx.combine_norm = residual is not None
+        if ctx.combine_norm:
+            from ._rms_residual import _combine_norm
+
+            z, normalized, inv = _combine_norm(out, inverse, weights, residual, norm_gain, ordered_norm)
+            ctx.save_for_backward(x, gu, down, ids, weights, inverse, pre, product, out,
+                                  *extra, z, norm_gain, inv)
+            return z, normalized
         (y,) = _run(shape, cfg, "nvfp4_combine", [*args, out])
-        ctx.save_for_backward(x, gu, down, ids, weights, inverse, pre, product, out)
+        ctx.save_for_backward(x, gu, down, ids, weights, inverse, pre, product, out, *extra)
         # Move the caller’s existing BF16 residual boundary inside autograd.
         return y.bfloat16() if bf16_residual else y
 
     @staticmethod
     @torch.autograd.function.once_differentiable
-    def backward(ctx, dy):
-        x, gu, down, ids, weights, inverse, pre, product, out = ctx.saved_tensors
+    def backward(ctx, dy, dnorm=None):
+        x, gu, down, ids, weights, inverse, pre, product, out, *extra = ctx.saved_tensors
+        dskip = dgain = None
+        if ctx.combine_norm:
+            from ._rms_residual import _backward
+
+            *extra, z, gain, inv = extra
+            # Preserve the unrounded FP32 expert gradient at the branch point.
+            dskip, partial, dy = _backward(
+                z, gain, inv, dnorm.contiguous(), dy.contiguous(), True, 4, 4
+            )
+            dgain = partial.sum(0)
         args = [
             x,
             gu.flatten(0, 1),
@@ -232,9 +294,12 @@ class _Prepared(torch.autograd.Function):
             inverse,
             dy.contiguous(),
             pre.flatten(0, 1),
-            product.flatten(0, 1),
+            # Slot 9 is unused when the derivative reconstructs the product.
+            (pre if product is None else product).flatten(0, 1),
             out,
         ]
+        if extra:
+            args.append(extra[0].flatten(0, 1))
         dx, dgu, dd, dr = _run(ctx.shape, ctx.cfg, ctx.phase, args)
         return (
             dx,
@@ -242,7 +307,9 @@ class _Prepared(torch.autograd.Function):
             dd.view_as(down),
             None,
             dr,
-            *((None,) * 16),
+            *((None,) * 17),
+            dskip,
+            dgain,
         )
 
 
@@ -262,11 +329,15 @@ def prepared(
     packed_input=None,
     fast_backward=False,
     bf16_residual=False,
+    residual_norm=None,
+    ordered_norm=False,
 ):
     """Trainer-owned peak buffers or FP32 decode factors [X, gate/up, down].
 
     Refresh after every parameter write. The gated product always uses
-    its own current activation maximum.
+    its own current activation maximum. Supplying residual_norm=(skip, gain,
+    eps) returns the rounded residual and the next normalized input instead
+    of materializing a separate FP32 branch.
     """
     if bf16_residual and not fast_backward:
         raise ValueError("BF16 residual transport requires the specialized backward")
@@ -293,11 +364,14 @@ def prepared(
         raise ValueError(
             "Packed weights require four buffers, hybrid AMAX and separate product packing"
         )
-    if swiglu_pack == "epilogue":
+    if swiglu_pack == "recompute":
+        if activation != "silu" or down.size(2) != 256:
+            raise ValueError("Product recomputation requires H256 SwiGLU")
+    elif swiglu_pack == "epilogue":
         if outer is None or mode != "amax" or activation not in ("silu", "situ"):
             raise ValueError("Gate epilogue requires hybrid AMAX and SwiGLU or SiTU")
     elif swiglu_pack != "separate" and (
-        swiglu_pack not in ("power2", "exact")
+        swiglu_pack not in ("power2", "exact", "power2_mxfp8")
         or activation != "silu"
         or down.size(2) != 256
     ):
@@ -328,6 +402,11 @@ def prepared(
         raise ValueError(
             "NVFP4 experts need CUDA, aligned widths and legal expert and capacity grids"
         )
+    if residual_norm is not None and (
+        bf16_residual or c % 128 or x.size(1) != 768 or route.inverse.size(1) != 4
+        or x.size(0) % 16 or residual_norm[0].shape != x.shape or residual_norm[2] != 1e-5
+    ):
+        raise ValueError("Combine and RMSNorm requires aligned D768 top-4 and eps=1e-5")
     return _Prepared.apply(
         x,
         gu,
@@ -346,6 +425,9 @@ def prepared(
         *(packed_input if packed_input is not None else (None, None)),
         fast_backward,
         bf16_residual,
+        ordered_norm,
+        residual_norm[0] if residual_norm is not None else None,
+        residual_norm[1] if residual_norm is not None else None,
     )
 
 
@@ -561,17 +643,22 @@ def _fake_gate(
     return x.new_empty((ids.size(0), (ids.size(1) + 127) // 128 * 128, w.size(1)))
 
 
-def _pack_swiglu(pre, weight_scale, mode):
+def _pack_swiglu(pre, weight_scale, mode, *, dual=False):
     from .fp4 import _empty_nvfp4_scales
     from .kernels.mxfp8_saved import launch
-    from .kernels.nvfp4_swiglu import PackSwiGLU
+    from .kernels.nvfp4_swiglu import PackSwiGLU, PackSwiGLUDual
 
     e, m, _ = pre.shape
-    op = PackSwiGLU(mode)
-    product = pre.new_empty((e, m, 256))
+    op = PackSwiGLUDual(mode, slots=m) if dual else PackSwiGLU(mode)
     packed = pre.new_empty((e * m, 128), dtype=torch.uint8)
     scales = _empty_nvfp4_scales(e * m, 256, op.config, pre.device)
     factors = weight_scale.new_empty(e * m)
+    if dual:
+        pt = pre.new_empty((e, 256, m), dtype=torch.float8_e4m3fn)
+        spt = pre.new_empty((e, 256, m // 32), dtype=torch.uint8)
+        launch(op, e * m, 256, pre, weight_scale, packed, scales, factors, pt, spt)
+        return (pt, spt), packed, scales, factors
+    product = pre.new_empty((e, m, 256))
     launch(op, e * m, 256, pre, weight_scale, product, packed, scales, factors)
     return product, packed, scales, factors
 
@@ -580,6 +667,28 @@ def _pack_swiglu(pre, weight_scale, mode):
 def _swiglu_down(
     pre: torch.Tensor, down: torch.Tensor, weight_scale: torch.Tensor, mode: str
 ) -> tuple[torch.Tensor, torch.Tensor]:
+    return _swiglu_down_impl(pre, down, weight_scale, mode)
+
+
+@torch.library.custom_op("rtx::nvfp4_swiglu_down_dual", mutates_args=(), device_types="cuda")
+def _swiglu_down_dual(
+    pre: torch.Tensor, down: torch.Tensor, weight_scale: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    (pt, spt), out = _swiglu_down_impl(pre, down, weight_scale, "power2", dual=True)
+    return pt, spt, out
+
+
+@_swiglu_down_dual.register_fake
+def _fake_swiglu_down_dual(pre, down, weight_scale):
+    e, m, _ = pre.shape
+    return (
+        pre.new_empty((e, 256, m), dtype=torch.float8_e4m3fn),
+        pre.new_empty((e, 256, m // 32), dtype=torch.uint8),
+        pre.new_empty((e, m, down.size(1))),
+    )
+
+
+def _swiglu_down_impl(pre, down, weight_scale, mode, *, dual=False):
     from .configs.nvfp4 import NVFP4Problem
     from .configs.pingpong import pingpong_config
     from .fp4 import _empty_nvfp4_scales, _packed_fp4_view
@@ -613,9 +722,11 @@ def _swiglu_down(
         )
     with torch.cuda.device(pre.device):
         product, ax, sx, factors = _pack_swiglu(
-            pre if pre.data_ptr() % 16 == 0 else pre.clone(), weight_scale, mode
+            pre if pre.data_ptr() % 16 == 0 else pre.clone(), weight_scale, mode, dual=dual
         )
-        cfg = PackSwiGLU.config
+        # Down weights have no partial rows. Give each thread its own
+        # 16-value scale block and use the same schedule for both saved states.
+        cfg = replace(PackSwiGLU.config, values_per_lane=16, num_warps=16, persistent_waves=6)
         aw = down.new_empty((e * d, 128), dtype=torch.uint8)
         sw = _empty_nvfp4_scales(e * d, 256, cfg, down.device)
         w = down.view(-1, 256)

@@ -40,11 +40,12 @@ def test_packed_output_dw_matches_original_reduction(tokens):
 
 @cuda
 @pytest.mark.parametrize("n,e,k", [(7680, 60, 4), (3, 130, 1)])
-def test_fused_repair_exact_with_changing_quotas(n, e, k):
+@pytest.mark.parametrize("threads,items", [(128, 8), (256, 4)])
+def test_fused_repair_exact_with_changing_quotas(n, e, k, threads, items):
     from rtx._routing_hard import prepare_quota
     from tests.test_routing_quota_cached import _execute, _inputs, _oracle
 
-    stages = prepare_quota(n * k, e, "cuda", k, True, 8, 128, True)
+    stages = prepare_quota(n * k, e, "cuda", k, True, items, threads, True)
     assert len(stages) == 10
     for overflow in (False, True):
         if n == 3:
@@ -129,3 +130,64 @@ def test_early_route_gradient_matches_original(activation):
         actual = torch.autograd.grad(y, (x, gu, down, route.route_weights), dy)
         for ref, value in zip(expected, actual, strict=True):
             torch.testing.assert_close(value, ref.view_as(value), rtol=0, atol=0)
+
+
+@cuda
+@pytest.mark.parametrize("e", [33, 60, 64])
+def test_early_four_keeps_masked_pool_tie_order(e):
+    from rtx._routing_topk import _select_row, repair_four
+
+    torch.manual_seed(841)
+    n = 513
+    scores = torch.randint(-2, 3, (n, e), device="cuda").float()
+    current = torch.rand_like(scores).topk(4).indices
+    tie = torch.zeros_like(scores)
+    tie[::2].uniform_(0, 1e-6)
+    for eligible in (0, 1, 4, 15, 16, e):
+        deficit = (torch.arange(e, device="cuda") < eligible).long()
+        mask = torch.zeros_like(scores, dtype=torch.bool).scatter_(1, current, True)
+        masked = (scores + tie).masked_fill(mask | (deficit == 0), -torch.inf)
+        expected, ids = _select_row(masked, 16, True)
+        actual_ids, values = repair_four(scores, tie, current, deficit)
+        assert torch.equal(actual_ids, ids[:, :4])
+        assert torch.equal(values, expected[:, :4])
+
+
+@cuda
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_cached_prepare_matches_per_tile_with_invalid_slots(dtype):
+    from rtx.kernels.mxfp8_moe_saved import Prepare, compile_prepare
+    from rtx.kernels.mxfp8_saved import launch
+
+    torch.manual_seed(841)
+    n, d, e, c, k = 1024, 768, 8, 512, 4
+    ids = torch.arange(n, device="cuda").repeat(k)
+    inverse = torch.arange(e * c, device="cuda").reshape(k, n).T.contiguous()
+    weights = torch.rand(e * c, device="cuda")
+    x = torch.randn(n, d, device="cuda", dtype=torch.bfloat16)
+    dy = torch.randn_like(x, dtype=dtype)
+    # Missing membership, negative sentinels and out-of-range token IDs.
+    inverse[1, 0] = -1
+    ids[2] = -1
+    ids[3] = n
+    inputs = (x, dy, ids, inverse, weights)
+    index = torch.empty(e * c, device="cuda", dtype=torch.int32)
+    outputs = [index] + [
+        torch.empty(e * c * d // size, dtype=torch.uint8, device="cuda")
+        for size in (1, 32) * 3
+    ]
+    launch(Prepare(n, e, c, k, False, 2), c, d, *inputs, *outputs)
+    expected = [t.clone() for t in outputs]
+    for t in outputs:
+        t.fill_(127)
+    from rtx.kernels.nvfp4_moe_backward import compile_route_from_index
+
+    saved = torch.randn(e * c, d, device="cuda", dtype=torch.bfloat16)
+    dr = torch.empty_like(weights)
+    ref = torch.empty_like(dr)
+    compile_route_from_index(e, d, c, c)(dy, expected[0], saved, ref)
+    compile_route_from_index(e, d, c, c, n, k)(dy, index, saved, dr, ids, inverse)
+    assert torch.equal(dr, ref)
+    compile_prepare(n, d, e, c, k, c, False, reuse_index=True)(*inputs, *outputs)
+    assert all(torch.equal(t, r) for t, r in zip(outputs, expected, strict=True))
+    assert index[1:4].tolist() == [-1, -1, -1]

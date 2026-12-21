@@ -10,6 +10,17 @@ from .mxfp8_saved import _tanh, launch, load4, load_bf4, sigmoid, store4
 from .mxfp8_saved_dw import exchange, put, scale_groups, transpose_tile
 
 
+@cute.jit
+def checked_token(ids, inverse, slot, tokens: cutlass.Constexpr, top_k: cutlass.Constexpr):
+    candidate = Int32(ids[slot])
+    token = Int32(-1)
+    if candidate >= 0 and candidate < tokens:
+        for j in cutlass.range_constexpr(top_k):
+            if inverse[candidate * top_k + j] == slot:
+                token = candidate
+    return token
+
+
 @dataclass(frozen=True)
 class Prepare:
     tokens: int
@@ -20,10 +31,16 @@ class Prepare:
     groups: int
     token_first: bool = False
     route_dot: bool = False
+    reuse_index: bool = False
+    stripe: int = 0
 
     @cute.jit
     def __call__(self, x, args, m: Int32, d: Int32, stream):
         grid = (d // 32, m // (32 * self.groups), self.experts)
+        if cutlass.const_expr(self.stripe > 0):
+            # Sweep a few feature tiles across experts before advancing.
+            # The same token's X and dY are shared across its selected slots.
+            grid = (self.stripe * grid[1], grid[2], grid[0] // self.stripe)
         if cutlass.const_expr(self.token_first):
             grid = (grid[1], grid[0], grid[2])
         self.kernel((x, *args), m, d).launch(grid=grid, block=(256, 1, 1), stream=stream)
@@ -36,6 +53,10 @@ class Prepare:
         tile, panel, expert = cute.arch.block_idx()
         if cutlass.const_expr(self.token_first):
             panel, tile, expert = cute.arch.block_idx()
+        if cutlass.const_expr(self.stripe > 0):
+            linear, expert, stripe = cute.arch.block_idx()
+            tile = stripe * self.stripe + linear % self.stripe
+            panel = linear // self.stripe
         group = panel * self.groups
         lane = cute.arch.lane_idx()
         warp = cute.arch.warp_idx()
@@ -49,16 +70,15 @@ class Prepare:
             slot = expert * self.slots + row
             token = Int32(-1)
             weight = Float32(0.0)
-            if row < self.slots:
-                candidate = Int32(ids[slot])
-                if candidate >= 0 and candidate < self.tokens:
-                    for j in cutlass.range_constexpr(self.top_k):
-                        if inverse[candidate * self.top_k + j] == slot:
-                            token = candidate
-                    if token >= 0:
-                        weight = Float32(weights[slot])
-            if tile == 0 and lane % 8 == 0:
-                index[expert * m + row] = token
+            if cutlass.const_expr(self.reuse_index):
+                token = index[expert * m + row]
+            else:
+                if row < self.slots:
+                    token = checked_token(ids, inverse, slot, self.tokens, self.top_k)
+                if tile == 0 and lane % 8 == 0:
+                    index[expert * m + row] = token
+            if token >= 0:
+                weight = Float32(weights[slot])
             col = lane % 8 * 4
             column = tile * 32 + col
             v = cute.make_rmem_tensor((4,), Float32)
@@ -123,6 +143,8 @@ class Derivative:
     groups: int
     dense_product: bool = False
     situ: bool = False
+    prepared_product: bool = False
+    recompute_product: bool = False
 
     @cute.jit
     def __call__(self, x, args, m: Int32, h: Int32, stream):
@@ -136,7 +158,9 @@ class Derivative:
         group = panel * self.groups
         lane = cute.arch.lane_idx()
         warp = cute.arch.warp_idx()
-        gs, us, hs = exchange(self.groups), exchange(self.groups), exchange(self.groups)
+        gs, us = exchange(self.groups), exchange(self.groups)
+        if cutlass.const_expr(not self.prepared_product):
+            hs = exchange(self.groups)
         base = expert * m * h
         r = warp * 4 + lane // 8
         for sub in cutlass.range_constexpr(self.groups):
@@ -154,6 +178,8 @@ class Derivative:
                 u = load_bf4(gu, offset + h)
             dg = cute.make_rmem_tensor((4,), Float32)
             du = cute.make_rmem_tensor((4,), Float32)
+            if cutlass.const_expr(self.recompute_product):
+                product = cute.make_rmem_tensor((4,), Float32)
             grads = load_bf4(dh, idx)
             for j in cutlass.range_constexpr(4):
                 gate, up = g[j], u[j]
@@ -168,24 +194,39 @@ class Derivative:
                 else:
                     dg[j] = Float32(BFloat16(grad * up * sig * (1.0 + gate * (1.0 - sig))))
                     du[j] = Float32(BFloat16(grad * (gate * sig)))
+                    if cutlass.const_expr(self.recompute_product):
+                        # Match Inductor's FP32 SiLU division before the BF16
+                        # store. Multiplying by sig can cross BF16 midpoints.
+                        act = nvvm.inline_ptx_hl(
+                            "div.full.f32 {$w0}, {$r0}, {$r1};",
+                            write_only_types=[Float32],
+                            read_only_args=[gate, Float32(1.0) + cute.exp(-gate)],
+                        )
+                        product[j] = Float32(BFloat16(act * up))
             store4(dg, dp, sdp, offset, offset // 32, lane)
             store4(du, dp, sdp, offset + h, (offset + h) // 32, lane)
             put(gs, r, col, dg, sub)
             put(us, r, col, du, sub)
-            if cutlass.const_expr(self.dense_product):
-                put(hs, r, col, load_bf4(p, idx), sub)
-            else:
-                put(hs, r, col, load4(p, s, idx, True), sub)
+            if cutlass.const_expr(not self.prepared_product):
+                if cutlass.const_expr(self.recompute_product):
+                    put(hs, r, col, product, sub)
+                elif cutlass.const_expr(self.dense_product):
+                    put(hs, r, col, load_bf4(p, idx), sub)
+                else:
+                    put(hs, r, col, load4(p, s, idx, True), sub)
         cute.arch.sync_threads()
         transpose_tile(gs, dpt, sdpt, base * 2, tile * 32, group, m, False, self.groups)
         transpose_tile(us, dpt, sdpt, base * 2 + m * h, tile * 32, group, m, False, self.groups)
-        transpose_tile(hs, pt, spt, base, tile * 32, group, m, False, self.groups)
+        if cutlass.const_expr(not self.prepared_product):
+            transpose_tile(hs, pt, spt, base, tile * 32, group, m, False, self.groups)
 
 
-def compile_prepare(n, d, e, c, k, capacity, indexed, route_dot=False):
+def compile_prepare(n, d, e, c, k, capacity, indexed, route_dot=False, reuse_index=False, stripe=0):
+    if stripe and (stripe < 1 or d % (32 * stripe) or indexed or not reuse_index):
+        raise ValueError("Feature stripes require full tiles and a prepared index")
     # Non-indexed routing also stages X. Cap the combined tiles at 16 KiB.
     groups = min(4 if indexed else 2, scale_groups(capacity))
-    op = Prepare(n, e, c, k, indexed, groups, indexed and groups > 1, route_dot)
+    op = Prepare(n, e, c, k, indexed, groups, indexed and groups > 1, route_dot, reuse_index, stripe)
 
     def run(x, dy, ids, inverse, weights, index, y, sy, yt, syt, xt, sxt, *extra):
         launch(op, capacity, d, x, dy, ids, inverse, weights, index, y, sy, yt, syt, xt, sxt, *extra)
@@ -193,10 +234,13 @@ def compile_prepare(n, d, e, c, k, capacity, indexed, route_dot=False):
     return run
 
 
-def compile_derivative(e, capacity, h, packed, dense_product=False, situ=False):
+def compile_derivative(e, capacity, h, packed, dense_product=False, situ=False,
+                       prepared_product=False, recompute_product=False):
+    if recompute_product and (packed or situ or prepared_product or not dense_product):
+        raise ValueError("Recomputing SwiGLU requires saved BF16 gate and up")
     # Three shared operands. Two groups fit in 24 KiB.
     groups = min(2, scale_groups(capacity))
-    op = Derivative(e, packed, groups, dense_product, situ)
+    op = Derivative(e, packed, groups, dense_product, situ, prepared_product, recompute_product)
 
     def run(dh, gu, sgu, p, s, dp, sdp, dpt, sdpt, pt, spt):
         launch(op, capacity, h, dh, gu, sgu, p, s, dp, sdp, dpt, sdpt, pt, spt)

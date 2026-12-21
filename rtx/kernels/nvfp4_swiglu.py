@@ -1,4 +1,4 @@
-"""One SM120 warp per H256 SwiGLU row with BF16 saved state and native FP4 packing."""
+"""SM120 H256 SwiGLU with native FP4 rows and BF16 or MXFP8 saved state."""
 
 from dataclasses import dataclass
 
@@ -7,6 +7,7 @@ from cutlass import BFloat16, Float32, Int32, Uint8, Uint16, Uint32, cute
 from cutlass.experimental.primitives import nvvm_wrapper as nvvm
 
 from ..configs.nvfp4 import NVFP4QuantConfig
+from .mxfp8_saved import quantize_store4
 from .nvfp4_quant import NVFP4QuantKernel
 
 
@@ -39,6 +40,20 @@ class PackSwiGLU(NVFP4QuantKernel):
     def kernel(self, pre, weight_scale, product, packed, scales, factors):
         row = cute.arch.block_idx()[0] * self.warps + cute.arch.warp_idx()
         lane = cute.arch.lane_idx()
+        words = self.pack_row(row, lane, pre, weight_scale, packed, scales, factors)
+        nvvm.inline_ptx_hl(
+            "st.global.v4.b32 [{$r0}], { {$r1}, {$r2}, {$r3}, {$r4} };",
+            read_only_args=[
+                product.iterator + row * 256 + lane * 8,
+                words[0],
+                words[1],
+                words[2],
+                words[3],
+            ],
+        )
+
+    @cute.jit
+    def pack_row(self, row, lane, pre, weight_scale, packed, scales, factors):
         start = row * 512 + lane * 8
         g = _load8(pre, start)
         u = _load8(pre, start + 256)
@@ -62,16 +77,6 @@ class PackSwiGLU(NVFP4QuantKernel):
                 v = Float32(Uint16(word >> (16 * j)).bitcast(BFloat16))
                 values[2 * pair + j] = v
                 peak = cutlass.max(peak, v.bitcast(Int32) & 0x7FFFFFFF)
-        nvvm.inline_ptx_hl(
-            "st.global.v4.b32 [{$r0}], { {$r1}, {$r2}, {$r3}, {$r4} };",
-            read_only_args=[
-                product.iterator + row * 256 + lane * 8,
-                words[0],
-                words[1],
-                words[2],
-                words[3],
-            ],
-        )
         maximum = nvvm.redux_sync(peak, nvvm.ReductionKind.MAX, Int32(-1))
         outer = self._tensor_scale_from_amax(maximum.bitcast(Float32), self.mode)
         if lane == 0:
@@ -94,3 +99,56 @@ class PackSwiGLU(NVFP4QuantKernel):
             "st.global.u32 [{$r0}], {$r1};",
             read_only_args=[packed.iterator + row * 128 + lane * 4, code],
         )
+        return words
+
+
+@dataclass(frozen=True)
+class PackSwiGLUDual(PackSwiGLU):
+    """Emit NVFP4 rows and independent MXFP8 dW columns from the same BF16 values."""
+
+    warps: int = 16
+    slots: int = 512
+
+    @cute.jit
+    def __call__(self, x, args, rows: Int32, width: Int32, stream):
+        self.kernel(x, *args).launch(
+            grid=(rows // 32, 1, 1), block=(self.warps * 32, 1, 1), stream=stream
+        )
+
+    @cute.kernel
+    def kernel(self, pre, weight_scale, packed, scales, factors, pt, spt):
+        panel = cute.arch.block_idx()[0]
+        warp = cute.arch.warp_idx()
+        lane = cute.arch.lane_idx()
+        # Each CTA stages 32 H256 rows in 16 KiB. XOR the eight groups
+        # of four rows into the bank index for the transposed reads.
+        buf = cutlass.memory.SmemAllocator().allocate_tensor(
+            Uint32, cute.make_layout((4096,))
+        )
+        for i in cutlass.range(32 // self.warps, unroll=1):
+            r = warp + i * self.warps
+            row = panel * 32 + r
+            words = self.pack_row(row, lane, pre, weight_scale, packed, scales, factors)
+            for j in cutlass.range_constexpr(4):
+                buf[j * 1024 + r * 32 + (lane ^ (r // 4))] = words[j]
+        cute.arch.sync_threads()
+        # Eight lanes now own one column of 32 tokens within one expert.
+        expert = panel // (self.slots // 32)
+        group = panel % (self.slots // 32)
+        for part in cutlass.range_constexpr(32 // self.warps):
+            task = warp + part * self.warps
+            pair = task // 8
+            segment = task % 8 + (lane // 8) * 8
+            col = segment * 8 + 2 * pair
+            r = lane % 8 * 4
+            z = cute.make_rmem_tensor((4,), Uint32)
+            for j in cutlass.range_constexpr(4):
+                z[j] = buf[pair * 1024 + (r + j) * 32 + (segment ^ (r // 4))]
+            for p in cutlass.range_constexpr(2):
+                v = cute.make_rmem_tensor((4,), Float32)
+                for j in cutlass.range_constexpr(4):
+                    v[j] = Float32(Uint16(z[j] >> (16 * p)).bitcast(BFloat16))
+                dest = (expert * 256 + col + p) * self.slots + group * 32 + r
+                code, _ = quantize_store4(v, pt, dest)
+                if lane % 8 == 0:
+                    spt[dest // 32] = code

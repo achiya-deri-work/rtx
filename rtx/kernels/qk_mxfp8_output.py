@@ -78,14 +78,15 @@ def _native_projection(O, OS, W, WS, Y, ADD, T, WIDTH: tl.constexpr, EMBED: tl.c
 
 @triton.jit
 def _project(O, OS, CORR, B, Y, ADD, T, WIDTH: tl.constexpr, EMBED: tl.constexpr, DW: tl.constexpr,
-             M: tl.constexpr, N: tl.constexpr, K: tl.constexpr, FULL: tl.constexpr = False):
+             M: tl.constexpr, N: tl.constexpr, K: tl.constexpr, FULL: tl.constexpr = False, STATIC_T: tl.constexpr = 0):
     # Forward O @ W.T or dW = dY.T @ O. Both decode only the current
     # operand tile, with a single FP32 accumulator and a BF16 result.
     i = tl.program_id(0) * M + tl.arange(0, M)
     j = tl.program_id(1) * N + tl.arange(0, N)
     acc = tl.full((M, N), 0., tl.float32)
     if DW:
-        for block in range(tl.cdiv(T, K)):
+        # Keep the common encoder trip count visible to the pipeliner.
+        for block in range(tl.cdiv(STATIC_T if STATIC_T else T, K)):
             t = block * K + tl.arange(0, K)
             valid = tl.full((K,), True, tl.int1) if FULL else t < T
             o = load_output(O, OS, CORR, t, tl.program_id(1) * N, valid, WIDTH, K, N)
@@ -202,6 +203,7 @@ def output_linear(o: torch.Tensor, scales: torch.Tensor | None, corr: torch.Tens
     with torch.cuda.device(o.device.index):
         wrap_triton(_project)[(triton.cdiv(rows, m), triton.cdiv(cols, n))](
             o, scales, corr, operand, y, residual, t, width, embed, dw, m, n, k, full,
+            STATIC_T=7680 if full and t == 7680 else 0,
             num_warps=4, num_stages=2 if full else 4 if dw else 3,
         )
     return y

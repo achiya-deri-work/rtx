@@ -27,13 +27,14 @@ def test_reduce_before_dw(activation):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="SM120 required")
 @pytest.mark.parametrize("activation", ["silu", "situ"])
-def test_changed_input_graph_gradients(activation):
+@pytest.mark.parametrize("capacity", [512, 1024])
+def test_changed_input_graph_gradients(activation, capacity):
     from rtx._nvfp4_moe import _config, _run, prepared
     from tests.test_mxfp8_moe import make_route
 
     torch.manual_seed(842)
     with torch.cuda.stream(torch.cuda.Stream()):
-        n, d, e, c, k, h = 1023, 768, 8, 512, 4, 256
+        n, d, e, c, k, h = 2 * capacity - 1, 768, 8, capacity, 4, 256
         route = make_route(n, e, k, "cuda")
         route.route_weights.requires_grad_()
         x, gu, down = [

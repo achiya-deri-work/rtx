@@ -20,8 +20,9 @@ def test_opt_in_only():
         ):
             model = Encoder(activation, precision)
             assert model.blocks[0].swiglu_pack == "separate"
-            with pytest.raises(ValueError, match="H256"):
-                configure_swiglu_pack(model, "power2")
+            for policy in ("power2", "recompute"):
+                with pytest.raises(ValueError, match="H256"):
+                    configure_swiglu_pack(model, policy)
 
 
 @cuda
@@ -126,3 +127,117 @@ def test_fused_rows_changed_inputs_and_vjp():
             torch.testing.assert_close(outputs, expected, rtol=0, atol=0)
 
     torch.cuda.current_stream().wait_stream(stream)
+
+
+@cuda
+@pytest.mark.parametrize("variant", ["ordinary", "dot", "fast"])
+@pytest.mark.parametrize("policy,reference", [("power2_mxfp8", "power2"), ("recompute", "separate")])
+def test_product_training(variant, policy, reference):
+    """Padded experts, changed inputs and all four adjoints on graph replay."""
+    from rtx._nvfp4_moe import prepared
+    from tests.test_mxfp8_moe import make_route
+
+    torch.manual_seed(921)
+    route = make_route(257, 8, 3, "cuda")
+    x, gu, down = [
+        (
+            torch.randn(shape, device="cuda", dtype=torch.bfloat16) * scale
+        ).requires_grad_()
+        for shape, scale in [
+            ((257, 128), 1),
+            ((8, 512, 128), 0.05),
+            ((8, 128, 256), 0.05),
+        ]
+    ]
+    leaves = x, gu, down, route.route_weights.requires_grad_()
+    dy = torch.randn_like(x, dtype=torch.float32)
+
+    def step(policy):
+        y = prepared(
+            x,
+            gu,
+            down,
+            route,
+            swiglu_pack=policy,
+            route_dot=variant == "dot",
+            fast_backward=variant == "fast",
+        )
+        return y, *torch.autograd.grad(y, leaves, dy)
+
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        if policy == "recompute":
+            def retained(mode):
+                y = prepared(x, gu, down, route, swiglu_pack=mode)
+                return sum(t.nbytes for t in y.grad_fn.saved_tensors if t is not None)
+
+            assert retained(reference) - retained(policy) == 8 * 128 * 256 * 2
+        for _ in range(2):
+            step(policy)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=stream):
+            outputs = step(policy)
+        for factor in (1, 0.75, 0):
+            with torch.no_grad():
+                x.mul_(factor)
+                dy.neg_()
+            graph.replay()
+            torch.testing.assert_close(outputs, step(reference), rtol=0, atol=0)
+    torch.cuda.current_stream().wait_stream(stream)
+
+
+@cuda
+def test_recompute_derivative_bytes():
+    from rtx.kernels.mxfp8_moe_saved import compile_derivative
+
+    @torch.compile(fullgraph=True)
+    def product(gu):
+        gate, up = gu.float().chunk(2, -1)
+        return (F.silu(gate) * up).bfloat16()
+
+    torch.manual_seed(842)
+    m, h = 128, 256
+    gu = torch.randn(m, 2 * h, device="cuda", dtype=torch.bfloat16)
+    dh = torch.randn_like(gu[:, :h]).contiguous()
+    # Include values close to rounding boundaries for SiLU division.
+    for i, gate in enumerate((0.0004444122314453125, 0.78515625, -15, -22)):
+        rows = gu[i * 32:i * 32 + 16]
+        rows[:, :h] = gate
+        rows[:, h:] = (torch.arange(h, device="cuda") + 126 * 128).short().view(torch.bfloat16)
+
+    def buffers(rows, cols):
+        return [torch.empty(rows, cols // k, dtype=torch.uint8, device="cuda") for k in (1, 32)]
+
+    def run(recompute):
+        p = gu if recompute else product(gu)
+        out = [*buffers(m, 2 * h), *buffers(2 * h, m), *buffers(h, m)]
+        op = compile_derivative(1, m, h, False, True, recompute_product=recompute)
+        op(dh, gu, gu, p, p, *out)
+        return out
+
+    torch.testing.assert_close(run(True), run(False), rtol=0, atol=0)
+
+
+@cuda
+@pytest.mark.parametrize("slots", [128, 384, 512])
+def test_dual_product_bytes(slots):
+    from rtx._nvfp4_moe import _pack_swiglu
+
+    torch.manual_seed(841)
+    pre = torch.randn(3, slots, 512, device="cuda", dtype=torch.bfloat16)
+    pre[0].zero_()
+    pre[1, ::32, 256:] *= 256
+    ws = torch.tensor([0.125], device="cuda")
+    p, x, sx, factors = _pack_swiglu(pre, ws, "power2")
+    (pt, spt), a, sa, f = _pack_swiglu(pre, ws, "power2", dual=True)
+    assert torch.equal(a, x)
+    assert torch.equal(sa.view(torch.uint8), sx.view(torch.uint8))
+    assert torch.equal(f, factors)
+
+    blocks = p.mT.float().reshape(3, 256, slots // 32, 32)
+    peak = blocks.abs().amax(-1)
+    exponent = torch.ceil(torch.log2(peak / 448)).clamp(-127, 127)
+    assert torch.equal(spt, (exponent + 127).byte())
+    expected = (blocks / torch.exp2(exponent[..., None].double())).float().to(pt.dtype)
+    assert torch.equal(pt.view(torch.uint8), expected.reshape_as(pt).view(torch.uint8))
