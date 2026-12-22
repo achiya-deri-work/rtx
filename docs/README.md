@@ -22,6 +22,7 @@ the [generated reference](api_reference.md) owns exact signatures and defaults.
 | Tune variable-length attention | [Calibration and cache](attention_autotuning/plans.md) · [Causal and bidirectional measurements](attention_autotuning/coverage.md) · [Original review](attention_autotuning/README.md) |
 | Configure effort and cache reuse/refinement | [First-hit autotuning](first_hit_autotuning.md) |
 | Compare dense and MoE blocks with compiled BF16 | [Five-model autotuning checks](model_autotune.md) |
+| Compare tuning effort across GPUs and flag regressions | [Tuning quality benchmark](tuning_regression.md) |
 | Compile and use graphs, streams and caches | [Execution](execution.md) |
 | Retire warmup scratch and share reduction workspaces safely | [Execution resources](execution_resources.md) |
 | Collect datasets and deploy winners | [Autotuning operations](autotuning.md) |

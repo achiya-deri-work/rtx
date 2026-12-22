@@ -1,5 +1,7 @@
 # Transformer autotuning checks
 
+See the [tuning regression benchmark](tuning_regression.md) for the multi-device panel, rotating packs, direct confirmations and regression gate.
+
 See [budgeted block refinement](transformer_autotuning.md) to compare compiled attention and FFN schedules together.
 
 Use the public RTX layers to check which schedules survive a fresh process and how they perform together. From an RTX checkout with its CUDA environment active, select an idle GPU and run
