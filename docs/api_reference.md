@@ -557,6 +557,34 @@ class AutotunePolicy:
     def coordinate(self, *, rtol=0.05, atol=0.5)
 ```
 
+## `rtx.TransformerBlockPlan`
+
+Stable runtime export; provider `rtx.autotune.transformer.TransformerBlockPlan`.
+
+[Source](../rtx/autotune/transformer.py)
+
+Callable training plan. Pass x, attention, FFN, both RMSNorms and packed attention keywords.
+
+```python
+class TransformerBlockPlan:
+    attention: MXFP8AttentionPlan
+    depth: int
+    extra_saved_bytes: int = 0
+    def recipe(self)
+```
+
+## `rtx.tune_transformer_block`
+
+Stable runtime export; provider `rtx.autotune.transformer.tune_transformer_block`.
+
+[Source](../rtx/autotune/transformer.py)
+
+Refine a repeated pre-norm training block outside compilation or CUDA capture.
+
+```python
+tune_transformer_block(x, attention, ffn, pre_norm, mid_norm, *, depth, tuning_policy, cu_seqlens, max_seqlen, sin=None, cos=None, autotune_cache_dir=None, max_block_trials=12)
+```
+
 ## `rtx.MLPExecutionMix`
 
 Stable runtime export; provider `rtx.autotune.execution_mix.MLPExecutionMix`.

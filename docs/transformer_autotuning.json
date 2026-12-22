@@ -1,0 +1,1672 @@
+[
+  {
+    "model": "dense512",
+    "recipe": "recompute",
+    "plan": "combined_cute",
+    "extra_saved_bytes": 0,
+    "budget": 0,
+    "seconds": 1.5812896929564886,
+    "searched": false,
+    "torch": "2.15.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090",
+    "independent": "combined_cute",
+    "changed": false,
+    "initial_errors": [
+      0.0,
+      9.520885544209036e-07,
+      2.8185305399925254e-06
+    ],
+    "replay_errors": [
+      0.0,
+      8.084201383305506e-06,
+      9.035833279936513e-06
+    ],
+    "memory": [
+      {
+        "live_forward_bytes": 15581184,
+        "step_peak_bytes": 62930944
+      },
+      {
+        "live_forward_bytes": 15581184,
+        "step_peak_bytes": 62930944
+      }
+    ],
+    "groups": [
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          0.36929865678151447,
+          0.37054399649302167,
+          0.3695840040842692,
+          0.3696560064951579,
+          0.36949865023295086,
+          0.3694640000661214,
+          0.36932265758514404,
+          0.3696613311767578
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          0.36983998616536456,
+          0.3686399857203166,
+          0.36920801798502606,
+          0.36986398696899414,
+          0.3691226641337077,
+          0.36932265758514404,
+          0.36983199914296466,
+          0.36932531992594403
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          0.369488000869751,
+          0.36897599697113037,
+          0.369210680325826,
+          0.37004534403483075,
+          0.3691146771113078,
+          0.36932265758514404,
+          0.3696639935175578,
+          0.36881065368652344
+        ]
+      },
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          0.368615984916687,
+          0.36951732635498047,
+          0.3699253400166829,
+          0.36899201075236004,
+          0.36931200822194415,
+          0.3691226641337077,
+          0.3689813216527303,
+          0.3694933255513509
+        ]
+      }
+    ],
+    "repeats": 12,
+    "gap": 4.0,
+    "ratios": [
+      1.0006208525898665,
+      1.0018166699855224,
+      1.001437926723827,
+      1.0014056327724747
+    ],
+    "speedup": 0.9985802388395144,
+    "reference_ms": 0.36910533905029297,
+    "tuned_ms": 0.369599332412084,
+    "depth": 8,
+    "challengers": 7,
+    "selection": {
+      "attention": 0,
+      "extra_saved_bytes": 0,
+      "ffn": 0
+    },
+    "attention_ids": [
+      27,
+      1048603,
+      130023451
+    ],
+    "recipes": [
+      "recompute",
+      "fused",
+      "recompute",
+      "fused",
+      "recompute",
+      "fused"
+    ],
+    "max_search_error": 0.0004695567477028817,
+    "decisions": [
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          1
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9916758028410944,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          2
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9583633032830265,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          3
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9928412124357806,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          4
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9220022060091444,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          5
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9731726775769465,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          1,
+          0
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.995837798396998,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          2,
+          0
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 1.0032435788642724,
+        "confirmation": null
+      }
+    ]
+  },
+  {
+    "model": "dense512",
+    "recipe": "mxfp8",
+    "plan": "combined_cute/fwd0/bwd31",
+    "extra_saved_bytes": 25952256,
+    "budget": 134217728,
+    "seconds": 1.6107275739777833,
+    "searched": false,
+    "torch": "2.15.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090",
+    "independent": "combined_cute",
+    "changed": true,
+    "initial_errors": [
+      0.0,
+      9.520885544209036e-07,
+      2.76082773600826e-06
+    ],
+    "replay_errors": [
+      0.0,
+      3.8088682260806462e-06,
+      1.3665623583931644e-05
+    ],
+    "memory": [
+      {
+        "live_forward_bytes": 15581184,
+        "step_peak_bytes": 62930944
+      },
+      {
+        "live_forward_bytes": 18825216,
+        "step_peak_bytes": 59785216
+      }
+    ],
+    "groups": [
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          0.3689519961675008,
+          0.3514266808827718,
+          0.35069600741068524,
+          0.36951732635498047,
+          0.35209067662556964,
+          0.3688666820526123,
+          0.36880799134572345,
+          0.3508933385213216
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          0.35123999913533527,
+          0.3689733346303304,
+          0.36878665288289386,
+          0.35125335057576496,
+          0.36921600500742596,
+          0.35123201211293537,
+          0.35123201211293537,
+          0.3691519896189372
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          0.35106666882832843,
+          0.3691519896189372,
+          0.36878132820129395,
+          0.35177334149678546,
+          0.36903735001881915,
+          0.35071734587351483,
+          0.35123467445373535,
+          0.3689813216527303
+        ]
+      },
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          0.36878665288289386,
+          0.3509226640065511,
+          0.35072000821431476,
+          0.3696560064951579,
+          0.35209067662556964,
+          0.36989065011342365,
+          0.36931999524434406,
+          0.3515733480453491
+        ]
+      }
+    ],
+    "repeats": 12,
+    "gap": 4.0,
+    "ratios": [
+      0.9518870152465436,
+      0.9516974803198099,
+      0.9516037605002743,
+      0.9506344054451968
+    ],
+    "speedup": 1.0508058089313548,
+    "reference_ms": 0.3690359989802042,
+    "tuned_ms": 0.351198007663091,
+    "depth": 8,
+    "challengers": 12,
+    "selection": {
+      "attention": 2,
+      "extra_saved_bytes": 25952256,
+      "ffn": 1
+    },
+    "attention_ids": [
+      27,
+      1048603,
+      130023451
+    ],
+    "recipes": [
+      "recompute",
+      "mxfp8",
+      "fused",
+      "recompute",
+      "mxfp8",
+      "fused",
+      "recompute",
+      "mxfp8",
+      "fused"
+    ],
+    "max_search_error": 0.0004695567477028817,
+    "decisions": [
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          1
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "promoted",
+        "paired": 1.039612397445151,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          2
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9613925412056492,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          3
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9202260075949893,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          4
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9350535780441407,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          5
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9540790175012548,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          6
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.8861446305391882,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          7
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.928535050163408,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          8
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9590837238943892,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          1,
+          1
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "promoted",
+        "paired": 1.011455295925296,
+        "confirmation": 1.0112595264231676
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          2,
+          1
+        ],
+        "incumbent": [
+          1,
+          1
+        ],
+        "result": "promoted",
+        "paired": 1.0095882572330075,
+        "confirmation": 1.0104463725850588
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          2,
+          0
+        ],
+        "incumbent": [
+          2,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9403319141378788,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          2,
+          2
+        ],
+        "incumbent": [
+          2,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9356204384114486,
+        "confirmation": null
+      }
+    ],
+    "stack": [
+      {
+        "relative_l2": [
+          0.0,
+          0.00010926823451764608,
+          0.0001175209841425102
+        ],
+        "max_tensor": 0.0007478551706299186
+      },
+      {
+        "relative_l2": [
+          0.0,
+          0.0001631697008035238,
+          0.00029699662244022073
+        ],
+        "max_tensor": 0.0012812073109671474
+      },
+      {
+        "relative_l2": [
+          0.0,
+          0.0001281028730950636,
+          0.00016688113806184585
+        ],
+        "max_tensor": 0.0010734832612797618
+      },
+      {
+        "relative_l2": [
+          0.0,
+          0.0001019917125596315,
+          0.00012646332688863763
+        ],
+        "max_tensor": 0.0008326873648911715
+      },
+      {
+        "relative_l2": [
+          0.0,
+          1.109136676396331e-06,
+          5.626505051660475e-06
+        ],
+        "max_tensor": 4.907016045763157e-05
+      }
+    ]
+  },
+  {
+    "model": "dense1024",
+    "recipe": "recompute",
+    "plan": "combined_cute_long_first/fwd0/bwd37",
+    "extra_saved_bytes": 0,
+    "budget": 134217728,
+    "seconds": 1.6885012650163844,
+    "searched": false,
+    "torch": "2.15.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090",
+    "independent": "combined_cute_long_first/fwd0/bwd37",
+    "changed": false,
+    "initial_errors": [
+      0.0,
+      3.2170446553571038e-06,
+      3.812985159867999e-06
+    ],
+    "replay_errors": [
+      0.0,
+      3.0074620513384037e-06,
+      2.0377105028917793e-06
+    ],
+    "memory": [
+      {
+        "live_forward_bytes": 100925440,
+        "step_peak_bytes": 300597248
+      },
+      {
+        "live_forward_bytes": 100925440,
+        "step_peak_bytes": 300597248
+      }
+    ],
+    "groups": [
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          2.8069547017415366,
+          2.8072986602783203,
+          2.8298212687174478,
+          2.849109331766764,
+          2.8623387018839517,
+          2.865322748819987,
+          2.868138631184896,
+          2.8663466771443686
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          2.8005040486653647,
+          2.8084561030069985,
+          2.8269227345784507,
+          2.841602643330892,
+          2.854994773864746,
+          2.8564507166544595,
+          2.8608853022257485,
+          2.8715492884318032
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          2.8016961415608725,
+          2.807946523030599,
+          2.825215975443522,
+          2.842111905415853,
+          2.865237236022949,
+          2.857130686442057,
+          2.864159901936849,
+          2.8863706588745117
+        ]
+      },
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          2.806613286336263,
+          2.80132261912028,
+          2.819786707560221,
+          2.848053296407064,
+          2.8611040115356445,
+          2.862629254659017,
+          2.868053436279297,
+          2.874623934427897
+        ]
+      }
+    ],
+    "repeats": 12,
+    "gap": 4.0,
+    "ratios": [
+      0.996102480584026,
+      1.0028398602264423,
+      1.0015445835445458,
+      0.9947831398954834
+    ],
+    "speedup": 1.0011778536427578,
+    "reference_ms": 2.8502839406331377,
+    "tuned_ms": 2.8475533326466875,
+    "depth": 12,
+    "challengers": 7,
+    "selection": {
+      "attention": 0,
+      "extra_saved_bytes": 0,
+      "ffn": 0
+    },
+    "attention_ids": [
+      155189277,
+      92274717,
+      29
+    ],
+    "recipes": [
+      "recompute",
+      "fused",
+      "recompute",
+      "fused",
+      "recompute",
+      "fused"
+    ],
+    "max_search_error": 0.0016299017006531358,
+    "decisions": [
+      {
+        "stack_max_relative_l2": 0.023202501237392426,
+        "pair": [
+          0,
+          1
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "stack_numerics",
+        "paired": 1.0407729115246243,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          2
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9374504036569675,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": 0.023203028365969658,
+        "pair": [
+          0,
+          3
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "stack_numerics",
+        "paired": 1.0389581801592236,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          4
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9162032152719042,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": 0.02319854311645031,
+        "pair": [
+          0,
+          5
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "stack_numerics",
+        "paired": 1.0393657667835616,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          1,
+          0
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 1.000000026347022,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          2,
+          0
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9820016853243039,
+        "confirmation": null
+      }
+    ],
+    "rejected_fused_stack": [
+      {
+        "relative_l2": [
+          0.002458543147751306,
+          0.007102138945439909,
+          0.017027058054814012
+        ],
+        "max_tensor": 0.03998313471674919
+      },
+      {
+        "relative_l2": [
+          0.0024524191916491566,
+          0.007081960739859793,
+          0.016981680120081666
+        ],
+        "max_tensor": 0.0652177557349205
+      },
+      {
+        "relative_l2": [
+          0.0024739988043866487,
+          0.007137773059033523,
+          0.017131024906616853
+        ],
+        "max_tensor": 0.04329833388328552
+      },
+      {
+        "relative_l2": [
+          0.0024685914019151323,
+          0.007093062384286649,
+          0.017027665491625057
+        ],
+        "max_tensor": 0.08742684870958328
+      },
+      {
+        "relative_l2": [
+          0.002487470951331017,
+          0.007135709894189558,
+          0.01714809408949441
+        ],
+        "max_tensor": 0.04487493261694908
+      }
+    ]
+  },
+  {
+    "model": "dense1024",
+    "recipe": "mxfp8",
+    "plan": "combined_cute_long_first/fwd0/bwd37",
+    "extra_saved_bytes": 285474816,
+    "budget": 536870912,
+    "seconds": 1.5567612840095535,
+    "searched": false,
+    "torch": "2.15.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090",
+    "independent": "combined_cute_long_first/fwd0/bwd37",
+    "changed": true,
+    "initial_errors": [
+      0.0,
+      1.6578408368103161e-06,
+      3.061060911150055e-06
+    ],
+    "replay_errors": [
+      0.0,
+      5.228342668293557e-06,
+      4.397728500513707e-06
+    ],
+    "memory": [
+      {
+        "live_forward_bytes": 100925440,
+        "step_peak_bytes": 300597248
+      },
+      {
+        "live_forward_bytes": 125763584,
+        "step_peak_bytes": 206503936
+      }
+    ],
+    "groups": [
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          2.8066533406575522,
+          2.49835205078125,
+          2.526151974995931,
+          2.8588053385416665,
+          2.5630186398824057,
+          2.875530560811361,
+          2.873981475830078,
+          2.577797253926595
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          2.4939279556274414,
+          2.809000015258789,
+          2.8304214477539062,
+          2.550818602244059,
+          2.859058698018392,
+          2.5687333742777505,
+          2.5815626780192056,
+          2.8848613103230796
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          2.496034622192383,
+          2.809138615926107,
+          2.826690673828125,
+          2.548543930053711,
+          2.8589518864949546,
+          2.5703813234965005,
+          2.5792320569356284,
+          2.8833786646525064
+        ]
+      },
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          2.8070907592773438,
+          2.4980719884236655,
+          2.5189332962036133,
+          2.8499838511149087,
+          2.5629653930664062,
+          2.865533192952474,
+          2.867583910624186,
+          2.5753626823425293
+        ]
+      }
+    ],
+    "repeats": 12,
+    "gap": 4.0,
+    "ratios": [
+      0.8877306586946682,
+      0.8998277250911952,
+      0.9003248444199302,
+      0.8891406761781859
+    ],
+    "speedup": 1.1179627312482876,
+    "reference_ms": 2.8512492974599204,
+    "tuned_ms": 2.5520239671071367,
+    "depth": 12,
+    "challengers": 10,
+    "selection": {
+      "attention": 0,
+      "extra_saved_bytes": 285474816,
+      "ffn": 1
+    },
+    "attention_ids": [
+      155189277,
+      92274717,
+      29
+    ],
+    "recipes": [
+      "recompute",
+      "mxfp8",
+      "fused",
+      "recompute",
+      "mxfp8",
+      "fused",
+      "recompute",
+      "mxfp8",
+      "fused"
+    ],
+    "max_search_error": 0.0016299017006531358,
+    "decisions": [
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          1
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "promoted",
+        "paired": 1.1161587957332066,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          2
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9303371361907602,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          3
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.8404809391523371,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          4
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9189825789675331,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          5
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9317480130069908,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          6
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.8224744313603224,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          7
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9144424021562807,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          8
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9315370167526571,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          1,
+          1
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9966667572000156,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          2,
+          1
+        ],
+        "incumbent": [
+          0,
+          1
+        ],
+        "result": "timing",
+        "paired": 0.9771021235948059,
+        "confirmation": null
+      }
+    ],
+    "stack": [
+      {
+        "relative_l2": [
+          0.0,
+          7.348887186793196e-06,
+          9.557582076463637e-06
+        ],
+        "max_tensor": 0.00011439270747359842
+      },
+      {
+        "relative_l2": [
+          0.0,
+          7.356854186347607e-05,
+          7.701189983240047e-05
+        ],
+        "max_tensor": 0.0009978072484955192
+      },
+      {
+        "relative_l2": [
+          0.0,
+          0.00014988334400427983,
+          0.00014696243746195828
+        ],
+        "max_tensor": 0.0017160536954179406
+      },
+      {
+        "relative_l2": [
+          0.0,
+          0.00010770102900518705,
+          0.00010171115618571015
+        ],
+        "max_tensor": 0.0013271062634885311
+      },
+      {
+        "relative_l2": [
+          0.0,
+          9.50362436360081e-05,
+          9.413419211077616e-05
+        ],
+        "max_tensor": 0.001246520085260272
+      }
+    ]
+  },
+  {
+    "model": "moe512",
+    "recipe": "experts",
+    "plan": "combined_cute/fwd8/bwd0",
+    "extra_saved_bytes": 0,
+    "budget": 134217728,
+    "seconds": 5.299305422988255,
+    "searched": false,
+    "torch": "2.15.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090",
+    "independent": "combined_cute",
+    "changed": true,
+    "initial_errors": [
+      0.0,
+      6.789045758627063e-06,
+      2.3910197893285434e-05
+    ],
+    "replay_errors": [
+      0.0,
+      8.386484520391498e-06,
+      2.224362500405111e-05
+    ],
+    "memory": [
+      {
+        "live_forward_bytes": 46850560,
+        "step_peak_bytes": 149742080
+      },
+      {
+        "live_forward_bytes": 46850560,
+        "step_peak_bytes": 148103680
+      }
+    ],
+    "groups": [
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          1.1357759634653728,
+          1.1298986275990803,
+          1.1303386688232422,
+          1.135696013768514,
+          1.1287786960601807,
+          1.1355306307474773,
+          1.1346133550008137,
+          1.1281466484069824
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          1.129815975824992,
+          1.134504000345866,
+          1.1342506408691406,
+          1.130413293838501,
+          1.135101318359375,
+          1.1297279993693035,
+          1.1296586990356445,
+          1.1344666481018066
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          1.0678666432698567,
+          1.074680010477702,
+          1.0745253562927246,
+          1.0668293635050456,
+          1.0736640294392903,
+          1.067197322845459,
+          1.069207986195882,
+          1.0762879848480225
+        ]
+      },
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          1.0745173295338948,
+          1.068885326385498,
+          1.067525307337443,
+          1.0757066408793132,
+          1.068895975748698,
+          1.0753599802652996,
+          1.0746026833852131,
+          1.0700586636861165
+        ]
+      }
+    ],
+    "repeats": 12,
+    "gap": 4.0,
+    "ratios": [
+      0.9944746505651334,
+      0.9958453965634916,
+      0.9934201724629222,
+      0.9943341520658627
+    ],
+    "speedup": 1.0056270855972675,
+    "reference_ms": 1.1047333280245464,
+    "tuned_ms": 1.0991146564483643,
+    "depth": 8,
+    "challengers": 6,
+    "selection": {
+      "attention": 1,
+      "extra_saved_bytes": 0,
+      "ffn": 0
+    },
+    "attention_ids": [
+      27,
+      1048603,
+      2490395
+    ],
+    "recipes": [
+      "experts",
+      "experts",
+      "experts"
+    ],
+    "max_search_error": 0.00013865822984371334,
+    "decisions": [
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          1
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9923541705175227,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          2
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.948293193800616,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          1,
+          0
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "promoted",
+        "paired": 1.0064261904030518,
+        "confirmation": 1.00631171592895
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          2,
+          0
+        ],
+        "incumbent": [
+          1,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.995882293095984,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          1,
+          1
+        ],
+        "incumbent": [
+          1,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9901829237858444,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          1,
+          2
+        ],
+        "incumbent": [
+          1,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9456481608590925,
+        "confirmation": null
+      }
+    ]
+  },
+  {
+    "model": "moe768",
+    "recipe": "experts",
+    "plan": "combined_cute",
+    "extra_saved_bytes": 0,
+    "budget": 134217728,
+    "seconds": 5.697734071989544,
+    "searched": false,
+    "torch": "2.15.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090",
+    "independent": "combined_cute",
+    "changed": false,
+    "initial_errors": [
+      0.0,
+      1.0054018433650388e-06,
+      1.0899036363318501e-05
+    ],
+    "replay_errors": [
+      0.0,
+      1.3733444849890127e-06,
+      1.661889122867715e-05
+    ],
+    "memory": [
+      {
+        "live_forward_bytes": 515448320,
+        "step_peak_bytes": 1602690560
+      },
+      {
+        "live_forward_bytes": 515186176,
+        "step_peak_bytes": 1602428416
+      }
+    ],
+    "groups": [
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          8.157416025797525,
+          8.19381586710612,
+          8.210834503173828,
+          8.215831756591797,
+          8.226877212524414,
+          8.224711736043295,
+          8.225336074829102,
+          8.237482706705729
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          8.114152272542318,
+          8.146711985270182,
+          8.171239852905273,
+          8.190061569213867,
+          8.191122690836588,
+          8.204405466715494,
+          8.204512278238932,
+          8.197376251220703
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          8.117565155029297,
+          8.145008087158203,
+          8.166970570882162,
+          8.187501271565756,
+          8.186685562133789,
+          8.19655990600586,
+          8.200239817301432,
+          8.192256291707357
+        ]
+      },
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          8.111933390299479,
+          8.15507443745931,
+          8.173800150553385,
+          8.1794802347819,
+          8.19436518351237,
+          8.190402348836264,
+          8.210493087768555,
+          8.203178405761719
+        ]
+      }
+    ],
+    "repeats": 12,
+    "gap": 4.0,
+    "ratios": [
+      0.9998277564888217,
+      1.0019620939275533,
+      1.0018592200000023,
+      0.9998950970146769
+    ],
+    "speedup": 0.9991236102254069,
+    "reference_ms": 8.183061281840006,
+    "tuned_ms": 8.194632053375244,
+    "depth": 8,
+    "challengers": 4,
+    "selection": {
+      "attention": 0,
+      "extra_saved_bytes": 0,
+      "ffn": 0
+    },
+    "attention_ids": [
+      27,
+      2490395,
+      2097179
+    ],
+    "recipes": [
+      "experts",
+      "experts",
+      "experts"
+    ],
+    "max_search_error": 0.0006265831179916859,
+    "decisions": [
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          1
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9503747663168276,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          2
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9146638190711629,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          1,
+          0
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 1.0007083975670135,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          2,
+          0
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 1.0005449438676242,
+        "confirmation": null
+      }
+    ]
+  },
+  {
+    "model": "moe1b",
+    "recipe": "experts",
+    "plan": "combined_cute",
+    "extra_saved_bytes": 0,
+    "budget": 134217728,
+    "seconds": 5.39012922096299,
+    "searched": false,
+    "torch": "2.15.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090",
+    "independent": "combined_cute",
+    "changed": false,
+    "initial_errors": [
+      0.0,
+      1.2480798068657088e-05,
+      3.492381569523061e-05
+    ],
+    "replay_errors": [
+      0.0,
+      1.1436830574736843e-05,
+      3.733005209111932e-05
+    ],
+    "memory": [
+      {
+        "live_forward_bytes": 591095296,
+        "step_peak_bytes": 1852204544
+      },
+      {
+        "live_forward_bytes": 588211712,
+        "step_peak_bytes": 1849779712
+      }
+    ],
+    "groups": [
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          13.10165278116862,
+          13.102677663167318,
+          13.124693552652994,
+          13.099775950113932,
+          13.114453633626303,
+          13.119402567545572,
+          13.104554494222006,
+          13.127765655517578
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          13.082538604736328,
+          13.115477244059244,
+          13.095850626627604,
+          13.119915008544922,
+          13.031509399414062,
+          13.05181884765625,
+          13.028692881266275,
+          13.050623575846354
+        ]
+      },
+      {
+        "order": "BAABABBA",
+        "ms": [
+          13.022805531819662,
+          13.024426778157553,
+          13.039189656575521,
+          13.028437296549479,
+          13.072383880615234,
+          13.05011240641276,
+          13.042261759440104,
+          13.048149108886719
+        ]
+      },
+      {
+        "order": "ABBABAAB",
+        "ms": [
+          13.015978495279947,
+          13.02835210164388,
+          13.035775502522787,
+          13.029717763264975,
+          13.054378509521484,
+          13.037311553955078,
+          13.052927652994791,
+          13.028096516927084
+        ]
+      }
+    ],
+    "repeats": 12,
+    "gap": 4.0,
+    "ratios": [
+      1.0012569507118112,
+      0.9995365818738102,
+      0.9993621538163682,
+      0.999888682633603
+    ],
+    "speedup": 1.0002874503502526,
+    "reference_ms": 13.05845324198405,
+    "tuned_ms": 13.05126412709554,
+    "depth": 12,
+    "challengers": 4,
+    "selection": {
+      "attention": 0,
+      "extra_saved_bytes": 0,
+      "ffn": 0
+    },
+    "attention_ids": [
+      27,
+      54525979,
+      1966107
+    ],
+    "recipes": [
+      "experts",
+      "experts",
+      "experts"
+    ],
+    "max_search_error": 0.0008128985064104199,
+    "decisions": [
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          1
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9649810261247291,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          0,
+          2
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9458961235750107,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          1,
+          0
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9991122473519287,
+        "confirmation": null
+      },
+      {
+        "stack_max_relative_l2": null,
+        "pair": [
+          2,
+          0
+        ],
+        "incumbent": [
+          0,
+          0
+        ],
+        "result": "timing",
+        "paired": 0.9996953331117188,
+        "confirmation": null
+      }
+    ]
+  }
+]

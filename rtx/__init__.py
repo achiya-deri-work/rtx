@@ -34,6 +34,8 @@ _LAZY_EXPORTS = {
     "configure_workspace": ("workspace", "configure_workspace"),
     "workspace_report": ("workspace", "workspace_report"),
     "AutotunePolicy": ("autotune.effort", "AutotunePolicy"),
+    "TransformerBlockPlan": ("autotune.transformer", "TransformerBlockPlan"),
+    "tune_transformer_block": ("autotune.transformer", "tune_transformer_block"),
     "MLPExecutionMix": ("autotune.execution_mix", "MLPExecutionMix"),
     # Stable public format and frontend API.
     "MXTensor": ("formats", "MXTensor"),
@@ -156,6 +158,8 @@ _STABLE_EXPORTS = (
     "WorkspacePolicy", "configure_workspace", "workspace_report", "ExecutionResources",
     "retire_runtime_contexts", "runtime_memory_report",
     "AutotunePolicy",
+    "TransformerBlockPlan",
+    "tune_transformer_block",
     "MLPExecutionMix",
     "MXTensor", "MXFP8Tensor", "NVFP4Tensor", "LinearOperandState",
     "LinearExecutionDecision", "AutotuneMode", "LinearBackend",

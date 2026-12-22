@@ -33,6 +33,7 @@ linear input or constructor combination.
 | `quantize_` | In-place selected-module PTQ; always use returned root |
 | `NVFP4CalibrationConfig`, `NVFP4CalibrationCollector` | Offline weight calibration and bounded activation moments |
 | `calibrate_nvfp4_weight`, `NVFP4SecondMomentCollector` | Lower-level native packed calibration and streaming statistics |
+| `rtx.tune_transformer_block`, `TransformerBlockPlan` | [Refine compiled pre-norm training blocks under a saved activation budget](transformer_autotuning.md) |
 | `rtx.autotune.tune_mxfp8_attention`, `MXFP8AttentionPlan` | [Share a projected attention plan](attention_autotuning/plans.md#share-a-plan-between-the-function-and-module) between explicit weights and the module. Optional fullgraph calibration. |
 | `rtx.autotune.tune_flash_attention` | [Prepare an attention plan](attention_autotuning/plans.md) for BF16, sinks, MXFP8 Q/K or MXFP8 inference before compilation |
 | `rtx.autotune.select_accuracy_policy` | Offline full-model policy search with an independent guard |
