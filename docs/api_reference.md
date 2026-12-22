@@ -105,7 +105,7 @@ Saved Q/K state and projection arithmetic for MXFP8 attention.
 ```python
 class MXFP8AttentionConfig:
     backward_state: Literal['output', 'input'] = 'output'
-    projection_precision: Literal['bf16'] = 'bf16'
+    projection_precision: Literal['bf16', 'mxfp8'] = 'bf16'
     max_extra_scratch_bytes: int = 0
     qkv_projection: Literal['auto', 'separate', 'combined'] = 'auto'
     output_storage: Literal['bf16', 'mxfp8', 'mxfp8_residual', 'mxfp8_square'] = 'bf16'
@@ -548,6 +548,9 @@ class AutotunePolicy:
     preparation_selection: bool = False
     allow_saved_moe: bool = False
     forward_measurement_mode: str = 'host'
+    max_extra_saved_bytes: int = 0
+    allow_saved_mxfp8: bool = False
+    allow_residual_fusion: bool = False
     def preset(cls, name, **overrides)
     def for_pass(self, backward=False)
     def evidence_contract(self)
@@ -793,12 +796,13 @@ Bias-free GLU MLP with recomputation or a saved gated product.
 
 ```python
 class MXFP8MLP(torch.nn.Module):
-    def __init__(self, in_features, hidden_features, out_features=None, *, activation='silu', config=None, precision='mxfp8', device=None, dtype=torch.bfloat16, autotune='off', tuning_policy=None, autotune_cache_dir=None, training_mix=None, inference_mix=None, backward_state='recompute')
+    def __init__(self, in_features, hidden_features, out_features=None, *, activation='silu', config=None, precision='mxfp8', device=None, dtype=torch.bfloat16, autotune='off', tuning_policy=None, autotune_cache_dir=None, training_mix=None, inference_mix=None, backward_state='recompute', measurement_mode='selected_direct')
     def config(self)
     def config(self, value)
     def reset_parameters(self)
     def from_linears(cls, gate, up, down, *, activation='silu', config=None, precision='mxfp8', backward_state='recompute')
-    def forward(self, x, *, norm_weight=None, norm_policy='standard', norm_eps=1e-05, norm_warps=4)
+    def forward(self, x, *, norm_weight=None, norm_policy='standard', norm_eps=1e-05, norm_warps=4, residual=None)
+    def autotune_norm_(self, x, *, norm_weight, norm_policy='standard', norm_eps=1e-05, residual=None)
     def configure_shape_(self, example_x, *, config=None, precision=None)
     def policy_for(self, example_x, *, replay=False, with_source=False)
     def autotune_(self, example_x, **kwargs)
@@ -837,6 +841,7 @@ class MXFP8MLPConfig:
     saved_reblock: bool = False
     saved_gate_quant: bool = False
     saved_reblock_warps: int = 0
+    saved_vector_pack: str = 'none'
     def to_dict(self)
     def from_dict(cls, values)
     def to_json(self)
@@ -963,7 +968,7 @@ Explicit feature/compatibility export; provider `rtx.mlp.mxfp8_mlp`.
 BF16 -> MXFP8 GLU -> MXFP8 down -> BF16 with first-order backward.
 
 ```python
-mxfp8_mlp(x, gate_up_weight, down_weight, *, activation='silu', config=None, precision='mxfp8', backward_state='recompute', norm_weight=None, norm_policy='standard', norm_eps=1e-05, norm_warps=4)
+mxfp8_mlp(x, gate_up_weight, down_weight, *, activation='silu', config=None, precision='mxfp8', backward_state='recompute', norm_weight=None, norm_policy='standard', norm_eps=1e-05, norm_warps=4, residual=None)
 ```
 
 ## `rtx.MXFP8GLUConfig`

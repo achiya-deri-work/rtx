@@ -38,7 +38,7 @@ def _spec_mode_and_fixed_key(spec_key):
 
 
 def deferred_spec(config, precision, mode, policy, cache_dir, *, training_mix=None, inference_mix=None,
-                  measurement_mode='selected_direct'):
+                  measurement_mode='selected_direct', shape_default=False):
     from .autotune.execution_mix import MLPExecutionMix
     if measurement_mode not in ('selected_direct', 'outer_capture'):
         raise ValueError("MLP first-hit timing must be selected_direct or outer_capture")
@@ -60,6 +60,7 @@ def deferred_spec(config, precision, mode, policy, cache_dir, *, training_mix=No
     if precision != "mxfp8":
         raise ValueError("automatic MLP tuning currently requires precision='mxfp8'; use autotune_ for bf16_gate")
     return json.dumps(dict(revision=8, initial=config.to_dict(), mode=mode,
+        **({'shape_default': True} if shape_default else {}),
         policy=asdict(policy or AutotunePolicy.preset("balanced")),
         **({'execution_mixes':mixes} if mixes else {}),
         **({'measurement_mode': measurement_mode} if measurement_mode == 'outer_capture' else {}),
@@ -171,7 +172,16 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
         # Shared experts bind a static plan before the caller captures the graph.
         # Their timing surface is independent of Inductor's private replay mode.
         measurement_mode = spec.get('measurement_mode', 'selected_direct')
-        key = _mlp_runtime_winner_key(problem,down.shape[0],activation,training,spec['initial'],replay,mix,
+        # The unconfigured public SwiGLU uses a shape-specific schedule. Keep
+        # the progressive search portfolio stable, but qualify against what
+        # actually runs with tuning off. Scope disk reuse to that baseline.
+        baseline = initial
+        if (spec.get("shape_default") and training and activation == "silu"
+                and backward_state in ("recompute", "mxfp8")):
+            from ._mlp_schedules import training_default
+            baseline = training_default(problem.m, problem.k, problem.n // 2, down.shape[0],
+                                        backward_state == "mxfp8")
+        key = _mlp_runtime_winner_key(problem,down.shape[0],activation,training,baseline.to_dict(),replay,mix,
                                       device=x.device,allow_bf16_dw=policy.allow_bf16_dw,backward_state=backward_state,
                                       measurement_mode=measurement_mode)
         def cached():
@@ -185,7 +195,7 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
             with runtime_tuning_lock(key, root=root):
                 selected = cached()
                 if selected is None:
-                    incumbent=load_runtime_winner(key,MXFP8MLPConfig.from_dict,root=root) or initial
+                    incumbent=load_runtime_winner(key,MXFP8MLPConfig.from_dict,root=root) or baseline
                     # Keep the user's initial search anchor stable across
                     # effort increases. History already contains the winner;
                     # injecting it into the opening portfolio changes the
@@ -195,13 +205,14 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
                     # independent differentiable inputs and its compiled graph.
                     stream = torch.cuda.current_stream(x.device)
                     def tune():
+                        from .autotune.winners import nearby_winner
                         # A fresh thread avoids the custom-op's below-autograd
                         # dispatch TLS. Reuse the caller stream for ordering;
                         # the caller waits until the whole cold search finishes.
                         with torch.cuda.device(x.device), torch.cuda.stream(stream), torch.enable_grad():
                             return tune_mxfp8_mlp(x, gu, down, activation=activation,
                                 phase="train" if training else "forward", initial=initial,
-                                portfolio=(),
+                                portfolio=(), _nearby_seed=lambda: nearby_winner(key,root,MXFP8MLPConfig.from_dict),
                                 qualification_incumbent=None if incumbent == initial else incumbent,
                                 tuning_policy=policy, output_dir=root / "mlp_effort", progress=_LOG.info,
                                 measurement_mode='private_replay' if replay else measurement_mode,
@@ -234,8 +245,8 @@ def _select(x, gu, down, activation, spec_key, training, *, replay=False, backwa
                     f'activation={activation}, training={training}, replay={replay}, '
                     f'device={x.device}, variant={key.variant if hasattr(key, "variant") else key}. '
                     'Prepare this exact context before full-model allocation; live tuning is disabled.')
-            _LOG.info('cache_miss_fallback shape=%s using=initial',tuple(x.shape))
-            selected = initial
+            _LOG.info('cache_miss_fallback shape=%s using=baseline',tuple(x.shape))
+            selected = baseline
             source = 'cache_miss'
         selected_key = json.dumps(selected.to_dict(), sort_keys=True)
         SELECTIONS[identity] = _Selection(selected_key, source)

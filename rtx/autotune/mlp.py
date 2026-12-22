@@ -86,6 +86,8 @@ def _serialize(config):
         values.pop("saved_reblock_warps")
     if not config.saved_gate_quant:
         values.pop("saved_gate_quant")
+    if config.saved_vector_pack == "none":
+        values.pop("saved_vector_pack")
     return values
 
 
@@ -156,19 +158,25 @@ def active_schedule(config,precision,phase,backward_state="recompute"):
             if group == "gate_backward" and reblock and config.saved_gate_quant and all(
                     "quant_a" in bwd[name] for name in ("dx", "dw")):
                 result["saved_gate_quant"] = True
+                if config.saved_vector_pack != "none":
+                    result["saved_vector_pack"] = config.saved_vector_pack
                 for name in ("dx", "dw"):
                     leg = bwd[name]
-                    # B remains separately quantized. A's layout and rounding
-                    # are fixed by its consumer and derivative respectively.
+                    # The derivative owns A. The vector schedule also fixes
+                    # B's quantizer, with layout determined by its GEMM.
                     leg["quant_b"] = leg["quant_b"] or leg["quant_a"]
                     leg.pop("quant_a")
                     leg.pop("quant_launches")
+                    if config.saved_vector_pack != "none":
+                        leg.pop("quant_b")
             if group == "down_backward" and reblock:
                 result["saved_reblock"] = True
                 if config.saved_reblock_warps:
                     result["saved_reblock_warps"] = config.saved_reblock_warps
                 for field in ("quant_a", "quant_b", "quant_launches"):
                     bwd["dw"].pop(field, None)
+                    if config.saved_vector_pack == "both" and config.saved_gate_quant:
+                        bwd["dx"].pop(field, None)
             result[group]=bwd
     def prune(node):
         if not isinstance(node,dict):
@@ -257,9 +265,14 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
         initial = _saved_schedule(initial)
         if initial.saved_reblock and not (can_reblock and eligible(m,h,o,initial.down_backward)):
             initial = replace(initial, saved_reblock=False)
-        from .._saved_mlp import gate_quant_eligible
+        from .._saved_mlp import down_pack_eligible, gate_quant_eligible, gate_transposes_eligible
         if initial.saved_gate_quant and not gate_quant_eligible(initial, m, h):
             initial = replace(initial, saved_gate_quant=False)
+        if initial.saved_vector_pack != "none" and (
+            not gate_transposes_eligible(initial, m, k, h)
+            or (initial.saved_vector_pack == "both" and not down_pack_eligible(initial, m, o, h))
+        ):
+            initial = replace(initial, saved_vector_pack="none")
     hardware=_mlp_hardware(str(x.device))
     dw_opening=(precision=='mxfp8' and phase=='train' and
         mlp_independent_dw_opening(initial, m, k, h, o, hardware.get('multiprocessor_count')))
@@ -371,8 +384,15 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
             axes["saved_reblock"] = (False, True)
             axes["saved_reblock_warps"] = (0, 4, 8)
             axes["saved_gate_quant"] = (False, True)
+            if m % 128 == k % 128 == 0 and max(m, 2*h) * k < 2**31:
+                axes["saved_vector_pack"] = ("none", "gate", "both")
 
     def update(c,axis,value):
+        if axis == "saved_vector_pack":
+            from .pingpong import saved_vector_pack
+            if value != "none" and not c.saved_gate_quant:
+                c = update(c, "saved_gate_quant", True)
+            return saved_vector_pack(c, value)
         if axis == "saved_reblock_warps":
             return replace(c, saved_reblock=True, saved_reblock_warps=value)
         if axis=='gradient_transpose_path':
@@ -413,7 +433,7 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
             return replace(c,gate_prequant=replace(c.gate_prequant,quant_launches=value))
         if axis == "saved_gate_quant":
             if not value:
-                return replace(c, saved_gate_quant=False)
+                return replace(c, saved_gate_quant=False, saved_vector_pack="none")
             candidate = _prepared_split_base(c, dict(h=h, k=k, o=o))
             for group in ("gate_backward", "down_backward"):
                 if getattr(candidate, group).dw.split_reduction == 1:
@@ -496,6 +516,11 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
             if phase=="train":
                 reason=reason or c.gate_backward.implementation_rejection(gp) or c.down_backward.implementation_rejection(dp)
             return None if reason is None else ("implementation_rejected",reason)
+        if saved and c.saved_vector_pack != "none" and (
+            not gate_transposes_eligible(c, m, k, h)
+            or (c.saved_vector_pack == "both" and not down_pack_eligible(c, m, o, h))
+        ):
+            return ("implementation_rejected", "incompatible saved vector packing")
         if saved and c.saved_gate_quant and not gate_quant_eligible(c, m, h):
             return ("implementation_rejected","incompatible saved gate derivative quantization")
         if saved and c.saved_reblock and not (can_reblock and eligible(m,h,o,c.down_backward)):
@@ -884,7 +909,7 @@ def _saved_seeds(adapter):
     w = adapter.context.workload
     base = replace(adapter.initial_config, gate_backend="prequant", down_backend="prequant",
                    recompute_backend="prequant", saved_reblock=False, saved_reblock_warps=0,
-                   saved_gate_quant=False, backward_overlap=True)
+                   saved_gate_quant=False, saved_vector_pack="none", backward_overlap=True)
     materialized = _prepared_split_base(base, w)
     prepared = []
     for parts in _PREPARED_DW_PARTITIONS:
@@ -941,6 +966,14 @@ def mlp_structural_seeds(adapter,precision,phase):
                     candidate = _saved_schedule(candidate)
                     if all(adapter.config_id(c) != adapter.config_id(candidate) for c in seeds):
                         seeds.insert(2, candidate)
+                # Keep the matched ping-pong control and the caller's trial cap.
+                if "saved_vector_pack" in adapter.axes and w["m"] >= 4096 and 2*w["h"] <= w["k"] == w["o"]:
+                    for control in seeds:
+                        if control.saved_gate_quant and control.gate_prequant.gemm.mma_schedule == "pingpong":
+                            packed = adapter.update_fn(control, "saved_vector_pack", "both")
+                            if adapter.rejection(packed) is None and packed not in seeds:
+                                seeds.insert(2, packed)
+                            break
     return seeds
 
 
@@ -1171,7 +1204,7 @@ def _mlp_bf16_dw_challenger(config):
     # transposed intermediates emitted by the quantized-only variant.
     return replace(
         config,
-        saved_reblock=False, saved_gate_quant=False,
+        saved_reblock=False, saved_gate_quant=False, saved_vector_pack="none",
         gate_backward=bf16_dw_challenger(config.gate_backward),
         down_backward=bf16_dw_challenger(config.down_backward),
         hidden_quantization="separate",
@@ -1187,6 +1220,7 @@ def make_mlp_tuner(adapter,store,policy,*,progress=None,candidates=(),started_at
     candidates=tuple(candidates)
     tuner=make_effort_autotuner(adapter,store,policy,progress=progress,
                               candidates=candidates,started_at=started_at)
+    tuner.retain_block_candidates = adapter.context.workload.get("phase") == "train"
     if policy.allow_bf16_dw and adapter.context.tags.get('bf16_dw_final_trial'):
         tuner.final_proposal = lambda c: Proposal(_mlp_bf16_dw_challenger(c), 'final_challenger')
     ranked=any(name=='frozen_ranker' or name.startswith('portable_') for name in tuner.strategies)
@@ -1218,6 +1252,15 @@ def make_mlp_tuner(adapter,store,policy,*,progress=None,candidates=(),started_at
         if tuner.checkpoint_key is not None:
             tuner.checkpoint_key=stable_id(dict(shared=tuner.checkpoint_key,prepared_opening_revision=6,
                 coverage=[adapter.config_id(p.config) for p in tuner.coverage_proposals]))
+        # Preserve the portfolio identity and all existing observations. On
+        # expansion MLPs a two-trial cold budget should cover the paired CTA
+        # family before spending its second slot on a store-only contrast.
+        w = adapter.context.workload
+        if (policy.search_schedule == 'progressive' and w.get("phase") == "train"
+                and w.get("h", 0) >= w.get("k", 1) and not w.get("backward_state")
+                and tuple(adapter.context.device.get("capability") or ()) == (12, 0)):
+            tuner.coverage_proposals = tuple(sorted(tuner.coverage_proposals,
+                key=lambda p: p.config.down_gemm.mma_schedule != "pingpong"))
     return tuner
 
 
@@ -1227,7 +1270,8 @@ def tune_mxfp8_mlp(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_M
                    coverage_fraction=2/3,warmup=3,samples=7,calls_per_sample=3,confirmation_repeats=2,
                    search="discovery",ranker_path=None,portfolio=(),tuning_policy=None,
                    measurement_mode="outer_capture",qualification_rounds=6,qualification_margin=.01,
-                   execution_mix=None,qualification_incumbent=None,backward_state="recompute"):
+                   execution_mix=None,qualification_incumbent=None,backward_state="recompute",
+                   _nearby_seed=None):
     """Tune the selected execution surface and persist search and qualification.
 
     Qualification adds two finalist setups and ``2 * qualification_rounds``
@@ -1268,6 +1312,18 @@ def tune_mxfp8_mlp(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_M
         if tuning_policy is not None and tuning_policy.search_schedule == 'progressive':
             from .runtime_coordinates import runtime_schedule_adapter
             adapter=runtime_schedule_adapter(adapter)
+            # Expansion MLPs supply a large explicit portfolio. Deep random
+            # assignments visit hundreds of coordinates per proposal before
+            # the first kernel runs. Keep this default independent of budget
+            # so quick -> thorough resumes the same sequence.
+            workload = adapter.context.workload
+            if (phase == "train" and precision == "mxfp8" and backward_state == "recompute"
+                    and "h" in workload and "k" in workload and workload["h"] >= workload["k"]
+                    and tuning_policy.candidate_mix == "mixed"
+                    and tuning_policy.structural_proposals == 512
+                    and not (tuning_policy.prior_artifact or tuning_policy.predictor_artifact)):
+                tags = dict(adapter.context.tags, dense_structural_proposals=64)
+                adapter = replace(adapter, context=replace(adapter.context, tags=tags))
         store_root=Path(output_dir)/adapter.context.identifier
         if tuning_policy is not None:
             from .effort import effort_residual_root
@@ -1332,7 +1388,11 @@ def tune_mxfp8_mlp(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_M
                 json.dump(result.winner_decision,stream,indent=2)
             return result
         if tuning_policy is not None:
-            return finish(make_mlp_tuner(adapter,store,tuning_policy,progress=progress,candidates=[*portfolio,*seeds],started_at=tuning_started).tune())
+            tuner=make_mlp_tuner(adapter,store,tuning_policy,progress=progress,
+                                 candidates=[*portfolio,*seeds],started_at=tuning_started)
+            if tuner.adaptive_admission:
+                tuner.nearby_seed = _nearby_seed
+            return finish(tuner.tune())
         if search=="balanced":
             from .first_hit import FirstHitPolicy,FrozenRanker,tune_first_hit
             ranker=None if ranker_path is None else FrozenRanker.load(ranker_path)

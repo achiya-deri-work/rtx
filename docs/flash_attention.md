@@ -235,8 +235,8 @@ for matched training and inference, unequal packs and numerical limits.
 Call `prepare_inference()` on an eval layer after loading its weights and
 moving it to the target GPU. The result owns a frozen snapshot. Rebuild it
 after any parameter or device change. No training gradients propagate
-through it. BF16 input projections use combined weights unless explicitly
-set to separate. With native MXFP8 O, output weights are prepacked once.
+through it. Input projections honor `projection_precision` and use combined
+weights unless explicitly set to separate. With native MXFP8 O, output weights are prepacked once.
 The snapshot uses fixed forward scheduling independent of training plans.
 
 ```python
@@ -310,9 +310,20 @@ normalized Q/K from saved square-scaled values and FP32 inverse RMS. Use
 `backward_state="input"` for singular or ill-conditioned affine or rotation
 parameters. Without normalization this choice controls the operand saved
 for the query gain gradient. V is retained only as packed data and scales.
-Keep `projection_precision="bf16"` for the input projections and the
-model-facing projection weights. The internal attention result O defaults
-to BF16. The output policy explicitly selects how O is stored and consumed.
+The default `projection_precision="bf16"` uses BF16 input projections.
+Set `projection_precision="mxfp8"` for dynamic MXFP8 Q/K/V GEMMs in self-
+and cross-attention. Compatible shapes use the vectorized backward pack
+and ping-pong GEMM schedules. Other shapes use the ordinary MXFP8 linear
+dispatch. Stored parameters and the input to normalization and RoPE stay
+BF16. The internal attention result O defaults to BF16. Its storage and
+projection backward arithmetic are independent choices.
+
+```python
+config = rtx.MXFP8AttentionConfig(
+    projection_precision="mxfp8", output_storage="mxfp8", output_backward="bf16",
+)
+attention = rtx.MXFP8Attention(512, 8, config=config, autotune="balanced", device="cuda")
+```
 
 | `output_storage` | Bytes per 32 values | Output projection |
 |---|---:|---|
@@ -361,7 +372,7 @@ the external addition when using this option. Pass the same residual to
 `autotune_` during warmup. Tuning keeps storage modes and skip paths separate.
 
 `qkv_projection="auto"` starts from three separate projections. The module
-tuner can compare a combined BF16 linear with a shared input gradient.
+tuner can compare a combined linear at the requested precision with a shared input gradient.
 Use `rtx.MXFP8AttentionConfig(qkv_projection="combined")` to force this
 layout, or `"separate"` to exclude it. Combining requires normalized Q/K,
 `backward_state="output"` and fixed RoPE tables when present. Q/K/V still
@@ -404,6 +415,23 @@ attn = rtx.MXFP8Attention(512, autotune="balanced", device="cuda")
 attn.autotune_(x, **batch)
 compiled = torch.compile(attn, fullgraph=True, dynamic=False)
 ```
+
+With `projection_precision="mxfp8"` and at least five trials, the search
+can also tune QKV GEMMs. It first compares eligible attention plans,
+including combined and separate projections where permitted. It then
+screens projection schedules on the actual matrix shapes. Options include
+scale packing, CTA tiles, warp counts, traversal, pipeline stages and
+independent input and weight gradient schedules. Optional 2-, 4- and
+8-way weight-gradient splits use FP32 partials and share
+`max_extra_scratch_bytes` with output restoration. The default allowance
+is zero. Unsupported shapes fall back to the usual MXFP8 dispatch.
+
+The best individual changes and their combination compete on complete
+attention, including requested gradients and the supplied packs. Promotion
+requires more than 2% weighted time saved (or a higher configured margin),
+more than 1% in each of four timing groups, and no pack over 3% slower.
+The tuner keeps projection precision fixed. The frozen inference snapshot
+uses its own static schedule.
 
 Warm each balanced bucket outside compilation and CUDA graph capture, using
 the same gradient requirements as the actual call. Pass host length lists as

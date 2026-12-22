@@ -20,7 +20,7 @@ from .store import ResidualTuningStore
 from ..routing import RoutingKernelConfig,SinkhornKernelConfig,_flat_cached_items,_wide_columns
 
 ROUTING_KERNEL_REVISION=3
-FLAT_BACKWARD_OPENING_REVISION=7
+FLAT_BACKWARD_OPENING_REVISION=8
 MEASUREMENT_CONTRACT=dict(revision=2,timing='cuda_graph',calibration='caller_and_sigmoid_normal',
                           oracle='independent_fp64',saved_state='all_normalization_probabilities',
                           objective='native_routing_and_metadata_stages',nrms_floor=1e-12,graph_warmup_ms=200)
@@ -230,15 +230,19 @@ def flat_geometry_opening(adapter):
                 metadata_backend='cute',segmented_quotas=True,quota_cache_items=8,
                 quota_early_exit=True,flat_column_shards_forward=shards,
                 flat_column_shards_backward=shards if w['phase']=='train' else 0)
-            # Keep the parallel geometry contrast first on large pools.
+            # Compare distinct row, column and quota implementations before
+            # spending a cold compile on a near-neighbor of the seed.
             coupled_cell=('warp_cached_metadata',coupled)
             if not _wide_columns(rows,experts):
-                cells=(cells[0],coupled_cell,*cells[1:])
+                if rows > 8192:
+                    cells=(cells[-1],cells[0],coupled_cell,*cells[1:-1])
+                else:
+                    cells=(cells[0],coupled_cell,*cells[1:])
             else:
                 cached=replace(coupled,flat_row_backend='warp_cached',qb_backend='native_warp_wide')
                 wide_cell=('cached_columns_wide_radix',cached)
                 if rows>8192:
-                    cells=(cells[0],wide_cell,coupled_cell,*cells[1:])
+                    cells=(wide_cell,cells[0],coupled_cell,*cells[1:])
                 else:
                     cells=(wide_cell,coupled_cell,*cells)
         return [Proposal(c,'region_coverage',metadata=dict(opening_role='geometry',
@@ -549,7 +553,19 @@ def tune_routing(scores,spec,*,phase='train',policy=None,progress=None,runtime_f
         store=ResidualTuningStore(effort_residual_root(residual_root/adapter.context.identifier,policy),transfer_root=residual_root)
         try:
             try:
-                result=make_flat_effort_autotuner(adapter,store,policy,progress=progress,started_at=started).tune()
+                tuner=make_flat_effort_autotuner(adapter,store,policy,progress=progress,started_at=started)
+                if tuner.adaptive_admission and w.get("real_tokens") == scores.shape[0]:
+                    from .winners import nearby_winner
+
+                    def variant(rows):
+                        if rows * w['top_k'] % scores.shape[1]:
+                            return None
+                        return stable_id(dict(source=_source_revision(), workload=dict(w, real_tokens=rows),
+                            phase=phase, initial=spec['initial'], measurement=MEASUREMENT_CONTRACT,
+                            effort=policy.evidence_contract()))
+
+                    tuner.nearby_seed = lambda: nearby_winner(key, root, adapter.deserialize, variant_for_rows=variant)
+                result=tuner.tune()
             except NoEligibleTimingError as error:
                 if not runtime_fallback or error.fallback_config is None:raise
                 result=ComposableTuningResult(error.fallback_config,math.inf,'timing-fallback',

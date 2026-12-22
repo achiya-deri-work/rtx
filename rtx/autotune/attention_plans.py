@@ -90,7 +90,7 @@ def _score(rows, margin):
     return a / b
 
 
-def measure(examples, choices, policy, tolerance=.005, *, workspace=None):
+def measure(examples, choices, policy, tolerance=.005, *, workspace=None, baseline=0):
     """Each example is (frequency, callable). Use separate pools for the two arms."""
     started = time.monotonic()
     results = {}
@@ -104,7 +104,7 @@ def measure(examples, choices, policy, tolerance=.005, *, workspace=None):
         for weight, run in examples:
             if time.monotonic() - started >= policy.max_seconds:
                 break
-            seed, reference = _capture(run, 0, policy.warmup, workspace.baseline)
+            seed, reference = _capture(run, baseline, policy.warmup, workspace.baseline)
             workspace.baseline = seed
             for plan in choices[1:policy.max_trials]:
                 if time.monotonic() - started >= policy.max_seconds:
@@ -121,20 +121,22 @@ def measure(examples, choices, policy, tolerance=.005, *, workspace=None):
                     results.setdefault(plan, []).append(dict(weight=weight, timing=timing, errors=errors))
                 del graph, actual
             del seed, reference
+    completed = {i: rows for i, rows in results.items() if rows and len(rows) == len(examples)}
+    return best_plan(completed, policy.finalist_margin, baseline), completed
+
+
+def best_plan(completed, margin, baseline):
+    """Apply the same promotion rule to one or more completed batches of trials."""
     eligible = []
-    completed = {}
-    for plan, rows in results.items():
-        if rows and len(rows) == len(examples):
-            completed[plan] = rows
-            score = _score(rows, policy.finalist_margin)
-            if score is not None:
-                eligible.append((score, plan))
-    winner = max(eligible, default=(1., 0))[1]
-    return winner, completed
+    for plan, rows in completed.items():
+        score = _score(rows, margin)
+        if score is not None:
+            eligible.append((score, plan))
+    return max(eligible, default=(1., baseline))[1]
 
 
 def select(family, geometry, context, revision, choices, policy, root, evaluate, *,
-           cache_only=False, profile=None):
+           cache_only=False, profile=None, require_cached=False, valid_plan=None, shortlist=None):
     """A miss with no comparable results never publishes a winner."""
     if torch.cuda.is_current_stream_capturing():
         raise RuntimeError("warm attention before CUDA graph capture")
@@ -144,26 +146,54 @@ def select(family, geometry, context, revision, choices, policy, root, evaluate,
     variant = hashlib.sha256(repr(identity).encode()).hexdigest()[:24]
     key = runtime_winner_key(family, MXFP8Problem(*geometry), variant=variant, kernel_revision=2)
 
+    def reject(index):
+        legal = type(index) is int and (index in choices if valid_plan is None else valid_plan(index))
+        return None if legal else "plan"
+
+    def collect(winner, results):
+        if shortlist is None or winner is None:
+            return winner
+        ranked = []
+        if isinstance(results, dict):
+            for index, rows in results.items():
+                try:
+                    index = int(index)
+                    if not rows or index == winner or reject(index):
+                        continue
+                    cost = sum(r["weight"] * r["timing"]["median_us"]["B"] for r in rows)
+                    if 0 < cost < math.inf:
+                        ranked.append((cost, index))
+                except (TypeError, KeyError, ValueError, IndexError, OverflowError):
+                    continue
+        shortlist.extend(index for _, index in sorted(ranked)[:2])
+        return winner
+
     def cached():
-        return load_runtime_winner(
+        evidence = {}
+        value = load_runtime_winner(
             key, lambda obj: obj["plan"] if profile is None or obj.get("profile") == profile else None,
-            root=root, rejection=lambda i: None if type(i) is int and i in choices else "plan",
+            root=root, rejection=reject, **({"metadata_out": evidence} if shortlist is not None else {}),
         )
+        return collect(value, evidence.get("trials")) if policy.cache_behavior == "reuse" else value
 
     hit = cached()
-    if cache_only:
+    if require_cached and hit is None:
+        raise RuntimeError(f"RTX {family} requires a cached winner for geometry={geometry}, variant={variant}")
+    if cache_only or require_cached:
         return hit if hit is not None else 0
     if policy.cache_behavior == "reuse" and hit is not None:
         return hit
-    if len(choices) == 1 or policy.max_trials < 2:
+    if (len(choices) == 1 and valid_plan is None) or policy.max_trials < 2:
         return 0
     with runtime_tuning_lock(key, root=root):
         if policy.cache_behavior == "reuse":
             hit = cached()
             if hit is not None:
                 return hit
-        winner, results = evaluate()
+        winner, results, *extra = evaluate()
+        if reject(winner):
+            raise ValueError("tuner returned an invalid plan")
         if results:
             save_runtime_winner(key, {"plan": winner, "profile": profile}, root=root,
-                                config_id=str(winner), metadata={"trials": results})
-        return winner
+                                config_id=str(winner), metadata={"trials": results, **(extra[0] if extra else {})})
+        return collect(winner, results)

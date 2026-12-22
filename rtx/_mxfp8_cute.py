@@ -43,6 +43,7 @@ class Fwd(NamedTuple):
     compiler: int = 0
     raster: int = 0
     prefetch: bool = True
+    persistent: int = 0
 
 
 class Bwd(NamedTuple):
@@ -96,6 +97,10 @@ FWD = (
     Fwd(4, 2, 32, True, raster=4),
     Fwd(4, 2, 16, True, prefetch=False),
     Fwd(4, 2, 32, True, prefetch=False),
+    Fwd(4, 2, 16, True, persistent=1),
+    Fwd(4, 2, 32, True, persistent=1),
+    Fwd(4, 2, 32, True, compiler=2),
+    Fwd(2, 2, 32, True),
 )
 BWD = (
     None,
@@ -132,6 +137,12 @@ BWD = (
     Bwd(8, 2, 1, raster=2, prefetch_stats=True),
     Bwd(8, 2, 1, raster=3, prefetch_stats=True),
     Bwd(8, 2, reload_mask=6, raster=3, prefetch_stats=True, stage_stats=True),
+    Bwd(4, 2, 1, prefetch_stats=True),
+    Bwd(4, 2, 3, 1),
+    Bwd(8, 2, 1, raster=1, group=2, vector_kv=True),
+    Bwd(8, 2, 3, 1, raster=1, group=2, vector_kv=True),
+    Bwd(8, 2, 3, compiler=2),
+    Bwd(8, 2, 1, raster=4, prefetch_stats=True),
 )
 ROWS = (
     None,

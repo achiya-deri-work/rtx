@@ -109,13 +109,15 @@ def _compile(op, types, device):
 
 def launch(op, tokens, bound, batch, *args):
     if isinstance(op, (Forward, Backward)):
+        if isinstance(op, Forward) and op.persistent:
+            op = replace(op, persistent=torch.cuda.get_device_properties(args[0].device).multi_processor_count)
         # A four-sequence raster has no spare programs. Legalize it before
         # constructing the grid, including calls made with an explicit plan.
         if op.raster == 4 and batch % 4:
             op = replace(op, raster=1)
         if isinstance(op, Backward) and op.raster == 3 and batch % 3:
             op = replace(op, raster=2)
-        if isinstance(op, Backward) and (op.group not in (1, 4) or op.hq % (op.hk * op.group)):
+        if isinstance(op, Backward) and (op.group not in (1, 2, 4) or op.hq % (op.hk * op.group)):
             raise ValueError("a CTA cannot span unrelated KV heads")
         tile = op.warps * (op.rows if isinstance(op, Forward) else 16)
         # Under the packed contract, equality proves every sequence fills its slot.
@@ -561,10 +563,16 @@ class Forward:
     cross: bool = False
     hq: int = 8
     packed_output: bool = False
+    persistent: int = 0
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
         tiles = cute.ceil_div(bound, self.warps * self.rows)
+        if cutlass.const_expr(self.persistent > 0):
+            self.persistent_kernel((x, *args), t, bound, batch).launch(
+                grid=(self.persistent, 1, 1), block=(self.warps * 32, 1, 1), stream=stream
+            )
+            return
         grid = (tiles, self.hq, batch)
         if cutlass.const_expr(self.raster == 1):
             grid = (self.hq, batch, tiles)
@@ -578,8 +586,20 @@ class Forward:
         )
 
     @cute.kernel
+    def persistent_kernel(self, args, t: Int32, bound: Int32, batch: Int32):
+        # Grid-stride over independent Q panels. Iterate expensive causal
+        # panels first, without changing the KV order within any panel.
+        tiles = cute.ceil_div(bound, self.warps * self.rows)
+        start = cute.arch.block_idx()[0]
+        for idx in cutlass.range(start, tiles * batch * self.hq, self.persistent, unroll=1):
+            seq = idx // self.hq
+            self.panel(args, t, bound, tiles - 1 - seq // batch, idx % self.hq, seq % batch)
+            # panel drains all async copies. No warp may reuse the staging
+            # buffer while a peer is completing the preceding panel.
+            cute.arch.sync_threads()
+
+    @cute.kernel
     def kernel(self, args, t: Int32, bound: Int32):
-        q, qs, k, ks, v, vs, cu, out, mx, inv = args[:10]
         block, h, b = cute.arch.block_idx()
         tiles = cute.ceil_div(bound, self.warps * self.rows)
         if cutlass.const_expr(self.raster == 1):
@@ -590,6 +610,11 @@ class Forward:
             h = flat % self.hq
             b = group_id * 4 + flat // self.hq
             block = tiles - 1 - panel
+        self.panel(args, t, bound, block, h, b)
+
+    @cute.jit
+    def panel(self, args, t: Int32, bound: Int32, block: Int32, h: Int32, b: Int32):
+        q, qs, k, ks, v, vs, cu, out, mx, inv = args[:10]
         lane = cute.arch.lane_idx()
         warp = cute.arch.make_warp_uniform(cute.arch.warp_idx())
         m = cutlass.const_expr(self.warps * self.rows)

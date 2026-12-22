@@ -168,7 +168,9 @@ class _Projected(torch.autograd.Function):
         # The sparse training recipe budgets a temporary FP32 dW in addition
         # to dense O. Existing three-field plans only budget the latter.
         forward_schedule, packed_output, restore = schedule[:3]
-        ctx.fp32_dw = len(schedule) == 4 and schedule[3]
+        ctx.fp32_dw = len(schedule) >= 4 and schedule[3]
+        if len(schedule) == 5 and schedule[4]:
+            plan = plan._replace(backward=schedule[4])
         ctx.packed_output = packed_output
         ctx.restore = restore and ctx.needs_input_grad[3]
         if forward_schedule:

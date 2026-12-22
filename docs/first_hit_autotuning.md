@@ -50,6 +50,21 @@ flight is not interrupted at the deadline; confirmation has additional
 measurements. Forward and backward have separate budgets and caches. Use
 `forward_trials` / `backward_trials` to give them different caps.
 
+With paired finalist rounds and a time reserve, progressive search estimates
+the next trial's cost from recent trials. It leaves time to remeasure up to
+three compiled finalists. After the opening proposals and at least eight
+eligible timings, search can stop if the last five failed to improve by the
+requested margin and time is tight. The model benchmark uses two finalist
+rounds. A running compile or paired comparison can exceed the soft limit.
+
+On a cold search, eligible MLP and unpadded routing workloads can also
+try a compatible cached schedule from ¾, 1¼, ½ or twice the token count.
+The tuner checks legality and measures that proposal on the new shape.
+Scores and confirmations stay with the original shape. The progressive
+mixed recompute MLP search builds a smaller initial pool of structural
+proposals (64 instead of 512) when using the default without a prior or
+predictor. Explicit nondefault pool sizes still apply.
+
 ## Reuse versus refinement
 
 Keep the cache directory and compatible policy settings. `cache_behavior="reuse"`

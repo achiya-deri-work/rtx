@@ -35,9 +35,8 @@ training study](saved_glu/README.md) for selective precision and tuning limits.
 
 ## Pre-norm SwiGLU
 
-Pass the residual before RMSNorm and the affine vector to either
-`MXFP8MLP.forward` or `rtx.mxfp8_mlp`. Keep the residual addition outside
-the MLP. The caller owns the affine parameter. Existing checkpoint keys
+Pass the activation before RMSNorm and the affine vector to either
+`MXFP8MLP.forward` or `rtx.mxfp8_mlp`. The caller owns the affine parameter. Existing checkpoint keys
 and calls without normalization are unchanged.
 
 ```python
@@ -82,10 +81,28 @@ forward and fused reconstruction. This checks byte parity, caches the warp
 count per shape, device and producer in memory, and leaves the storage policy
 unchanged. Warm both directions before CUDA graph capture.
 
-This option targets SM12x MXFP8 SwiGLU with a static schedule. Use
+For a static SM12x MXFP8 SwiGLU schedule, use
 `autotune="off"` and omit `config` for shape-aware defaults, or supply a
 prequantized gate configuration with row-major, infinity-rounded scales.
-First-hit and bound MLP plans do not include the RMSNorm producer.
+For automatic tuning, bind the pre-norm plan explicitly before compilation.
+The search compares warp counts and eligible GEMM schedules over complete
+training graphs. Its cache separates residual mode, storage policy, shape,
+affine dtype and epsilon. Bound ordinary MLP plans do not cover this path.
+
+```python
+mlp = rtx.MXFP8MLP(512, 1536, device="cuda", autotune="balanced")
+norm = torch.nn.RMSNorm(512, device="cuda", dtype=torch.float32, eps=1e-5)
+options = dict(norm_weight=norm.weight, norm_policy="checkpointed_fused")
+# branch and skip are contiguous BF16 activations of the same shape.
+mlp.autotune_norm_(branch, residual=skip, **options)
+out, summed = mlp(branch, residual=skip, **options)
+next_hidden = summed + out
+```
+
+Passing `residual` fuses the BF16 addition with RMSNorm and input packing.
+The returned sum is also the input saved for the normalization derivative.
+Both operands receive gradients through the sum and the normalized branch.
+Without `residual`, the return value remains the single MLP output.
 The [measurements and limitations](transformer_stack/rms_mlp.md) cover
 two widths and a 307M packed encoder.
 
@@ -129,7 +146,18 @@ recipe revision. Previously exported fixed plans retain their semantics.
 See the [paired packed ViT measurements](transformer_stack/packed_swiglu.md)
 for timing and memory results.
 
-`autotune="balanced"` measures the runtime-selected path. Its host plan
+For aligned saved MXFP8 training, `saved_vector_pack="gate"` pairs
+the transposes for gate dX and dW. The `"both"` schedule also prepares
+both orientations of dY for the down projection from a single read.
+The default `"none"` keeps existing fixed plans compatible. The tuner
+can compare these schedules without changing the saved state or trial
+budget. See the [shared expert results](sparse_shared_pack.md).
+
+`autotune="balanced"` measures the runtime-selected path by default.
+Set `measurement_mode="outer_capture"` when the caller measures a compiled
+CUDA graph. For implicit SwiGLU training schedules the first qualification
+uses the same shape-aware incumbent as `autotune="off"`. Explicit schedules
+remain the user's anchor. The timing modes use different cache keys. The host plan
 handoff stays outside automatic graph capture. A warmed fixed schedule can
 run under manual CUDA graph capture. Preflight export, bound plans and
 private replay require recomputation. See the [paired stack results](transformer_stack/saved_mlp.md)

@@ -1466,6 +1466,7 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
     layouts=list(preparation_layout_seeds(adapter,adapter.initial_config))
     seeds=[*opening,*layouts,*preparation,*seeds]
     tuner=make_effort_autotuner(adapter,store,policy,progress=progress,candidates=seeds)
+    tuner.retain_block_candidates = True
     # A first-hit deadline may expire before a long generic neighborhood.
     # Protect complete structural challengers *before* those neighbors, with
     # one trial left for shared-UCB exploration in an eight-trial prefix.
@@ -1580,6 +1581,12 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
             if adapter.context.workload['phase']=='train':
                 packed_opening=cold_packed_padding_opening(adapter,stores or fused,ownership,prepared)
                 if packed_opening:alternatives=[*packed_opening,*alternatives]
+        # A cold quick search may only fit one structural challenger. Test
+        # the complete persistent dW / fragment preparation schedule before
+        # the two store-only contrasts on long, unpadded SM120 reductions.
+        if (not padded and prepared is not None and policy.search_schedule == 'progressive'
+                and tuple(adapter.context.device.get('capability') or ()) == (12, 0)):
+            alternatives.insert(0, prepared)
         for candidate in alternatives:
             identifier=adapter.config_id(candidate)
             if identifier not in covered and adapter.rejection(candidate) is None:

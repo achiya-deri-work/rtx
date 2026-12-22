@@ -214,6 +214,7 @@ def load_runtime_winner(
     rejection: Callable[[ConfigT], str | None] | None = None,
     tuning_policy=None,
     backward: bool = False,
+    metadata_out: dict | None = None,
 ) -> ConfigT | None:
     base = default_cache_dir() if root is None else Path(root).expanduser()
     path = base / key.relative_path
@@ -283,7 +284,29 @@ def load_runtime_winner(
                                       evidence.get('promotion_revision') != PROMOTION_REVISION or
                                       evidence.get('finalist_margin') != policy.finalist_margin):
             return None
+    if metadata_out is not None and isinstance(metadata, dict):
+        metadata_out.update(metadata)
     return config
+
+
+def nearby_winner(key, root, deserialize, *, variant_for_rows=None):
+    """Probe a bounded set of nearby token counts. Always remeasure locally."""
+    from dataclasses import replace
+
+    m = key.problem.m
+    seen = {m}
+    for rows in (m * 3 // 4, m * 5 // 4, m // 2, m * 2):
+        if rows <= 0 or rows in seen:
+            continue
+        seen.add(rows)
+        variant = key.variant if variant_for_rows is None else variant_for_rows(rows)
+        if variant is None:
+            continue
+        other = replace(key, problem=replace(key.problem, m=rows), variant=variant)
+        candidate = load_runtime_winner(other, deserialize, root=root)
+        if candidate is not None:
+            return candidate
+    return None
 
 
 def list_runtime_winners(

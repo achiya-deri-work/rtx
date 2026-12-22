@@ -5,7 +5,6 @@ from dataclasses import dataclass
 
 import torch
 from torch import Tensor
-from torch.nn import functional as F
 
 from ._qk_mxfp8_projected import _project_output
 from ._qk_mxfp8_pv import mx_pv_forward, pack_mx_pv_value
@@ -58,6 +57,7 @@ class PreparedMXFP8Attention:
         self._rope, self._causal, self._eps = layer.rope, layer.causal, layer.eps
         self._affine = None if layer.qk_weight is None else layer.qk_weight.clone()
         self._gain = None if layer.log_gain is None else layer.log_gain.flatten().clone()
+        self._projection_precision = layer.config.projection_precision
         self._combined = layer.config.qkv_projection != "separate"
         if self._combined and layer.embed_dim == layer.kv_dim:
             self._qkv = torch.cat((q, k, v))
@@ -103,11 +103,15 @@ class PreparedMXFP8Attention:
             data, scales = pack_mx_pv_value(x, cu, bound)
         return data.view(torch.uint8), scales
 
+    def _linear(self, x, weight):
+        from ._attention_projection import project
+        return project(x, weight, self._projection_precision)
+
     def _project_kv(self, memory):
         if self._combined and memory.size(0) * self._kv.size(0) <= 2**31:
-            return F.linear(memory, self._kv).chunk(2, -1)
+            return self._linear(memory, self._kv).chunk(2, -1)
         k, v = self._kv.chunk(2)
-        return F.linear(memory, k), F.linear(memory, v)
+        return self._linear(memory, k), self._linear(memory, v)
 
     def _pack_kv(self, k, v, sin, cos, cu, bound):
         key = self._encode(k.unflatten(-1, (self._hk, self._d)), sin, cos, cu, bound, False)
@@ -118,11 +122,11 @@ class PreparedMXFP8Attention:
         if self._kv.size(1) != x.size(1):
             raise ValueError("memory is required when kv_dim differs from embed_dim")
         if self._qkv is None or x.size(0) * self._qkv.size(0) > 2**31:
-            q = F.linear(x, self._q)
+            q = self._linear(x, self._q)
             k, v = self._project_kv(x)
         else:
             h = self._hk * self._d
-            q, k, v = F.linear(x, self._qkv).split((self._hq * self._d, h, h), -1)
+            q, k, v = self._linear(x, self._qkv).split((self._hq * self._d, h, h), -1)
         return (self._encode(q.unflatten(-1, (self._hq, self._d)), sin, cos, cu, bound, True),
                 self._pack_kv(k, v, sin, cos, cu, bound))
 
@@ -160,7 +164,7 @@ class PreparedMXFP8Attention:
             raise ValueError("expected memory from this inference snapshot")
         if cu.shape != memory.cu.shape:
             raise ValueError("query and memory need the same number of sequence slots")
-        q = F.linear(x, self._q).unflatten(-1, (self._hq, self._d))
+        q = self._linear(x, self._q).unflatten(-1, (self._hq, self._d))
         return self._attend(self._encode(q, sin, cos, cu, bound, True), memory.kv,
                             cu, bound, memory.cu, memory.bound, residual)
 

@@ -140,6 +140,7 @@ def linear_opening(adapter, backward_seeds):
             return
         # Reuse dY without sharing the scale between its two orientations.
         from ..kernels.mxfp8_bwd import DEFAULT_MXFP8_BWD_CONFIG
+
         if adapter.initial_config == DEFAULT_MXFP8_BWD_CONFIG:
             vector = replace(adapter.initial_config, quant_schedule="vector_quad")
             if vector.implementation_rejection(MXFP8Problem(p.m, p.k, p.n)) is None:
@@ -161,3 +162,20 @@ def linear_opening(adapter, backward_seeds):
         and "implementation_anchor" in adapter.axes
     ):
         yield from forward_choices(adapter.initial_config)
+
+
+def saved_vector_pack(config, mode):
+    """Keep the dW partitions and arithmetic, changing only operand preparation."""
+    if mode != "both":
+        return replace(config, saved_vector_pack=mode)
+    down = config.down_backward
+    dx = down.dx
+    if dx.gemm.mma_schedule != "pingpong":
+        return replace(config, saved_vector_pack=mode)
+    dx = replace(
+        dx,
+        gemm=pingpong_config(),
+        quant_a=replace(dx.quant_a, scale_layout="mma128"),
+        quant_b=replace(dx.resolved_quant_b(), scale_layout="mma128"),
+    ).normalized()
+    return replace(config, saved_vector_pack=mode, down_backward=replace(down, dx=dx))

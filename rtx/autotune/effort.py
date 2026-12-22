@@ -65,8 +65,16 @@ class AutotunePolicy:
     preparation_selection: bool = False
     allow_saved_moe: bool = False
     forward_measurement_mode: str = "host"
+    # These opt-ins apply only to explicit transformer block preflight.
+    max_extra_saved_bytes: int = 0
+    allow_saved_mxfp8: bool = False
+    allow_residual_fusion: bool = False
 
     def __post_init__(self):
+        if type(self.max_extra_saved_bytes) is not int or self.max_extra_saved_bytes < 0:
+            raise ValueError("max_extra_saved_bytes must be a nonnegative integer")
+        if type(self.allow_saved_mxfp8) is not bool or type(self.allow_residual_fusion) is not bool:
+            raise ValueError("allow_saved_mxfp8 and allow_residual_fusion must be bool")
         if self.forward_measurement_mode not in ("host", "cuda_graph"):
             raise ValueError("forward_measurement_mode must be host or cuda_graph")
         if type(self.allow_saved_moe) is not bool:
@@ -156,6 +164,8 @@ class AutotunePolicy:
         import hashlib
         from .core import stable_id
         values=asdict(self)
+        for name in ("max_extra_saved_bytes", "allow_saved_mxfp8", "allow_residual_fusion"):
+            values.pop(name)
         # Terminal dW is scoped to the affected runtime keys and adapters.
         # It does not change forward-only policy/evidence identity.
         values.pop('allow_bf16_dw')
@@ -259,7 +269,7 @@ def make_effort_autotuner(adapter,store,policy,*,progress=None,candidates=(),sta
                      else source.retrieval(adapter, limit=policy.pool_size))
         mixed, pool_audit = mixed_pool(adapter, limit=policy.pool_size,
             seed=policy.seed, retrieved=retrieved, seeds=candidates,
-            structural_proposals=policy.structural_proposals,
+            structural_proposals=adapter.context.tags.get("dense_structural_proposals", policy.structural_proposals),
             protected=[p.config for p in region_opening],
             skip_discarded_generation=adapter.context.tags.get('skip_discarded_pool_generation',False))
         structural = [c for c in mixed if pool_audit['origins'][adapter.config_id(c)] == 'structural']
@@ -441,6 +451,7 @@ def make_effort_autotuner(adapter,store,policy,*,progress=None,candidates=(),sta
             coverage=[adapter.config_id(p.config) for p in coverage],
             pool=pool_audit))
     tuner.finalist_rounds = policy.finalist_rounds
+    tuner.adaptive_admission = progressive
     tuner.effort_contract = policy.evidence_contract()
     tuner.finalist_margin = policy.finalist_margin
     tuner.finalist_reserve_s = policy.max_seconds * policy.finalist_reserve_fraction if policy.finalist_rounds else 0.

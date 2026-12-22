@@ -142,10 +142,66 @@ def _prepare_gate(x, gu, dh, activation, config, gate_key):
     return gate
 
 
-def _consume_gate(gate, x, gu):
+def gate_transposes_eligible(config, m, k, h):
+    """Both B operands must be full native tiles with independent FP32 scales."""
+    if not config.saved_gate_quant or not gate_quant_eligible(config, m, h):
+        return False
+    if any(d <= 0 or d % 128 for d in (m, k, 2 * h)) or max(m, 2 * h) * k >= 2**31:
+        return False
+    for leg in (config.gate_backward.dx, config.gate_backward.dw):
+        q = leg.resolved_quant_b()
+        if leg.b_orientation != "transpose" or (
+            q.scale_layout, q.quant_math, q.quant_amax, q.scale_rounding
+        ) != ("mma128", "fp32", "fp32", "infinity"):
+            return False
+    return True
+
+
+def down_pack_eligible(config, m, o, h):
+    down = config.down_backward
+    if (down is None or down.operand_storage != "separate" or config.saved_reblock_warps
+            or any(d <= 0 or d % 128 for d in (m, o, h))
+            or max(m * o, m * h, o * h) >= 2**31):
+        return False
+    for leg in (down.dx, down.dw):
+        if leg.backend != "decomposed" or leg.b_orientation != "transpose":
+            return False
+        for q in (leg.quant_a, leg.resolved_quant_b()):
+            if (q.scale_layout, q.quant_math, q.quant_amax, q.scale_rounding) != (
+                "mma128", "fp32", "fp32", "infinity"
+            ):
+                return False
+    return True
+
+
+def _pack_down(dy, dh, down, data, codes, key):
+    from .fp8_bwd import _resolve_partial_bwd_runner
+    from .kernels.mxfp8_vector_quad import SavedDown, launch
+
+    # Both runners are owned by this stream. The auxiliary dW stream waits
+    # for the packed data, and rejoins before either buffer can be reused.
+    dx, *_ = _resolve_partial_bwd_runner(dy, dh, down, key, "dx")
+    dw, *_ = _resolve_partial_bwd_runner(dy, dh, down, key, "dw")
+    m, o = dy.shape
+    launch(SavedDown(m, o, data.size(1)), m, o, dy, down, data, codes,
+           dx.quantized_a, dx.quantized_b, dw.quantized_a, dw.quantized_b,
+           dx.scales_a, dx.scales_b, dw.scales_a, dw.scales_b)
+    dx.matmul(dh)
+    return dw
+
+
+def _consume_gate(gate, x, gu, config):
     dx, dg = torch.empty_like(x), torch.empty_like(gu)
-    gate.dx.quant_b(gu, gate.dx.quantized_b, gate.dx.scales_b)
-    gate.dw.quant_b(x, gate.dw.quantized_b, gate.dw.scales_b)
+    m, k = x.shape
+    if (config.saved_vector_pack != "none" and not (x.data_ptr() % 8 or gu.data_ptr() % 8)
+            and gate_transposes_eligible(config, m, k, gu.size(0) // 2)):
+        from .kernels.mxfp8_vector_quad import GateTransposes, launch
+
+        launch(GateTransposes(m, gu.size(0), k), m, gu.size(0), x, gu,
+               gate.dw.quantized_b, gate.dx.quantized_b, gate.dw.scales_b, gate.dx.scales_b)
+    else:
+        gate.dx.quant_b(gu, gate.dx.quantized_b, gate.dx.scales_b)
+        gate.dw.quant_b(x, gate.dw.quantized_b, gate.dw.scales_b)
     caller = torch.cuda.current_stream(x.device)
     gate.dw_stream.wait_stream(caller)
     try:
@@ -167,8 +223,14 @@ def _packed_backward(x, gu, down, dy, data, codes, activation, key, keys, overla
     x2 = x.view(-1, x.size(-1))
     dy = dy.view(-1, down.size(0))
     # dX uses only dy and weights. Fill its fresh shape buffer in place.
-    dh = independent_dx(dy, x.new_empty(data.shape), down, down_key, shape_only=True)
     config = _parse(key)
+    dh = x.new_empty(data.shape)
+    prepared = None
+    if (config.saved_vector_pack == "both" and down_pack_eligible(config, *dy.shape, dh.size(1))
+            and not (dy.data_ptr() % 8 or down.data_ptr() % 8 or data.data_ptr() % 4)):
+        prepared = _pack_down(dy, dh, down, data, codes, down_key)
+    else:
+        dh = independent_dx(dy, dh, down, down_key, shape_only=True)
     if config.saved_gate_quant and gate_quant_eligible(config, *dh.shape):
         gate = _prepare_gate(x2, gu, dh, activation, config, gate_key)
     else:
@@ -181,16 +243,16 @@ def _packed_backward(x, gu, down, dy, data, codes, activation, key, keys, overla
         stream.wait_stream(caller)
     try:
         with torch.cuda.stream(stream):
-            # The resolver uses dh for [M,H] metadata only. The GEMM reads its
-            # existing packed buffers, both produced on this same stream.
-            runner, _, _, _ = _resolve_partial_bwd_runner(dy, dh, down, down_key, "dw")
-            reblock(dy, data, codes, runner, config.saved_reblock_warps)
+            runner = prepared
+            if runner is None:
+                runner, *_ = _resolve_partial_bwd_runner(dy, dh, down, down_key, "dw")
+                reblock(dy, data, codes, runner, config.saved_reblock_warps)
             runner.matmul(dd)
         del dh
         if gate is None:
             dx, dg = _independent_bwd_launch(dp, x2, gu, gate_key)
         else:
-            dx, dg = _consume_gate(gate, x2, gu)
+            dx, dg = _consume_gate(gate, x2, gu, config)
     finally:
         # Even a failed compile on the other branch must retire stream uses
         # before caller-owned saved tensors and scratch can be recycled.

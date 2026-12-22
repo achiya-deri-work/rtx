@@ -26,17 +26,18 @@ class _Normalize:
     dense: bool
     packed: bool
     warps: int
+    residual: bool
 
     @cute.jit
-    def __call__(self, x, w, inv, z, q, s, rows: Int32, eps: Float32, stream):
-        self.kernel(x, w, inv, z, q, s, rows, eps).launch(
+    def __call__(self, x, w, inv, z, q, s, skip, summed, rows: Int32, eps: Float32, stream):
+        self.kernel(x, w, inv, z, q, s, skip, summed, rows, eps).launch(
             grid=(cute.ceil_div(rows, self.warps), 1, 1),
             block=(self.warps * 32, 1, 1),
             stream=stream,
         )
 
     @cute.kernel
-    def kernel(self, x, w, inv, z, q, s, rows: Int32, eps: Float32):
+    def kernel(self, x, w, inv, z, q, s, skip, summed, rows: Int32, eps: Float32):
         tid = cute.arch.thread_idx()[0]
         row = cute.arch.block_idx()[0] * self.warps + tid // 32
         lane = tid % 32
@@ -49,9 +50,16 @@ class _Normalize:
                 col = i * 128 + lane * 4
                 if col < self.width:
                     part = _bf4(x, row * self.width + col)
+                    if cutlass.const_expr(self.residual):
+                        other = _bf4(skip, row * self.width + col)
                     for j in cutlass.range_constexpr(4):
                         values[i, j] = part[j]
-                        ss += part[j] * part[j]
+                        if cutlass.const_expr(self.residual):
+                            values[i, j] = Float32(BFloat16(part[j] + other[j]))
+                        ss += values[i, j] * values[i, j]
+                    if cutlass.const_expr(self.residual):
+                        for j in cutlass.range_constexpr(0, 4, 2):
+                            _store_pair(summed, row * self.width + col + j, values[i, j], values[i, j + 1])
             r = cute.math.rsqrt(_sum(ss, 32) * (1.0 / self.width) + eps, fastmath=True)
             if lane == 0:
                 inv[row] = r
@@ -106,6 +114,8 @@ def compile_normalize(op, device_index):
         tensor(BFloat16),
         tensor(Uint8),
         tensor(Uint8),
+        tensor(BFloat16),
+        tensor(BFloat16),
         Int32(1),
         Float32(1.0e-5),
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
@@ -113,10 +123,12 @@ def compile_normalize(op, device_index):
     )
 
 
-def normalize(x, w, eps, policy, warps, outputs):
+def normalize(x, w, eps, policy, warps, outputs, skip=None, summed=None):
     inv, z, q, s = outputs
     # The constexpr branches remove all accesses to empty output slots.
-    op = _Normalize(x.size(1), policy != "checkpointed", policy != "standard", warps)
+    op = _Normalize(x.size(1), policy != "checkpointed", policy != "standard", warps, skip is not None)
     compile_normalize(op, x.device.index)(
-        x.view(-1), w, inv, z.view(-1), q.view(-1), s.view(-1), x.size(0), eps
+        x.view(-1), w, inv, z.view(-1), q.view(-1), s.view(-1),
+        (x if skip is None else skip).view(-1), (x if summed is None else summed).view(-1),
+        x.size(0), eps
     )

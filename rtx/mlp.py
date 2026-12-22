@@ -94,12 +94,15 @@ class MXFP8MLPConfig:
     saved_reblock: bool = False
     saved_gate_quant: bool = False
     saved_reblock_warps: int = 0
+    saved_vector_pack: str = "none"
 
     def __post_init__(self):
         if type(self.saved_reblock) is not bool:
             raise TypeError("saved_reblock must be a bool")
         if type(self.saved_reblock_warps) is not int or self.saved_reblock_warps not in (0, 4, 8):
             raise ValueError("saved_reblock_warps must be 0, 4 or 8")
+        if self.saved_vector_pack not in ("none", "gate", "both"):
+            raise ValueError("saved_vector_pack must be none, gate or both")
         if type(self.saved_gate_quant) is not bool:
             raise TypeError("saved_gate_quant must be a bool")
         if not isinstance(self.gate_up,MXFP8GLUConfig) or not isinstance(self.down,MXFP8FwdConfig):
@@ -139,6 +142,8 @@ class MXFP8MLPConfig:
             value.pop("saved_reblock")
         if not self.saved_reblock_warps:
             value.pop("saved_reblock_warps")
+        if self.saved_vector_pack == "none":
+            value.pop("saved_vector_pack")
         if not self.saved_gate_quant:
             value.pop("saved_gate_quant")
         if self.joint_output_storage=='packed':
@@ -198,6 +203,7 @@ def _parse(key):
         down_backward=None if v["down_backward"] is None else bwd_config_from_dict(v["down_backward"]),
         saved_reblock=v.get("saved_reblock",False),
         saved_reblock_warps=v.get("saved_reblock_warps",0),
+        saved_vector_pack=v.get("saved_vector_pack","none"),
         saved_gate_quant=v.get("saved_gate_quant",False),
         down_backend=v.get("down_backend","onchip"),
         backward_overlap=v.get("backward_overlap",False),
@@ -672,7 +678,7 @@ def _backward(ctx,grad_output,*,independent_outputs=False,saved_hidden=None,norm
     else:
         x,gate_up,down=normalized_inputs
         need_x,need_gate,need_down,need_norm=ctx.needs_input_grad[:4]
-        need_x = need_x or need_norm
+        need_x = need_x or need_norm or (ctx.add and ctx.needs_input_grad[8])
     m,k=x.numel()//x.shape[-1],x.shape[-1]
     h=gate_up.shape[0]//2
     x2=x.view(m,k)
@@ -780,7 +786,7 @@ def _implicit_training(x, gu, down, activation, precision, state):
 
 def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=None,
               precision="mxfp8",backward_state="recompute",norm_weight=None,
-              norm_policy="standard",norm_eps=1e-5,norm_warps=4):
+              norm_policy="standard",norm_eps=1e-5,norm_warps=4,residual=None):
     """BF16 -> MXFP8 GLU -> MXFP8 down -> BF16 with first-order backward.
 
     By default saves only X and the two BF16 weights. Set backward_state to
@@ -811,8 +817,8 @@ def mxfp8_mlp(x,gate_up_weight,down_weight,*,activation="silu",config=None,
         if (activation,precision,backward_state) != ("silu","mxfp8","recompute"):
             raise ValueError("pre-norm requires MXFP8 SwiGLU with recompute")
         from ._rms_mlp import normalized_mlp
-        return normalized_mlp(x,gate_up_weight,down_weight,norm_weight,norm_eps,norm_policy,norm_warps,config)
-    if norm_policy != "standard" or norm_eps != 1e-5 or norm_warps != 4:
+        return normalized_mlp(x,gate_up_weight,down_weight,norm_weight,norm_eps,norm_policy,norm_warps,config,residual)
+    if residual is not None or norm_policy != "standard" or norm_eps != 1e-5 or norm_warps != 4:
         raise ValueError("normalization options require norm_weight")
     if precision not in ("mxfp8","bf16_gate","bf16"):
         raise ValueError("precision must be mxfp8, bf16_gate, or bf16")
@@ -954,7 +960,8 @@ class MXFP8MLP(torch.nn.Module):
     def __init__(self,in_features,hidden_features,out_features=None,*,activation="silu",
                  config=None,precision="mxfp8",device=None,dtype=torch.bfloat16,
                  autotune="off",tuning_policy=None,autotune_cache_dir=None,
-                 training_mix=None,inference_mix=None,backward_state="recompute"):
+                 training_mix=None,inference_mix=None,backward_state="recompute",
+                 measurement_mode="selected_direct"):
         super().__init__()
         out_features=in_features if out_features is None else out_features
         if any(type(v) is not int or v<=0 for v in (in_features,hidden_features,out_features)):
@@ -975,8 +982,10 @@ class MXFP8MLP(torch.nn.Module):
         self.backward_state=backward_state
         from ._mlp_autotune import deferred_spec
         self._first_hit_spec=deferred_spec(self.config,precision,autotune,tuning_policy,autotune_cache_dir,
-                                           training_mix=training_mix,inference_mix=inference_mix)
+                                           training_mix=training_mix,inference_mix=inference_mix,
+                                           measurement_mode=measurement_mode,shape_default=config is None)
         self._shape_configs={}
+        self._norm_plans={}
         self._bound_plans=False
         self.gate_up_weight=torch.nn.Parameter(torch.empty((2*hidden_features,in_features),device=device,dtype=dtype))
         self.down_weight=torch.nn.Parameter(torch.empty((out_features,hidden_features),device=device,dtype=dtype))
@@ -1034,14 +1043,20 @@ class MXFP8MLP(torch.nn.Module):
                                                requires_grad=down.weight.requires_grad)
         return result.train(gate.training)
 
-    def forward(self,x,*,norm_weight=None,norm_policy="standard",norm_eps=1e-5,norm_warps=4):
-        if norm_weight is not None or norm_policy != "standard" or norm_eps != 1e-5 or norm_warps != 4:
-            if self._first_hit_spec is not None or self._bound_plans:
-                raise ValueError("pre-norm requires a static MLP schedule")
+    def forward(self,x,*,norm_weight=None,norm_policy="standard",norm_eps=1e-5,norm_warps=4,residual=None):
+        if residual is not None or norm_weight is not None or norm_policy != "standard" or norm_eps != 1e-5 or norm_warps != 4:
             config,precision=self._shape_configs.get(self._shape_key(x),(self._config,self.precision))
+            if self._first_hit_spec is not None:
+                if norm_weight is None or self._bound_plans:
+                    raise ValueError("pre-norm requires norm_weight and unbound plans")
+                signature = self._norm_key(x,norm_weight,norm_policy,norm_eps,residual)
+                if signature not in self._norm_plans:
+                    raise ValueError("call autotune_norm_ before compiling a pre-norm MLP")
+                config,norm_warps = self._norm_plans[signature]
             return mxfp8_mlp(x,self.gate_up_weight,self.down_weight,activation=self.activation,
                              config=config,precision=precision,backward_state=self.backward_state,
-                             norm_weight=norm_weight,norm_policy=norm_policy,norm_eps=norm_eps,norm_warps=norm_warps)
+                             norm_weight=norm_weight,norm_policy=norm_policy,norm_eps=norm_eps,norm_warps=norm_warps,
+                             residual=residual)
         if self._bound_plans and (self._shape_configs or self.precision != 'mxfp8' or self.backward_state != "recompute"):
             raise RuntimeError('manual shape/precision overrides cannot bypass bound MLP plans, which require recomputation')
         if self._first_hit_spec is not None and self._shape_key(x) not in self._shape_configs:
@@ -1059,6 +1074,27 @@ class MXFP8MLP(torch.nn.Module):
     @staticmethod
     def _shape_key(x):
         return (tuple(x.shape),str(x.device),str(x.dtype))
+
+    def _norm_key(self,x,w,policy,eps,residual):
+        return self._shape_key(x),str(w.dtype),policy,eps,residual is not None
+
+    def autotune_norm_(self,x,*,norm_weight,norm_policy="standard",norm_eps=1e-5,residual=None):
+        """Bind a pre-norm training plan before compilation. Residual mode returns (branch, sum)."""
+        if self._first_hit_spec is None or self._bound_plans or self._shape_configs:
+            raise ValueError("use automatic tuning without manual overrides for autotune_norm_")
+        if self.activation!="silu" or self.backward_state!="recompute":
+            raise ValueError("pre-norm requires recomputed MXFP8 SwiGLU")
+        if torch.compiler.is_compiling() or not x.is_cuda or torch.cuda.is_current_stream_capturing():
+            raise RuntimeError("warm with CUDA tensors before compilation and capture")
+        from ._rms_mlp import tune_norm
+        signature=self._norm_key(x,norm_weight,norm_policy,norm_eps,residual)
+        with torch.cuda.device(x.device):
+            plan=tune_norm(x,self.gate_up_weight,self.down_weight,norm_weight,norm_eps,
+                           norm_policy,residual,self._config,json.loads(self._first_hit_spec))
+        if len(self._norm_plans)>=128 and signature not in self._norm_plans:
+            self._norm_plans.pop(next(iter(self._norm_plans)))
+        self._norm_plans[signature]=plan
+        return self
 
     def configure_shape_(self,example_x,*,config=None,precision=None):
         """Install an explicit shape/device policy before compile/capture.
@@ -1150,6 +1186,13 @@ class MXFP8MLP(torch.nn.Module):
                 raise RuntimeError("autotune_ must run before CUDA graph capture")
         from .autotune.mlp import tune_mxfp8_mlp
         initial,precision=self._shape_configs.get(self._shape_key(example_x),(self.config,self.precision))
+        if (self._config is None and self._shape_key(example_x) not in self._shape_configs
+                and kwargs.get("phase","train")=="train" and self.activation=="silu"
+                and precision=="mxfp8" and self.backward_state in ("recompute","mxfp8")):
+            from ._mlp_schedules import training_default
+            kwargs.setdefault("qualification_incumbent", training_default(
+                example_x.numel()//self.in_features, self.in_features, self.hidden_features,
+                self.out_features, self.backward_state=="mxfp8"))
         self.tuning_result=tune_mxfp8_mlp(example_x,self.gate_up_weight,self.down_weight,
                                          activation=self.activation,initial=initial,precision=precision,
                                          backward_state=self.backward_state,**kwargs)

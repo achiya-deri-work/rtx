@@ -102,9 +102,34 @@ can also try 64-row query tiles to improve occupancy on ragged packs. These tria
 share the existing search budget. No calibration changes the projection
 precision or enables gain correction.
 
-Quick calibration screens CuTe over the full projected step first when
-there is no extra scratch budget. If a candidate qualifies on the supplied
-profile, it can skip the remaining trials. Trainable position tables,
+When the selected panel uses CuTe, [mainloop tuning](../../rtx/autotune/attention_core.py)
+can vary forward and backward independently. It normally reserves one third
+of the trial count for this step. The panel, projection and mainloop searches
+share the same deadline. Custom budgets below six trials with MXFP8 projections
+or four with BF16 projections keep the earlier search. The default off path
+does no searching.
+
+* Forward can vary query rows per CTA, warp count, pipeline depth, value
+  loading, traversal and persistent grid-stride scheduling. Forward KV tiles
+  stay at 64 tokens. Persistent CTAs drain outstanding copies and synchronize
+  before starting the next panel.
+* Backward can compare 64- and 128-token KV tiles, warp allocation, reloads,
+  statistics prefetch and sequence traversal. Grouping two or four query heads
+  in a CTA requires that they share one KV head. Short causal packs that already
+  write dK/dV directly keep that ownership. dQ still accumulates in FP32.
+* Compiler choices include optimization levels and register limits. See the
+  [schedule tables](../../rtx/_mxfp8_cute.py) for the exact definitions.
+  In projected plan names, `fwd0` or `bwd0` inherits that component from the
+  selected panel. The persisted trial records include the explicit overrides.
+
+The tuner checks the complete projected step including requested gradients.
+A candidate must finish every distinct pack, save more than 2% of weighted
+time (or the configured margin if larger), improve all four timing groups by
+more than 1%, and avoid any pack regression above 3%. A combined forward and
+backward choice must pass the same comparison. [RTX 5090 results](../model_autotune.md#cute-attention-core-search)
+include packed images, causal GQA, and the original 12-head encoder.
+
+Trainable position tables,
 unnormalized Q/K, input-based prologue backward, square or corrected O
 and MXFP8 projection backward remain specific to 8:8 and 8:2.
 With row-scaled MXFP8 O, CuTe plans can decode tiles directly. When the

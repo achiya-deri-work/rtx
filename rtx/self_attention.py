@@ -6,18 +6,29 @@ from typing import Literal, NamedTuple
 
 import torch
 from torch import Tensor, nn
-from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
+from ._attention_projection import BACKWARD_STRIDE, CORE_STRIDE, PANEL_STRIDE, describe, split_fits, valid_schedule
 from ._qk_mxfp8_projected import _projected_qkv
-from ._qk_mxfp8_schedule import PANELS, QUERY_HEADS, candidates, panel_bucket, panel_plan, supports_cute
+from ._qk_mxfp8_schedule import (
+    PANELS,
+    PLANS,
+    QUERY_HEADS,
+    candidates,
+    core_axes,
+    panel_bucket,
+    panel_plan,
+    supports_cute,
+)
 
 
 @dataclass(frozen=True)
 class MXFP8AttentionConfig:
     """Saved Q/K state and projection arithmetic for MXFP8 attention.
 
-    With qkv_projection="auto", separate BF16 projections are the seed.
+    projection_precision selects BF16 or MXFP8 Q/K/V projection arithmetic.
+    The projected activations remain BF16 before Q/K normalization and RoPE.
+    With qkv_projection="auto", separate projections are the seed.
     The tuner can combine projections that share an input gradient.
     This combines QKV in self-attention and only KV in cross-attention.
     Choose "separate" or "combined" to pin the projection implementation.
@@ -39,7 +50,7 @@ class MXFP8AttentionConfig:
     """
 
     backward_state: Literal["output", "input"] = "output"
-    projection_precision: Literal["bf16"] = "bf16"
+    projection_precision: Literal["bf16", "mxfp8"] = "bf16"
     max_extra_scratch_bytes: int = 0
     qkv_projection: Literal["auto", "separate", "combined"] = "auto"
     output_storage: Literal["bf16", "mxfp8", "mxfp8_residual", "mxfp8_square"] = "bf16"
@@ -58,8 +69,8 @@ class MXFP8AttentionConfig:
             raise ValueError("qkv_projection must be auto, separate or combined")
         if self.backward_state not in ("output", "input"):
             raise ValueError("backward_state must be 'output' or 'input'")
-        if self.projection_precision != "bf16":
-            raise ValueError("only projection_precision='bf16' is supported")
+        if self.projection_precision not in ("bf16", "mxfp8"):
+            raise ValueError("projection_precision must be bf16 or mxfp8")
 
 
 _DEFAULT = MXFP8AttentionConfig()
@@ -186,8 +197,14 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
     pack_o = "square" if config.output_storage == "mxfp8_square" else config.output_storage
     if config.output_backward == "mxfp8":
         pack_o = "mx_" + pack_o
+    core, plan = divmod(plan, CORE_STRIDE)
+    projection, plan = divmod(plan, PANEL_STRIDE)
     choice = panel_plan(plan, schedule, cu.numel() - 1)
     combined = config.qkv_projection == "combined" or choice.combined
+
+    def linear(value, weight):
+        from ._attention_projection import project as qkv_linear
+        return qkv_linear(value, weight, config.projection_precision, projection)
 
     def project(value, *other):
         if other:
@@ -199,14 +216,14 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
                 if norm_k is not None:
                     source = _normalize(norm_k, source)
             if combined:
-                return F.linear(value, wq), F.linear(source, torch.cat((wk, wv)))
-            return F.linear(value, wq), F.linear(source, wk), F.linear(source, wv)
+                return linear(value, wq), linear(source, torch.cat((wk, wv)))
+            return linear(value, wq), linear(source, wk), linear(source, wv)
         if checkpoint_norm is not None:
             value = _normalize(checkpoint_norm, value)
         if combined:
             # Keep three optimizer-visible parameters and contract dX once.
-            return F.linear(value, torch.cat((wq, wk, wv), dim=0))
-        return F.linear(value, wq), F.linear(value, wk), F.linear(value, wv)
+            return linear(value, torch.cat((wq, wk, wv), dim=0))
+        return linear(value, wq), linear(value, wk), linear(value, wv)
 
     with torch.autocast("cuda", enabled=False):
         # Checkpoint the whole boundary. A checkpoint around just the norm
@@ -238,8 +255,9 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
             forward = 8 if choice.rows == 64 else 0
             if choice.long_first:
                 forward = 19 if d == 64 else 18
+            backward, override = divmod(core, BACKWARD_STRIDE)
             return projected_cute(q, k, v, wo, affine, gain, sin, cos, cu, bound, causal, eps,
-                                  residual, (forward, pack_o == "mxfp8", choice.restore_o),
+                                  residual, (override or forward, pack_o == "mxfp8", choice.restore_o, False, backward),
                                   cu_k if context else None, bound_k if context else 0,
                                   sin_k if context else None, cos_k if context else None)
         if combined:
@@ -279,7 +297,13 @@ class MXFP8AttentionPlan(NamedTuple):
 
     @property
     def name(self) -> str:
-        return panel_plan(self.index, PANELS, self.signature[2] - 1).name
+        core, low = divmod(self.index, CORE_STRIDE)
+        code, panel = divmod(low, PANEL_STRIDE)
+        name = panel_plan(panel, PANELS, self.signature[2] - 1).name
+        if core:
+            bwd, fwd = divmod(core, BACKWARD_STRIDE)
+            name += f"/fwd{fwd}/bwd{bwd}"
+        return name if code == 0 else name + "/" + "/".join(describe(code))
 
 
 def _plan_key(args, checkpoint_norm=None, residual=None):
@@ -308,7 +332,7 @@ def _plan_key(args, checkpoint_norm=None, residual=None):
            x.size(1), tensors[2].size(0) // d, d, causal, eps, config.backward_state,
            config.max_extra_scratch_bytes, tensors[5] is not None, tensors[7] is not None,
            tensors[6] is not None, config.qkv_projection, config.output_storage,
-           config.output_backward, _can_combine(tensors, config), norm_key, add_key, mask, kv_key,
+           config.output_backward, config.projection_precision, _can_combine(tensors, config), norm_key, add_key, mask, kv_key,
            bool(context and tensors[10] is not None), ties,
            # The rounded 2048 bucket also includes smaller KV bounds.
            d == 64 and not causal and bound_k >= 2048)
@@ -333,9 +357,45 @@ def _plan_choices(args, mask):
 def _checked_index(plan, args, checkpoint_norm, residual):
     signature, mask = _plan_key(args, checkpoint_norm, residual)
     if (not isinstance(plan, MXFP8AttentionPlan) or plan.signature != signature
-            or type(plan.index) is not int or plan.index not in _plan_choices(args, mask)):
+            or not _valid_plan(plan.index, _plan_choices(args, mask), args[-1], mask, args[0][1:4], signature[1][0], args)):
         raise ValueError("incompatible MXFP8 attention plan")
     return plan.index
+
+
+def _core_axes(args, mask, panel):
+    tensors, cu, bound, d, causal, _, _ = args
+    hq, hk = tensors[1].size(0) // d, tensors[2].size(0) // d
+    native = panel == 0 and (hq != 8 or hk not in (2, 8))
+    if not (PLANS[panel].cute or native):
+        return (), ()
+    if len(tensors) > 9:
+        cu, bound = cu[0], max(bound)
+    batch = cu.numel() - 1
+    forward, backward = core_axes(d, hq, hk, causal, batch, any(mask))
+    if backward and causal and batch >= 16 and bound <= 1024 and hq == 4 * hk:
+        # native_plan writes dK/dV directly here. Keep ownership local so
+        # tuning cannot introduce a pair of global FP32 accumulation buffers.
+        backward = (19, 27) if d == 64 else (20, 28)
+    return forward, backward
+
+
+def _valid_plan(index, choices, config, mask, weights=(), capacity=0, args=None):
+    if type(index) is not int or index < 0:
+        return False
+    core, low = divmod(index, CORE_STRIDE)
+    code, panel = divmod(low, PANEL_STRIDE)
+    if panel not in choices:
+        return False
+    if core:
+        if args is None:
+            return False
+        backward, forward = divmod(core, BACKWARD_STRIDE)
+        fwd, bwd = _core_axes(args, mask, panel)
+        if (forward and forward not in fwd) or (backward and backward not in bwd):
+            return False
+    return not code or (
+        config.projection_precision == "mxfp8" and valid_schedule(code, any(mask))
+        and split_fits(code, panel, weights, config.max_extra_scratch_bytes, capacity))
 
 
 def mxfp8_attention(

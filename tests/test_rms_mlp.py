@@ -13,6 +13,16 @@ cuda = pytest.mark.skipif(
 MODES = ("standard", "dual", "checkpointed")
 
 
+@pytest.fixture(autouse=True)
+def isolate_norm_specializations():
+    # Independent static workloads exhaust Dynamo's per-code specialization
+    # limit when run together. Preserve reuse checks within each test.
+    code = rtx.MXFP8MLP.forward.__code__
+    torch._dynamo.reset_code(code)
+    yield
+    torch._dynamo.reset_code(code)
+
+
 def test_explicit_options():
     layer = rtx.MXFP8MLP(256, 512, device="meta")
     x = torch.empty(128, 256, device="meta", dtype=torch.bfloat16)
@@ -284,3 +294,53 @@ def test_fused_pingpong_auto():
         torch.testing.assert_close(step(True), step(False), rtol=0, atol=0)
         for role in ("directional_backward", "checkpointed"):
             assert _PACK_WARPS[x.device.index, (m, k), role] in (1, 2, 4, 8)
+
+
+@cuda
+@pytest.mark.parametrize("policy", ["dual", "checkpointed_fused"])
+def test_residual_norm_training(tmp_path, policy):
+    base, x, w, dy = inputs(2048, 512)
+    skip = torch.randn_like(x, requires_grad=True)
+    layer = rtx.MXFP8MLP(512, 1024, device="cuda", autotune="balanced",
+                         autotune_cache_dir=tmp_path,
+                         tuning_policy=rtx.AutotunePolicy.preset("quick", max_trials=2))
+    layer.load_state_dict(base.state_dict())
+    args = dict(norm_weight=w, norm_policy=policy, residual=skip)
+    layer.autotune_norm_(x, **args)
+    layer.require_cached_().autotune_norm_(x, **args)
+    with pytest.raises(RuntimeError, match="requires a cached winner"):
+        layer.autotune_norm_(x, norm_eps=1e-4, **args)
+    fn = torch.compile(layer, fullgraph=True, dynamic=False, options={"triton.cudagraphs": False})
+    for _ in range(2):
+        y, summed = fn(x, **args)
+        s = x + skip
+        ref = base(s, norm_weight=w, norm_policy=policy)
+        assert torch.equal(s, summed)
+        g = torch.autograd.grad(y + summed, (x, skip, w, *layer.parameters()), dy)
+        r = torch.autograd.grad(ref + s, (x, skip, w, *base.parameters()), dy)
+        for a, b in zip((y, *g), (ref, *r), strict=True):
+            assert (a.float() - b.float()).norm() <= .005 * b.float().norm()
+        x = torch.randn_like(x, requires_grad=True)
+
+
+@cuda
+def test_residual_pack_alignment_and_partial_gradient():
+    from rtx._rms_mlp import _residual_pack
+
+    m, k = 128, 256
+    layer = rtx.MXFP8MLP(k, 2*k, device="cuda").requires_grad_(False)
+    x = torch.randn(m, k, device="cuda", dtype=torch.bfloat16)
+    skip = torch.randn(m*k + 1, device="cuda", dtype=x.dtype)[1:].view_as(x).requires_grad_()
+    w = torch.ones(k, device="cuda")
+    args = (x, w, 1e-5, "dual", 4, skip.detach())
+    *packed, summed = _residual_pack(*args)
+    assert torch.equal(summed, x + skip)
+    for a, b in zip(packed, _pack(summed, w, 1e-5, "dual", 4), strict=True):
+        assert torch.equal(a, b)
+    torch.library.opcheck(_residual_pack, args)
+    y, s = layer(x, residual=skip, norm_weight=w, norm_policy="dual")
+    ref = layer(x + skip, norm_weight=w, norm_policy="dual")
+    dy = torch.randn_like(y)
+    got = torch.autograd.grad(y + s, skip, dy)[0]
+    expected = torch.autograd.grad(ref + (x + skip), skip, dy)[0]
+    assert torch.equal(got, expected)

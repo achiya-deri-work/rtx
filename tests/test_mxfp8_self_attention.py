@@ -44,7 +44,7 @@ def test_reject_architecture(kwargs):
 
 
 def test_config_and_metadata():
-    for kwargs in (dict(backward_state="residual"), dict(projection_precision="mxfp8")):
+    for kwargs in (dict(backward_state="residual"), dict(projection_precision="fp16")):
         with pytest.raises(ValueError):
             rtx.MXFP8AttentionConfig(**kwargs)
     layer = rtx.MXFP8SelfAttention(512, device="meta")
@@ -255,3 +255,45 @@ def test_capture_replay_offsets_and_two_forwards():
         second = m(-x, **kw)
         torch.autograd.grad(second, leaves, dy)
         _check((first, *torch.autograd.grad(first, leaves, dy)), step())
+
+
+@cuda
+@pytest.mark.parametrize("hk,d,output", [(8, 64, "bf16"), (2, 128, "mxfp8")])
+def test_mxfp8_projection_training(hk, d, output):
+    m, x, kw = _case(hk, d, hk == 2)
+    m.config = rtx.MXFP8AttentionConfig(projection_precision="mxfp8",
+                                        qkv_projection="combined", output_storage=output)
+    leaves = (x, *m.parameters())
+    dy = torch.randn_like(x)
+    eager = m(x, **kw)
+    ref = torch.autograd.grad(eager, leaves, dy)
+    compiled = torch.compile(m, fullgraph=True, dynamic=False, options={"triton.cudagraphs": False})
+    y = compiled(x, **kw)
+    _check((y, *torch.autograd.grad(y, leaves, dy)), (eager, *ref))
+    m.config = rtx.MXFP8AttentionConfig(qkv_projection="combined", output_storage=output)
+    bf = m(x, **kw)
+    assert not torch.equal(bf, eager)
+    _check((eager,), (bf,), .25)
+
+
+@cuda
+def test_mxfp8_cross_projection_gradients():
+    torch.manual_seed(144)
+    cfg = rtx.MXFP8AttentionConfig(projection_precision="mxfp8", qkv_projection="combined",
+                                    output_storage="mxfp8")
+    layer = rtx.MXFP8Attention(512, kv_dim=768, head_dim=64, num_kv_heads=2, device="cuda", config=cfg)
+    x = torch.randn(256, 512, dtype=torch.bfloat16, device="cuda", requires_grad=True)
+    memory = torch.randn(512, 768, dtype=x.dtype, device=x.device, requires_grad=True)
+    qpos = torch.randn(256, 32, device=x.device)
+    kpos = torch.randn(512, 32, device=x.device)
+    kw = dict(sin=qpos.sin(), cos=qpos.cos(), sin_k=kpos.sin(), cos_k=kpos.cos(),
+              cu_seqlens=torch.tensor([0, 128, 256], dtype=torch.int32, device=x.device),
+              cu_seqlens_k=torch.tensor([0, 256, 512], dtype=torch.int32, device=x.device),
+              max_seqlen=128, max_seqlen_k=256)
+    leaves = (x, memory, *layer.parameters())
+    dy = torch.randn_like(x)
+    expected = layer(x, memory, **kw)
+    grads = torch.autograd.grad(expected, leaves, dy)
+    fn = torch.compile(layer, fullgraph=True, dynamic=False, options={"triton.cudagraphs": False})
+    actual = fn(x, memory, **kw)
+    _check((actual, *torch.autograd.grad(actual, leaves, dy)), (expected, *grads))

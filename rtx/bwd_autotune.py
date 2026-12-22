@@ -791,9 +791,12 @@ def _update_matmul(
     config: MXFP8BwdMatmulConfig,
     updates: Mapping[str, object],
 ) -> MXFP8BwdMatmulConfig:
-    qa = asdict(config.quant_a)
-    qb = asdict(config.resolved_quant_b())
-    gemm = asdict(config.gemm)
+    # Structural sampling updates one coordinate at a time. Reuse immutable
+    # subconfigs instead of recursively serializing the entire other leg.
+    if not updates:
+        return config if config.quant_b is None or config.quant_b != config.quant_a else config.normalized()
+    qa = config.quant_a
+    qb = config.resolved_quant_b()
     fused_updates = dict(updates.get("fused", {}))  # type: ignore[arg-type]
     qa_updates = dict(updates.get("quant_a", {}))  # type: ignore[arg-type]
     # Normalized compound schedules serialize quant_b=None to mean "inherit
@@ -801,11 +804,12 @@ def _update_matmul(
     # B quantizer; random-walk mixed pools encounter it during shared MLP tuning.
     inherit_b = "quant_b" in updates and updates["quant_b"] is None
     qb_updates = {} if inherit_b else dict(updates.get("quant_b", {}))  # type: ignore[arg-type]
-    qa.update(qa_updates)
+    if qa_updates:
+        qa = replace(qa, **qa_updates)
     if inherit_b:
-        qb = dict(qa)
-    else:
-        qb.update(qb_updates)
+        qb = qa
+    elif qb_updates:
+        qb = replace(qb, **qb_updates)
     next_launches = str(updates.get("quant_launches", config.quant_launches))
     if next_launches == "dual":
         same_orientation = config.a_orientation == config.b_orientation
@@ -818,12 +822,12 @@ def _update_matmul(
             # Crossing from independently tuned schedules to one kernel must
             # also pick one executable shared schedule.  Subsequent A/B axes
             # can cross back to separate launches as usual.
-            qb = dict(qa)
+            qb = qa
         elif same_orientation and qa_updates and not qb_updates:
-            qb.update(qa_updates)
+            qb = replace(qb, **qa_updates)
         elif same_orientation and qb_updates and not qa_updates:
-            qa.update(qb_updates)
-    gemm.update(dict(updates.get("gemm", {})))  # type: ignore[arg-type]
+            qa = replace(qa, **qb_updates)
+    gemm_updates = dict(updates.get("gemm", {}))  # type: ignore[arg-type]
     return MXFP8BwdMatmulConfig(
         a_orientation=config.a_orientation,
         b_orientation=config.b_orientation,
@@ -834,9 +838,9 @@ def _update_matmul(
             else config.fused
         ),
         quant_launches=next_launches,
-        quant_a=MXFP8QuantConfig(**qa),
-        quant_b=MXFP8QuantConfig(**qb),
-        gemm=MXFP8GemmConfig(**gemm),
+        quant_a=qa,
+        quant_b=None if qa == qb else qb,
+        gemm=replace(config.gemm, **gemm_updates) if gemm_updates else config.gemm,
         reduction=str(updates.get("reduction", config.reduction)),
         split_reduction=int(updates.get("split_reduction", config.split_reduction)),
         reduction_tile=int(updates.get("reduction_tile", config.reduction_tile)),
@@ -859,7 +863,7 @@ def _update_matmul(
         tiles_per_cta=int(updates.get("tiles_per_cta", config.tiles_per_cta)),
         reuse_operand=str(updates.get("reuse_operand", config.reuse_operand)),
         tile_locality=str(updates.get("tile_locality", config.tile_locality)),
-    ).normalized()
+    )
 
 
 def update_bwd_config(
@@ -873,7 +877,7 @@ def update_bwd_config(
         stream_schedule=str(updates.get("stream_schedule", config.stream_schedule)),
         quant_schedule=str(updates.get("quant_schedule", config.quant_schedule)),
         operand_storage=str(updates.get('operand_storage', config.operand_storage)),
-    ).normalized()
+    )
 
 
 def bwd_config_id(config: MXFP8BwdConfig) -> str:

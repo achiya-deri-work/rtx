@@ -99,3 +99,44 @@ def test_training_default_fullgraph_gradients_and_pinned_replay(state):
     layer.down_weight.requires_grad_(False)
     y = rtx.mxfp8_mlp(*leaves,backward_state=state)
     torch.testing.assert_close(torch.autograd.grad(y, x, dy)[0], grads[0], atol=.01, rtol=.025)
+
+
+@pytest.mark.parametrize("state", ["mxfp8", "recompute"])
+def test_first_hit_shape_baseline_and_capture_mode(tmp_path, state):
+    implicit = rtx.MXFP8MLP(512,1536,device="meta",autotune="balanced",
+                            autotune_cache_dir=tmp_path,measurement_mode="outer_capture",
+                            backward_state=state)
+    explicit = rtx.MXFP8MLP(512,1536,device="meta",autotune="balanced",
+                            autotune_cache_dir=tmp_path,config=rtx.MXFP8MLPConfig(),
+                            backward_state=state)
+    import json
+    spec = json.loads(implicit._first_hit_spec)
+    assert spec["shape_default"] and spec["measurement_mode"] == "outer_capture"
+    assert "shape_default" not in json.loads(explicit._first_hit_spec)
+
+
+@pytest.mark.parametrize("state", ["mxfp8", "recompute"])
+def test_cache_miss_uses_actual_off_schedule(tmp_path, monkeypatch, state):
+    from contextlib import nullcontext
+    from rtx import _mlp_autotune as runtime
+    from rtx.autotune import winners
+
+    x = torch.empty(2048, 512, device="meta", dtype=torch.bfloat16)
+    layer = rtx.MXFP8MLP(512, 1536, device="meta", backward_state=state, autotune="cache",
+                         autotune_cache_dir=tmp_path, measurement_mode="outer_capture")
+    off = rtx.MXFP8MLP(512, 1536, device="meta", backward_state=state)
+    expected = off.policy_for(x)[0]
+    assert layer.config != expected
+    monkeypatch.setattr(torch.cuda, "device", lambda device: nullcontext())
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+    monkeypatch.setattr(winners, "load_runtime_winner", lambda *a, **kw: None)
+
+    def key(problem, out_features, activation, training, initial, *args, **kwargs):
+        assert initial == expected.to_dict()
+        assert kwargs["measurement_mode"] == "outer_capture"
+        return object()
+
+    monkeypatch.setattr(runtime, "_mlp_runtime_winner_key", key)
+    runtime._select(x, layer.gate_up_weight, layer.down_weight, "silu",
+                    layer._first_hit_spec, True, backward_state=state)
+    assert layer.policy_for(x, with_source=True) == (expected, "mxfp8", "cache_miss")

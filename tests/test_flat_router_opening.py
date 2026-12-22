@@ -161,8 +161,9 @@ def test_region_opening_reaches_both_directions_in_eight_and_resumes(tmp_path):
         if checkpoint:assert engine.checkpoint_key==checkpoint
         checkpoint=engine.checkpoint_key;prefix=ids
         if budget==8:
-            assert rows[1]['config']['forward']['column_groups']==1
-            assert rows[1]['config']['backward']['column_groups']==1
+            assert rows[1]['config']['qb_backend']=='native_warp_wide'
+            assert rows[2]['config']['forward']['column_groups']==1
+            assert rows[2]['config']['backward']['column_groups']==1
             assert {r['config']['qb_backend'] for r in rows[:6]} >= {'native_column','torch','native_warp'}
             assert any(r['strategy'] in ('structural','random') for r in rows[6:8])
             assert any(r['config'].get('flat_column_shards_forward',0)>0 for r in rows[:8])

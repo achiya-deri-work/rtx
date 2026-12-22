@@ -63,7 +63,7 @@ def test_native_batch_schedule(rows, shards):
     adapter = make_routing_adapter(
         rows, 60, 4, None, device={"multiprocessor_count": 170}
     )
-    c = flat_geometry_opening(adapter)[1].config
+    c = flat_geometry_opening(adapter)[0].config
     assert c.qb_backend == "native_warp_wide" and c.flat_row_backend == "warp_cached"
     assert c.flat_column_shards_forward == c.flat_column_shards_backward == shards
     assert (

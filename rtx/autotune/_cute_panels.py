@@ -92,6 +92,12 @@ def _neighbors(seed, d, rotary, allow_mixed, hk, causal, mode, hq=8):
         backward = ((24, 22) if d == 128 else (23, 21)) + backward
     if hq % (4 * hk) == 0:
         backward = ((20, 26, 28) if d == 128 else (19, 25, 27)) + backward
+    if hq % (2 * hk) == 0:
+        backward = (37 if d == 128 else 36, *backward)
+    # Keep the slower persistent and register-limited trials in the deep
+    # search. Every entry is a real compiled schedule in the shared table.
+    forward += (24, 13) if d == 128 else (25, 26, 27)
+    backward += (35, 38) if d == 128 else (34,)
     axes = {"backward": backward, "forward": forward, "prepare": (4, 5, 2), "pack": (5, 4, 2, 1)}
     if rotary:
         axes["inverse"] = (4, 2, 3, 5, 1)
@@ -157,6 +163,7 @@ def _quick_order(plans, d, causal, hint):
         # Probe grouped dK/dV before two raster misses can stop a GQA
         # search. The membership check below excludes unsupported groups.
         seed._replace(backward=20) if causal and d == 128 else None,
+        seed._replace(backward=37 if d == 128 else 36),
         raster if causal else alternative,
         seed._replace(backward=21 if d == 64 else 22) if causal else plans[2],
         alternative,
@@ -300,8 +307,7 @@ def tune(
     native_only = h != 8 or hk not in (2, 8)
     if (cross or native_only) and allow_mixed:
         raise ValueError("mixed schedules require 8:8 or 8:2 self-attention")
-    # Search by the actual grouping opportunity. Only an integral group
-    # of four queries per KV head can use the four-head backward CTA.
+    # Admit two- and four-head CTAs only within one KV head.
     limit = max(bound, bound_k)
     plans = candidates(
         bool(tables), d, allow_mixed, hk=hk, hq=h, causal=causal, batch=batch, bound=limit, mode=mode

@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 
 import cutlass
-from cutlass import Int32, cute
+from cutlass import Int32, Int64, cute
 
 from .mxfp8_saved import launch, load_bf4, store4
-from .mxfp8_saved_dw import exchange, put, transpose_tile
+from .mxfp8_saved_dw import Reblock, exchange, put, transpose_tile
 
 
 @dataclass(frozen=True)
@@ -117,3 +117,49 @@ class GateTransposes(VectorQuad):
             self.tile(x, xt, sxt, xt, sxt, buf, block, self.m, self.k, False)
         else:
             self.tile(w, wt, swt, wt, swt, buf, block - border, self.n, self.k, False)
+
+
+@dataclass(frozen=True)
+class SavedDown(VectorQuad):
+    """Use one dY read for dH and dW. Reblock the saved hidden only for dW."""
+
+    @cute.jit
+    def __call__(self, dy, args, m: Int32, n: Int32, stream):
+        total = (self.m * self.n + self.n * self.k + self.m * self.k) // (
+            1024 * self.groups
+        )
+        self.kernel(dy, *args).launch(
+            grid=(total, 1, 1), block=(256, 1, 1), stream=stream
+        )
+
+    @cute.kernel
+    def kernel(self, dy, w, p, s, y, wt, yt, xt, sy, swt, syt, sxt):
+        block = cute.arch.block_idx()[0]
+        a = cutlass.const_expr(self.m * self.n // (1024 * self.groups))
+        b = cutlass.const_expr(a + self.n * self.k // (1024 * self.groups))
+        buf = exchange(self.groups)
+        if block < a:
+            self.tile(dy, yt, syt, y, sy, buf, block, self.m, self.n, True)
+        elif block < b:
+            self.tile(w, wt, swt, y, sy, buf, block - a, self.n, self.k, False)
+        else:
+            feature = (block - b) % (self.k // 32) * 32
+            group = (block - b) // (self.k // 32) * self.groups
+            self.operand(
+                p,
+                s,
+                xt,
+                sxt,
+                buf,
+                Int64(0),
+                feature,
+                group,
+                Int32(self.m),
+                Int32(self.k),
+                Int32(self.m),
+                False,
+            )
+
+    operand = Reblock.operand
+    native = True
+    vector = True

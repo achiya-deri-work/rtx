@@ -34,6 +34,30 @@ from .store import TuningStore
 from .strategies import SearchStrategy
 
 
+def _admission_stop(trials, remaining, rounds, margin, reserve, *, adaptive):
+    """Estimate one more cold evaluation and a complete warm finalist comparison."""
+    eligible = [o for o in trials if o.outcome.timing_eligible]
+    if len(eligible) < 2:
+        return None
+    recent = trials[-5:]
+    cost = python_statistics.median(o.elapsed_s for o in recent)
+    repeats = [o.metadata.get("confirmation", {}) for o in eligible]
+    warm = [c["elapsed_s"] / c["repeats"] for c in repeats
+            if c.get("repeats") and c.get("elapsed_s", 0) > 0]
+    # A cold compile belongs to the next proposal only. Paired evaluations
+    # revisit up to three already compiled finalists.
+    paired = 3 * rounds * python_statistics.median(warm) if warm else 0.
+    if cost + max(reserve, paired) > remaining:
+        return "predicted_confirmation_cost"
+    # Allow the whole structural prefix and several adaptive moves. Only
+    # truncate a plateau when the remaining budget buys few more probes.
+    if adaptive and len(eligible) >= 8 and remaining <= reserve + 4 * cost:
+        old = min(o.score for o in eligible[:-5])
+        if min(o.score for o in eligible[-5:]) >= old * (1 - margin):
+            return "diminishing_returns"
+    return None
+
+
 class NoEligibleTimingError(RuntimeError):
     """No latency winner; optionally retain an independently checked seed.
 
@@ -143,6 +167,9 @@ class AutotuneOrchestrator(Generic[ConfigT]):
         self.finalist_rounds = 0
         self.finalist_margin = 0.005
         self.finalist_reserve_s = 0.
+        self.adaptive_admission = False
+        self.nearby_seed = None
+        self.retain_block_candidates = False
         self.effort_contract = None
         self.final_proposal: Callable[[ConfigT], Proposal[ConfigT] | None] | None = None
 
@@ -487,10 +514,34 @@ class AutotuneOrchestrator(Generic[ConfigT]):
         # Deterministic, resumable structural coverage precedes exploitation.
         # These trials share the ordinary budget, journal, correctness gates,
         # confirmations and history; they are not unrecorded pilot timings.
+        admission_stop = None
+
+        def stop_search(*, adaptive=False):
+            nonlocal admission_stop
+            elapsed = time.monotonic() - started
+            if admission_stop or elapsed >= search_seconds:
+                return True
+            if self.adaptive_admission and self.finalist_rounds and self.finalist_reserve_s:
+                admission_stop = _admission_stop(
+                    [o for o in history.current if o.session_id == session_id],
+                    search_seconds + self.finalist_reserve_s - elapsed,
+                    self.finalist_rounds, self.finalist_margin, self.finalist_reserve_s,
+                    adaptive=adaptive)
+            return admission_stop is not None
+
         coverage_evaluated = 0
-        for proposal in self.coverage_proposals:
-            if (resumed_active + evaluated >= search_limit
-                    or time.monotonic() - started >= search_seconds):
+        opening = list(self.coverage_proposals)
+        # Mutable local winners are hints only on a fresh search. They never
+        # change the progressive checkpoint key or contribute their old score.
+        if self.nearby_seed is not None and not resumed_active:
+            seed = self.nearby_seed()
+            if seed is not None and self.adapter.rejection(seed) is None:
+                cid = self.adapter.config_id(seed)
+                if cid not in history.seen_ids and all(
+                        self.adapter.config_id(p.config) != cid for p in opening[:2]):
+                    opening.insert(1, Proposal(seed, "nearby_shape"))
+        for proposal in opening:
+            if resumed_active + evaluated >= search_limit or stop_search():
                 break
             if self.adapter.config_id(proposal.config) in history.seen_ids:
                 continue
@@ -512,7 +563,7 @@ class AutotuneOrchestrator(Generic[ConfigT]):
                 challenger = self.final_proposal(best_native.config)
                 if challenger is None or self.adapter.config_id(challenger.config) not in terminal_by_id:
                     break
-            if time.monotonic() - started >= search_seconds:
+            if stop_search(adaptive=True):
                 break
             trial_index = resumed_native + evaluated
             arm_name = self.scheduler.select(names, statistics, trial_index)
@@ -598,7 +649,7 @@ class AutotuneOrchestrator(Generic[ConfigT]):
                 continue
             empty_attempts = 0
             proposal = proposals[0]
-            if time.monotonic()-started>=search_seconds:
+            if stop_search(adaptive=True):
                 break
             proposal.strategy = arm_name
             proposal.metadata = {
@@ -648,7 +699,7 @@ class AutotuneOrchestrator(Generic[ConfigT]):
         status = (
             "budget_exhausted"
             if resumed_active + evaluated >= self.budget.max_trials
-            or search_elapsed >= search_seconds
+            or search_elapsed >= search_seconds or admission_stop
             else "complete"
         )
         self.store.finish_session(
@@ -666,6 +717,7 @@ class AutotuneOrchestrator(Generic[ConfigT]):
                 "resumed_trials": resumed_active,
                 "final_challenger": None if final_observation is None else final_observation.config_id,
                 "stop_reason": ('trial_budget' if resumed_active+evaluated>=self.budget.max_trials
+                                else admission_stop if admission_stop
                                 else 'confirmation_reserve' if search_elapsed>=search_seconds and self.finalist_reserve_s
                                 else 'time_budget' if elapsed>=self.budget.time_budget_s else 'search_exhausted'),
                 "confirmation_evaluations":sum(len(o.metadata.get('confirmation',{}).get('outcomes',[]))
@@ -681,6 +733,21 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             structural_coverage=backward_coverage(
                 [o.config for o in history.current if o.outcome.timing_eligible],
                 MXFP8Problem(w['m'],w['n'],w['k']))
+        block_candidates = []
+        if self.retain_block_candidates:
+            # Only a block comparison may promote these. Keep the component
+            # winner and its confirmation decision independent.
+            confirmation = (decision or {}).get("confirmation") or {}
+            excluded = set(confirmation.get("invalid", ())) | set(confirmation.get("timing_unreliable", ()))
+            seen = set()
+            for row in sorted(history.successful, key=lambda o: o.score):
+                if (row.config_id in seen or row.config_id in excluded or not row.outcome.timing_eligible
+                        or self.adapter.rejection(row.config) is not None):
+                    continue
+                seen.add(row.config_id)
+                block_candidates.append(row.config.to_dict())
+                if len(block_candidates) == 3:
+                    break
         return ComposableTuningResult(
             config=best.config,
             median_ms=selected_score,
@@ -696,6 +763,8 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             winner_decision=decision,
             tuning_evidence=(None if self.effort_contract is None else dict(
                 schema=1, contract=self.effort_contract, attempted_trials=resumed_active+evaluated,
+                admission_stop=admission_stop,
+                **({"block_candidates": block_candidates} if block_candidates else {}),
                 context_id=self.adapter.context.identifier, session_id=session_id,
                 backward_coordinate_revision=self.adapter.context.tags.get('runtime_backward_coordinate_revision'),
                 structural_coverage=structural_coverage,

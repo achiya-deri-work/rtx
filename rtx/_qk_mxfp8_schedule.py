@@ -84,6 +84,31 @@ PLANS = (
 )
 
 
+def core_axes(d, hq, hk, causal, batch, backward):
+    """Projected CuTe coordinates. IDs index _mxfp8_cute.FWD and BWD."""
+    if d == 64:
+        forward = (8, 19, 16, 11, 12, 27, 26, 3, 25)
+        grad = (31, 12, 34, 8, 17, 11, 18, 29)
+    else:
+        forward = (15, 10, 11, 13, 1, 18, 24)
+        grad = (13, 16, 35, 10, 38, 9, 8)
+    if causal:
+        forward = ((19,) if d == 64 else (18,)) + forward
+        grad = ((21,) if d == 64 else (22,)) + grad
+    if batch % 4 == 0:
+        forward += (21 if d == 64 else 20,)
+        if d == 64:
+            grad += (39,)
+    if batch % 3 == 0 and d == 64:
+        grad = (32,) + grad
+    # A CTA can only combine query heads that own the same K and V.
+    if hq % (4 * hk) == 0:
+        grad = (19 if d == 64 else 20, *grad, 27 if d == 64 else 28)
+    if hq % (2 * hk) == 0:
+        grad = (36 if d == 64 else 37,) + grad
+    return forward, grad if backward else ()
+
+
 def panel_plan(index, schedule, batch):
     if type(index) is not int or not 0 <= index < len(PLANS):
         raise ValueError("invalid panel plan")

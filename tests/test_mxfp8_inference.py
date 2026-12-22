@@ -150,3 +150,18 @@ def test_inference_operators():
     torch.library.opcheck(cached_decode, args)
     o, scales = cached_decode(*args)
     torch.library.opcheck(prepacked_output_linear, (o, scales, p._out, p._scales, x[:2]))
+
+
+@cuda
+@torch.no_grad()
+def test_prepared_mxfp8_projection():
+    torch.manual_seed(131)
+    config = rtx.MXFP8AttentionConfig(projection_precision="mxfp8", qkv_projection="combined",
+                                       output_storage="mxfp8")
+    layer = rtx.MXFP8Attention(512, device="cuda", config=config).eval()
+    prepared = layer.prepare_inference()
+    x, kw = _inputs([128, 128], 512, 64)
+    m, kv = _inputs([256, 256], 512, 64)
+    memory = prepared.prepare_memory(m, **kv)
+    _check(prepared(x, **kw), layer(x, **kw))
+    _check(prepared(x, memory, **kw), layer(x, m, **kw, **{k + "_k": v for k, v in kv.items()}))

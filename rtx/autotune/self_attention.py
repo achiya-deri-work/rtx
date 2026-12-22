@@ -13,7 +13,15 @@ from pathlib import Path
 import torch
 
 from .._qk_mxfp8_schedule import PANELS, PLANS, panel_bucket
-from ..self_attention import MXFP8AttentionPlan, _DEFAULT, _packed_args, _plan_choices, _plan_key, _validate_residual
+from ..self_attention import (
+    _DEFAULT,
+    MXFP8AttentionPlan,
+    _packed_args,
+    _plan_choices,
+    _plan_key,
+    _valid_plan,
+    _validate_residual,
+)
 from . import attention_plans
 
 
@@ -21,7 +29,14 @@ from . import attention_plans
 def _revision():
     root = Path(__file__).resolve().parents[1]
     source = hashlib.sha256(version("nvidia-cutlass-dsl").encode())
-    for path in sorted([Path(__file__), root / "self_attention.py", root / "qk_prologue.py",
+    for path in sorted([Path(__file__), root / "self_attention.py", root / "_attention_projection.py",
+                        root / "qk_prologue.py", root / "autotune/attention_projection.py",
+                        root / "autotune/attention_core.py",
+                        root / "autotune/pingpong.py", root / "configs/pingpong.py",
+                        root / "configs/mxfp8.py", root / "fp8.py", root / "fp8_bwd.py",
+                        root / "kernels/mxfp8_fwd.py", root / "kernels/mxfp8_bwd.py",
+                        root / "kernels/mxfp8_gemm.py", root / "kernels/mxfp8_quant.py",
+                        root / "kernels/mxfp8_vector_quad.py", root / "_mlp_schedules.py",
                         root / "_mxfp8_cute.py", root / "_mxfp8_cute_projected.py",
                         root / "_mxfp8_gain.py", root / "kernels/mx_attention_cute.py",
                         root / "kernels/qk_prologue.py", *root.glob("_qk_mxfp8*.py"),
@@ -154,6 +169,15 @@ def _measure(args, mask, profile, choices, policy, checkpoint_norm=None, residua
     counts = Counter(map(key, profile)) if profile else {None: 1}
     examples = [(weight, _example(args, mask, row, checkpoint_norm, residual, compile_options))
                 for row, weight in counts.items()]
+    from .attention_core import measure
+    return measure(args, mask, examples, choices, policy,
+                   lambda budget: _opening(args, mask, examples, choices, budget))
+
+
+def _opening(args, mask, examples, choices, policy):
+    if args[-1].projection_precision == "mxfp8" and policy.max_trials >= 5:
+        from .attention_projection import measure
+        return measure(args, mask, examples, choices, policy)
     # Screen paired projections and attention first. A clear win on every
     # pack can avoid compiling the remaining Triton alternatives. Always
     # honor explicitly budgeted scratch trials and refinement requests.
@@ -188,7 +212,7 @@ def _compiler_options(options):
 
 
 def select_plan(args, key, mask, root, policy, samples, cache_only, *, checkpoint_norm=None,
-                residual=None, compile_options=None):
+                residual=None, compile_options=None, shortlist=None):
     tensors, cu, bound, d, *_ = args
     x = tensors[0]
     cross = len(tensors) > 9
@@ -210,7 +234,8 @@ def select_plan(args, key, mask, root, policy, samples, cache_only, *, checkpoin
             "mxfp8_cross_attention" if cross else "mxfp8_self_attention",
             (capacity, tensors[1].size(0), x.size(1)), context, _revision(),
             choices, policy, root, lambda: _measure(args, mask, profile, choices, policy, checkpoint_norm, residual, options),
-            cache_only=cache_only, profile=profile,
+            cache_only=cache_only, profile=profile, shortlist=shortlist,
+            valid_plan=lambda i: _valid_plan(i, choices, args[-1], mask, args[0][1:4], capacity, args),
         )
 
 

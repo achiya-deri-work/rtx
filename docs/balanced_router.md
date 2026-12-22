@@ -298,8 +298,10 @@ Long flat pools can expose too few column-owning CTAs to occupy an RTX GPU.
   thread. Independent output stripes keep the FP32 reduction order intact.
   Other shapes use the usual sharded kernel.
 - `qb_backend="native_warp_wide"` uses the warp row selector and a
-  1,024-thread column radix kernel with a parallel histogram scan for at
-  most 8,192 flat tokens. Larger columns keep the original radix kernel.
+  1,024-thread column radix kernel up to 8,192 flat tokens, extended to
+  32,768 tokens for 33–64 experts. In that expert range, columns with
+  4,096–32,768 rows cache up to 32 FP32 keys per thread and select one
+  byte per pass. Larger columns fall back to the original radix kernel.
   Both variants require at most 128 experts. See the
   [sparse training measurements](sparse_speed.md).
 

@@ -50,6 +50,22 @@ def _outputs(x, policy):
 def _pack(
     x: Tensor, weight: Tensor, eps: float, policy: str, warps: int
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    return _pack_impl(x, weight, eps, policy, warps, None)
+
+
+@torch.library.custom_op("rtx::residual_rms_mlp_pack", mutates_args=(), device_types="cuda")
+def _residual_pack(
+    x: Tensor, weight: Tensor, eps: float, policy: str, warps: int, residual: Tensor
+) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
+    return _pack_impl(x, weight, eps, policy, warps, residual)
+
+
+@_residual_pack.register_fake
+def _fake_residual(x, weight, eps, policy, warps, residual):
+    return (*_outputs(x, policy), torch.empty_like(x))
+
+
+def _pack_impl(x, weight, eps, policy, warps, residual):
     from .kernels.rms_mlp import normalize
     from .runtime import validate_runtime_environment
 
@@ -77,16 +93,22 @@ def _pack(
             x = x.clone()
         if weight.data_ptr() % 16:
             weight = weight.clone()
+        summed = None
+        if residual is not None:
+            if (residual.shape != x.shape or residual.device != x.device
+                    or residual.dtype != x.dtype or not residual.is_contiguous()):
+                raise ValueError("residual must match the contiguous BF16 branch")
+            if residual.data_ptr() % 8:
+                residual = residual.clone()
+            summed = torch.empty_like(x)
         outputs = _outputs(x, policy)
+        def run(count):
+            normalize(x, weight, eps, policy, count, outputs, residual, summed)
+        results = outputs if summed is None else (*outputs, summed)
         if not warps:
-            warps = _select_warps(
-                x,
-                policy,
-                lambda v: normalize(x, weight, eps, policy, v, outputs),
-                outputs,
-            )
-        normalize(x, weight, eps, policy, warps, outputs)
-        return outputs
+            warps = _select_warps(x, policy if summed is None else ("residual", policy), run, results)
+        run(warps)
+        return results
 
 
 @_pack.register_fake
@@ -119,7 +141,7 @@ def _key(m, k, h, o, config):
 
 class _PreNorm(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, x, gu, down, w, eps, policy, warps, key):
+    def forward(ctx, x, gu, down, w, eps, policy, warps, key, residual):
         from ._mlp_forward import forward
         from .mlp import _setup_backward
 
@@ -127,7 +149,11 @@ class _PreNorm(torch.autograd.Function):
         ctx.warps = warps
         if ctx.fuse:
             policy = "checkpointed"
-        inv, z, q, s = _pack(x, w, eps, policy, warps)
+        ctx.add = residual is not None
+        if ctx.add:
+            inv, z, q, s, x = _residual_pack(x, w, eps, policy, warps, residual)
+        else:
+            inv, z, q, s = _pack(x, w, eps, policy, warps)
         if policy == "standard":
             out = forward(z, gu, down, "silu", key)
         else:
@@ -136,18 +162,18 @@ class _PreNorm(torch.autograd.Function):
             x, gu, down, w, inv, z if policy != "checkpointed" else None
         )
         _setup_backward(ctx, x, gu, down, "silu", key)
-        return out
+        return (out, x) if ctx.add else out
 
     @staticmethod
     @torch.autograd.function.once_differentiable
-    def backward(ctx, dy):
+    def backward(ctx, dy, dsum=None):
         from .mlp import _backward
 
         x, gu, down, w, inv, z = ctx.saved_tensors
         r = inv[:, None]
         if (
             ctx.fuse
-            and (ctx.needs_input_grad[0] or ctx.needs_input_grad[3])
+            and (ctx.needs_input_grad[0] or ctx.needs_input_grad[3] or ctx.needs_input_grad[8])
             and ctx.needs_input_grad[1]
             and ctx.needs_input_grad[2]
         ):
@@ -165,15 +191,17 @@ class _PreNorm(torch.autograd.Function):
         dx = dw = None
         if dz is not None:
             u = x.float() * r
-            if ctx.needs_input_grad[0]:
+            if ctx.needs_input_grad[0] or ctx.needs_input_grad[8]:
                 g = dz.float() * w
                 dx = ((g - u * (g * u).mean(-1, keepdim=True)) * r).bfloat16()
             if ctx.needs_input_grad[3]:
                 dw = (u * dz.float()).sum(0)
-        return dx, dgu, ddown, dw, None, None, None, None
+        if dsum is not None:
+            dx = dsum if dx is None else dx + dsum
+        return dx, dgu, ddown, dw, None, None, None, None, dx if ctx.add else None
 
 
-def normalized_mlp(x, gu, down, w, eps, policy, warps, config):
+def normalized_mlp(x, gu, down, w, eps, policy, warps, config, residual=None):
     from .mlp import _validate
 
     _validate(x, gu, down, "silu")
@@ -208,9 +236,14 @@ def normalized_mlp(x, gu, down, w, eps, policy, warps, config):
         raise ValueError(
             "fused RMSNorm backward requires aligned prepared joint training"
         )
-    y = _PreNorm.apply(
-        x.view(m, k), gu, down, w.float(), float(eps), policy, warps, key
-    )
+    if residual is not None and (residual.shape != x.shape or residual.dtype != x.dtype
+                                 or residual.device != x.device or not residual.is_contiguous()):
+        raise ValueError("residual must match the contiguous BF16 branch")
+    y = _PreNorm.apply(x.view(m, k), gu, down, w.float(), float(eps), policy, warps, key,
+                       None if residual is None else residual.view(m, k))
+    if residual is not None:
+        branch, summed = y
+        return branch.view(*x.shape[:-1], down.size(0)), summed.view_as(x)
     return y.view(*x.shape[:-1], down.size(0))
 
 
@@ -343,3 +376,55 @@ def _gate_backward(
 @_gate_backward.register_fake
 def _fake_gate(x, w, inv, gu, dh, key, warps):
     return torch.empty_like(x), torch.empty_like(gu), torch.empty_like(dh)
+
+
+def tune_norm(x, gu, down, w, eps, policy, residual, config, spec, *, shortlist=None):
+    """Compare complete forward/backward graphs at fixed storage and arithmetic."""
+    from ._mlp_forward import _rejection
+    from .autotune import attention_plans, pingpong
+    from .autotune.core import stable_id
+    from .autotune.effort import AutotunePolicy
+    from .kernels.mxfp8 import MXFP8Problem
+    from .mlp import _config_key, _parse
+
+    k = x.shape[-1]
+    m, h, o = x.numel() // k, down.shape[1], down.shape[0]
+    seed = _parse(_key(m, k, h, o, config))
+    schedules = [seed]
+    if (seed.gate_backward is not None and seed.down_backward is not None
+            and torch.cuda.get_device_capability(x.device) == (12, 0)):
+        alt = pingpong.mlp(seed, gate=True)
+        if (not _rejection(_config_key(alt), m, 2*h, k, o)
+                and not alt.gate_backward.implementation_rejection(MXFP8Problem(m, 2*h, k))
+                and not alt.down_backward.implementation_rejection(MXFP8Problem(m, o, h))
+                and (policy != "checkpointed_fused" or fused_eligible(_config_key(alt), m, k))):
+            schedules.append(alt)
+    plans = [(c, warps) for warps in (4, 8, 2, 1) for c in schedules]
+    spec["policy"]["predictor_heads"] = tuple(spec["policy"]["predictor_heads"])
+    effort = AutotunePolicy(**spec["policy"]).for_pass(True)
+    context = (str(w.dtype), policy, eps, residual is not None, o,
+               stable_id([c.to_dict() for c in schedules]))
+
+    def evaluate():
+        with torch.inference_mode(False), torch.enable_grad():
+            leaves = tuple(t.detach().requires_grad_() for t in
+                           ((x, gu, down, w) if residual is None else (x, gu, down, w, residual)))
+            gen = torch.Generator(device=x.device).manual_seed(810)
+            dy = torch.randn((*x.shape[:-1], o), device=x.device, dtype=x.dtype, generator=gen)
+            def run(i):
+                c, count = plans[i]
+                result = normalized_mlp(*leaves[:4], eps, policy, count, c,
+                                        None if residual is None else leaves[-1])
+                outputs = (result,) if residual is None else result
+                grads = torch.autograd.grad(outputs, leaves, (dy,) if residual is None else (dy, leaves[0]))
+                return (*outputs, *grads)
+            return attention_plans.measure([(1, run)], indices, effort)
+
+    indices = tuple(range(len(plans)))
+    alternatives = [] if shortlist is not None else None
+    winner = attention_plans.select("mxfp8_norm_mlp", (m, 2*h, k), context, 1, indices, effort,
+                                    spec["cache_dir"], evaluate, cache_only=spec["mode"]=="cache",
+                                    require_cached=spec.get("cache_miss")=="error", shortlist=alternatives)
+    if shortlist is not None:
+        shortlist.extend(plans[i] for i in alternatives)
+    return plans[winner]
