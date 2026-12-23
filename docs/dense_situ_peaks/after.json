@@ -1,0 +1,619 @@
+[
+  {
+    "shape": [
+      2048,
+      768,
+      256
+    ],
+    "capture_delta": 7472128,
+    "replay_start_allocated": 19268608,
+    "arm": "eden",
+    "plan": {
+      "gate_warps": 16,
+      "adjoint_warps": 16,
+      "keep_derivative": true,
+      "row_restore": true,
+      "xor_exchange": false,
+      "wide_round": false,
+      "batch_draws": true,
+      "joint_round": true,
+      "transpose_cols": 8,
+      "dy_cols": 8,
+      "adjoint_path": "strips",
+      "z_tile": "16x16",
+      "down_tile": "8x8",
+      "gu_tile": "16x16",
+      "x_tile": "32x16",
+      "dy_tile": "32x16",
+      "pack_scales": true,
+      "dw_k128": true,
+      "dx_k128": true,
+      "gate_stripe": true,
+      "down_dw_tile": "64x64",
+      "gu_dw_tile": "64x64",
+      "linear_pack": true,
+      "down_k128": false,
+      "gate_staged": true,
+      "gate_path": "tma",
+      "joint_peaks": true
+    },
+    "cos": [
+      0.9666223526000977,
+      0.9665216207504272,
+      0.9832433462142944
+    ],
+    "live_delta": 0,
+    "peak_delta": 0,
+    "forward": [
+      {
+        "name": "kernel_cutlass_rows_Peaksk768_h256_o768_alpha05_compiledTrue_alignedTrue_tensorptrbf16_gmem_o_1_tens",
+        "us": 1.328
+      },
+      {
+        "name": "kernel_cutlass_finish_Peaksk768_h256_o768_alpha05_compiledTrue_alignedTrue_tensorptrf32_gmem_o_1_ten",
+        "us": 0.768
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.336
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 1.472
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 1.408
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 6.448
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 3.968
+      }
+    ],
+    "backward": [
+      {
+        "name": "void at::native::<unnamed>::distribution_elementwise_grid_stride_kernel<unsigned long, (int)2, void ",
+        "us": 1.152
+      },
+      {
+        "name": "triton_poi_fused_rand_0",
+        "us": 1.44
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 3.904
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.832
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.512
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.496
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 3.68
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.816
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.8
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.48
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 1.92
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_eden_adjointHidden",
+        "us": 5.664
+      },
+      {
+        "name": "kernel_cutlass_kernel_Derivativedirectionx_width4_threads128_vpl4_tensorptrf32_gmem_o_1_tensorptrf32",
+        "us": 3.984
+      },
+      {
+        "name": "kernel_cutlass_kernel_Derivativedirectionw_width4_threads128_vpl4_tensorptrf32_gmem_o_1_tensorptrf32",
+        "us": 4.16
+      },
+      {
+        "name": "kernel_cutlass_scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_",
+        "us": 0.608
+      },
+      {
+        "name": "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        "us": 0.576
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.336
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 4.032
+      },
+      {
+        "name": "triton_poi_fused_div_mul_select_situ_product_3",
+        "us": 0.544
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 4.128
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 4.032
+      }
+    ]
+  },
+  {
+    "shape": [
+      4096,
+      512,
+      1280
+    ],
+    "capture_delta": 12321792,
+    "replay_start_allocated": 48760832,
+    "arm": "eden",
+    "plan": {
+      "gate_warps": 16,
+      "adjoint_warps": 16,
+      "keep_derivative": true,
+      "row_restore": true,
+      "xor_exchange": false,
+      "wide_round": false,
+      "batch_draws": true,
+      "joint_round": true,
+      "transpose_cols": 8,
+      "dy_cols": 8,
+      "adjoint_path": "wide_refine",
+      "z_tile": "16x16",
+      "down_tile": "16x16",
+      "gu_tile": "16x16",
+      "x_tile": "16x16",
+      "dy_tile": "16x16",
+      "pack_scales": true,
+      "dw_k128": true,
+      "dx_k128": true,
+      "gate_stripe": true,
+      "down_dw_tile": "64x128",
+      "gu_dw_tile": "64x128",
+      "linear_pack": true,
+      "down_k128": true,
+      "gate_staged": true,
+      "gate_path": "tma",
+      "joint_peaks": true
+    },
+    "cos": [
+      0.9667471647262573,
+      0.9665743112564087,
+      0.9831199645996094
+    ],
+    "live_delta": 0,
+    "peak_delta": 0,
+    "forward": [
+      {
+        "name": "kernel_cutlass_rows_Peaksk512_h1280_o512_alpha05_compiledTrue_alignedTrue_tensorptrbf16_gmem_o_1_ten",
+        "us": 1.984
+      },
+      {
+        "name": "kernel_cutlass_finish_Peaksk512_h1280_o512_alpha05_compiledTrue_alignedTrue_tensorptrf32_gmem_o_1_te",
+        "us": 1.056
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.768
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.144
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 1.696
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 25.104
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 6.848
+      }
+    ],
+    "backward": [
+      {
+        "name": "void at::native::<unnamed>::distribution_elementwise_grid_stride_kernel<unsigned long, (int)2, void ",
+        "us": 1.216
+      },
+      {
+        "name": "triton_poi_fused_rand_0",
+        "us": 3.616
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 4.688
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.832
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.512
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 8.848
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 8.8
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 3.488
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.8
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.48
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.704
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 43.04
+      },
+      {
+        "name": "kernel_cutlass_scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_",
+        "us": 0.976
+      },
+      {
+        "name": "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        "us": 0.896
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 5.296
+      },
+      {
+        "name": "triton_poi_fused_div_mul_select_situ_product_3",
+        "us": 0.512
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 10.656
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 7.136
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 13.616
+      }
+    ]
+  },
+  {
+    "shape": [
+      8192,
+      768,
+      1536
+    ],
+    "capture_delta": 32244736,
+    "replay_start_allocated": 125570048,
+    "arm": "eden",
+    "plan": {
+      "gate_warps": 16,
+      "adjoint_warps": 16,
+      "keep_derivative": true,
+      "row_restore": true,
+      "xor_exchange": false,
+      "wide_round": false,
+      "batch_draws": true,
+      "joint_round": true,
+      "transpose_cols": 8,
+      "dy_cols": 8,
+      "adjoint_path": "wide_refine",
+      "z_tile": "32x16",
+      "down_tile": "16x16",
+      "gu_tile": "16x16",
+      "x_tile": "32x16",
+      "dy_tile": "32x16",
+      "pack_scales": false,
+      "gate_stripe": true,
+      "down_dw_tile": "64x128",
+      "linear_pack": true,
+      "down_k128": false,
+      "gate_staged": true,
+      "gate_path": "tma",
+      "joint_peaks": true
+    },
+    "cos": [
+      0.9666539430618286,
+      0.966528058052063,
+      0.9832403659820557
+    ],
+    "live_delta": 0,
+    "peak_delta": 0,
+    "forward": [
+      {
+        "name": "kernel_cutlass_rows_Peaksk768_h1536_o768_alpha05_compiledTrue_alignedTrue_tensorptrbf16_gmem_o_1_ten",
+        "us": 12.896
+      },
+      {
+        "name": "kernel_cutlass_finish_Peaksk768_h1536_o768_alpha05_compiledTrue_alignedTrue_tensorptrf32_gmem_o_1_te",
+        "us": 1.696
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 6.912
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 3.328
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.24
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 63.84
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 20.816
+      }
+    ],
+    "backward": [
+      {
+        "name": "void at::native::<unnamed>::distribution_elementwise_grid_stride_kernel<unsigned long, (int)2, void ",
+        "us": 1.424
+      },
+      {
+        "name": "triton_poi_fused_rand_0",
+        "us": 8.032
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 14.736
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 1.024
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.576
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 20.32
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 23.968
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 8.704
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.832
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.544
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 3.808
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 143.088
+      },
+      {
+        "name": "kernel_cutlass_scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_",
+        "us": 1.824
+      },
+      {
+        "name": "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        "us": 1.44
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 10.48
+      },
+      {
+        "name": "triton_poi_fused_div_mul_select_situ_product_3",
+        "us": 0.544
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 35.296
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 17.12
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 30.448
+      }
+    ]
+  },
+  {
+    "shape": [
+      8192,
+      1024,
+      2560
+    ],
+    "capture_delta": 50332672,
+    "replay_start_allocated": 238030848,
+    "arm": "eden",
+    "plan": {
+      "gate_warps": 16,
+      "adjoint_warps": 16,
+      "keep_derivative": true,
+      "row_restore": true,
+      "xor_exchange": false,
+      "wide_round": false,
+      "batch_draws": true,
+      "joint_round": true,
+      "transpose_cols": 8,
+      "dy_cols": 8,
+      "adjoint_path": "wide_refine",
+      "z_tile": "32x16",
+      "down_tile": "16x16",
+      "gu_tile": "16x16",
+      "x_tile": "32x16",
+      "dy_tile": "32x16",
+      "pack_scales": false,
+      "gate_stripe": true,
+      "linear_pack": true,
+      "down_k128": false,
+      "gate_staged": true,
+      "gate_path": "tma",
+      "joint_peaks": true
+    },
+    "cos": [
+      0.9666836857795715,
+      0.9665474891662598,
+      0.983232855796814
+    ],
+    "live_delta": 0,
+    "peak_delta": 0,
+    "forward": [
+      {
+        "name": "kernel_cutlass_rows_Peaksk1024_h2560_o1024_alpha05_compiledTrue_alignedTrue_tensorptrbf16_gmem_o_1_t",
+        "us": 21.392
+      },
+      {
+        "name": "kernel_cutlass_finish_Peaksk1024_h2560_o1024_alpha05_compiledTrue_alignedTrue_tensorptrf32_gmem_o_1_",
+        "us": 1.952
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 9.472
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 6.24
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 3.936
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 121.6
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 41.4405
+      }
+    ],
+    "backward": [
+      {
+        "name": "void at::native::<unnamed>::distribution_elementwise_grid_stride_kernel<unsigned long, (int)2, void ",
+        "us": 1.472
+      },
+      {
+        "name": "triton_poi_fused_rand_0",
+        "us": 12.608
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 17.664
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 1.136
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.704
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 31.968
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 34.192
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 11.984
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.928
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.544
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 6.72
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 237.44
+      },
+      {
+        "name": "kernel_cutlass_scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_",
+        "us": 3.136
+      },
+      {
+        "name": "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        "us": 2.08
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 19.344
+      },
+      {
+        "name": "triton_poi_fused_div_mul_select_situ_product_3",
+        "us": 0.8
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 74.112
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 23.632
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 67.056
+      }
+    ]
+  }
+]

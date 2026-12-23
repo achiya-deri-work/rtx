@@ -31,6 +31,8 @@ other logical tails remain supported through the existing masked/native kernel
 contracts, without materializing BF16 padding. As with the linear APIs, native
 quantized storage may contain zero-filled tail elements.
 
+For opt-in NVFP4 gradients, see the [dense SiTU-GLU training API](dense_situ_training.md), [current-step scale reductions](dense_situ_peaks.md) and [matched convergence runs](dense_situ_peaks_training.md).
+
 ## Numerical contract
 
 The activation follows Moonshot's mathematical

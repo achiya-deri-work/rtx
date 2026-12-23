@@ -1,0 +1,31 @@
+[
+  {
+    "shape": [
+      4096,
+      512,
+      1280
+    ],
+    "config": {
+      "gate_warps": 16,
+      "adjoint_warps": 16,
+      "keep_derivative": true,
+      "row_restore": true,
+      "xor_exchange": false,
+      "wide_round": false,
+      "batch_draws": true,
+      "joint_round": true,
+      "transpose_cols": 8,
+      "dy_cols": 8,
+      "adjoint_path": "wide_bank",
+      "z_tile": "16x16",
+      "down_tile": "16x16",
+      "gu_tile": "16x16",
+      "x_tile": "16x16",
+      "dy_tile": "16x16",
+      "pack_scales": true,
+      "dw_k128": true,
+      "dx_k128": true
+    },
+    "trials": 8
+  }
+]

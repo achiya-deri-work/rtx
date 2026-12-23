@@ -1,0 +1,1160 @@
+{
+  "tuner": {
+    "(8192, 768, 1536)": {
+      "schedule": {
+        "gate_warps": 16,
+        "adjoint_warps": 16,
+        "keep_derivative": true,
+        "row_restore": true,
+        "xor_exchange": true,
+        "wide_round": false,
+        "batch_draws": true,
+        "joint_round": true,
+        "transpose_cols": 8,
+        "dy_cols": 32
+      },
+      "ms": 0.5764826536178589,
+      "trials": 9,
+      "elapsed": 13.70849981799256
+    },
+    "(2048, 768, 256)": {
+      "schedule": {
+        "gate_warps": 16,
+        "adjoint_warps": 16,
+        "keep_derivative": true,
+        "row_restore": true,
+        "xor_exchange": true,
+        "wide_round": false,
+        "batch_draws": true,
+        "joint_round": true,
+        "transpose_cols": 8,
+        "dy_cols": 32
+      },
+      "ms": 0.16836266716321308,
+      "trials": 9,
+      "elapsed": 10.529555826971773
+    },
+    "(8192, 1024, 2560)": {
+      "schedule": {
+        "gate_warps": 16,
+        "adjoint_warps": 16,
+        "keep_derivative": true,
+        "row_restore": true,
+        "xor_exchange": true,
+        "wide_round": false,
+        "batch_draws": true,
+        "joint_round": true,
+        "transpose_cols": 32,
+        "dy_cols": 32
+      },
+      "ms": 0.9456106821695964,
+      "trials": 9,
+      "elapsed": 12.496322838997003
+    },
+    "(4096, 512, 1280)": {
+      "schedule": {
+        "gate_warps": 16,
+        "adjoint_warps": 16,
+        "keep_derivative": true,
+        "row_restore": true,
+        "xor_exchange": false,
+        "wide_round": false,
+        "batch_draws": true,
+        "joint_round": true,
+        "transpose_cols": 8,
+        "dy_cols": 8
+      },
+      "ms": 0.26249200105667114,
+      "trials": 9,
+      "elapsed": 11.78038875904167
+    }
+  },
+  "trials": [
+    {
+      "shape": [
+        8192,
+        768,
+        1536
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.5809493462244669,
+      "relative_l2": [
+        0.0,
+        9.641482392908074e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        768,
+        1536
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.5819466710090637,
+      "relative_l2": [
+        0.0,
+        9.641482392908074e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        768,
+        1536
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.5773546695709229,
+      "relative_l2": [
+        0.0,
+        9.641482392908074e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        768,
+        1536
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.579309344291687,
+      "relative_l2": [
+        0.0,
+        9.641482392908074e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        768,
+        1536
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": false,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.5870053172111511,
+      "relative_l2": [
+        0.0,
+        9.641482392908074e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        768,
+        1536
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.5764826536178589,
+      "relative_l2": [
+        0.0,
+        9.641482392908074e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        768,
+        1536
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.5783519943555195,
+      "relative_l2": [
+        0.0,
+        9.641482392908074e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        768,
+        1536
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.5821573336919149,
+      "relative_l2": [
+        0.0,
+        9.641482392908074e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        768,
+        1536
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": false,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.5870506763458252,
+      "relative_l2": [
+        0.0,
+        9.641482392908074e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.16923999786376953,
+      "relative_l2": [
+        0.0,
+        1.7542783098178916e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.17777866125106812,
+      "relative_l2": [
+        0.0,
+        1.7542783098178916e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.16964399814605713,
+      "relative_l2": [
+        0.0,
+        1.7542783098178916e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": false,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.1778986652692159,
+      "relative_l2": [
+        0.0,
+        1.7542783098178916e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.16844933231671652,
+      "relative_l2": [
+        0.0,
+        1.7542783098178916e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.17704532543818155,
+      "relative_l2": [
+        0.0,
+        1.7542783098178916e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.16836266716321308,
+      "relative_l2": [
+        0.0,
+        1.7542783098178916e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.17669600248336792,
+      "relative_l2": [
+        0.0,
+        1.7542783098178916e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": false,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.17691999673843384,
+      "relative_l2": [
+        0.0,
+        1.7542783098178916e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        1024,
+        2560
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.9526613553365072,
+      "relative_l2": [
+        0.0,
+        1.1904889106517658e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        1024,
+        2560
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.9536319971084595,
+      "relative_l2": [
+        0.0,
+        1.1904889106517658e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        1024,
+        2560
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.9518080155054728,
+      "relative_l2": [
+        0.0,
+        1.1904889106517658e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        1024,
+        2560
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.9508959849675497,
+      "relative_l2": [
+        0.0,
+        1.1904889106517658e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        1024,
+        2560
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": false,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.9541920026143391,
+      "relative_l2": [
+        0.0,
+        1.1904889106517658e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        1024,
+        2560
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.9456106821695964,
+      "relative_l2": [
+        0.0,
+        1.1904889106517658e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        1024,
+        2560
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.9495893319447835,
+      "relative_l2": [
+        0.0,
+        1.1904889106517658e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        1024,
+        2560
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.9536853631337483,
+      "relative_l2": [
+        0.0,
+        1.1904889106517658e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        8192,
+        1024,
+        2560
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": false,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.9534293413162231,
+      "relative_l2": [
+        0.0,
+        1.1904889106517658e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.26249200105667114,
+      "relative_l2": [
+        0.0,
+        1.044291457219515e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 32,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.26938799023628235,
+      "relative_l2": [
+        0.0,
+        1.044291457219515e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 32,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.2644839882850647,
+      "relative_l2": [
+        0.0,
+        1.044291457219515e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": false,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.2709360122680664,
+      "relative_l2": [
+        0.0,
+        1.044291457219515e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": true
+      },
+      "status": "ok",
+      "ms": 0.2630480080842972,
+      "relative_l2": [
+        0.0,
+        1.044291457219515e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "adjoint_warps": 8,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.2812719941139221,
+      "relative_l2": [
+        0.0,
+        1.044291457219515e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 8,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.2694000005722046,
+      "relative_l2": [
+        0.0,
+        1.044291457219515e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": true,
+        "row_restore": false,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.27353599667549133,
+      "relative_l2": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "dy_cols": 8,
+        "gate_warps": 16,
+        "joint_round": true,
+        "keep_derivative": false,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "xor_exchange": false
+      },
+      "status": "ok",
+      "ms": 0.27170801162719727,
+      "relative_l2": [
+        0.0,
+        1.044291457219515e-05,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "split_gemm_us": [
+    [
+      768,
+      256,
+      2048,
+      1,
+      9.344000369310379
+    ],
+    [
+      768,
+      256,
+      2048,
+      2,
+      9.151999838650227
+    ],
+    [
+      768,
+      256,
+      2048,
+      4,
+      7.424000184983015
+    ],
+    [
+      768,
+      256,
+      2048,
+      8,
+      7.935999892652035
+    ],
+    [
+      512,
+      768,
+      2048,
+      1,
+      9.600000455975533
+    ],
+    [
+      512,
+      768,
+      2048,
+      2,
+      9.855999611318111
+    ],
+    [
+      512,
+      768,
+      2048,
+      4,
+      9.40799992531538
+    ],
+    [
+      512,
+      768,
+      2048,
+      8,
+      16.704000532627106
+    ],
+    [
+      512,
+      1280,
+      4096,
+      1,
+      15.488999895751476
+    ],
+    [
+      512,
+      1280,
+      4096,
+      2,
+      14.84800036996603
+    ],
+    [
+      512,
+      1280,
+      4096,
+      4,
+      15.296000055968761
+    ],
+    [
+      512,
+      1280,
+      4096,
+      8,
+      28.48000079393387
+    ],
+    [
+      2560,
+      512,
+      4096,
+      1,
+      15.680000185966492
+    ],
+    [
+      2560,
+      512,
+      4096,
+      2,
+      20.864000543951988
+    ],
+    [
+      2560,
+      512,
+      4096,
+      4,
+      29.055999591946602
+    ],
+    [
+      2560,
+      512,
+      4096,
+      8,
+      54.048001766204834
+    ]
+  ]
+}

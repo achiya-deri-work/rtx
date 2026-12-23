@@ -1,0 +1,791 @@
+[
+  {
+    "shape": [
+      2048,
+      768,
+      256
+    ],
+    "capture_delta": 7472128,
+    "replay_start_allocated": 19268608,
+    "arm": "eden",
+    "plan": {
+      "gate_warps": 16,
+      "adjoint_warps": 16,
+      "keep_derivative": true,
+      "row_restore": true,
+      "xor_exchange": false,
+      "wide_round": false,
+      "batch_draws": true,
+      "joint_round": true,
+      "transpose_cols": 8,
+      "dy_cols": 8,
+      "adjoint_path": "strips",
+      "z_tile": "16x16",
+      "down_tile": "8x8",
+      "gu_tile": "16x16",
+      "x_tile": "32x16",
+      "dy_tile": "32x16",
+      "pack_scales": true,
+      "dw_k128": true,
+      "dx_k128": true,
+      "gate_stripe": true,
+      "down_dw_tile": "64x64",
+      "gu_dw_tile": "64x64",
+      "linear_pack": true,
+      "down_k128": false,
+      "gate_staged": true,
+      "gate_path": "tma"
+    },
+    "cos": [
+      0.9666223526000977,
+      0.9665216207504272,
+      0.9832433462142944
+    ],
+    "live_delta": 0,
+    "peak_delta": 0,
+    "forward": [
+      {
+        "name": "triton_per_fused_abs_amax_0",
+        "us": 1.376
+      },
+      {
+        "name": "triton_red_fused__to_copy_amax_clamp_clamp_min_div_pow_view_1",
+        "us": 1.024
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.336
+      },
+      {
+        "name": "triton_per_fused_abs_amax_2",
+        "us": 0.832
+      },
+      {
+        "name": "triton_per_fused_amax_clamp_min_div_view_3",
+        "us": 0.576
+      },
+      {
+        "name": "triton_poi_fused_new_ones_situ_prepare_4",
+        "us": 0.352
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 1.44
+      },
+      {
+        "name": "triton_per_fused_abs_amax_5",
+        "us": 0.736
+      },
+      {
+        "name": "triton_per_fused_amax_clamp_min_div_view_6",
+        "us": 0.608
+      },
+      {
+        "name": "triton_poi_fused_new_ones_situ_prepare_7",
+        "us": 0.352
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 1.44
+      },
+      {
+        "name": "triton_poi_fused_cat_situ_product_8",
+        "us": 0.576
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 6.4
+      },
+      {
+        "name": "triton_poi_fused_cat_situ_product_9",
+        "us": 0.432
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 3.856
+      },
+      {
+        "name": "triton_poi_fused_new_full_10",
+        "us": 0.448
+      }
+    ],
+    "backward": [
+      {
+        "name": "void at::native::<unnamed>::distribution_elementwise_grid_stride_kernel<unsigned long, (int)2, void ",
+        "us": 1.184
+      },
+      {
+        "name": "triton_poi_fused_rand_0",
+        "us": 1.408
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 3.904
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.832
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.512
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.496
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 3.68
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.816
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.8
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.48
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 1.92
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_eden_adjointHidden",
+        "us": 5.68
+      },
+      {
+        "name": "kernel_cutlass_kernel_Derivativedirectionx_width4_threads128_vpl4_tensorptrf32_gmem_o_1_tensorptrf32",
+        "us": 4.064
+      },
+      {
+        "name": "kernel_cutlass_kernel_Derivativedirectionw_width4_threads128_vpl4_tensorptrf32_gmem_o_1_tensorptrf32",
+        "us": 4.128
+      },
+      {
+        "name": "triton_red_fused_amax_3",
+        "us": 0.832
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_4",
+        "us": 0.48
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.368
+      },
+      {
+        "name": "triton_poi_fused_div_mul_select_situ_product_5",
+        "us": 0.512
+      },
+      {
+        "name": "triton_red_fused_amax_3",
+        "us": 0.8
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_4",
+        "us": 0.448
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 4.096
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 4.128
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 4.032
+      }
+    ]
+  },
+  {
+    "shape": [
+      4096,
+      512,
+      1280
+    ],
+    "capture_delta": 12321792,
+    "replay_start_allocated": 48760832,
+    "arm": "eden",
+    "plan": {
+      "gate_warps": 16,
+      "adjoint_warps": 16,
+      "keep_derivative": true,
+      "row_restore": true,
+      "xor_exchange": false,
+      "wide_round": false,
+      "batch_draws": true,
+      "joint_round": true,
+      "transpose_cols": 8,
+      "dy_cols": 8,
+      "adjoint_path": "wide_refine",
+      "z_tile": "16x16",
+      "down_tile": "16x16",
+      "gu_tile": "16x16",
+      "x_tile": "16x16",
+      "dy_tile": "16x16",
+      "pack_scales": true,
+      "dw_k128": true,
+      "dx_k128": true,
+      "gate_stripe": true,
+      "down_dw_tile": "64x128",
+      "gu_dw_tile": "64x128",
+      "linear_pack": true,
+      "down_k128": true,
+      "gate_staged": true,
+      "gate_path": "tma"
+    },
+    "cos": [
+      0.9667471647262573,
+      0.9665743112564087,
+      0.9831199645996094
+    ],
+    "live_delta": 0,
+    "peak_delta": 0,
+    "forward": [
+      {
+        "name": "triton_per_fused_abs_amax_0",
+        "us": 1.376
+      },
+      {
+        "name": "triton_red_fused__to_copy_amax_clamp_clamp_min_div_pow_view_1",
+        "us": 1.504
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.848
+      },
+      {
+        "name": "triton_per_fused_abs_amax_2",
+        "us": 1.136
+      },
+      {
+        "name": "triton_red_fused_amax_clamp_min_div_view_3",
+        "us": 0.64
+      },
+      {
+        "name": "triton_poi_fused_new_ones_situ_prepare_4",
+        "us": 0.384
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.144
+      },
+      {
+        "name": "triton_red_fused_abs_amax_5",
+        "us": 0.944
+      },
+      {
+        "name": "triton_per_fused_amax_clamp_min_div_view_6",
+        "us": 0.576
+      },
+      {
+        "name": "triton_poi_fused_new_ones_situ_prepare_7",
+        "us": 0.352
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 1.696
+      },
+      {
+        "name": "triton_poi_fused_cat_situ_product_8",
+        "us": 0.544
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 24.976
+      },
+      {
+        "name": "triton_poi_fused_cat_situ_product_9",
+        "us": 0.448
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 6.848
+      },
+      {
+        "name": "triton_poi_fused_new_full_10",
+        "us": 0.448
+      }
+    ],
+    "backward": [
+      {
+        "name": "void at::native::<unnamed>::distribution_elementwise_grid_stride_kernel<unsigned long, (int)2, void ",
+        "us": 1.184
+      },
+      {
+        "name": "triton_poi_fused_rand_0",
+        "us": 3.552
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 4.672
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.832
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.512
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 8.8
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 8.704
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 3.44
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.8
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.48
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.688
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 42.848
+      },
+      {
+        "name": "triton_red_fused_amax_3",
+        "us": 0.896
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_4",
+        "us": 0.544
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 5.28
+      },
+      {
+        "name": "triton_poi_fused_div_mul_select_situ_product_5",
+        "us": 0.544
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 10.656
+      },
+      {
+        "name": "triton_red_fused_amax_3",
+        "us": 0.896
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_4",
+        "us": 0.512
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 7.28
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 13.888
+      }
+    ]
+  },
+  {
+    "shape": [
+      8192,
+      768,
+      1536
+    ],
+    "capture_delta": 32244736,
+    "replay_start_allocated": 125570048,
+    "arm": "eden",
+    "plan": {
+      "gate_warps": 16,
+      "adjoint_warps": 16,
+      "keep_derivative": true,
+      "row_restore": true,
+      "xor_exchange": false,
+      "wide_round": false,
+      "batch_draws": true,
+      "joint_round": true,
+      "transpose_cols": 8,
+      "dy_cols": 8,
+      "adjoint_path": "wide_refine",
+      "z_tile": "32x16",
+      "down_tile": "16x16",
+      "gu_tile": "16x16",
+      "x_tile": "32x16",
+      "dy_tile": "32x16",
+      "pack_scales": false,
+      "gate_stripe": true,
+      "down_dw_tile": "64x128",
+      "linear_pack": true,
+      "down_k128": false,
+      "gate_staged": true,
+      "gate_path": "tma"
+    },
+    "cos": [
+      0.9666539430618286,
+      0.966528058052063,
+      0.9832403659820557
+    ],
+    "live_delta": 0,
+    "peak_delta": 0,
+    "forward": [
+      {
+        "name": "triton_per_fused_abs_amax_0",
+        "us": 8.576
+      },
+      {
+        "name": "triton_red_fused__to_copy_amax_clamp_clamp_min_div_pow_view_1",
+        "us": 2.848
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 9.184
+      },
+      {
+        "name": "triton_per_fused_abs_amax_2",
+        "us": 4.112
+      },
+      {
+        "name": "triton_red_fused_amax_clamp_min_div_view_3",
+        "us": 0.672
+      },
+      {
+        "name": "triton_poi_fused_new_ones_situ_prepare_4",
+        "us": 0.384
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 3.376
+      },
+      {
+        "name": "triton_red_fused_abs_amax_5",
+        "us": 2.384
+      },
+      {
+        "name": "triton_per_fused_amax_clamp_min_div_view_6",
+        "us": 0.608
+      },
+      {
+        "name": "triton_poi_fused_new_ones_situ_prepare_7",
+        "us": 0.352
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 2.24
+      },
+      {
+        "name": "triton_poi_fused_cat_situ_product_8",
+        "us": 0.544
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 63.344
+      },
+      {
+        "name": "triton_poi_fused_cat_situ_product_9",
+        "us": 0.48
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 19.888
+      },
+      {
+        "name": "triton_poi_fused_new_full_10",
+        "us": 0.48
+      }
+    ],
+    "backward": [
+      {
+        "name": "void at::native::<unnamed>::distribution_elementwise_grid_stride_kernel<unsigned long, (int)2, void ",
+        "us": 1.408
+      },
+      {
+        "name": "triton_poi_fused_rand_0",
+        "us": 7.856
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 14.656
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 1.024
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.576
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 20.208
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 23.888
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 8.672
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.832
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.512
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 3.776
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 144.016
+      },
+      {
+        "name": "triton_red_fused_amax_3",
+        "us": 1.312
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_4",
+        "us": 0.576
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 10.688
+      },
+      {
+        "name": "triton_poi_fused_div_mul_select_situ_product_5",
+        "us": 0.528
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 35.12
+      },
+      {
+        "name": "triton_red_fused_amax_3",
+        "us": 1.28
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_4",
+        "us": 0.544
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 17.84
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 30.416
+      }
+    ]
+  },
+  {
+    "shape": [
+      8192,
+      1024,
+      2560
+    ],
+    "capture_delta": 50332672,
+    "replay_start_allocated": 238030848,
+    "arm": "eden",
+    "plan": {
+      "gate_warps": 16,
+      "adjoint_warps": 16,
+      "keep_derivative": true,
+      "row_restore": true,
+      "xor_exchange": false,
+      "wide_round": false,
+      "batch_draws": true,
+      "joint_round": true,
+      "transpose_cols": 8,
+      "dy_cols": 8,
+      "adjoint_path": "wide_refine",
+      "z_tile": "32x16",
+      "down_tile": "16x16",
+      "gu_tile": "16x16",
+      "x_tile": "32x16",
+      "dy_tile": "32x16",
+      "pack_scales": false,
+      "gate_stripe": true,
+      "linear_pack": true,
+      "down_k128": false,
+      "gate_staged": true,
+      "gate_path": "tma"
+    },
+    "cos": [
+      0.9666836857795715,
+      0.9665474891662598,
+      0.983232855796814
+    ],
+    "live_delta": 0,
+    "peak_delta": 0,
+    "forward": [
+      {
+        "name": "triton_per_fused_abs_amax_0",
+        "us": 11.44
+      },
+      {
+        "name": "triton_red_fused__to_copy_amax_clamp_clamp_min_div_pow_view_1",
+        "us": 3.008
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 11.936
+      },
+      {
+        "name": "triton_per_fused_abs_amax_2",
+        "us": 7.872
+      },
+      {
+        "name": "triton_red_fused_amax_clamp_min_div_view_3",
+        "us": 0.944
+      },
+      {
+        "name": "triton_poi_fused_new_ones_situ_prepare_4",
+        "us": 0.384
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 7.952
+      },
+      {
+        "name": "triton_red_fused_abs_amax_5",
+        "us": 4.352
+      },
+      {
+        "name": "triton_per_fused_amax_clamp_min_div_view_6",
+        "us": 0.64
+      },
+      {
+        "name": "triton_poi_fused_new_ones_situ_prepare_7",
+        "us": 0.384
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 4.304
+      },
+      {
+        "name": "triton_poi_fused_cat_situ_product_8",
+        "us": 0.576
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 120.592
+      },
+      {
+        "name": "triton_poi_fused_cat_situ_product_9",
+        "us": 0.672
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 41.52
+      },
+      {
+        "name": "triton_poi_fused_new_full_10",
+        "us": 0.48
+      }
+    ],
+    "backward": [
+      {
+        "name": "void at::native::<unnamed>::distribution_elementwise_grid_stride_kernel<unsigned long, (int)2, void ",
+        "us": 1.472
+      },
+      {
+        "name": "triton_poi_fused_rand_0",
+        "us": 12.512
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 17.424
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 1.088
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.784
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 31.712
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 34.144
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 11.936
+      },
+      {
+        "name": "triton_red_fused_amax_1",
+        "us": 0.864
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_2",
+        "us": 0.544
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 6.72
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+        "us": 239.216
+      },
+      {
+        "name": "triton_red_fused_amax_3",
+        "us": 1.936
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_4",
+        "us": 0.576
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 19.264
+      },
+      {
+        "name": "triton_poi_fused_div_mul_select_situ_product_5",
+        "us": 0.832
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 73.824
+      },
+      {
+        "name": "triton_red_fused_amax_3",
+        "us": 2.848
+      },
+      {
+        "name": "triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_4",
+        "us": 0.576
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+        "us": 24.768
+      },
+      {
+        "name": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+        "us": 67.008
+      }
+    ]
+  }
+]

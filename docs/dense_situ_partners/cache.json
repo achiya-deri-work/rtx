@@ -1,0 +1,620 @@
+{
+  "cold": [
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "gate_warps": 16,
+        "adjoint_warps": 16,
+        "keep_derivative": true,
+        "row_restore": true,
+        "xor_exchange": false,
+        "wide_round": false,
+        "batch_draws": true,
+        "joint_round": true,
+        "transpose_cols": 8,
+        "dy_cols": 8,
+        "adjoint_path": "strips",
+        "z_tile": "16x16",
+        "down_tile": "8x8",
+        "gu_tile": "16x16",
+        "x_tile": "32x16",
+        "dy_tile": "32x16",
+        "pack_scales": true,
+        "dw_k128": true,
+        "dx_k128": true
+      },
+      "trials": 8
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "gate_warps": 16,
+        "adjoint_warps": 16,
+        "keep_derivative": true,
+        "row_restore": true,
+        "xor_exchange": false,
+        "wide_round": false,
+        "batch_draws": true,
+        "joint_round": true,
+        "transpose_cols": 8,
+        "dy_cols": 8,
+        "adjoint_path": "wide_bank",
+        "z_tile": "16x16",
+        "down_tile": "16x16",
+        "gu_tile": "16x16",
+        "x_tile": "16x16",
+        "dy_tile": "16x16",
+        "pack_scales": true,
+        "dw_k128": true,
+        "dx_k128": true
+      },
+      "trials": 8
+    }
+  ],
+  "warm": [
+    {
+      "shape": [
+        2048,
+        768,
+        256
+      ],
+      "config": {
+        "gate_warps": 16,
+        "adjoint_warps": 16,
+        "keep_derivative": true,
+        "row_restore": true,
+        "xor_exchange": false,
+        "wide_round": false,
+        "batch_draws": true,
+        "joint_round": true,
+        "transpose_cols": 8,
+        "dy_cols": 8,
+        "adjoint_path": "strips",
+        "z_tile": "16x16",
+        "down_tile": "8x8",
+        "gu_tile": "16x16",
+        "x_tile": "32x16",
+        "dy_tile": "32x16",
+        "pack_scales": true,
+        "dw_k128": true,
+        "dx_k128": true
+      },
+      "trials": 0
+    },
+    {
+      "shape": [
+        4096,
+        512,
+        1280
+      ],
+      "config": {
+        "gate_warps": 16,
+        "adjoint_warps": 16,
+        "keep_derivative": true,
+        "row_restore": true,
+        "xor_exchange": false,
+        "wide_round": false,
+        "batch_draws": true,
+        "joint_round": true,
+        "transpose_cols": 8,
+        "dy_cols": 8,
+        "adjoint_path": "wide_bank",
+        "z_tile": "16x16",
+        "down_tile": "16x16",
+        "gu_tile": "16x16",
+        "x_tile": "16x16",
+        "dy_tile": "16x16",
+        "pack_scales": true,
+        "dw_k128": true,
+        "dx_k128": true
+      },
+      "trials": 0
+    }
+  ],
+  "trials": [
+    {
+      "config": {
+        "adjoint_path": "strips",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "8x8",
+        "dw_k128": false,
+        "dx_k128": false,
+        "dy_cols": 8,
+        "dy_tile": "16x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": false,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "16x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.14767542907169887,
+      "relative_l2": [
+        0.0,
+        6.00110206505633e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "strips",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "8x4",
+        "dw_k128": false,
+        "dx_k128": false,
+        "dy_cols": 8,
+        "dy_tile": "32x4",
+        "gate_warps": 16,
+        "gu_tile": "8x4",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": false,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "8x4",
+        "xor_exchange": false,
+        "z_tile": "8x4"
+      },
+      "status": "ok",
+      "ms": 0.15352246394524208,
+      "relative_l2": [
+        0.0,
+        6.00110206505633e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "strips",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "8x8",
+        "dw_k128": false,
+        "dx_k128": false,
+        "dy_cols": 8,
+        "dy_tile": "16x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "16x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.14760228565761022,
+      "relative_l2": [
+        0.0,
+        6.00110206505633e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "strips",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "16x16",
+        "dw_k128": false,
+        "dx_k128": false,
+        "dy_cols": 8,
+        "dy_tile": "16x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": false,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "16x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.14767542907169887,
+      "relative_l2": [
+        0.0,
+        6.00110206505633e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "strips",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "8x8",
+        "dw_k128": false,
+        "dx_k128": false,
+        "dy_cols": 8,
+        "dy_tile": "32x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "32x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.14752914224352157,
+      "relative_l2": [
+        0.0,
+        6.00110206505633e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "strips",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "8x8",
+        "dw_k128": true,
+        "dx_k128": true,
+        "dy_cols": 8,
+        "dy_tile": "32x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "32x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.14357943194253103,
+      "relative_l2": [
+        0.0,
+        6.00110206505633e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "wide_bank",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "8x8",
+        "dw_k128": true,
+        "dx_k128": true,
+        "dy_cols": 8,
+        "dy_tile": "32x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "32x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.153769850730896,
+      "relative_l2": [
+        0.0,
+        6.00110206505633e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "wide",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "8x8",
+        "dw_k128": true,
+        "dx_k128": true,
+        "dy_cols": 8,
+        "dy_tile": "32x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "32x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.15375753549429086,
+      "relative_l2": [
+        0.0,
+        6.00110206505633e-06,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "wide_bank",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "16x16",
+        "dw_k128": false,
+        "dx_k128": false,
+        "dy_cols": 8,
+        "dy_tile": "16x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": false,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "16x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.24268799357944065,
+      "relative_l2": [
+        0.0,
+        1.7860149455373175e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "wide_bank",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "8x4",
+        "dw_k128": false,
+        "dx_k128": false,
+        "dy_cols": 8,
+        "dy_tile": "32x4",
+        "gate_warps": 16,
+        "gu_tile": "8x4",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": false,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "8x4",
+        "xor_exchange": false,
+        "z_tile": "8x4"
+      },
+      "status": "ok",
+      "ms": 0.2529439926147461,
+      "relative_l2": [
+        0.0,
+        1.7860149455373175e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "wide_bank",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "16x16",
+        "dw_k128": false,
+        "dx_k128": false,
+        "dy_cols": 8,
+        "dy_tile": "16x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "16x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.24171022574106854,
+      "relative_l2": [
+        0.0,
+        1.7860149455373175e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "wide_bank",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "16x16",
+        "dw_k128": false,
+        "dx_k128": false,
+        "dy_cols": 8,
+        "dy_tile": "32x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "32x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.2420053349600898,
+      "relative_l2": [
+        0.0,
+        1.7860149455373175e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "wide_bank",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "16x16",
+        "dw_k128": true,
+        "dx_k128": true,
+        "dy_cols": 8,
+        "dy_tile": "16x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "16x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.23803555965423584,
+      "relative_l2": [
+        0.0,
+        1.7860149455373175e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "wide",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "16x16",
+        "dw_k128": true,
+        "dx_k128": true,
+        "dy_cols": 8,
+        "dy_tile": "16x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "16x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.23849421077304417,
+      "relative_l2": [
+        0.0,
+        1.7860149455373175e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "fused",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "16x16",
+        "dw_k128": true,
+        "dx_k128": true,
+        "dy_cols": 8,
+        "dy_tile": "16x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "16x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.24974221653408474,
+      "relative_l2": [
+        0.0,
+        1.7860149455373175e-05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "config": {
+        "adjoint_path": "wide_bank",
+        "adjoint_warps": 16,
+        "batch_draws": true,
+        "down_tile": "16x16",
+        "dw_k128": false,
+        "dx_k128": true,
+        "dy_cols": 8,
+        "dy_tile": "16x16",
+        "gate_warps": 16,
+        "gu_tile": "16x16",
+        "joint_round": true,
+        "keep_derivative": true,
+        "pack_scales": true,
+        "row_restore": true,
+        "transpose_cols": 8,
+        "wide_round": false,
+        "x_tile": "16x16",
+        "xor_exchange": false,
+        "z_tile": "16x16"
+      },
+      "status": "ok",
+      "ms": 0.2420995632807414,
+      "relative_l2": [
+        0.0,
+        1.7860149455373175e-05,
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}

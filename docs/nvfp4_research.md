@@ -11,6 +11,8 @@ schedule into stable runtime defaults.
 |---|---|---|
 | Ordinary linear training/inference | [`rtx.NVFP4Linear`](nvfp4_linear.md) | NVFP4 forward, MXFP8 backward |
 | Fused, recomputed SiTU MLP | [`rtx.NVFP4MLP`](nvfp4_mlp.md) | Experimental NVFP4 forward, FP32 SiTU, MXFP8 backward |
+| Fused dense SiTU with FP4 gradients | [`rtx.experimental_situ_eden.situ_eden`](dense_situ_training.md) | 4/6 packing, MS-EDEN gradients, [autotuned reductions](dense_situ_peaks.md) and [training results](dense_situ_peaks_training.md) |
+| Earlier dense SiTU study | [`rtx.experimental_ms_eden_mlp.ms_eden_mlp`](situ_nvfp4_backward.md) | Explicit MS-EDEN on both operands, BF16 hidden, recomputed SiTU |
 | Explicit FP4 backward studies | `rtx.experimental_ms_eden.ms_eden_linear` | Opt-in MS-EDEN; distinct numerical and RNG policies |
 | Isolated backward tuning | `rtx.autotune.ms_eden_pipeline` / `ms_eden_design` | Correctness-checked research schedules, no automatic promotion |
 | Whole-model schedule refinement | `rtx.autotune.make_ms_eden_model_adapter` | Fixed kernel designs, per-shape stream ownership, full-model evaluator |
