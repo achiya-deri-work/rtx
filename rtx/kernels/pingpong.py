@@ -73,6 +73,7 @@ def consumer_wait_with_token(pipe, state, token):
 
 class PingPongGemm:
     glu = False
+    glu_scratch_elems = 1024
     num_mma_warps = 8
     num_warp_groups = 2
     num_threads_per_wg = 128
@@ -90,6 +91,7 @@ class PingPongGemm:
         outer_factor_mode="product_kernel",
         experts=1,
         regions=None,
+        dw_tile=(128, 128),
     ):
         from ._expert_cache import device_info
 
@@ -120,7 +122,19 @@ class PingPongGemm:
             self.w_offset = (self.m + self.x_region - 1) // self.x_region
             outer_factor_mode = "unit"
         self.experts = experts
-        self.tiles_m, self.tiles_n = self.m // 128, self.n // 128
+        if dw_tile != (128, 128) and (
+            dw_tile not in ((64, 128), (64, 64))
+            or self.glu
+            or self.regional
+            or self.expert_row
+            or experts != 1
+            or outer_factor_mode != "pair"
+            or config.native_operand_bits != 4
+            or config.tile_k != 128
+            or config.grid_swizzle != 1
+        ):
+            raise ValueError("Small output tiles require dense NVFP4 K128 dW")
+        self.tiles_m, self.tiles_n = self.m // dw_tile[0], self.n // dw_tile[1]
         self.count = self.tiles_m * self.tiles_n * experts
         self.blocks = min(self.count, sm_count)
         self.raster_m = config.raster == "m"
@@ -129,7 +143,7 @@ class PingPongGemm:
         self.row_scales = config.scale_layout == "row_major"
         self.mx = self.sf_vec_size == 32
         self.outer_factor_mode = "unit" if self.mx else outer_factor_mode
-        self.tile_shape_mnk = (128, 128, config.tile_k)
+        self.tile_shape_mnk = (*dw_tile, config.tile_k)
         self.epi_tile = (64, 32)
         self.epi_stage = config.epilogue_stages
         self.ab_stage = config.stages
@@ -329,7 +343,7 @@ class PingPongGemm:
             partials = cute_ext.allocate(
                 cutlass.Float32,
                 cutlass.AddressSpace.smem,
-                cute.make_layout(1024),
+                cute.make_layout(self.glu_scratch_elems),
                 alignment=16,
             )
         else:
@@ -370,8 +384,10 @@ class PingPongGemm:
 
         gA = cute.zipped_divide(mA, tiler_mk)
         gB = cute.zipped_divide(mB, tiler_nk)
-        gSFA = cute.zipped_divide(mSFA, tiler_mk)
-        gSFB = cute.zipped_divide(mSFB, tiler_nk)
+        # Even for a half tile the producer transfers the complete
+        # native 128-row scale block. No repacking or K reduction.
+        gSFA = cute.zipped_divide(mSFA, (128, self.tile_shape_mnk[2]))
+        gSFB = cute.zipped_divide(mSFB, (128, self.tile_shape_mnk[2]))
 
         k_tile_cnt = gA.shape[1][1]
 
@@ -387,11 +403,17 @@ class PingPongGemm:
         tCrA = tiled_mma.make_fragment_A(tCsA[None, None, None, 0])
         tCrB = tiled_mma.make_fragment_B(tCsB[None, None, None, 0])
 
+        aview = sSFA
+        bview = sSFB
+        if cutlass.const_expr(self.tile_shape_mnk[0] == 64):
+            aview = cute.local_tile(sSFA, (64, self.tile_shape_mnk[2]), (0, 0, None))
+        if cutlass.const_expr(self.tile_shape_mnk[1] == 64):
+            bview = cute.local_tile(sSFB, (64, self.tile_shape_mnk[2]), (0, 0, None))
         tCrSFA = sm120_utils.partition_fragment_SFA(
-            sSFA[None, None, 0], thr_mma, tidx % self.num_threads_per_wg
+            aview[None, None, 0], thr_mma, tidx % self.num_threads_per_wg
         )
         tCrSFB = sm120_utils.partition_fragment_SFB(
-            sSFB[None, None, 0], thr_mma, tidx % self.num_threads_per_wg
+            bview[None, None, 0], thr_mma, tidx % self.num_threads_per_wg
         )
 
         if cutlass.const_expr(self.glu or self.regional or self.expert_row):
@@ -429,8 +451,14 @@ class PingPongGemm:
                     )
                     gA_tile = gA[(None, None), (cta_m, None, cta_l)]
                     gB_tile = gB[(None, None), (cta_n, None, cta_l)]
-                    gSFA_tile = gSFA[(None, None), (cta_m, None, cta_l)]
-                    gSFB_tile = gSFB[(None, None), (cta_n, None, cta_l)]
+                    gSFA_tile = gSFA[
+                        (None, None),
+                        (cta_m // (128 // self.tile_shape_mnk[0]), None, cta_l),
+                    ]
+                    gSFB_tile = gSFB[
+                        (None, None),
+                        (cta_n // (128 // self.tile_shape_mnk[1]), None, cta_l),
+                    ]
 
                     for k_tile in range(0, k_tile_cnt, 1, unroll=1):
                         producer_stage_token, stage_idx = (
@@ -531,9 +559,7 @@ class PingPongGemm:
             )
             thr_copy_SFA = smem_tiled_copy_SFA.get_slice(tidx % self.num_threads_per_wg)
             thr_copy_SFB = smem_tiled_copy_SFB.get_slice(tidx % self.num_threads_per_wg)
-            tCsSFA_copy_view = thr_copy_SFA.partition_S(sSFA)
             tCrSFA_copy_view = thr_copy_SFA.retile(tCrSFA)
-            tCsSFB_copy_view = thr_copy_SFB.partition_S(sSFB)
             tCrSFB_copy_view = thr_copy_SFB.retile(tCrSFB)
 
             mma_atom = cute.make_mma_atom(tiled_mma.op)
@@ -605,6 +631,25 @@ class PingPongGemm:
                     epi_rest_m = gC_epi.shape[2]
                     epi_rest_n = gC_epi.shape[3]
 
+                # Rows 64..127 are eight E4M3 bytes after rows 0..63
+                # in each (32,4):(16,4) block. Pick the half anew on
+                # each persistent iteration, retaining the stage stride.
+                if cutlass.const_expr(self.tile_shape_mnk[0] == 64):
+                    tCsSFA_copy_view = thr_copy_SFA.partition_S(
+                        cute.make_tensor(
+                            aview.iterator + (tile_coord_mnl[0] % 2) * 8, aview.layout
+                        )
+                    )
+                else:
+                    tCsSFA_copy_view = thr_copy_SFA.partition_S(aview)
+                if cutlass.const_expr(self.tile_shape_mnk[1] == 64):
+                    tCsSFB_copy_view = thr_copy_SFB.partition_S(
+                        cute.make_tensor(
+                            bview.iterator + (tile_coord_mnl[1] % 2) * 8, bview.layout
+                        )
+                    )
+                else:
+                    tCsSFB_copy_view = thr_copy_SFB.partition_S(bview)
                 accumulators.fill(0.0)
 
                 math_wg_order_barrier.wait(math_wg_order_state)
@@ -916,13 +961,13 @@ class PingPongGemm:
 
         sfa_smem_layout_staged = blockscaled_utils.sm120_make_smem_layout_sfa(
             tiled_mma,
-            tile_shape_mnk,
+            (128, 128, tile_shape_mnk[2]),
             sf_vec_size,
             ab_stage,
         )
         sfb_smem_layout_staged = blockscaled_utils.sm120_make_smem_layout_sfb(
             tiled_mma,
-            tile_shape_mnk,
+            (128, 128, tile_shape_mnk[2]),
             sf_vec_size,
             ab_stage,
         )
