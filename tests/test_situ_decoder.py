@@ -56,3 +56,24 @@ def test_situ_compiled_cuda_gradients():
     torch.testing.assert_close(actual, ref, rtol=.008, atol=.004)
     for actual_grad, expected in zip(grads, expected_grads):
         torch.testing.assert_close(actual_grad, expected, rtol=.02, atol=.002)
+
+
+def test_training_schedule_matches_exactly_one_shape(tmp_path):
+    import json
+
+    from benchmarks.train_dense_situ import load_schedule
+
+    file = tmp_path / "plans.json"
+    shape = (4096, 512, 1280)
+    rows = [
+        {"shape": (2048, 768, 256), "config": {"adjoint_path": "strips"}},
+        {"shape": shape, "config": {"adjoint_path": "wide_refine", "gate_stripe": True}},
+    ]
+    file.write_text(json.dumps(rows))
+    plan = load_schedule(file, shape)
+    assert plan.adjoint_path == "wide_refine" and plan.gate_stripe
+    with pytest.raises(ValueError, match="exactly one"):
+        load_schedule(file, (4096, 512, 1536))
+    file.write_text(json.dumps(rows + [rows[1]]))
+    with pytest.raises(ValueError, match="exactly one"):
+        load_schedule(file, shape)
