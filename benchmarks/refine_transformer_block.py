@@ -115,6 +115,7 @@ def main():
             *modules,
             **tables,
             depth=spec.depth,
+            refinement="full",
             tuning_policy=policy,
             autotune_cache_dir=root,
         )

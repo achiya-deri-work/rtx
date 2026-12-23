@@ -103,6 +103,9 @@ class Block(nn.Module):
                 top_k=spec.top_k,
                 num_shared_experts=int(bool(spec.shared)),
                 shared_hidden_features=spec.shared or spec.hidden,
+                # Both benchmark arms replay an outer graph, including the
+                # eager capture control. Match the dense MLP timing surface.
+                shared_measurement_mode="outer_capture",
                 backend=backend,
                 **opts,
             )

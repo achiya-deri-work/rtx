@@ -64,6 +64,20 @@ def row(ratios=(1.0, 0.96, 0.9)):
     }
 
 
+def test_control_provenance_cannot_mix_independent_and_refined_arms():
+    data = row()
+    data["arms"]["quick"]["winners"] = {
+        "mxfp8_recompute_mlp": {"id": "quick-plan", "confirmation": "complete"}}
+    data["arms"]["balanced"]["cold"]["shared_quick_control"] = "quick-plan"
+    with pytest.raises(ValueError, match="Quick control"):
+        bench.score(data)
+    data["arms"]["thorough"]["cold"]["shared_quick_control"] = "quick-plan"
+    assert bench.score(data)["shared_quick_control"] == "quick-plan"
+    data["arms"]["thorough"]["cold"]["shared_quick_control"] = "wrong"
+    with pytest.raises(ValueError, match="Quick control"):
+        bench.score(data)
+
+
 def test_normalized_gap_includes_off_and_preserves_evidence():
     report = bench.score(row())
     assert report["best"] == "thorough"

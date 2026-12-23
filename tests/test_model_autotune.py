@@ -19,6 +19,7 @@ def test_geometry_and_counts(name):
     assert len(model.layers) == spec.depth
     counts = bench.counts(model, spec)
     if spec.experts:
+        assert all(layer.ffn.shared_measurement_mode == "outer_capture" for layer in model.layers)
         assert spec.capacity * spec.experts == spec.tokens * spec.top_k
         assert spec.capacity % 32 == 0
         routed = sum(

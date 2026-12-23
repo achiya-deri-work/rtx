@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mutation explorer · RTX</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#16273a;--muted:#586f84;--line:#dbe4ed;--blue:#325cc4;--green:#087961;--red:#b44238;--light:#f2f6fb}
+body{margin:0;background:var(--light);color:var(--ink);font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit;cursor:pointer}button{background:none;border:none;text-align:left}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #6e9dfb;outline-offset:-3px}
+header{background:#102337;color:white}main,nav{width:min(1440px,95%);margin:auto}
+nav,.flex{display:flex;align-items:center;gap:12px;flex-wrap:wrap}nav{min-height:60px;padding:10px 0;color:#c0d0df;font-size:13px}
+nav b{font-size:17px;color:white;letter-spacing:1.5px}nav a{color:white;text-decoration:none;border:1px solid #54677e;padding:5px 10px;border-radius:6px}
+.push{margin-left:auto}.quiet,small{color:var(--muted)}small{font-size:12px}h1,h2,h3,p{margin:0}h1{font-size:27px;letter-spacing:-.9px}h2{font-size:21px;letter-spacing:-.4px}h3{font-size:15px}.intro{margin:22px 0 16px}.dot{display:inline-block;background:#61d8ba;border-radius:50%;width:8px;height:8px;margin-right:6px}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:16px 0}
+.panel,#stats>div{background:white;border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 3px #11294704;min-width:0}
+#stats>div{padding:13px 18px}#stats b{display:block;font-size:28px;line-height:1.2;margin:3px 0 4px;letter-spacing:-.8px}
+#stats>div:first-child{border-color:#afdccc;background:#f3fffb;color:var(--green)}
+.grid{display:grid;grid-template-columns:minmax(300px,29%) 1fr;gap:16px;align-items:start}
+.pad{padding:18px 20px}.divider{border-bottom:1px solid var(--line)}
+input,select{width:100%;border:1px solid #d3dce7;background:white;border-radius:6px;padding:7px 8px;font-size:13px;min-width:0}
+input{margin:12px 0 8px;cursor:text}.filters{display:grid;grid-template-columns:1.1fr 1fr;gap:7px}
+#list{max-height:76vh;overflow:auto;border-radius:0 0 12px 12px}
+.rule{display:block;width:100%;padding:14px 17px;border-bottom:1px solid #edf1f6;border-left:3px solid transparent}
+.rule:last-child{border-bottom:none}.rule:hover,.shape:hover{background:#f6f9fc}.rule.active{background:#edf4ff;border-left-color:var(--blue)}
+.rule strong{display:block;margin:6px 0;font-size:14px;overflow-wrap:anywhere}.tag{display:inline-block;font-size:11px;font-weight:650;border-radius:5px;padding:3px 7px;background:#edf1f6;color:#596a7e;white-space:nowrap}.strong{background:#087961;color:white}.confirmed{color:#05694f;background:#d7f6eb}.screen{color:#89530a;background:#fff0cf}
+.mono,code{font:12px/1.55 ui-monospace,monospace;overflow-wrap:anywhere}.eyebrow{color:var(--blue);font-weight:700;font-size:11px;letter-spacing:1.1px;text-transform:uppercase;margin-bottom:6px}
+.changes{margin:13px 0 9px;display:flex;flex-wrap:wrap;gap:6px}.change{background:#f1f5fb;border-radius:5px;padding:5px 8px;min-width:0}.change b{color:var(--blue)}
+.chart{overflow:auto}.shape,.columns{display:grid;width:100%;grid-template-columns:1.15fr 1fr 1fr 96px;gap:10px;align-items:center;min-width:660px;padding:11px 18px;border-bottom:1px solid #e8edf2}
+.shape{border-left:3px solid transparent}.shape.selected{background:#f1f6ff;border-left-color:var(--blue)}
+.columns{font-weight:600;background:#f7f9fc;color:var(--muted);font-size:12px}.shape small{display:block}.shape strong{font-size:13px}.barcell{display:flex;align-items:center;gap:6px}.barcell b{font-size:13px;width:65px;text-align:right}
+.track{position:relative;background:#e3eaf1;height:7px;border-radius:3px;flex:1}.track:before{content:"";position:absolute;left:50%;width:1px;background:#8194a6;height:15px;top:-4px}.track i{position:absolute;height:100%;border-radius:2px;background:#159479}.track i.neg{background:#d46656}.plus{color:var(--green)}.minus{color:var(--red)}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:right;white-space:nowrap;padding:8px;border-bottom:1px solid #e8edf2}th{font-weight:600;font-size:12px;color:var(--muted);background:#f6f9fc}th:first-child,td:first-child{text-align:left}td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:132px}
+details{border:1px solid var(--line);border-radius:8px;margin-top:12px;overflow:hidden}summary{padding:11px 14px;cursor:pointer;font-weight:600;background:#f7f9fc}details .content{padding:13px}details p{margin:5px 0 10px}tr.target{background:#eaf9f4}footer{padding:18px 0 35px}
+@media(max-width:940px){.grid{grid-template-columns:1fr}#list{max-height:275px}.intro{margin-top:14px}#stats{gap:7px}#stats>div{padding:10px}nav .push{margin-left:0}}
+@media(max-width:650px){#stats{grid-template-columns:1fr 1fr}.pad{padding:14px}.shape,.columns{min-width:0;grid-template-columns:1.25fr .85fr .85fr;gap:4px;padding:9px}.track{display:none}.shape>span:last-child{grid-column:1/-1}.columns>span:last-child{display:none}.barcell b{width:auto}nav{gap:9px}h1{font-size:23px}.intro .push{margin:0}#last{width:100%}}
+</style>
+<header><nav><svg width="28" height="27" viewBox="0 0 28 27" aria-hidden="true"><path d="M2 21L10 6H16L8 21ZM12 21L20 6H26L18 21Z" fill="#62e2b8"/></svg><b>RTX</b> / Autotuning<span id="last" class="push"></span><span id="status">Connecting…</span><a id="save" href="/snapshot.html" download="rtx-mutations.html">Save snapshot ↓</a></nav></header>
+<main>
+<div class="intro flex"><div><h1>Mutation explorer</h1><p class="quiet">Training kernel replays · Confirmed ≥1.5% · Strong ≥2%</p></div><button class="push" id="help">How confirmation works ↓</button></div>
+<div class="flex"><select style="width:auto" id="device" aria-label="Replay GPU"><option value="">All GPUs</option></select><small id="waves"></small></div><div id="stats"></div>
+<div class="grid">
+<aside class="panel"><div class="pad divider">
+<div class="flex"><h3>Mutations</h3><small id="count" class="push"></small></div>
+<input type="search" id="search" placeholder="Search a knob or model ID" aria-label="Search a knob or model ID">
+<div class="filters"><select id="filter" aria-label="Evidence"><option value="all">All results</option><option value="confirmed">All confirmed</option><option value="strong">Strong ≥2%</option><option value="standard">1.5% to &lt;2%</option><option value="screen">Single seed</option><option value="miss">Below bar</option></select>
+<select id="family" aria-label="Kernel family"><option value="">All families</option><option>Routing</option><option>Experts</option><option>MLP</option></select></div></div>
+<div id="list"></div></aside>
+<section class="panel" id="detail" aria-live="polite"></section>
+</div>
+<footer><details id="method"><summary>How confirmation works</summary><div class="content">
+<p><b>Confirmed</b> means a complete comparison passed on at least two distinct seeds for the same workload. Every measured pass on that shape must beat the fastest simpler configuration by at least 1.5%, and the local tuned winner as well when timed. <b>Strong</b> is the subset of confirmed mutations that reach at least 2% on every pass of a workload. A single seed earns a separate label. An incomplete comparison or failed threshold falls below the bar.</p>
+<p>Each replay uses two opposite timing orders. Speedup is control time divided by candidate time, minus one, expressed as a percentage. The chart shows the median of all pass ratios per workload. The decision uses the weakest pass. The best simpler control includes the parent and all legal schedules with fewer changes in that experiment. A dash means the local winner was not timed separately.</p>
+<p>Each GPU is scored separately. Two seeds must pass on the same physical GPU. Shapes use the actual kernel workload. A model ID refers to its cohort architecture. A shared workload counts once across models and seeds. The same effective edits in different orders count once. A recipe may change multiple fields. Unreliable or failed replays are excluded and counted separately. All cases come from the training split. Whole-model performance and held-out generalization remain untested.</p>
+</div></details></footer></main>
+<script>
+const snapshot=/*SNAPSHOT*/null;
+const $=id=>document.getElementById(id), esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const family=x=>({balanced_routing:'Routing',mxfp8_balanced_experts:'Experts',mxfp8_recompute_mlp:'MLP'})[x]||x;
+const model=m=>'M'+String(m).padStart(3,'0'), models=s=>s.models.map(model).join(', ');
+const pct=v=>v==null?'—':(v>1?'+':'')+((v-1)*100).toFixed(2)+'%';
+const gain=v=>'<b class="'+(v>=1?'plus':'minus')+'">'+pct(v)+'</b>';
+const tag=({status,strong})=>{const s=strong?'strong':status;return '<span class="tag '+s+'">'+({strong:'Strong',confirmed:'Confirmed',screen:'Single seed',miss:'Below bar'})[s]+'</span>'};
+const name=k=>({flat_column_shards_backward:'Backward column shards',quota_cache_items:'Quota cache items',qb_backend:'QB backend',metadata_backend:'Metadata backend', 'prepared.recompute.recipe':'Expert recompute recipe',combine_reduce_engine:'Combine reduction'})[k]||k.replace(/^prepared\./,'').replace(/[._]/g,' ').replace(/^./,c=>c.toUpperCase());
+const delta=r=>Object.values(r.changes).filter(v=>v.every(x=>typeof x!=='object')).map(v=>v.map(val).join('→')).join(' · ');
+const title=r=>r.axes.map(k=>esc(name(k))).join(' + ');
+const val=v=>esc(v===null?'default':typeof v==='object'?JSON.stringify(v):v);
+const inputs=w=>w.experts?[['Tokens',w.tokens],['Width',w.d_model],['Experts',w.experts],['Top k',w.top_k],['Hidden',w.hidden],['Capacity',w.capacity]]:w.h?[['Tokens',w.m],['Width',w.k],['Hidden',w.h],['Output',w.o],['State',w.backward_state||'recompute']]:[['Tokens',w.m],['Experts',w.n],['Top k',w.k],['Sinkhorn',w.sinkhorn_iterations],['Dual',w.dual_iterations],['Repair',w.repair_rounds]];
+const short=w=>Number(w.tokens||w.m).toLocaleString('en-US')+' tokens · '+(w.h?'H'+w.h:'E'+(w.experts||w.n)+' / K'+(w.top_k||w.k)+(w.d_model?' · D'+w.d_model+' / H'+w.hidden:''));
+let data,selected=location.hash.slice(1),focusShape='',lastPayload='';
+const deviceName=r=>esc(data.devices?.[r.device]?.label||r.device?.slice(0,8)||'');
+const visible=()=>data.rules.filter(r=>!$('device').value||r.device===$('device').value);
+function stats(){
+const selectedGPU=$('device').value, devices=data.devices||{};
+$('device').innerHTML='<option value="">All GPUs</option>'+Object.keys(devices).sort((a,b)=>devices[a].label.localeCompare(devices[b].label)).map(k=>'<option value="'+esc(k)+'">'+esc(devices[k].label)+'</option>').join('');
+$('device').value=devices[selectedGPU]?selectedGPU:'';
+$('waves').textContent=(data.waves||[]).map(w=>w.name+' · '+w.screened+' / '+w.total+' candidates screened').join('  |  ');
+const count=devices[selectedGPU]||{...data,excluded:data.invalid.length};
+const rules=visible(), n=s=>rules.filter(r=>r.status===s).length;
+$('stats').innerHTML=[['Confirmed',n('confirmed'),rules.filter(r=>r.strong).length+' strong · '+rules.filter(r=>r.status==='confirmed'&&!r.strong).length+' at 1.5% to <2%'],['Single seed',n('screen'),'Passed on one seed only'],[selectedGPU?'Distinct mutations':'Mutation / GPU pairs',rules.length,rules.filter(r=>r.axes.length===2).length+' pairs · '+rules.filter(r=>r.axes.length===3).length+' triples'],['Comparisons',count.comparisons,count.experiments+' replays · '+count.excluded+' excluded']].map(([label,num,sub])=>'<div>'+label+'<b>'+num+'</b><small>'+sub+'</small></div>').join('');
+$('last').textContent=data.latest?'Last result '+new Date(data.latest).toLocaleString():'Waiting for results';
+}
+function draw(){
+let q=$('search').value.toLowerCase().trim(), f=$('filter').value;
+let rules=visible().filter(r=>(f==='all'||r.status===f||(f==='strong'&&r.strong)||(f==='standard'&&r.status==='confirmed'&&!r.strong))&&(!$('family').value||$('family').value===family(r.family))&&[title(r),r.family,JSON.stringify(r.changes),...r.shapes.map(s=>models(s)+' '+s.models.join(' ')+' '+short(s.workload))].join(' ').toLowerCase().includes(q));
+if(!rules.some(r=>r.id===selected)){selected=rules[0]?.id;focusShape=''}
+$('count').textContent=rules.length+' of '+visible().length;
+$('list').innerHTML=rules.map(r=>'<button data-id="'+r.id+'" class="rule '+(r.id===selected?'active':'')+'"><div class="flex">'+tag(r)+'<small class="push">'+deviceName(r)+' · '+family(r.family)+'</small></div><strong>'+title(r)+'</strong>'+(Object.keys(r.changes).length<=3?'<small class="mono">'+delta(r)+'</small><br>':'')+'<small>'+r.wins+' / '+r.shapes.length+' shapes passed · '+models(r.shapes[0])+'</small></button>').join('')||'<div class="pad">No matches</div>';
+detail();
+}
+function detail(){
+let r=data.rules.find(r=>r.id===selected);
+if(!r){$('detail').innerHTML='<div class="pad">Select a mutation to inspect its measurements.</div>';return}
+let s=r.shapes.find(x=>JSON.stringify(x.workload)===focusShape)||r.shapes[0];
+focusShape=JSON.stringify(s.workload);
+let limit=Math.max(.02,...r.shapes.flatMap(t=>[t.simple,t.local??1]).map(v=>Math.abs(v-1)));
+function bar(v){if(v==null)return '<small>—</small>';let w=Math.abs(v-1)*50/limit;return '<div class="barcell"><span class="track"><i class="'+(v<1?'neg':'')+'" style="left:'+(v<1?50-w:50)+'%;width:'+w+'%"></i></span>'+gain(v)+'</div>'}
+$('detail').innerHTML='<div class="pad divider"><div class="eyebrow">'+family(r.family)+' / '+r.axes.length+' components</div><div class="flex"><h2>'+title(r)+'</h2>'+tag(r)+'</div><div class="changes">'+Object.entries(r.changes).map(([k,v])=>'<span class="mono change">'+esc(k)+' &nbsp;'+val(v[0])+' → <b>'+val(v[1])+'</b></span>').join('')+'</div><small>'+deviceName(r)+' · '+esc(r.gpu)+' · '+r.shapes.length+' workloads · '+r.verified+' confirmed · '+r.wins+' passed on every measured pass</small></div>'+
+'<div class="pad"><h3>Speedup by workload</h3><small>Median across passes. Select a row for seed and timing details.</small></div><div class="chart"><div class="columns"><span>Model / shape</span><span>vs best simpler</span><span>vs tuned winner</span><span>Result</span></div>'+
+r.shapes.map((t,i)=>'<button data-shape="'+i+'" class="shape '+(s===t?'selected':'')+'"><span><strong>'+models(t)+'</strong><small>'+short(t.workload)+'</small></span>'+bar(t.simple)+bar(t.local)+'<span>'+tag(t)+'</span></button>').join('')+'</div>'+
+'<div class="pad"><div class="flex"><h3>'+models(s)+' · '+s.seeds+' seed'+(s.seeds===1?'':'s')+'</h3><span class="push">Weakest pass &nbsp;'+gain(s.floor)+'</span></div><p class="quiet" style="margin:5px 0 12px">'+inputs(s.workload).map(([k,v])=>k+' '+esc(v)).join(' · ')+'</p>'+
+'<div class="scroll"><table><thead><tr><th>Seed</th><th>vs parent</th><th>Simpler · P1</th><th>Simpler · P2</th><th>Tuned · P1</th><th>Tuned · P2</th><th>Result</th></tr></thead><tbody>'+
+s.runs.map(t=>'<tr><td>'+t.seed+'</td><td>'+pct(t.parent)+'</td>'+[...t.vs_simpler,...(t.vs_local.length?t.vs_local:[null,null])].map(v=>'<td>'+(v==null?'—':gain(v))+'</td>').join('')+'<td>'+(!t.complete?'Conditional':t.strict?'Pass':'Miss')+'</td></tr>').join('')+'</tbody></table></div>'+
+s.runs.map(t=>'<details><summary>'+model(t.model)+' · Seed '+t.seed+' · '+esc(t.method.replaceAll('_',' '))+' · Raw timings</summary><div class="content"><small>★ Fastest simpler control · highlighted row is the candidate</small><div class="scroll"><table><thead><tr><th>Changes from parent</th><th>Pass 1 (µs)</th><th>Pass 2 (µs)</th></tr></thead><tbody>'+t.runs.map(a=>'<tr class="'+(a.target?'target':'')+'"><td class="mono">'+esc(a.name)+'</td>'+a.ms.map((v,i)=>'<td>'+(a.best[i]?'★ ':'')+(v*1000).toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><small>'+esc(t.case)+' · Source '+esc(r.source)+' · Interaction '+(t.interaction_ms==null?'unavailable':(t.interaction_ms*1000).toFixed(2)+' µs')+'</small></div></details>').join('')+'</div>';
+}
+$('list').onclick=e=>{const b=e.target.closest('[data-id]');if(!b)return;selected=b.dataset.id;focusShape='';history.replaceState(null,'','#'+selected);draw();if(innerWidth<940)$('detail').scrollIntoView()};
+$('detail').onclick=e=>{const b=e.target.closest('[data-shape]');if(!b)return;const r=data.rules.find(x=>x.id===selected);focusShape=JSON.stringify(r.shapes[+b.dataset.shape].workload);detail()};
+$('device').onchange=()=>{stats();draw()};$('search').oninput=draw;$('family').onchange=draw;$('filter').onchange=draw;
+$('help').onclick=()=>{$('method').open=true;$('method').scrollIntoView({behavior:'smooth'})};
+async function refresh(){
+try{
+let text;if(snapshot){text=JSON.stringify(snapshot);$('save').hidden=true}else{const response=await fetch('/data.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok)throw Error();text=await response.text()}
+if(text!==lastPayload){
+  const open=[...document.querySelectorAll('#detail details[open] summary')].map(s=>s.textContent);
+  data=JSON.parse(text);stats();draw();lastPayload=text;
+  for(const s of document.querySelectorAll('#detail details summary'))if(open.includes(s.textContent))s.parentElement.open=true;
+}
+$('status').innerHTML=snapshot?'Snapshot':'<i class="dot"></i>Live · 10s refresh';
+}catch(err){$('status').textContent='Update failed · retrying';console.error(err)}
+if(!snapshot)setTimeout(refresh,10000)
+}
+refresh();
+</script>
+</html>

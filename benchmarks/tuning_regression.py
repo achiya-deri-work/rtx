@@ -124,7 +124,43 @@ def observe():
     return dict(zip(query.split(","), map(str.strip, data.split(",")), strict=True))
 
 
-def cold(case, spec, root, effort):
+def shared_winner(source):
+    from rtx.autotune.core import stable_id
+
+    paths = list((source / "runtime_winners" / "mxfp8_recompute_mlp").glob("*/*.json"))
+    if len(paths) != 1:
+        raise ValueError("expected one shared MLP winner")
+    path = paths[0]
+    winner = json.loads(path.read_text())
+    if winner["family"] != "mxfp8_recompute_mlp" or stable_id(winner["config"]) != winner["config_id"]:
+        raise ValueError("invalid shared MLP identity")
+    return path, winner
+
+
+def seed_shared_control(case, spec, root, env, cache):
+    """Carry only the deployed shared MLP into a deeper qualification."""
+    if not spec.experts or not spec.shared:
+        raise ValueError("shared control requires MoE with a shared expert")
+    quick = cold_record(case, spec, root, "quick", env)
+    source = root / "quick" / quick.get("cache", "cache")
+    path, winner = shared_winner(source)
+    dest = cache / path.relative_to(source)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    write(dest, winner)
+    return winner
+
+
+def check_control(control, winner):
+    meta = winner["metadata"]
+    if meta["tuning_evidence"]["session_id"] == control["metadata"]["tuning_evidence"]["session_id"]:
+        raise ValueError("shared MLP reused Quick without a deeper search")
+    if winner["config_id"] != control["config_id"]:
+        decision = meta["deployment_decision"].get("deployment_qualification", {})
+        if not decision.get("promoted") or decision.get("incumbent") != control["config"]:
+            raise ValueError("shared challenger was not qualified against Quick")
+
+
+def cold(case, spec, root, effort, *, shared_control=False):
     dest = root / effort
     before = observe()
     dest.mkdir(parents=True, exist_ok=True)
@@ -137,8 +173,14 @@ def cold(case, spec, root, effort):
     env = metadata()
     torch.cuda.reset_peak_memory_stats()
     start = time.monotonic()
+    policy = suite.effort(effort)
+    if shared_control:
+        if effort == "quick":
+            raise ValueError("Quick cannot refine itself")
+        control = seed_shared_control(case, spec, root, env, cache)
+        policy = replace(policy, cache_behavior="refine")
     with torch.cuda.stream(torch.cuda.Stream()):
-        *_, plan = suite.prepare(spec, cache, "mxfp8", suite.effort(effort))
+        *_, plan = suite.prepare(spec, cache, "mxfp8", policy)
         torch.cuda.synchronize()
     seconds = time.monotonic() - start
     row = {
@@ -154,6 +196,9 @@ def cold(case, spec, root, effort):
         "plan": plan.index,
         "cold_peak_bytes": torch.cuda.max_memory_allocated(),
     }
+    if shared_control:
+        check_control(control, shared_winner(cache)[1])
+        row["shared_quick_control"] = control["config_id"]
     write(dest / "cold.json", row)
     print(case, effort, "cold", round(seconds, 2), flush=True)
 
@@ -162,8 +207,8 @@ def worker():
     _, action, root, case, rotation, option = sys.argv[1:]
     root = Path(root)
     spec = panel(int(rotation))[case]
-    if action == "cold":
-        cold(case, spec, root, option)
+    if action in ("cold", "refine-shared"):
+        cold(case, spec, root, option, shared_control=action == "refine-shared")
     elif action == "confirm":
         confirm(case, spec, root, option)
     elif action == "verify":
@@ -433,7 +478,15 @@ def score(row):
             "max_relative_l2": max(errors),
             "flags": flags,
         }
-    return {"best": best, "metrics": metrics}
+    result = {"best": best, "metrics": metrics}
+    controls = {name: entry["cold"]["shared_quick_control"] for name, entry in arms.items()
+                if "shared_quick_control" in entry.get("cold", {})}
+    if controls:
+        quick = arms["quick"]["winners"]["mxfp8_recompute_mlp"]["id"]
+        if controls != {"balanced": quick, "thorough": quick}:
+            raise ValueError("missing or mismatched Quick control")
+        result["shared_quick_control"] = quick
+    return result
 
 
 def confirm(case, spec, root, arm):
@@ -517,15 +570,18 @@ def apply_confirmation(path, result):
             data["flags"].append("confirmed")
 
 
-def run_case(root, case, rotation, gap, env):
+def run_case(root, case, rotation, gap, env, *, shared_control=False):
     base = root / case
     base.mkdir(parents=True, exist_ok=True)
     spec = panel(rotation)[case]
     for name in EFFORTS:
+        refine = shared_control and name != "quick" and spec.experts and spec.shared
         if (base / name / "cold.json").exists():
-            cold_record(case, spec, base, name, env)
+            record = cold_record(case, spec, base, name, env)
+            if bool(refine) != ("shared_quick_control" in record):
+                raise ValueError("shared Quick control changed, use a new directory")
         else:
-            launch("cold", base, case, rotation, name)
+            launch("refine-shared" if refine else "cold", base, case, rotation, name)
     target = base / "verified.json"
     if not target.exists():
         launch("verify", base, case, rotation, gap)
@@ -549,7 +605,7 @@ def run_case(root, case, rotation, gap, env):
 
 
 def launch(phase, base, case, rotation, option):
-    cache = base / option / "cache" if phase == "cold" else base / "runtime"
+    cache = base / option / "cache" if phase in ("cold", "refine-shared") else base / "runtime"
     env = {
         **os.environ,
         "RTX_AUTOTUNE_CACHE_DIR": str(cache),
@@ -688,6 +744,8 @@ def main():
     parser.add_argument("--cases", nargs="+", default=["all"])
     parser.add_argument("--gap", type=float, default=4.0)
     parser.add_argument("--report-only", action="store_true")
+    parser.add_argument("--quick-shared-control", action="store_true",
+                        help="Qualify deeper shared MLP searches against the Quick winner")
     parser.add_argument(
         "--baseline",
         type=Path,
@@ -721,7 +779,8 @@ def main():
         env = json.loads(info)
         check_device(args.device, env["gpu"])
         for case in cases:
-            run_case(root / args.device, case, args.rotation, args.gap, env)
+            run_case(root / args.device, case, args.rotation, args.gap, env,
+                     shared_control=args.quick_shared_control)
     elif not root.is_dir():
         parser.error("missing results directory")
     prior = json.loads(args.baseline.read_text()) if args.baseline else None
