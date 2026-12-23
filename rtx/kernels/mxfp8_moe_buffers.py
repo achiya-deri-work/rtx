@@ -125,7 +125,8 @@ def compile_dequant_hidden(m,h):
     from .mxfp8_mlp import DequantizeHidden
     width=(h+31)//32*32
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(ByteHiddenDequant(DequantizeHidden()),_fake(Float8E4M3FN,m,width),
+    from ._expert_cache import compile_static
+    return compile_static(("expert_dequant_hidden",m,h),ByteHiddenDequant(DequantizeHidden()),_fake(Float8E4M3FN,m,width),
                         _fake(Uint8,m,width//32),_fake(BFloat16,m,h),stream,
                         options='--enable-tvm-ffi --opt-level 3')
 

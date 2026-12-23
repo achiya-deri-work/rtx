@@ -130,7 +130,9 @@ def compile_metadata_forward(n,e,k,real,threads):
     examples=(_fake(Float32,n*e),_fake(Int64,m),_fake(Int32,e*chunks),_fake(Int32,m),
               _fake(Int32,e*chunks),_fake(Int64,m),_fake(Float32,m),_fake(Int64,real*k))
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return tuple(cute.compile(StableMetadataKernel(n,e,k,real,threads,mode),*examples,stream,
+    from ._expert_cache import compile_static
+    signature = ('compile_metadata_forward', n, e, k, real, threads)
+    return tuple(compile_static((*signature, mode), StableMetadataKernel(n,e,k,real,threads,mode),*examples,stream,
                              options='--enable-tvm-ffi --opt-level 3')
                  for mode in ('count','prefix','emit'))
 
@@ -138,6 +140,10 @@ def compile_metadata_forward(n,e,k,real,threads):
 @lru_cache(maxsize=128)
 def compile_metadata_backward(n,e,k,real,threads):
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(MetadataBackwardKernel(n,e,k,real,threads),_fake(Float32,n*k),
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_metadata_backward', n, e, k, real, threads
+    )
+    return compile_static(signature, MetadataBackwardKernel(n,e,k,real,threads),_fake(Float32,n*k),
                         _fake(Float32,n*k),_fake(Int64,real*k),_fake(Float32,n*e),stream,
                         options='--enable-tvm-ffi --opt-level 3')

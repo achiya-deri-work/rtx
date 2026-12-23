@@ -228,6 +228,8 @@ def compile_onchip_experts(experts,problem,gate_config,down_config,output_featur
     x,w=fake(experts*problem.m,problem.k),fake(experts*problem.n,problem.k)
     out,down=fake(experts*problem.m,output_features),fake(experts*output_features,128)
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(kernel,x,w,out,down,down,down,down,stream,
+    from ._expert_cache import compile_static
+    signature = ("onchip_experts", experts, problem, gate_config, down_config, output_features, stages, schedule)
+    return compile_static(signature,kernel,x,w,out,down,down,down,down,stream,
         options='--enable-tvm-ffi --opt-level 3 '
         f"--ptxas-options '-O3 --maxrregcount={gate_config.maxrregcount}'")

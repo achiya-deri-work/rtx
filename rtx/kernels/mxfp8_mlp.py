@@ -63,7 +63,11 @@ def compile_mixed_down(problem, config, *, _byte_scales=False):
     out = fake(BFloat16,problem.m,problem.n)
     scales = fake(Uint8 if _byte_scales else Float8E8M0FNU,problem.m,width//32)
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(kernel,x,w,out,scales,scales,scales,scales,stream,
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_mixed_down', problem, config, _byte_scales
+    )
+    return compile_static(signature, kernel,x,w,out,scales,scales,scales,scales,stream,
                         options="--enable-tvm-ffi --opt-level 3 "
                         f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
 
@@ -579,7 +583,15 @@ def compile_prequant_glu_derivative(problem,config,activation,emit_hidden=False,
             storage_m=(problem.m+127)//128*128
         dh=(dh,fake(Float8E4M3FN,problem.n,storage_m),scales(problem.n,storage_m,native_dw))
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(kernel,x,w,sx,sw,out,dh,stream,
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_prequant_glu_derivative', problem, config, activation, emit_hidden,
+        separate_hidden, emit_gradient_quant, emit_hidden_quant, gradient_quant_policy,
+        hidden_quant_policy, emit_gradient_transpose_quant,
+        gradient_transpose_quant_policy, native_dx, native_dw
+    )
+    return compile_static(signature, kernel,x,w,sx,sw,out,dh,stream,
+                        capacity_default=True,
                         options="--enable-tvm-ffi --opt-level 3 "
                         f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
 

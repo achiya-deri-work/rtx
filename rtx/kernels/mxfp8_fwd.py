@@ -26,7 +26,7 @@ import cuda.bindings.driver as cuda
 import cutlass
 import cutlass.cute as cute
 import cutlass.pipeline as pipeline
-import cutlass.utils as utils
+from ._expert_cache import multiprocessor_count
 import cutlass.utils.blackwell_helpers as sm120_utils
 import cutlass.utils.blockscaled_layout as blockscaled_utils
 from cutlass import (
@@ -215,7 +215,7 @@ class MXFP8LinearFwdKernel:
         self.split_grid_ctas = output_tiles
         self.grid_ctas = total_tiles
         if config.persistent:
-            sm_count = utils.HardwareInfo().get_device_multiprocessor_count()
+            sm_count = multiprocessor_count()
             if split_reduction > 1:
                 # Keep every CTA on one reduction slice so its TMA and
                 # quantizer pipelines can remain live across output tiles.

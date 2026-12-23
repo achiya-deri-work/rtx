@@ -11,9 +11,9 @@ os.environ.setdefault("QUACK_ARCH", "sm_120a")
 
 import cuda.bindings.driver as cuda
 
+from ._expert_cache import multiprocessor_count
 import cutlass
 import cutlass.cute as cute
-import cutlass.utils as utils
 from cutlass import BFloat16, Float32
 
 
@@ -60,7 +60,7 @@ class MXFP8WorkspaceReduceKernel:
         natural_ctas = cute.ceil_div(elements, self.threads * self.vector)
         grid_ctas = natural_ctas
         if cutlass.const_expr(self.algorithm == "persistent_tree"):
-            sm_count = utils.HardwareInfo().get_device_multiprocessor_count()
+            sm_count = multiprocessor_count()
             grid_ctas = cutlass.min(
                 natural_ctas, sm_count * self.persistent_waves
             )
@@ -137,7 +137,12 @@ def compile_mxfp8_workspace_reduce(
         assumed_align=16,
     )
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_mxfp8_workspace_reduce', m, n, split, algorithm, threads, vector,
+        persistent_waves
+    )
+    return compile_static(signature,
         kernel,
         workspace,
         out,

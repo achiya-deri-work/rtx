@@ -180,5 +180,11 @@ def compile_packed_input_gather(n,d,e,c,k,storage_c,threads=128,scale_layout='ro
     if active_m_alignment:
         from .mxfp8_moe_active import fake_prefix
         extra=(fake_prefix(),)
-    return cute.compile(kernel,qx,sx,x,ids,inverse,qout,sout,gathered,stream,*extra,
-                        options='--enable-tvm-ffi --opt-level 3')
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_packed_input_gather', n, d, e, c, k, storage_c, threads, scale_layout, copy_bf16,
+        emit_index, active_m_alignment, row_tile_m, map_tile_ks, full_map, _byte_scales,
+    )
+    return compile_static(signature, kernel,qx,sx,x,ids,inverse,qout,sout,gathered,stream,*extra,
+                        capacity_default=True, enabled=not active_m_alignment,
+        options='--enable-tvm-ffi --opt-level 3')

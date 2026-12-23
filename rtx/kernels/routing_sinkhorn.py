@@ -108,22 +108,30 @@ class SinkhornKernel:
                         out[index]=source[index]-history[history_base+index]*total
 
 
-@lru_cache(maxsize=128)
-def compile_sinkhorn(n,e,top_k,iterations,threads,row_groups,column_groups):
+@lru_cache(maxsize=512)
+def compile_sinkhorn_stage(n, e, top_k, iterations, threads, axis, groups, mode):
+    from ._expert_cache import compile_static
+
     def fake(length):
-        return cute.runtime.make_fake_tensor(Float32,(length,),stride=(1,),assumed_align=16)
-    source,out=fake(n*e),fake(n*e)
-    row,column=fake(n),fake(e)
-    history=fake(2*iterations*n*e)
-    stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    def build(axis,groups,mode,iteration=0,mass=1):
-        kernel=SinkhornKernel(n,e,axis=axis,threads=threads,groups=groups,
-                              mode=mode,iteration=iteration,mass=mass)
-        other,shift=(column,row) if axis==0 else (row,column)
-        if mode=='backward':other,shift=fake(1),fake(1)
-        return cute.compile(kernel,source,other,shift,history,out,cutlass.Int32(0),stream,
-                            options='--enable-tvm-ffi --opt-level 3')
-    forward=(build(0,row_groups,'forward',mass=top_k),
-             build(1,column_groups,'forward',mass=n*top_k//e))
-    backward=(build(1,column_groups,'backward'),build(0,row_groups,'backward'))
-    return build(0,1,'init'),forward,build(0,1,'finish'),backward
+        return cute.runtime.make_fake_tensor(Float32, (length,), stride=(1,), assumed_align=16)
+
+    mass = (top_k if axis == 0 else n * top_k // e) if mode == "forward" else 1
+    kernel = SinkhornKernel(n, e, axis=axis, threads=threads, groups=groups,
+                            mode=mode, iteration=0, mass=mass)
+    other, shift = (fake(e), fake(n)) if axis == 0 else (fake(n), fake(e))
+    if mode == "backward":
+        other, shift = fake(1), fake(1)
+    stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
+    signature = ("sinkhorn_stage", n, e, top_k, iterations, threads, axis, groups, mode)
+    return compile_static(signature, kernel, fake(n*e), other, shift, fake(2*iterations*n*e),
+                          fake(n*e), cutlass.Int32(0), stream, options="--enable-tvm-ffi --opt-level 3")
+
+
+@lru_cache(maxsize=128)
+def compile_sinkhorn(n, e, top_k, iterations, threads, row_groups, column_groups):
+    def stage(axis, groups, mode):
+        return compile_sinkhorn_stage(n, e, top_k, iterations, threads, axis, groups, mode)
+
+    forward = (stage(0, row_groups, "forward"), stage(1, column_groups, "forward"))
+    backward = (stage(1, column_groups, "backward"), stage(0, row_groups, "backward"))
+    return stage(0, 1, "init"), forward, stage(0, 1, "finish"), backward

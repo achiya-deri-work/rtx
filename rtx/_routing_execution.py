@@ -59,26 +59,40 @@ def compiled_plan(key,device):
     return result
 
 
+def _factories(key):
+    """Exact scheduled stages in launch order, shared with CPU compilation."""
+    fields = json.loads(key)
+    shape, k, iterations, config, phase = fields[:5]
+    shards, backend = fields[5:] or (0, "cta")
+    threads, rows, columns = config[:3] if phase == "forward" else config[3:6]
+    args = (*shape, k, iterations, threads)
+
+    def stage(axis, groups, mode):
+        return "routing_sinkhorn", "compile_sinkhorn_stage", (*args, axis, groups, mode)
+
+    row = stage(0, rows, phase)
+    if backend != "cta":
+        row = "routing_flat", "compile_flat_rows", (*args, phase)
+    column = stage(1, columns, phase)
+    if shards:
+        column = ("routing_flat", "compile_flat_shards",
+                  (*args, columns, shards, phase, backend == "warp_cached"))
+    if phase == "forward":
+        return stage(0, 1, "init"), row, column, stage(0, 1, "finish")
+    return column, row
+
+
 def _compile_plan(key,device):
     from .routing import _validate_native_device
     from .runtime import load_kernel_symbol
-    fields=json.loads(key)
-    if len(fields)==5:shape,k,iterations,config,phase=fields;shards,row_backend=0,'cta'
-    else:shape,k,iterations,config,phase,shards,row_backend=fields
-    geometry=config[:3] if phase=='forward' else config[3:6]
+    fields = json.loads(key)
+    iterations, phase = fields[2], fields[4]
+    shards = fields[5] if len(fields) > 5 else 0
     with torch.cuda.device(device):
         _validate_native_device(device)
-        compile_sinkhorn=load_kernel_symbol('routing_sinkhorn','compile_sinkhorn')
-        init,stages,finish,backward=compile_sinkhorn(*shape,k,iterations,*geometry)
-        column=None
-        if shards:
-            column=load_kernel_symbol('routing_flat','compile_flat_shards')(
-                *shape,k,iterations,geometry[0],geometry[2],shards,phase,row_backend=="warp_cached")
-        row=stages[0] if phase=='forward' else backward[1]
-        if row_backend!='cta':
-            row=load_kernel_symbol('routing_flat','compile_flat_rows')(*shape,k,iterations,geometry[0],phase)
+        functions = tuple(load_kernel_symbol(module, symbol)(*args)
+                          for module, symbol, args in _factories(key))
     if phase=='forward':
-        functions=(init,row,column if shards else stages[1],finish)
         lines=['def launch(inputs,buffers):',
                '    source=inputs[0]',
                '    out,history,row,column'+(',partial' if shards else '')+'=buffers',
@@ -88,7 +102,6 @@ def _compile_plan(key,device):
                           '    kernels[2](source,row,column,history,out,'+('row,partial,' if shards else '')+f'{iteration})'))
         lines.append('    kernels[3](source,column,row,history,out,0)')
     else:
-        functions=(column if shards else backward[0],row)
         lines=['def launch(inputs,buffers):',
                '    source,history=inputs',
                '    a,b,unused'+(',partial' if shards else '')+'=buffers']

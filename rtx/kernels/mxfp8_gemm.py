@@ -11,10 +11,10 @@ os.environ.setdefault("QUACK_ARCH", "sm_120a")
 
 import cuda.bindings.driver as cuda
 
+from ._expert_cache import multiprocessor_count
 import cutlass
 import cutlass.cute as cute
 import cutlass.pipeline as pipeline
-import cutlass.utils as utils
 import cutlass.utils.blackwell_helpers as sm120_utils
 import cutlass.utils.blockscaled_layout as blockscaled_utils
 from cutlass import (
@@ -168,7 +168,7 @@ class MXFP8GemmKernel:
         ) // config.tiles_per_cta
         self.grid_ctas = capped_grid
         if config.persistent_waves:
-            sm_count = utils.HardwareInfo().get_device_multiprocessor_count()
+            sm_count = multiprocessor_count()
             wave_grid = min(
                 self.total_work_tiles,
                 sm_count * config.persistent_waves,
@@ -2336,7 +2336,12 @@ def compile_mxfp8_gemm(
             assumed_align=16,
         )
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    compiled = cute.compile(
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_mxfp8_gemm', problem, config, split_reduction, reduction_tile,
+        atomic_output, cluster_output, split_partition, _byte_scales
+    )
+    compiled = compile_static(signature,
         kernel,
         qx,
         qw,
@@ -2345,6 +2350,7 @@ def compile_mxfp8_gemm(
         out,
         out,
         stream,
+        capacity_default=isinstance(kernel, MXFP8GemmKernel),
         options=(
             "--enable-tvm-ffi --opt-level 3 "
             f"--ptxas-options '-O3 -v --maxrregcount={config.maxrregcount}'"

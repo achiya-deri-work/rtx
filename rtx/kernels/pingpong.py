@@ -91,15 +91,15 @@ class PingPongGemm:
         experts=1,
         regions=None,
     ):
-        import torch
+        from ._expert_cache import device_info
 
         reason = config.rejection(problem)
         if reason or config.mma_schedule != "pingpong":
             raise ValueError(reason or "expected ping-pong schedule")
         if outer_factor_mode not in ("product_kernel", "pair", "unit", "expert_row"):
             raise ValueError("invalid outer factor mode")
-        props = torch.cuda.get_device_properties(torch.cuda.current_device())
-        if (props.major, props.minor) != (12, 0):
+        major, minor, _, sm_count = device_info()
+        if (major, minor) != (12, 0):
             raise ValueError("ping-pong is qualified for SM120 only")
         self.m, self.n, self.k = problem.m, problem.n, problem.k
         self.expert_row = outer_factor_mode == "expert_row"
@@ -122,7 +122,7 @@ class PingPongGemm:
         self.experts = experts
         self.tiles_m, self.tiles_n = self.m // 128, self.n // 128
         self.count = self.tiles_m * self.tiles_n * experts
-        self.blocks = min(self.count, props.multi_processor_count)
+        self.blocks = min(self.count, sm_count)
         self.raster_m = config.raster == "m"
         self.swizzle = config.grid_swizzle
         self.sf_vec_size = config.scale_vector_size

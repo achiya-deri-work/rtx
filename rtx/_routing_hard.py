@@ -163,6 +163,16 @@ def _quota_stride(m, e, k, segmented, items, threads, early):
     return 0
 
 
+def _quota_factory(m, e, k, segmented, items, threads, early):
+    stride = _quota_stride(m, e, k, segmented, items, threads, early)
+    if stride:
+        return "routing_quota_cached", "compile_quota_direct_bins", (m, e, k, stride)
+    if segmented and (items or early):
+        fused = early and (threads, items) in ((128, 8), (256, 4))
+        return "routing_quota_cached", "compile_quota_cached", (m, e, k, threads, items, early, fused)
+    return "routing_selection", "compile_quota", (m, e, k, threads, segmented)
+
+
 def prepare_quota(m,e,device,k=1,segmented=True,cache_items=0,threads=128,early_exit=False):
     # The segmented prefix scan tiles the vector of (pool, expert) counts.
     limit = 4096 if segmented and early_exit and (threads, cache_items) == (256, 4) else 1024
@@ -180,16 +190,8 @@ def prepare_quota(m,e,device,k=1,segmented=True,cache_items=0,threads=128,early_
     if stages is None:
         if torch.cuda.is_current_stream_capturing():raise RuntimeError('Prepare quota workspace before capture')
         from .runtime import load_kernel_symbol
-        if stride:
-            compile_quota=load_kernel_symbol('routing_quota_cached','compile_quota_direct_bins')
-            stages=compile_quota(m,e,k,stride)
-        elif segmented and (cache_items or early_exit):
-            compile_quota=load_kernel_symbol('routing_quota_cached','compile_quota_cached')
-            stages=compile_quota(m,e,k,threads=threads,items=cache_items,early_exit=early_exit,
-                                 fused=early_exit and (threads,cache_items) in ((128,8),(256,4)))
-        else:
-            compile_quota=load_kernel_symbol('routing_selection','compile_quota')
-            stages=compile_quota(m,e,k,threads=threads,segmented=segmented)
+        module, symbol, args = _quota_factory(m, e, k, segmented, cache_items, threads, early_exit)
+        stages = load_kernel_symbol(module, symbol)(*args)
         _quota_stages[key]=stages
     return stages
 

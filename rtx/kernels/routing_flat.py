@@ -131,7 +131,11 @@ class FlatRows:
 def compile_flat_rows(n,e,k,steps,threads,mode):
     def f(size):return cute.runtime.make_fake_tensor(Float32,(size,),stride=(1,),assumed_align=16)
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(FlatRows(n,e,k,threads,mode),f(n*e),f(e if mode=='forward' else 1),
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_flat_rows', n, e, k, steps, threads, mode
+    )
+    return compile_static(signature, FlatRows(n,e,k,threads,mode),f(n*e),f(e if mode=='forward' else 1),
                         f(n if mode=='forward' else 1),f(2*steps*n*e),f(n*e),
                         Int32(0),stream,options='--enable-tvm-ffi --opt-level 3')
 
@@ -147,7 +151,12 @@ def compile_flat_shards(n,e,k,steps,threads,column_groups,shards,mode,cache_rows
         return cute.runtime.make_fake_tensor(Float32,(size,),stride=(1,),assumed_align=16)
     # Existing packed compile ABI; scheduled is unused in our specialized bounds.
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(module,f(n*e),f(n if mode=='forward' else 1),
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_flat_shards', n, e, k, steps, threads, column_groups, shards, mode,
+        cache_rows
+    )
+    return compile_static(signature, module,f(n*e),f(n if mode=='forward' else 1),
                         f(e if mode=='forward' else 1),f(2*steps*n*e),
                         f(n*e),f(n if mode=='forward' else 1),f(shards*e),
                         Int32(0),stream,options='--enable-tvm-ffi --opt-level 3')

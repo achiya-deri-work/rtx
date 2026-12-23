@@ -52,7 +52,9 @@ def compile_grouped_linear(experts, problem, config, a_orientation='row', b_orie
             from .mxfp8_moe_buffers import ByteLegacyLinear
             kernel = ByteLegacyLinear(kernel)
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(kernel, x, w, out, aux, aux, aux, aux, stream,
+    from ._expert_cache import compile_static
+    signature = ("grouped_linear", experts, problem, config, a_orientation, b_orientation, prequant, _byte_scales)
+    return compile_static(signature, kernel, x, w, out, aux, aux, aux, aux, stream,
                         options='--enable-tvm-ffi --opt-level 3 '
                         f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
 
@@ -85,7 +87,9 @@ def compile_grouped_glu(experts, problem, config, derivative=False):
     out = _fake(BFloat16 if derivative else Float8E4M3FN, experts*shape[0], shape[1])
     aux = _fake(BFloat16 if derivative else Uint8, experts*aux_shape[0], aux_shape[1])
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(kernel, x, w, out, aux, aux, aux, aux, stream,
+    from ._expert_cache import compile_static
+    signature = ("grouped_glu", experts, problem, config, derivative)
+    return compile_static(signature, kernel, x, w, out, aux, aux, aux, aux, stream,
                         options='--enable-tvm-ffi --opt-level 3 '
                         f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
 
@@ -214,6 +218,11 @@ def compile_movement(n,d,e,c,k,threads,kind,gather_mode='flat',storage_c=0,
                 n if kind in ('combine','dx') else e*cs,d)
     aux = _fake(Float32,e,c)
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(RoutedMovement(n,d,e,c,k,threads,kind,gather_mode,cs,mask_invalid_extra),
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_movement', n, d, e, c, k, threads, kind, gather_mode, storage_c,
+        mask_invalid_extra,
+    )
+    return compile_static(signature, RoutedMovement(n,d,e,c,k,threads,kind,gather_mode,cs,mask_invalid_extra),
                         source,ids,inverse,weights,extra,out,aux,stream,
                         options='--enable-tvm-ffi --opt-level 3')

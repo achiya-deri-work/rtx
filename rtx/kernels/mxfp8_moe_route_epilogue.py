@@ -271,8 +271,14 @@ def compile_expert_route_gradient(tokens,e,c,k,problem,config,indexed=False,acti
     out=_fake(Float32,e*problem.m,kernel.column_tiles)
     ids=_fake(Int32,e*problem.m,1) if indexed else _fake(Int64,e,c)
     inverse=_fake(Int64,tokens,k);dy=_fake(Float32,tokens,problem.n,alignment=4)
-    return cute.compile(ByteRouteGradient(kernel,fallback,alignment),qx,qw,sx,sw,out,ids,inverse,dy,
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_expert_route_gradient', tokens, e, c, k, problem, config, indexed, active_prefix,
+        loader,
+    )
+    return compile_static(signature, ByteRouteGradient(kernel,fallback,alignment),qx,qw,sx,sw,out,ids,inverse,dy,
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),*extra,
+        capacity_default=True, enabled=not active_prefix,
         options=f"--enable-tvm-ffi --opt-level 3 --ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
 
 
@@ -282,7 +288,12 @@ def compile_route_gradient_reduce(e,c,storage_c,columns,threads,active_prefix=Fa
     if active_prefix:
         from .mxfp8_moe_active import fake_prefix
         extra=(fake_prefix(),)
-    return cute.compile(RouteGradientReduce(e,c,storage_c,columns,threads),
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_route_gradient_reduce', e, c, storage_c, columns, threads, active_prefix,
+    )
+    return compile_static(signature, RouteGradientReduce(e,c,storage_c,columns,threads),
         _fake(Float32,e*storage_c,columns),_fake(Float32,e,c),
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),*extra,
+        capacity_default=True, enabled=not active_prefix,
         options='--enable-tvm-ffi --opt-level 3')

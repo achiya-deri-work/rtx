@@ -74,7 +74,13 @@ def compile_prequant_glu(problem, config, activation="silu", output_format="bf16
     elif save_gu:
         aux = (aux, fake(BFloat16,problem.m,problem.n))
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(kernel,qx,qw,sx,sw,out,aux,stream,
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_prequant_glu', problem, config, activation, output_format, _byte_scales,
+        save_gu
+    )
+    return compile_static(signature, kernel,qx,qw,sx,sw,out,aux,stream,
+                        capacity_default=isinstance(kernel, MXFP8GemmKernel),
                         options="--enable-tvm-ffi --opt-level 3 "
                         f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
 

@@ -311,7 +311,11 @@ def _compile_banks(width, slots, threads, repair=False, pool_rows=0, segmented=F
     src = (tensor(Float32), tensor(Float32), tensor(Int64), tensor(Int64)) if repair else tensor(Float32)
     if segmented:
         src = (*src, tensor(Int64), tensor(Int64), tensor(Int32))
-    return cute.compile(kernel, src, tensor(Float32),
+    from ._expert_cache import compile_static
+    signature = (
+        '_compile_banks', width, slots, threads, repair, pool_rows, segmented,
+    )
+    return compile_static(signature, kernel, src, tensor(Float32),
                         tensor(Int64), Int32(1), Int32(1), Int32(1),
                         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
                         options='--enable-tvm-ffi --opt-level 3')

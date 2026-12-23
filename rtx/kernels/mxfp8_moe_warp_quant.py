@@ -7,6 +7,7 @@ coalesced FP8 stores along tokens. All scales belong to this orientation.
 import math
 from functools import lru_cache
 
+from ._expert_cache import multiprocessor_count
 import cutlass
 import cutlass.cute as cute
 from cutlass import BFloat16,Float32,Int16,Int32,Uint8,Uint16,Uint32
@@ -33,7 +34,7 @@ class ExpertWarpTransposeOperand(MXFP8QuantKernel):
         self.task_groups=self.feature_tiles*self.token_blocks
         self.source_expert_stride=rows*k
         self.grid_ctas=min(cute.ceil_div(self.task_groups,config.num_warps),
-            cutlass.utils.HardwareInfo().get_device_multiprocessor_count()*config.persistent_waves)
+            multiprocessor_count()*config.persistent_waves)
 
     @cute.jit
     def transpose_word(self,word,lane_token):
@@ -163,7 +164,7 @@ class IndexedExpertTranspose(ExpertWarpTransposeOperand):
         self.active_tile_k=active_tile_k
         self.source_expert_stride=0;self.tokens=n;self.experts=e
         if grid_mode!='operand':
-            cap=max(1,(cutlass.utils.HardwareInfo().get_device_multiprocessor_count()*config.persistent_waves+e-1)//e)
+            cap=max(1,(multiprocessor_count()*config.persistent_waves+e-1)//e)
             self.grid_ctas=min(self.grid_ctas,cap)
 
     @cute.jit
@@ -213,7 +214,13 @@ def compile_indexed_expert_transpose(n,d,e,storage_c,config,token_lanes=8,raster
         from .mxfp8_moe_active import fake_prefix
         extra=(fake_prefix(),)
     inner=IndexedExpertTranspose(n,d,e,storage_c,config,token_lanes,raster,grid_mode,active_tile_k)
-    return cute.compile(ByteIndexedTranspose(inner),
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_indexed_expert_transpose', n, d, e, storage_c, config, token_lanes, raster,
+        grid_mode, active_tile_k,
+    )
+    return compile_static(signature, ByteIndexedTranspose(inner),
         fake(BFloat16,n,d,2),fake(Int32,e*storage_c,1),fake(cutlass.Float8E4M3FN,e*d,storage_c),
         fake(Uint8,e*d,storage_c//32),cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),*extra,
+        capacity_default=True, enabled=not active_tile_k,
         options=f"--enable-tvm-ffi --opt-level 3 --ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")

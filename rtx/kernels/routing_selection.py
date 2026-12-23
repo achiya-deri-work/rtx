@@ -296,7 +296,11 @@ def compile_quantile(n,e,rank,threads,column,parallel=False,direct=False,pools=1
     else:
         if pools!=1:raise ValueError('Multiple pools require the byte selector')
         kernel=QuantileKernel(n,e,rank,threads,column,parallel,direct)
-    return cute.compile(kernel,src,dst,
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_quantile', n, e, rank, threads, column, parallel, direct, pools,
+    )
+    return compile_static(signature, kernel,src,dst,
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),options='--enable-tvm-ffi --opt-level 3')
 
 
@@ -388,7 +392,11 @@ def compile_warp_quantile(n,e,rank,threads,pool_rows=0,pools=0):
     elif pools:
         src=(src,cute.runtime.make_fake_tensor(Float32,(pools*e,),stride=(1,),assumed_align=4),
              cute.runtime.make_fake_tensor(Int64,(n,),stride=(1,),assumed_align=8))
-    return cute.compile(WarpQuantileKernel(n,e,rank,threads,pool_rows,pools),src,dst,
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_warp_quantile', n, e, rank, threads, pool_rows, pools,
+    )
+    return compile_static(signature, WarpQuantileKernel(n,e,rank,threads,pool_rows,pools),src,dst,
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),options='--enable-tvm-ffi --opt-level 3')
 
 
@@ -598,8 +606,15 @@ def compile_quota_kernels(m,e,kernels,*,key_count=None):
              fake(Uint64,key_count or m),fake(Uint64,e),fake(Boolean,m),fake(Boolean,m),fake(Int64,m),
              fake(Int64,e),fake(Int64,1)]
     stream=cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return tuple(cute.compile(kernel,*tensors,stream,options='--enable-tvm-ffi --opt-level 3')
-                 for kernel in kernels)
+    from ._expert_cache import compile_static
+    # QuotaKernel and CachedQuotaSelect share the tensor ABI. Kernel type,
+    # pass, direction and workspace layout all specialize the generated code.
+    def compile_pass(kernel):
+        signature = ('quota', m, e, key_count, type(kernel).__module__,
+                     type(kernel).__qualname__, tuple(sorted(vars(kernel).items())))
+        return compile_static(signature, kernel, *tensors, stream,
+                              options='--enable-tvm-ffi --opt-level 3')
+    return tuple(compile_pass(kernel) for kernel in kernels)
 
 
 @lru_cache(maxsize=128)
@@ -645,5 +660,9 @@ class ConditionKernel:
 @lru_cache(maxsize=64)
 def compile_condition(e,capacity,rounds,upper=None):
     def fake(size):return cute.runtime.make_fake_tensor(Int64,(size,),stride=(1,),assumed_align=8)
-    return cute.compile(ConditionKernel(e,capacity,rounds,upper),fake(e),fake(1),Uint64(0),
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_condition', e, capacity, rounds, upper,
+    )
+    return compile_static(signature, ConditionKernel(e,capacity,rounds,upper),fake(e),fake(1),Uint64(0),
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),options='--enable-tvm-ffi --opt-level 3')

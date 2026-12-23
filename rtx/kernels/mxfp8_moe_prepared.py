@@ -6,6 +6,7 @@ own 32-value blocks; neither leading-axis padding nor scales cross experts.
 from dataclasses import replace
 from functools import lru_cache
 
+from ._expert_cache import multiprocessor_count
 import cutlass
 import cutlass.cute as cute
 from cutlass import BFloat16,Float8E4M3FN,Float8E8M0FNU,Float32,Uint8
@@ -118,7 +119,7 @@ class ExpertQuantPortfolio:
             self.quantizers.append(q)
         if grid_mode not in ('operand','expert','portfolio'):raise ValueError('Unsupported quantizer grid policy')
         if grid_mode!='operand':
-            sm_count=cutlass.utils.HardwareInfo().get_device_multiprocessor_count()
+            sm_count=multiprocessor_count()
             budget=max(1,(sm_count*config.persistent_waves+experts-1)//experts)
             elements=sum(spec[0]*spec[1]*(batches if self.mixed_batches else 1)
                          for spec,batches in zip(specs,self.batch_counts))
@@ -182,7 +183,12 @@ def compile_expert_quant(experts,specs,config,transpose_mode='staged',grid_mode=
     if _byte_scales:
         from .mxfp8_moe_buffers import ByteQuantPortfolio
         kernel=ByteQuantPortfolio(kernel)
-    return cute.compile(kernel,sources[0],tuple(sources),tuple(quantized),tuple(scales),stream,
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_expert_quant', experts, specs, config, transpose_mode, grid_mode, warp_tokens,
+        warp_raster, _byte_scales,
+    )
+    return compile_static(signature, kernel,sources[0],tuple(sources),tuple(quantized),tuple(scales),stream,
         options='--enable-tvm-ffi --opt-level 3 '
         f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
 
@@ -292,9 +298,15 @@ def compile_expert_packed_gemm(experts,problem,config,kind='linear',transport='t
     if active:
         from .mxfp8_moe_active import fake_prefix
         extra=(fake_prefix(),)
-    return cute.compile(kernel,qx,qw,sx,sw,out,aux,stream,*extra,
-        options='--enable-tvm-ffi --opt-level 3 '
-        f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
+    args = (kernel, qx, qw, sx, sw, out, aux, stream, *extra)
+    options = ("--enable-tvm-ffi --opt-level 3 "
+               f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
+    if not _byte_scales or active:
+        return cute.compile(*args, options=options)
+    from ._expert_cache import compile_packed
+    signature = (experts, problem, config, kind, transport, typed_aux_scales,
+                 _byte_scales, split, active_m_alignment, active_k, glu_engine, save_gu)
+    return compile_packed(signature, *args, options=options)
 
 
 class ExpertDWReduce:
@@ -421,7 +433,13 @@ def compile_expert_joint_recompute(experts,problem,config,quant,_byte_scales=Fal
             from .mxfp8_moe_active import fake_prefix
             aux=(*aux,fake_prefix())
         kernel=ByteJointRecompute(kernel,active=bool(active_m_alignment))
-    return cute.compile(kernel,qx,qw,sx,sw,dh,aux,stream,
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_expert_joint_recompute', experts, problem, config, quant, _byte_scales, engine,
+        active_m_alignment, gradient_warps,
+    )
+    return compile_static(signature, kernel,qx,qw,sx,sw,dh,aux,stream,
+        capacity_default=not _byte_scales, enabled=not active_m_alignment,
         options='--enable-tvm-ffi --opt-level 3 '
         f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")
 

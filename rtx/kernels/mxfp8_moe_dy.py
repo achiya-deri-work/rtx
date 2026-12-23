@@ -7,6 +7,7 @@ produced by packed input gather, with -1 for dummy and physical gap slots.
 """
 from functools import lru_cache
 
+from ._expert_cache import multiprocessor_count
 import cutlass
 import cutlass.cute as cute
 from cutlass import BFloat16, Float8E4M3FN, Float8E8M0FNU, Float32, Int32, Uint8
@@ -49,7 +50,7 @@ class RoutedDYQuant(MXFP8TransposedQuantKernel):
         self.task_groups = self.feature_tiles * self.slot_tiles
         self.raster = raster
         self.load_values = min(4, config.load_bits // 16, config.transposed_tile_rows // 32)
-        sm = cutlass.utils.HardwareInfo().get_device_multiprocessor_count()
+        sm = multiprocessor_count()
         budget = sm * config.persistent_waves
         if grid_mode != 'operand':
             budget = cute.ceil_div(budget, e)
@@ -206,9 +207,15 @@ def compile_routed_dy_quant(n, d, e, c, storage_c, config, token_lanes=8,
     if active_m_alignment:
         from .mxfp8_moe_active import fake_prefix
         extra = (fake_prefix(),)
-    return cute.compile(kernel, _fake(Float32, n, d, alignment=4), _fake(Int32, e * storage_c, 1),
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_routed_dy_quant', n, d, e, c, storage_c, config, token_lanes, raster, grid_mode,
+        active_m_alignment, transpose_tile_k, row_tile_m,
+    )
+    return compile_static(signature, kernel, _fake(Float32, n, d, alignment=4), _fake(Int32, e * storage_c, 1),
                         _fake(Float32, e, c), _fake(Float8E4M3FN, e * storage_c, width),
                         _fake(Uint8, e * storage_c, width // 32), _fake(Float8E4M3FN, e * d, storage_c),
                         _fake(Uint8, e * d, storage_c // 32), stream, *extra,
-                        options='--enable-tvm-ffi --opt-level 3 '
+                        capacity_default=True, enabled=not active_m_alignment,
+        options='--enable-tvm-ffi --opt-level 3 '
                                 f"--ptxas-options '-O3 --maxrregcount={config.maxrregcount}'")

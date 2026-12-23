@@ -18,9 +18,9 @@ os.environ.setdefault("QUACK_ARCH", "sm_120a")
 
 import cuda.bindings.driver as cuda
 
+from ._expert_cache import multiprocessor_count
 import cutlass
 import cutlass.cute as cute
-import cutlass.utils as utils
 from cutlass import (
     BFloat16,
     Float8E4M3FN,
@@ -68,7 +68,7 @@ class MXFP8QuantKernel:
         blocks_per_row = self.storage_k // SF_VEC_SIZE
         total_blocks = rows * blocks_per_row
         self.task_groups = cute.ceil_div(total_blocks, config.quant_vec)
-        sm_count = utils.HardwareInfo().get_device_multiprocessor_count()
+        sm_count = multiprocessor_count()
         max_ctas = sm_count * config.persistent_waves
         natural_ctas = cute.ceil_div(self.task_groups, config.num_warps)
         self.grid_ctas = min(natural_ctas, max_ctas)
@@ -449,7 +449,7 @@ class MXFP8DualQuantKernel(MXFP8QuantKernel):
             weight_rows * blocks_per_row, config.quant_vec
         )
         self.task_groups = self.x_task_groups + self.weight_task_groups
-        sm_count = utils.HardwareInfo().get_device_multiprocessor_count()
+        sm_count = multiprocessor_count()
         max_ctas = sm_count * config.persistent_waves
         natural_ctas = cute.ceil_div(self.task_groups, config.num_warps)
         self.grid_ctas = min(natural_ctas, max_ctas)
@@ -567,7 +567,7 @@ class MXFP8TransposedQuantKernel(MXFP8QuantKernel):
         self.task_groups = (
             rows // config.transposed_tile_rows * cute.ceil_div(packed_k, config.transposed_tile_k)
         )
-        sm_count = utils.HardwareInfo().get_device_multiprocessor_count()
+        sm_count = multiprocessor_count()
         self.grid_ctas = min(
             self.task_groups,
             sm_count * config.persistent_waves,
@@ -1172,7 +1172,7 @@ class MXFP8OrientedDualQuantKernel(MXFP8TransposedQuantKernel):
             * (k // b_config.transposed_tile_k)
         )
         self.task_groups = self.a_task_groups + self.b_task_groups
-        sm_count = utils.HardwareInfo().get_device_multiprocessor_count()
+        sm_count = multiprocessor_count()
         self.grid_ctas = min(
             self.task_groups,
             sm_count * max(config.persistent_waves, b_config.persistent_waves),
@@ -1390,7 +1390,7 @@ class MXFP8BackwardQuadQuantKernel(MXFP8OrientedDualQuantKernel):
         self.task_groups = (
             self.ab_task_groups + self.c_task_groups + self.d_task_groups
         )
-        sm_count = utils.HardwareInfo().get_device_multiprocessor_count()
+        sm_count = multiprocessor_count()
         self.grid_ctas = min(
             self.task_groups,
             sm_count
@@ -1579,7 +1579,7 @@ class MXFP8SharedGBackwardQuadQuantKernel(MXFP8BackwardQuadQuantKernel):
         self.task_groups = (
             self.g_task_groups + self.b_task_groups + self.d_task_groups
         )
-        sm_count = utils.HardwareInfo().get_device_multiprocessor_count()
+        sm_count = multiprocessor_count()
         self.grid_ctas = min(
             self.task_groups,
             sm_count * transposed_config.persistent_waves,
@@ -1884,7 +1884,12 @@ def compile_mxfp8_quant(
             assumed_align=16,
         )
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_mxfp8_quant', rows, k, config, interleave_rows, source_alignment,
+        _byte_scales
+    )
+    return compile_static(signature,
         kernel,
         src,
         quantized,
@@ -1952,7 +1957,12 @@ def compile_mxfp8_dual_quant(
         weight_rows, weight_scale_layout or config.scale_layout
     )
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_mxfp8_dual_quant', x_rows, weight_rows, k, config, weight_scale_layout,
+        interleave_weight, source_alignment, _byte_scales
+    )
+    return compile_static(signature,
         kernel,
         x,
         weight,
@@ -2014,7 +2024,11 @@ def compile_mxfp8_transposed_quant(
     )
     scales = _fake_quant_scales(rows, kernel.storage_k if pad_native_k else k, config.scale_layout)
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_mxfp8_transposed_quant', rows, k, config, pad_native_k
+    )
+    return compile_static(signature,
         kernel,
         src,
         quantized,
@@ -2075,7 +2089,12 @@ def compile_mxfp8_oriented_dual_quant(
     resolved_b_config = config if b_config is None else b_config
     sb = _fake_quant_scales(b_rows, k, resolved_b_config.scale_layout)
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_mxfp8_oriented_dual_quant', a_rows, b_rows, k, config, b_config,
+        a_orientation, b_orientation
+    )
+    return compile_static(signature,
         kernel,
         a,
         b,
@@ -2157,7 +2176,12 @@ def compile_mxfp8_backward_quad_quant(
     sc = _fake_quant_scales(c_rows, k_cd, transposed_config.scale_layout)
     sd = _fake_quant_scales(d_rows, k_cd, transposed_config.scale_layout)
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(
+    from ._expert_cache import compile_static
+    signature = (
+        'compile_mxfp8_backward_quad_quant', a_rows, b_rows, k_ab, c_rows, d_rows, k_cd,
+        row_config, transposed_config, shared_g
+    )
+    return compile_static(signature,
         kernel,
         a,
         b,
