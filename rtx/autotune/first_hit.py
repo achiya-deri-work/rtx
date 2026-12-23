@@ -165,7 +165,9 @@ def retrieve_candidates(adapter, records, limit=8, max_records=4096, per_context
                 or record.get("outcome",{}).get("status")!="ok"):
             continue
         features=record.get("features",{})
-        if record["outcome"].get("metadata",{}).get("sampling",{}).get("collection",{}).get("stationary") is False:
+        metadata = record["outcome"].get("metadata", {})
+        if (metadata.get("screen_only") or
+                metadata.get("sampling",{}).get("collection",{}).get("stationary") is False):
             continue
         if semantic_features(features) != semantics: continue
         try:
@@ -267,7 +269,9 @@ def tune_first_hit(adapter, store, candidates, *, policy=FirstHitPolicy(), ranke
     successful = []
     for record in store.records(adapter.context):
         outcome = record.get("outcome", {})
-        if outcome.get("metadata",{}).get("sampling",{}).get("collection",{}).get("stationary") is False:
+        metadata = outcome.get("metadata", {})
+        if (metadata.get("screen_only") or
+                metadata.get("sampling",{}).get("collection",{}).get("stationary") is False):
             continue
         if (record.get("kernel_revision") != adapter.context.kernel_revision
                 or outcome.get("status") != "ok"):

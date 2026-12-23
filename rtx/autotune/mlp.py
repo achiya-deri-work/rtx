@@ -1,5 +1,8 @@
 """Whole-MLP tuning using the shared persistent search portfolio."""
-from dataclasses import asdict,replace
+from collections import OrderedDict
+from contextvars import ContextVar
+import math
+from dataclasses import asdict, dataclass, field, replace
 from .._managed import tuning_resources
 from .._mlp_schedules import (_materialized_pair, _prepared_split_base, materialized_dw_config,
                               materialized_dx_config, split_weight_gradient)
@@ -11,6 +14,7 @@ import time
 
 import torch
 
+from .measurement import capture_graph
 from .core import DiscreteKernelAdapter,KernelContext,stable_id
 from .legacy import DeviceFingerprint
 from .outcomes import TrialOutcome,raise_if_fatal_device_context_error
@@ -224,6 +228,89 @@ def reference(x,gu,down,dy,activation,precision="mxfp8",*,bf16_dw=(False,False),
     dx=(q(dp)@q(gu.T).T).bfloat16()
     dg=((dp.float().T@x.float()) if bf16_dw[0] else (q(dp.T)@q(x.T).T)).bfloat16()
     return y,dx,dg,dd
+
+
+def _active_axes(axes, parent, workload):
+    """Skip single-coordinate edits that cannot affect active_schedule.
+
+    Keep the full axes for sampling. A later move in a random walk can
+    activate an earlier edit, and structural paths change multiple fields.
+    """
+    if workload["precision"] != "mxfp8":
+        yield from axes.items()
+        return
+    onchip_gate = parent.gate_backend == "onchip" or (
+        workload["phase"] == "train" and parent.recompute_backend == "onchip"
+    )
+    for axis, values in axes.items():
+        if axis.startswith("gate_up.") and not onchip_gate:
+            # glu_silu_math is fixed when building this space.
+            continue
+        if axis.startswith("down.") and parent.down_backend != "onchip":
+            continue
+        if axis.startswith(("down_gemm.", "down_quant.")) and parent.down_backend == "onchip":
+            continue
+        if axis.startswith(("cooperative_gemm.", "cooperative_quant.")) and parent.gate_backend == "onchip":
+            continue
+        if axis == "cooperative_ctas_per_sm" and parent.gate_backend != "cooperative_prequant":
+            continue
+        if axis.startswith(("recompute_gemm.", "recompute_quant.")) and parent.recompute_backend != "prequant":
+            continue
+        yield axis, values
+
+
+@dataclass(slots=True)
+class _MLPAdapter(DiscreteKernelAdapter):
+    # Per-adapter, two immutable parents. An active ID alone is insufficient:
+    # switching backend can expose different dormant settings. The position
+    # in the ordered axes encodes a move without retaining its nested config.
+    _prefixes: OrderedDict = field(default_factory=OrderedDict, init=False, repr=False, compare=False)
+
+    def ordered_local_moves(self, parent, excluded):
+        cache = self._prefixes
+        if id(parent) not in cache:
+            if len(cache) == 2:
+                cache.popitem(last=False)
+            cache[id(parent)] = (parent, [], set())
+        cache.move_to_end(id(parent))
+        _, prefix, rejected = cache[id(parent)]
+        seen = {self.config_id(parent)}
+        pos = 0
+        for axis, values in _active_axes(self.axes, parent, self.context.workload):
+            for value in values:
+                cached = pos < len(prefix)
+                if cached:
+                    key = prefix[pos]
+                else:
+                    candidate = self.update_fn(parent, axis, value)
+                    key = self.config_id(candidate)
+                    if pos < 512:
+                        prefix.append(key)
+                pos += 1
+                if key in seen:
+                    continue
+                seen.add(key)
+                if key in excluded or key in rejected:
+                    continue
+                if cached:
+                    candidate = self.update_fn(parent, axis, value)
+                if self.rejection(candidate) is not None:
+                    if pos <= len(prefix):
+                        rejected.add(key)
+                    continue
+                yield axis, value, candidate, key
+
+
+# Research-only, in-memory search. Never substitute a direct graph for an
+# Inductor finalist, even when confirmation follows the last screen immediately.
+_direct_screens = ContextVar("rtx_dense_direct_screens", default=False)
+
+
+def _direct_screen(mode, precision):
+    from .measurement import _session
+    session = _session.get()
+    return (_direct_screens.get() and mode == "outer_capture" and precision == "mxfp8"
+            and session is not None and math.isfinite(session.incumbent_ms))
 
 
 def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_MLP_CONFIG,
@@ -575,35 +662,30 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                 graph()
         timings=[]
         timing_metadata={}
-        if calibrated_timing:
-            from .measurement import measure_cuda_batches,runtime_timing_metadata
-            with torch.cuda.stream(prepared['stream']):
-                captured=measurement_mode=='outer_capture'
-                calls = 1 if captured else calls_per_sample
-                timings,batching=measure_cuda_batches(graph.replay if captured else graph,
-                    device=x.device,samples=max(3, samples) if retry else samples,
-                    calls_per_sample=2*calls if retry else calls, min_batch_ms=4. if retry else 2.)
-            if captured:
-                # A single replay contains the requested number of steps.
-                timings=[v/calls_per_sample for v in timings]
-                batching['captured_steps_per_replay']=calls_per_sample
-            timing_metadata={**batching,**runtime_timing_metadata(timings)}
-        else:
-            for _ in range(samples):
-                a,b=torch.cuda.Event(enable_timing=True),torch.cuda.Event(enable_timing=True)
-                with torch.cuda.stream(prepared['stream']):
-                    a.record()
-                    if measurement_mode == 'outer_capture':
-                        graph.replay()
-                    else:
-                        for _ in range(calls_per_sample):
-                            result=graph()
-                    b.record()
-                b.synchronize()
-                timings.append(a.elapsed_time(b)/calls_per_sample)
+        from .measurement import measure_cuda_batches, measure_graph_batches, queued_batches, runtime_timing_metadata
+        with torch.cuda.stream(prepared['stream']):
+            if measurement_mode=='outer_capture':
+                from .compile_ahead import _active
+                settle = graph_warmup.get("short_warmup") and getattr(_active.get(), "speculate", False)
+                timings,timing_metadata=measure_graph_batches(graph,
+                    settle_contender=settle,
+                    device=x.device,samples=max(3,samples) if retry else samples,
+                    calls_per_sample=calls_per_sample*(2 if retry else 1),
+                    steps_per_replay=calls_per_sample,min_batch_ms=4. if retry else 2.)
+                from .interleaved import retain_graph
+                retain_graph(graph, prepared.copy())
+            elif calibrated_timing:
+                timings,batching=measure_cuda_batches(graph,
+                    device=x.device,samples=max(3,samples) if retry else samples,
+                    calls_per_sample=calls_per_sample*(2 if retry else 1),min_batch_ms=4. if retry else 2.)
+                timing_metadata={**batching,**runtime_timing_metadata(timings)}
+            else:
+                timings=queued_batches(graph,samples,calls_per_sample)
+                timing_metadata={'queued':True}
         return TrialOutcome("ok",median_ms=statistics.median(timings),timings_ms=timings,
             compile_ms=compile_ms,metadata={"relative_l2":errors,"phase":phase,
                                           "numerics":prepared['numerics'],
+                                          **({"direct_screen": True} if prepared["direct"] else {}),
                                           "measurement_mode":measurement_mode,
                                           "execution_mix":mix.contract(),
                                           "timing_unit":"complete_workload_ms",
@@ -616,7 +698,8 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
         stage="compile"
         try:
             from .._mlp_forward import uses_prepared_forward
-            if prepared.get("config")==c:
+            direct = _direct_screen(measurement_mode, precision)
+            if prepared.get("config")==c and prepared.get("direct") == direct:
                 stage="runtime"
                 return measure(prepared["graph"],prepared["errors"],0.0,True,retry=retry)
             prepared.clear()
@@ -639,9 +722,12 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                     return selected_mlp(*values,activation,spec,phase=='train' and not saved)[0]
             # Both policies measure the same compiler/capture contract. Retire
             # only this candidate closure, not unrelated model compilations.
-            torch._dynamo.reset_code(forward.__code__)
-            forward_fn=torch.compile(forward,fullgraph=True,dynamic=False,
-                options={'triton.cudagraphs':measurement_mode=='private_replay'})
+            if direct:
+                forward_fn = forward
+            else:
+                torch._dynamo.reset_code(forward.__code__)
+                forward_fn=torch.compile(forward,fullgraph=True,dynamic=False,
+                    options={'triton.cudagraphs':measurement_mode=='private_replay'})
             def run():
                 return mix.execute(forward_fn,capture_inputs,
                     lambda y:torch.autograd.grad(y,capture_inputs,dy),torch.set_grad_enabled)
@@ -661,15 +747,12 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                         mixed_references[bf16_dw] = reference(
                             x,gu,down,dy,activation,precision,bf16_dw=bf16_dw,backward_state=backward_state)
                 candidate_expected = mixed_references[bf16_dw]
-            for name,a,b in zip(('output','dx','dgate_up','ddown'),actual,candidate_expected):
-                difference=a.detach().float()-b.float()
-                error=(difference.norm()/b.float().norm().clamp_min(1e-20)).item()
+            from .measurement import error_metrics
+            metrics=error_metrics(actual,candidate_expected[:1] if phase=="forward" else candidate_expected,rms=True)
+            for name,(finite,error,maximum,rms,ref_rms) in zip(('output','dx','dgate_up','ddown'),metrics):
                 errors.append(error)
-                numerics[name]=dict(relative_l2=error,
-                    max_abs=float(difference.abs().max()),
-                    rms_error=float(difference.square().mean().sqrt()),
-                    reference_rms=float(b.float().square().mean().sqrt()),
-                    finite=bool(a.isfinite().all()))
+                numerics[name]=dict(relative_l2=error,max_abs=maximum,rms_error=rms,
+                                    reference_rms=ref_rms,finite=bool(finite))
             if any(not v['finite'] or v['relative_l2']>(.003 if precision=="bf16_gate" else .025)
                    for v in numerics.values()):
                 return TrialOutcome("correctness_error",error=f"relative L2 {errors}",
@@ -683,26 +766,26 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
             stream.synchronize()
             if measurement_mode == 'outer_capture':
                 graph=torch.cuda.CUDAGraph()
-                with torch.cuda.graph(graph,stream=stream):
+                with capture_graph(graph,stream):
                     for _ in range(calls_per_sample):
                         result=run()
             else:
                 graph=run
                 result=None
-            prepared.update(config=c,graph=graph,outputs=result,errors=errors,
+            prepared.update(config=c,direct=direct,graph=graph,outputs=result,errors=errors,
                             inputs=capture_inputs,stream=stream,numerics=numerics)
             return measure(graph,errors,compile_ms,False)
         except Exception as exc:
             raise_if_fatal_device_context_error(exc)
             return TrialOutcome("compile_error" if stage=="compile" else "runtime_error",error=str(exc),compile_ms=(time.monotonic()-started)*1000)
 
-    return DiscreteKernelAdapter(
+    return _MLPAdapter(
         context=KernelContext("mxfp8_recompute_mlp",MLP_AUTOTUNE_REVISION,{"m":m,"k":k,"h":h,"o":o,"activation":activation,"phase":phase,
                                                       "precision":precision,"silu_math":initial.gate_up.glu_silu_math,
-                                                      **({"backward_state":backward_state,"saved_recipe":6 if backward_state == "mxfp8" else 3} if saved else {})},
+                                                      **({"backward_state":backward_state,"saved_recipe":7 if backward_state == "mxfp8" else 3} if saved else {})},
                               device=hardware,
                               tags={"warmup":warmup,"samples":samples,"calls_per_sample":calls_per_sample,
-                                    "capture_warmup":"candidate_leaves_evaluator_stream_v3","compile":"fullgraph_static",
+                                    "capture_warmup":"candidate_leaves_evaluator_stream_v4","compile":"fullgraph_static",
                                     "measurement_mode":measurement_mode,"execution_contract_revision":2,
                                     "graph_warmup_ms":200. if measurement_mode=='outer_capture' else None,
                                     "structural_seed_revision":17,
@@ -1213,8 +1296,52 @@ def _mlp_bf16_dw_challenger(config):
     )
 
 
+def _prefer_pingpong_opening(w):
+    """Promote an existing legal paired candidate without dropping its controls."""
+    k, h = w.get("k", 1), w.get("h", 0)
+    if not w.get("backward_state"):
+        return h >= k
+    return (w["backward_state"] == "mxfp8" and w.get("activation") == "silu"
+            and w.get("o") == k and h >= 2 * k and w.get("m", 0) >= 1024)
+
+
+def _narrow_training_opening(adapter, proposals):
+    """Pair the narrow eight-way reduction with its overlap and scale variant."""
+    from .core import Proposal
+
+    w = adapter.context.workload
+    k, h = w["k"], w["h"]
+    if (w.get("backward_state") or w.get("activation") != "silu" or w.get("o") != k
+            or w["m"] < 3072 or h < 128 or 2 * h > k or k * h > 131072
+            or (adapter.context.device.get("multiprocessor_count") or 0) < 128):
+        return proposals
+    for p in proposals:
+        c = p.config
+        if (p.strategy != "structural" or c.gate_backend != "prequant"
+                or c.down_backend != "prequant" or c.backward_overlap
+                or c.down_gemm.mma_schedule != "interleaved"
+                or c.down_gemm.stages < 2
+                or c.gate_backward.dw.split_reduction != 8
+                or c.down_backward.dw.split_reduction != 8):
+            continue
+        joint = replace(c, backward_overlap=True,
+                        down_gemm=replace(c.down_gemm, scale_recycle="staged", scale_load_vec=2))
+        if adapter.rejection(joint) is not None:
+            continue
+        cid = adapter.config_id(joint)
+        if cid in {adapter.config_id(adapter.initial_config), adapter.config_id(c)}:
+            continue
+        challenger = Proposal(joint, "structural", parent_config_id=adapter.config_id(c),
+                              metadata={"opening_family": "narrow_overlap"})
+        rest = [q for q in proposals if q is not p and adapter.config_id(q.config) != cid]
+        return (p, challenger, *rest)[:len(proposals)]
+    return proposals
+
+
 def make_mlp_tuner(adapter,store,policy,*,progress=None,candidates=(),started_at=None):
     """Shared engine, with complete output-transport recipes before local moves."""
+    from .compile_ahead import start_initial
+    start_initial(adapter)
     from .effort import make_effort_autotuner
     from .core import Proposal
     candidates=tuple(candidates)
@@ -1257,10 +1384,12 @@ def make_mlp_tuner(adapter,store,policy,*,progress=None,candidates=(),started_at
         # family before spending its second slot on a store-only contrast.
         w = adapter.context.workload
         if (policy.search_schedule == 'progressive' and w.get("phase") == "train"
-                and w.get("h", 0) >= w.get("k", 1) and not w.get("backward_state")
                 and tuple(adapter.context.device.get("capability") or ()) == (12, 0)):
-            tuner.coverage_proposals = tuple(sorted(tuner.coverage_proposals,
-                key=lambda p: p.config.down_gemm.mma_schedule != "pingpong"))
+            if _prefer_pingpong_opening(w):
+                tuner.coverage_proposals = tuple(sorted(tuner.coverage_proposals,
+                    key=lambda p: p.config.down_gemm.mma_schedule != "pingpong"))
+            elif policy.max_trials >= 8:
+                tuner.coverage_proposals = _narrow_training_opening(adapter, tuner.coverage_proposals)
     return tuner
 
 
@@ -1390,6 +1519,11 @@ def tune_mxfp8_mlp(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT_M
         if tuning_policy is not None:
             tuner=make_mlp_tuner(adapter,store,tuning_policy,progress=progress,
                                  candidates=[*portfolio,*seeds],started_at=tuning_started)
+            if initial == DEFAULT_MLP_CONFIG and not portfolio:
+                from ._opening import apply
+                if tuning_policy.hierarchical_search:
+                    tuner.backend_candidates = seeds
+                apply(tuner, tuning_policy)
             if tuner.adaptive_admission:
                 tuner.nearby_seed = _nearby_seed
             return finish(tuner.tune())

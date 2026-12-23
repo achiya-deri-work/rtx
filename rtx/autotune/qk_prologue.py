@@ -94,6 +94,21 @@ def _backward_candidates(tokens, heads, width):
     )))
 
 
+def _backward_opening(candidates, tensors, workload, device_name):
+    # Keep both grouped schedules and test 64 rows before the 16-row
+    # baseline. The first two slots and the full portfolio are unchanged.
+    if (device_name != "NVIDIA GeForce RTX 5090" or workload["state"] != "dense"
+            or workload["grad_mask"] != 3 or workload["round_dy"]):
+        return candidates
+    dy, x, _, _, _, _, _, _, log_gain = tensors
+    tokens, heads, width = _problem_shape(dy)
+    if (log_gain is not None or dy.dtype != torch.bfloat16 or x.dtype != torch.bfloat16
+            or not dy.is_contiguous() or not x.is_contiguous()
+            or not 1024 <= tokens <= 8192 or not 4 <= heads <= 32 or width not in (32, 64, 128)):
+        return candidates
+    return (*candidates[:2], *candidates[3:5], candidates[2], *candidates[5:])
+
+
 @lru_cache(maxsize=64)
 def _portfolio_policy(policy, candidate_count, backward):
     policy = policy.for_pass(backward)
@@ -485,6 +500,8 @@ def _select(tensors, workload, family, candidates, make_evaluator, policy, cache
         if torch.cuda.is_current_stream_capturing():
             raise RuntimeError("Warm the Q/K prologue before CUDA graph capture")
         fingerprint, software = _device_identity(primary.device)
+        if backward:
+            candidates = _backward_opening(candidates, tensors, workload, fingerprint.name)
         context = KernelContext(
             family, _REVISION, {"layouts": layouts, **workload},
             device=fingerprint.as_dict(), environment=software,

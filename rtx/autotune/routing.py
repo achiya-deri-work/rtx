@@ -13,6 +13,7 @@ from pathlib import Path
 import statistics
 import time
 
+from .measurement import capture_graph
 from .core import DiscreteKernelAdapter,KernelContext,stable_id,ComposableTuningResult,Proposal
 from .effort import AutotunePolicy,make_effort_autotuner,effort_residual_root
 from .outcomes import TrialOutcome,raise_if_fatal_device_context_error
@@ -20,8 +21,8 @@ from .store import ResidualTuningStore
 from ..routing import RoutingKernelConfig,SinkhornKernelConfig,_flat_cached_items,_wide_columns
 
 ROUTING_KERNEL_REVISION=3
-FLAT_BACKWARD_OPENING_REVISION=8
-MEASUREMENT_CONTRACT=dict(revision=2,timing='cuda_graph',calibration='caller_and_sigmoid_normal',
+FLAT_BACKWARD_OPENING_REVISION=9
+MEASUREMENT_CONTRACT=dict(revision=4,timing='cuda_graph',queued=True,calibration='caller_and_sigmoid_normal',
                           oracle='independent_fp64',saved_state='all_normalization_probabilities',
                           objective='native_routing_and_metadata_stages',nrms_floor=1e-12,graph_warmup_ms=200)
 
@@ -321,11 +322,25 @@ class FlatTransportSearch:
 
 def make_flat_effort_autotuner(adapter,store,policy,*,progress=None,started_at=None,region_coverage=True):
     """Reserve a same-plan Sinkhorn backward contrast in the flat opening."""
+    from .compile_ahead import start_initial
+    start_initial(adapter)
     if (region_coverage and policy.region_coverage and policy.search_schedule=='progressive'
             and policy.retrieval_trials is None and not policy.initial_neighborhood_trials
             and not policy.baseline_trials and policy.exploration_trials==1
             and not policy.ranked_opening_trials):
         opening=flat_geometry_opening(adapter)
+        # Keep the seed's forward reduction order in the first comparison.
+        # Even a few ulps can change the discrete assignment after repair.
+        if (opening and adapter.context.workload['phase']=='train'
+                and adapter.context.workload['m']>8192
+                and opening[0].metadata.get('contrast')=='cached_columns_wide_radix'):
+            seed=adapter.initial_config
+            wide=opening[0]
+            stable=replace(wide.config,flat_row_backend=seed.flat_row_backend,
+                           flat_column_shards_forward=seed.flat_column_shards_forward)
+            if stable!=wide.config and adapter.rejection(stable) is None:
+                opening.insert(0,Proposal(stable,'region_coverage',
+                    metadata={**wide.metadata,'contrast':'preserve_forward_transport'}))
         if opening:
             adapter=replace(adapter,opening_fn=lambda:opening,region_fn=_flat_region)
             tuner=make_effort_autotuner(adapter,store,policy,progress=progress,
@@ -399,6 +414,7 @@ def _metadata_gradient_reference(gradient,weights,assignments,inverse,n,e):
 class RoutingEvaluator:
     def __init__(self,scores,spec,phase,policy):
         import torch
+        self.evaluation_stream=torch.cuda.Stream(device=scores.device)
         self.torch=torch;self.spec=spec;self.phase=phase;self.policy=policy
         self.owner_id=id(self);self.fixtures=[]
         w=spec['workload'];self.k=w['top_k'];self.steps=w['sinkhorn_iterations']
@@ -433,6 +449,16 @@ class RoutingEvaluator:
         return dispatch_hard(p,self.k,self.qb,self.rounds,c.segmented_quotas,self.owner_id,
                              c.quota_threshold,c.qb_backend,c.qb_threads,c.quota_cache_items,c.quota_threads,c.quota_early_exit)
 
+    def assignment_changes(self, incumbent, candidate):
+        from .._routing_execution import run_forward
+
+        def assignments(source, config):
+            value, _ = run_forward(source, self.k, self.steps, tuple(config.to_token()))
+            return self.hard(value.exp(), config).sort(1).values
+
+        return [(assignments(source, incumbent) != assignments(source, candidate)).any(1).sum().item()
+                for source, *_ in self.fixtures]
+
     def metadata(self,value,ids,c):
         if c.metadata_backend=='cute':
             from .._routing_metadata import run_forward
@@ -448,7 +474,7 @@ class RoutingEvaluator:
 
     def evaluate(self,c):
         from .._routing_execution import run_forward,run_backward
-        from .measurement import measure_cuda_batches,runtime_timing_metadata
+        from .measurement import measure_graph_batches
         torch=self.torch
         stage='compile';started=time.monotonic();graph=None
         try:
@@ -496,24 +522,30 @@ class RoutingEvaluator:
                           if self.phase=='train' else None)
                 return value,history,ids,grad
             stage='capture'
-            stream=torch.cuda.Stream(device=self.fixtures[0][0].device)
+            stream=self.evaluation_stream
             stream.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(stream):
                 for _ in range(self.policy.warmup):call()
             stream.synchronize()
             graph=torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph,stream=stream):output=call()
+            with capture_graph(graph,stream):output=call()
             torch.cuda.current_stream().wait_stream(stream)
             compile_ms=(time.monotonic()-started)*1000
             from .preparation_runtime import _warm_measurement_graph
             graph_warmup=_warm_measurement_graph(graph)
             stage='timing'
-            samples,metadata=measure_cuda_batches(graph.replay,samples=self.policy.samples,
-                calls_per_sample=self.policy.calls_per_sample,device=self.fixtures[0][0].device,min_batch_ms=3.)
-            samples=[v/len(self.fixtures) for v in samples]
+            # Each replay includes both calibration fixtures. Keep the original
+            # replay count and report all batches, including retries, per fixture.
+            steps=len(self.fixtures)
+            samples,metadata=measure_graph_batches(graph,samples=self.policy.samples,
+                calls_per_sample=self.policy.calls_per_sample*steps,steps_per_replay=steps,
+                device=self.fixtures[0][0].device,min_batch_ms=3.)
+            from .interleaved import retain_graph
+            if retain_graph(graph,(stream,output)):
+                graph=None
             return TrialOutcome('ok',median_ms=statistics.median(samples),timings_ms=samples,
                 compile_ms=compile_ms,max_abs_error=max_error,
-                metadata=dict(validation=errors,graph_warmup=graph_warmup,**metadata,**runtime_timing_metadata(samples)))
+                metadata=dict(validation=errors,graph_warmup=graph_warmup,**metadata))
         except Exception as error:
             raise_if_fatal_device_context_error(error)
             status=('correctness_error' if stage=='correctness' else 'runtime_error' if stage in ('capture','timing') else 'compile_error')
@@ -565,7 +597,18 @@ def tune_routing(scores,spec,*,phase='train',policy=None,progress=None,runtime_f
                             effort=policy.evidence_contract()))
 
                     tuner.nearby_seed = lambda: nearby_winner(key, root, adapter.deserialize, variant_for_rows=variant)
+                from ._opening import apply
+                from ._routing_guard import guard, incumbent
+                from .winners import load_runtime_winner
+                controls = [adapter.initial_config, *(p.config for p in tuner.coverage_proposals[:3])]
+                ranked = apply(tuner, policy)
+                previous = (load_runtime_winner(key, adapter.deserialize, root=root, rejection=adapter.rejection)
+                            if ranked is not None else None)
                 result=tuner.tune()
+                if ranked is not None:
+                    seed = previous or incumbent(adapter, controls, store.records(adapter.context))
+                    guard(result, seed, adapter, evaluator, rounds=policy.finalist_rounds,
+                          margin=policy.finalist_margin)
             except NoEligibleTimingError as error:
                 if not runtime_fallback or error.fallback_config is None:raise
                 result=ComposableTuningResult(error.fallback_config,math.inf,'timing-fallback',

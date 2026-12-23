@@ -25,6 +25,9 @@ class AutotunePolicy:
     Both default to host submissions. Warm up before application capture.
     Set `allow_bf16_dw=False` to disable the last cuBLAS weight-gradient trial
     for standard MXFP8 backward and effort-tuned MXFP8 MLP training.
+    Experimental `hierarchical_search=True` prioritizes distinct FFN backends,
+    ranks within-backend mutations, and can stop extensive progressive searches
+    on stable plateaus. See docs/hierarchical_search.md for scope and evidence.
     Experimental `allow_saved_moe=True` also admits saved routed activations
     to MoE training search. Where supported, the last in-budget challenger
     uses batched BF16 cuBLAS for expert weight gradients only, unless
@@ -69,8 +72,14 @@ class AutotunePolicy:
     max_extra_saved_bytes: int = 0
     allow_saved_mxfp8: bool = False
     allow_residual_fusion: bool = False
+    grouped_mutations: bool = True
+    hierarchical_search: bool = False
 
     def __post_init__(self):
+        if type(self.hierarchical_search) is not bool:
+            raise ValueError("hierarchical_search must be bool")
+        if type(self.grouped_mutations) is not bool:
+            raise ValueError('grouped_mutations must be bool')
         if type(self.max_extra_saved_bytes) is not int or self.max_extra_saved_bytes < 0:
             raise ValueError("max_extra_saved_bytes must be a nonnegative integer")
         if type(self.allow_saved_mxfp8) is not bool or type(self.allow_residual_fusion) is not bool:
@@ -164,6 +173,12 @@ class AutotunePolicy:
         import hashlib
         from .core import stable_id
         values=asdict(self)
+        if not self.hierarchical_search:
+            values.pop("hierarchical_search")
+        else:
+            values["hierarchical_revision"] = 4
+        if self.search_schedule != 'progressive' or not self.grouped_mutations:
+            values.pop('grouped_mutations')
         for name in ("max_extra_saved_bytes", "allow_saved_mxfp8", "allow_residual_fusion"):
             values.pop(name)
         # Terminal dW is scoped to the affected runtime keys and adapters.
@@ -217,6 +232,13 @@ class ProgressiveBanditScheduler(AdaptiveBanditScheduler):
     def select(self, names, statistics, trial_index):
         # One exploration opportunity by trial 8, three by 16, six by 32,
         # and ten by 64. Unavailable arms release their slots to normal UCB.
+        if 'grouped_mutation' in names:
+            group = statistics['grouped_mutation']
+            # Budget-independent milestones preserve the same search prefix.
+            due = sum(trial_index >= step for step in (6, 10, 14, 19, 24, 30, 38, 46, 54, 62))
+            if group.pulls < due and group.unavailable_until <= trial_index:
+                return 'grouped_mutation'
+            names = tuple(n for n in names if n != 'grouped_mutation')
         milestones = (5, 8, 12, 16, 22, 28, 32, 40, 48, 56)
         required = sum(trial_index >= step for step in milestones) if self.progressive_exploration else 0
         arm = 'structural' if 'structural' in names else 'random'
@@ -410,6 +432,11 @@ def make_effort_autotuner(adapter,store,policy,*,progress=None,candidates=(),sta
                      if policy.exploration_trials else {})
     if policy.baseline_trials:
         minimum_pulls['coordinate_local'] = policy.baseline_trials
+    if progressive and policy.grouped_mutations and policy.exploration_trials:
+        from .interactions import GroupedMutationSearch, mutation_groups
+        groups = mutation_groups(adapter)
+        if groups:
+            strategies.append(GroupedMutationSearch(groups))
     scheduler_type = ProgressiveBanditScheduler if progressive else AdaptiveBanditScheduler
     scheduler=scheduler_type(exploration=policy.exploration,warmup_trials=0,
         minimum_pulls=minimum_pulls,transfer_prior_strength=1.)
@@ -430,6 +457,10 @@ def make_effort_autotuner(adapter,store,policy,*,progress=None,candidates=(),sta
         # online-model fit state is not enabled in this initial schedule;
         # frozen prior arms, local search and exploration are restartable.
         contract = asdict(policy)
+        if not policy.hierarchical_search:
+            contract.pop("hierarchical_search")
+        if not policy.grouped_mutations:
+            contract.pop('grouped_mutations')
         contract.pop('allow_bf16_dw')
         if contract['forward_measurement_mode']=='host':
             contract.pop('forward_measurement_mode')

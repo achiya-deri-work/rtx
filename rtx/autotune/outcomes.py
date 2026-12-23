@@ -70,6 +70,7 @@ class TrialOutcome:
         Explicitly unstable timings remain successful feasibility evidence.
         """
         return (self.successful and math.isfinite(self.median_ms) and self.median_ms > 0
+                and not self.metadata.get("screen_only", False)
                 and self.metadata.get("sampling",{}).get("collection",{}).get("stationary") is not False)
 
     def as_dict(self) -> dict[str, object]:

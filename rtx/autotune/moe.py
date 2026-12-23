@@ -10,6 +10,7 @@ from threading import RLock
 import statistics
 import time
 
+from .measurement import capture_graph
 from .core import DiscreteKernelAdapter,KernelContext,Proposal,stable_id
 from .effort import AutotunePolicy,make_effort_autotuner,effort_residual_root
 from .outcomes import TrialOutcome,raise_if_fatal_device_context_error
@@ -22,7 +23,7 @@ from ..configs.moe_backward import route_gradient_scratch_bytes
 from ..runtime import BoundedCache
 
 MOE_KERNEL_REVISION=17
-MEASUREMENT_CONTRACT=dict(revision=1,timing='cuda_graph',objective='whole_routed_expert_path',
+MEASUREMENT_CONTRACT=dict(revision=2,timing='cuda_graph',objective='whole_routed_expert_path',
                           oracle='torch_fp64_quantized',gradient_nrms=.006,output_nrms=.003)
 _choices=BoundedCache(256)
 _lock=RLock()
@@ -680,6 +681,9 @@ class MoEEvaluator:
         from .._moe_reference import operational_reference
         self.operands=tuple(t.detach() for t in operands)
         self.phase,self.policy=phase,policy
+        # CUDA allocator blocks are stream-local. Reuse the warmup stream
+        # across proposals, including fresh captures for confirmation.
+        self.evaluation_stream=torch.cuda.Stream(device=operands[0].device)
         self.gradient=torch.randn(operands[0].shape,device=operands[0].device,dtype=torch.float32,
                                  generator=torch.Generator(device=operands[0].device).manual_seed(policy.seed))
         self.gate_up_state=gate_up_state
@@ -708,45 +712,43 @@ class MoEEvaluator:
                     self.bf16_weight_grads=operational_reference(*self.operands,self.gradient,bf16_dw=True)[2:4]
                 expected_outputs=(*self.expected[:2],*self.bf16_weight_grads,self.expected[4])
             actual=self.call(config)
-            torch.cuda.synchronize(self.operands[0].device)
-            stage='correctness';errors={}
-            for name,value,expected in zip(('output','dx','gate_dw','down_dw','route_dw'),actual,expected_outputs):
-                if not bool(value.isfinite().all()):raise AssertionError(f'{name}: nonfinite values')
-                delta=value.float()-expected.float()
-                nrms=(delta.norm()/expected.float().norm().clamp_min(1e-12)).item()
-                maximum=delta.abs().max().item()
-                errors[name]=dict(nrms=nrms,max_abs=maximum)
-                limit=.003 if name=='output' else .006
-                if nrms>limit and maximum>2e-7:raise AssertionError(f'{name}: NRMS {nrms} > {limit}')
+            stage='correctness'
+            from .measurement import error_metrics
+            def validate(outputs):
+                errors={}
+                for name,(finite,nrms,maximum) in zip(('output','dx','gate_dw','down_dw','route_dw'),
+                                                        error_metrics(outputs,expected_outputs)):
+                    if not finite:raise AssertionError(f'{name}: nonfinite values')
+                    errors[name]=dict(nrms=nrms,max_abs=maximum)
+                    if nrms>(.003 if name=='output' else .006) and maximum>2e-7:
+                        raise AssertionError(f'{name}: NRMS {nrms}')
+                return errors
+            errors=validate(actual)
             del actual
             stage='capture'
-            stream=torch.cuda.Stream(device=self.operands[0].device)
+            stream=self.evaluation_stream
             stream.wait_stream(torch.cuda.current_stream(self.operands[0].device))
             with torch.cuda.stream(stream):
                 for _ in range(self.policy.warmup):self.call(config)
             stream.synchronize();graph=torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph,stream=stream):result=self.call(config)
+            with capture_graph(graph,stream):result=self.call(config)
             torch.cuda.current_stream(self.operands[0].device).wait_stream(stream)
             from .preparation_runtime import _warm_measurement_graph
             if validate_only:
                 graph.replay()
             else:
-                _warm_measurement_graph(graph)
+                warmup=_warm_measurement_graph(graph)
                 compile_ms=(time.monotonic()-started)*1000
                 stage='timing'
                 samples,metadata=measure_graph_batches(graph,samples=self.policy.samples,
                     calls_per_sample=self.policy.calls_per_sample,device=self.operands[0].device,min_batch_ms=3.)
             # Some pipeline hazards appear only after repeated fast replay,
             # not on the initial synchronized correctness call.
-            stage='correctness';replay_errors={}
-            for name,value,expected in zip(('output','dx','gate_dw','down_dw','route_dw'),result,expected_outputs):
-                if not bool(value.isfinite().all()):raise AssertionError(f'{name}: nonfinite replay output')
-                delta=value.float()-expected.float()
-                nrms=(delta.norm()/expected.float().norm().clamp_min(1e-12)).item()
-                maximum=delta.abs().max().item()
-                replay_errors[name]=dict(nrms=nrms,max_abs=maximum)
-                if nrms>(.003 if name=='output' else .006) and maximum>2e-7:
-                    raise AssertionError(f'{name}: replay NRMS {nrms}')
+            stage='correctness';replay_errors=validate(result)
+            if not validate_only:
+                from .interleaved import retain_graph
+                if retain_graph(graph,(stream,result),lambda outputs=result:validate(outputs)):
+                    graph=None
             del result
             maximum=max(v['max_abs'] for checks in (errors,replay_errors) for v in checks.values())
             if validate_only:
@@ -754,7 +756,7 @@ class MoEEvaluator:
                     metadata=dict(validation=errors,validation_after_replay=replay_errors))
             return TrialOutcome('ok',median_ms=statistics.median(samples),timings_ms=samples,
                 max_abs_error=maximum,
-                compile_ms=compile_ms,metadata=dict(validation=errors,validation_after_replay=replay_errors,
+                compile_ms=compile_ms,metadata=dict(validation=errors,validation_after_replay=replay_errors,graph_warmup=warmup,
                                                    **metadata))
         except Exception as error:
             raise_if_fatal_device_context_error(error)
@@ -1436,14 +1438,12 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
     Preserve the remaining seeds as proposals too, round-robin by execution
     family, instead of leaving TMA pipelines stranded in a pool audit.
     """
+    from .compile_ahead import start_initial
+    start_initial(adapter)
     from collections import defaultdict,deque
     from .sampling import StructuralSearch
     shape=tuple(adapter.context.workload[k] for k in
                 ('tokens','d_model','experts','capacity','top_k','hidden'))
-    seeds=list(structural_seeds(shape,adapter.initial_config,
-                               training=adapter.context.workload['phase']=='train'))
-    seeds=[c for c in seeds if c.family in adapter.axes['family']
-           and (c.family!='grouped_prepared' or c.prepared.forward_engine in adapter.axes['prepared.forward_engine'])]
     # Protect complete memory-traffic alternatives in the two opening slots.
     # Otherwise a low budget can spend both slots on inactive normalization
     # aliases and never try removing replicated BF16 traffic. These are
@@ -1462,6 +1462,24 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
         for seed in (base,materialized,indexed):
             active=adapter.update_fn(seed,'prepared.active_prefix',True)
             if adapter.rejection(active) is None:opening.append(active)
+    # This structural challenger can cost several seconds to export. Start
+    # it while constructing the rest of the family portfolio.
+    from .compile_ahead import _active
+    from .pingpong import experts, supported
+    compiler = _active.get()
+    pingpong = None
+    if supported(adapter.context.device) and policy.max_trials >= 8:
+        for control in (materialized, base):
+            trial = experts(control, training=adapter.context.workload["phase"] == "train", gate=True)
+            if trial != control and adapter.rejection(trial) is None:
+                pingpong = trial
+                if getattr(compiler, "speculate", False) and compiler.depth >= 4:
+                    compiler.prefetch(adapter.context, trial)
+                break
+    seeds=list(structural_seeds(shape,adapter.initial_config,
+                               training=adapter.context.workload['phase']=='train'))
+    seeds=[c for c in seeds if c.family in adapter.axes['family']
+           and (c.family!='grouped_prepared' or c.prepared.forward_engine in adapter.axes['prepared.forward_engine'])]
     preparation=list(preparation_ownership_seeds(adapter,indexed if adapter.context.workload['phase']=='train' else materialized))
     layouts=list(preparation_layout_seeds(adapter,adapter.initial_config))
     seeds=[*opening,*layouts,*preparation,*seeds]
@@ -1667,16 +1685,11 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
         opening_revision=dict(cold_packed_opening=1) if packed_opening else {}
         tuner.checkpoint_key=stable_id(dict(shared=tuner.checkpoint_key,expert_portfolio_revision=29,
                                            portfolio=[adapter.config_id(c) for c in portfolio],**opening_revision))
-    from .pingpong import experts, supported
-    if supported(adapter.context.device) and policy.max_trials>=8:
-        for control in (materialized,base):
-            trial=experts(control,training=adapter.context.workload["phase"]=="train",gate=True)
-            if trial!=control and adapter.rejection(trial) is None:
-                coverage=list(tuner.coverage_proposals)
-                if all(adapter.config_id(p.config)!=adapter.config_id(trial) for p in coverage):
-                    coverage.insert(2,Proposal(trial,"structural"))
-                    tuner.coverage_proposals=coverage[:6]
-                break
+    if pingpong is not None:
+        coverage = list(tuner.coverage_proposals)
+        if all(adapter.config_id(p.config) != adapter.config_id(pingpong) for p in coverage):
+            coverage.insert(2, Proposal(pingpong, "structural"))
+            tuner.coverage_proposals = coverage[:6]
     state=adapter.context.tags.get('saved_expert_trial')
     if (state and policy.allow_saved_moe and adapter.context.workload['phase']=='train'
             and not adapter.initial_config.saves_product):
@@ -1741,7 +1754,10 @@ def tune_moe(operands,spec,*,training=True,progress=None):
     reference_seconds=time.monotonic()-reference_started
     if initial_rejection and progress:
         progress(f'SEED inherited configuration rejected ({initial_rejection}); validating a legal replacement')
-    tags=dict(source=source_revision(),initial=spec['initial'],measurement=MEASUREMENT_CONTRACT,effort=policy.evidence_contract())
+    # Once explicit legal expert seeds fill the pool, no structural or random
+    # assignments can enter. Namespace the shorter audit with this context.
+    tags=dict(source=source_revision(),initial=spec['initial'],measurement=MEASUREMENT_CONTRACT,
+              effort=policy.evidence_contract(),skip_discarded_pool_generation=True)
     if training and policy.allow_saved_moe:
         tags['saved_expert_trial']='mx_and_blas' if policy.allow_bf16_dw else 'mx_only'
     if initial_rejection:tags['initial_rejection']=initial_rejection
@@ -1755,7 +1771,10 @@ def tune_moe(operands,spec,*,training=True,progress=None):
     search_started=time.monotonic()
     if progress:progress(f'SETUP reference={reference_seconds:.3f}s context={search_started-cold_started:.3f}s; search admission cap={policy.max_seconds}s')
     from .runtime import tune_with_seed_validation
-    result=tune_with_seed_validation(make_moe_tuner(adapter,store,policy,progress=progress),adapter,store)
+    from ._opening import apply
+    tuner=make_moe_tuner(adapter,store,policy,progress=progress)
+    apply(tuner, policy)
+    result=tune_with_seed_validation(tuner,adapter,store)
     evidence=result.tuning_evidence or dict(schema=1,contract=policy.evidence_contract(),
         attempted_trials=len(list(store.records(adapter.context))))
     evidence={**evidence,'wall_time':dict(reference_setup_s=reference_seconds,
@@ -1809,7 +1828,8 @@ def resolve_config(operands,spec,training):
                                 return run_runtime_tuner(tune_moe,operands,spec,training=training,progress=_LOG.info).config
                         return run()
                     with ThreadPoolExecutor(max_workers=1,thread_name_prefix='rtx-moe-first-hit') as pool:
-                        selected=pool.submit(execute).result()
+                        from .compile_ahead import _inherit
+                        selected=pool.submit(_inherit(execute)).result()
         selected=selected or MXFP8MoEConfig.from_dict(spec['initial'])
         _choices[identity]=selected
         return selected

@@ -13,7 +13,7 @@ from .outcomes import TrialOutcome, raise_if_fatal_device_context_error
 
 
 def confirm_finalists(evaluate, finalists, *, rounds=4, seed=0,
-                      deadline=None, record=None):
+                      deadline=None, record=None, interleave=False, graph_cache=None):
     """Compare ``{config_id: config}`` finalists in balanced forward/reverse order.
 
     ``evaluate`` must perform correctness validation and return a TrialOutcome.
@@ -38,15 +38,26 @@ def confirm_finalists(evaluate, finalists, *, rounds=4, seed=0,
             break
         order = keys.copy()
         rng.shuffle(order)
+        prepared = [{}, {}]
+        setup = {}
+        pair_s = 0.
+        if interleave and not invalid and len(order) <= 3:
+            from .interleaved import prepare_pair
+            prepared, setup, pair_s = prepare_pair(evaluate, finalists, order, graph_cache)
         # Admit balanced pairs together, so a deadline cannot bias order.
         for iteration, current in enumerate((order, order[::-1])):
             row = dict(round=2 * pair + iteration, order=current, outcomes={})
+            if pair_s:
+                row['interleaved_pair_s'] = pair_s
             for key in current:
                 if key in invalid:
                     continue
                 started = time.monotonic()
                 try:
-                    outcome = evaluate(finalists[key])
+                    if key in prepared[iteration]:
+                        outcome = prepared[iteration][key]
+                    else:
+                        outcome = evaluate(finalists[key])
                 except Exception as exc:
                     outcome = TrialOutcome('runtime_error', error=f'{type(exc).__name__}: {exc}')
                 if (not outcome.successful or not math.isfinite(outcome.median_ms)
@@ -54,11 +65,11 @@ def confirm_finalists(evaluate, finalists, *, rounds=4, seed=0,
                     invalid.add(key)
                 # Timing instability is not a numerical failure and must not
                 # blacklist a legal configuration from subsequent searches.
-                sampling = (outcome.metadata or {}).get('sampling', {})
-                if sampling.get('collection', {}).get('stationary') is False:
+                if outcome.successful and key not in invalid and not outcome.timing_eligible:
                     timing_unreliable.add(key)
                 item = dict(round=row['round'], config_id=key,
-                            elapsed_s=time.monotonic() - started, outcome=outcome.as_dict())
+                            elapsed_s=time.monotonic() - started + setup.pop(key, 0.)
+                            + pair_s / (2 * len(order)), outcome=outcome.as_dict())
                 row['outcomes'][key] = item
                 if record is not None:
                     record(item)

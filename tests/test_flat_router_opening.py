@@ -67,7 +67,7 @@ def test_flat_four_and_eight_are_actual_nested_openings(tmp_path):
     one_shot, read = _engine(tmp_path/'one-shot')
     one_shot.tune()
     assert [r['config_id'] for r in read()] == prefix
-    assert any(r['strategy'] in ('structural', 'random') for r in read()[6:])
+    assert [r['strategy'] for r in read()[6:]] == ['grouped_mutation', 'coordinate_local']
 
 
 @pytest.mark.parametrize('experts,sms,groups', [(128, 170, 2), (128, 300, 1), (32, 170, 1)])
@@ -162,12 +162,19 @@ def test_region_opening_reaches_both_directions_in_eight_and_resumes(tmp_path):
         checkpoint=engine.checkpoint_key;prefix=ids
         if budget==8:
             assert rows[1]['config']['qb_backend']=='native_warp_wide'
-            assert rows[2]['config']['forward']['column_groups']==1
-            assert rows[2]['config']['backward']['column_groups']==1
-            assert {r['config']['qb_backend'] for r in rows[:6]} >= {'native_column','torch','native_warp'}
+            assert rows[1]['metadata']['contrast']=='preserve_forward_transport'
+            for key in ('flat_row_backend','flat_column_shards_forward'):
+                assert rows[1]['config'].get(key)==rows[0]['config'].get(key)
+            assert rows[2]['metadata']['contrast']=='cached_columns_wide_radix'
+            assert rows[2]['config']['flat_row_backend']=='warp_cached'
+            assert rows[3]['config']['forward']['column_groups']==1
+            assert rows[3]['config']['backward']['column_groups']==1
+            assert {r['config']['qb_backend'] for r in rows[:6]} >= {'native_column','native_warp_wide','native_warp'}
             assert any(r['strategy'] in ('structural','random') for r in rows[6:8])
             assert any(r['config'].get('flat_column_shards_forward',0)>0 for r in rows[:8])
             assert any(r['config'].get('flat_row_backend')=='warp' for r in rows[:8])
+        if budget==16:
+            assert any(r['config']['qb_backend']=='torch' for r in rows)
         if budget==32:
             assert any(r['strategy']=='flat_transport' for r in rows[8:])
     engine,read=_engine(tmp_path/'one-shot',regions=True,policy=replace(EFFORT,max_trials=32))

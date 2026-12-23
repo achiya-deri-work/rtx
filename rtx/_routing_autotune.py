@@ -143,7 +143,8 @@ def _resolve(scores,spec_key,training,real_tokens=-1):
                                                     runtime_fallback=True,progress=_LOG.info)
                         return execute()
                     with ThreadPoolExecutor(max_workers=1,thread_name_prefix='rtx-routing-first-hit') as worker:
-                        result=worker.submit(tune).result()
+                        from .autotune.compile_ahead import _inherit
+                        result=worker.submit(_inherit(tune)).result()
                     selected=result.config
         selected=selected or initial
         _selections[identity]=selected

@@ -117,16 +117,10 @@ def make_glu_adapter(x, weight, *, activation="silu", output_format="bf16",
         with torch.cuda.graph(graph):
             for _ in range(calls_per_sample):
                 launch()
-        timings = []
-        for _ in range(samples):
-            start_event, end_event = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-            start_event.record()
-            graph.replay()
-            end_event.record()
-            end_event.synchronize()
-            timings.append(start_event.elapsed_time(end_event)/calls_per_sample)
+        from .measurement import queued_batches
+        timings = [v / calls_per_sample for v in queued_batches(graph.replay, samples, 1)]
         return TrialOutcome("ok", median_ms=statistics.median(timings), timings_ms=timings,
-                            compile_ms=compile_ms, metadata={"relative_l2":error.item(), "calls_per_sample":calls_per_sample})
+                            compile_ms=compile_ms, metadata={"relative_l2":error.item(), "calls_per_sample":calls_per_sample, "queued":True})
 
     def reject(config):
         reason = config.rejection(problem,output_format) if backend=="prequant" else glu_rejection(problem, config, output_format)
@@ -164,7 +158,7 @@ def make_glu_adapter(x, weight, *, activation="silu", output_format="bf16",
         context=KernelContext("mxfp8_glu_prequant_fwd" if backend=="prequant" else "mxfp8_glu_fwd", GLU_KERNEL_REVISION,
                               {**asdict(problem), "activation":activation, "output_format":output_format},
                               device=DeviceFingerprint.current(x.device).as_dict(),
-                              tags={"warmup":warmup,"samples":samples,"calls_per_sample":calls_per_sample}),
+                              tags={"queued":True,"warmup":warmup,"samples":samples,"calls_per_sample":calls_per_sample}),
         initial_config=MXFP8GLUPrequantConfig() if backend=="prequant" else DEFAULT_GLU_CONFIG, axes=axes,
         config_id_fn=fwd_config_id, serialize_fn=fwd_config_to_dict,
         deserialize_fn=prequant_glu_config_from_dict if backend=="prequant" else glu_config_from_dict,

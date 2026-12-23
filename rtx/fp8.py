@@ -1860,6 +1860,7 @@ def _resolve_packed_inference_config(
     )
     from .autotune.runtime import balanced_effort_policy
     from .inference_autotune import (
+        _fully_prequant_variant,
         fully_prequant_config_from_dict,
         tune_mxfp8_inference_state,
         weight_prequant_config_from_dict,
@@ -1935,7 +1936,7 @@ def _resolve_packed_inference_config(
 
     family = "mxfp8_fully_prequant_fwd"
     assert x_layout is not None
-    variant = f"x-{x_layout}_w-{weight_layout}"
+    variant = _fully_prequant_variant(x_layout, weight_layout, tuning_policy)
     key = runtime_winner_key(
         family, problem, device=weight.device, variant=variant
     )

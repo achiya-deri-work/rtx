@@ -641,7 +641,7 @@ class BalancedMoE(nn.Module):
             output=_dispatch_experts(x,gu,down,*route,spec,training)
         return self._with_shared(x,output,original_shape)
 
-    def _with_shared(self,x,output,original_shape):
+    def _with_shared(self,x,output,original_shape,*,use_seed=False):
         for gate,down in zip(self.shared_gate_up,self.shared_down):
             if self.backend in ('torch','bf16'):
                 h=down.weight.shape[1]
@@ -649,7 +649,7 @@ class BalancedMoE(nn.Module):
                 hidden=(torch.nn.functional.silu(proj[:,:h])*proj[:,h:]).bfloat16()
                 shared=torch.nn.functional.linear(hidden,down.weight)
             else:
-                if self._shared_spec is None:
+                if self._shared_spec is None or use_seed:
                     from .mlp import mxfp8_mlp
                     shared=mxfp8_mlp(x,gate.weight,down.weight,activation='silu',config=self.shared_config,
                                       backward_state=self.shared_backward_state)

@@ -551,6 +551,8 @@ class AutotunePolicy:
     max_extra_saved_bytes: int = 0
     allow_saved_mxfp8: bool = False
     allow_residual_fusion: bool = False
+    grouped_mutations: bool = True
+    hierarchical_search: bool = False
     def preset(cls, name, **overrides)
     def for_pass(self, backward=False)
     def evidence_contract(self)
@@ -582,7 +584,7 @@ Stable runtime export; provider `rtx.autotune.transformer.tune_transformer_block
 Refine a repeated pre-norm training block outside compilation or CUDA capture.
 
 ```python
-tune_transformer_block(x, attention, ffn, pre_norm, mid_norm, *, depth, tuning_policy, cu_seqlens, max_seqlen, sin=None, cos=None, autotune_cache_dir=None, max_block_trials=12)
+tune_transformer_block(x, attention, ffn, pre_norm, mid_norm, *, depth, tuning_policy, cu_seqlens, max_seqlen, sin=None, cos=None, autotune_cache_dir=None, max_block_trials=12, max_preflight_seconds=None, refinement='selective')
 ```
 
 ## `rtx.MLPExecutionMix`

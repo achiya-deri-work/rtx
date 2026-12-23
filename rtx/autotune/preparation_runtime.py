@@ -23,7 +23,7 @@ _MEASUREMENT_CONTRACT = {
     "warmup": 3, "graph_warmup_ms": 200., "graph_warmup_min_replays": 10,
     "graph_warmup_max_replays": 4096, "graph_pilot_replays": 2,
     "oracle": "fp32_original_bf16", "nrms_gate": .06,
-    "absolute_rms_floor": 1e-6, "revision": 4, "timing_quality_revision": 1,
+    "absolute_rms_floor": 1e-6, "revision": 5, "timing_quality_revision": 1,
 }
 
 
@@ -58,10 +58,25 @@ def _warm_measurement_graph(graph):
     end.record()
     end.synchronize()
     graph_ms = start.elapsed_time(end) / _MEASUREMENT_CONTRACT["graph_pilot_replays"]
-    replays = _graph_warmup_replays(graph_ms)
-    for _ in range(replays):
+    from .measurement import _session, queued_batches
+    session = _session.get()
+    full = _graph_warmup_replays(graph_ms)
+    replays = full
+    drift = None
+    done = 0
+    if session is not None and session.hot(torch.cuda.current_device()):
+        # Two adjacent ~10 ms windows. A moving clock plateau or a slow
+        # first window restores the full target before recording any score.
+        count = min(full // 2, max(5, math.ceil(10. / graph_ms)))
+        early, late = queued_batches(graph.replay, 2, count)
+        done = count * 2
+        drift = abs(early - late) / max(late, 1.e-12)
+        if drift <= .015 and late > 0:
+            replays = done
+    for _ in range(replays - done):
         graph.replay()
-    return {"pilot_graph_ms": graph_ms, "warmup_replays": replays}
+    return {"pilot_graph_ms": graph_ms, "warmup_replays": replays,
+            "warmup_probe_drift": drift, "short_warmup": replays < full}
 
 
 def _runtime_preparation_config(adapter, store, candidates, *, validate, **options):
@@ -140,15 +155,8 @@ def _select_forward_runner(x, weight, request):
                     for _ in range(8):
                         runner(x, weight, out)
                 warmup = _warm_measurement_graph(graph)
-                samples = []
-                for _ in range(9):
-                    start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-                    start.record()
-                    for _ in range(10):
-                        graph.replay()
-                    end.record()
-                    end.synchronize()
-                    samples.append(start.elapsed_time(end) / 80)
+                from .measurement import queued_batches
+                samples = [value / 8 for value in queued_batches(graph.replay, 9, 10)]
                 return TrialOutcome("ok", median_ms=statistics.median(samples), timings_ms=samples,
                     max_abs_error=error.abs().max().item(), metadata={"rms": rms, "reference_rms": rrms,
                         "graph_warmup": warmup, **runtime_timing_metadata(samples)})
@@ -258,15 +266,8 @@ def _select_backward_config(dy, x, weight, request, phase="backward"):
                     for _ in range(8):
                         run()
                 warmup = _warm_measurement_graph(graph)
-                samples = []
-                for _ in range(9):
-                    start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-                    start.record()
-                    for _ in range(10):
-                        graph.replay()
-                    end.record()
-                    end.synchronize()
-                    samples.append(start.elapsed_time(end) / 80)
+                from .measurement import queued_batches
+                samples = [value / 8 for value in queued_batches(graph.replay, 9, 10)]
                 return TrialOutcome("ok", median_ms=statistics.median(samples), timings_ms=samples,
                     max_abs_error=max(v["max_abs"] for v in metrics.values()), metadata={"metrics": metrics,
                         "graph_warmup": warmup, **runtime_timing_metadata(samples)})

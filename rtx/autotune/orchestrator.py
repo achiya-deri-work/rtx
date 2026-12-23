@@ -34,13 +34,27 @@ from .store import TuningStore
 from .strategies import SearchStrategy
 
 
-def _admission_stop(trials, remaining, rounds, margin, reserve, *, adaptive):
+def _admission_stop(trials, remaining, rounds, margin, reserve, *, adaptive,
+                    expert_portfolio=False, mlp=False, saved_mxfp8=False):
     """Estimate one more cold evaluation and a complete warm finalist comparison."""
     eligible = [o for o in trials if o.outcome.timing_eligible]
     if len(eligible) < 2:
         return None
     recent = trials[-5:]
     cost = python_statistics.median(o.elapsed_s for o in recent)
+    if expert_portfolio:
+        # Whole expert plans can change both forward and backward binaries.
+        # After two eligible controls, budget for two cold builds before
+        # risking the paired comparison. A cheap reused leg is a poor proxy
+        # for switching families. This remains a soft admission estimate.
+        cost = sum(sorted((o.elapsed_s for o in recent), reverse=True)[:2])
+    elif (mlp and not (saved_mxfp8 and len(trials) < 4)
+          and min(o.score for o in eligible) < eligible[0].score * (1 - margin)):
+        # Saved MXFP8 starts with four structural probes. Let the median
+        # estimate admit that opening while still reserving paired trials.
+        # A warm structural neighbor can share most binaries with the last
+        # candidate. Budget the next switch using cold observations too.
+        cost = sum(sorted((o.elapsed_s for o in recent), reverse=True)[:2])
     repeats = [o.metadata.get("confirmation", {}) for o in eligible]
     warm = [c["elapsed_s"] / c["repeats"] for c in repeats
             if c.get("repeats") and c.get("elapsed_s", 0) > 0]
@@ -56,6 +70,18 @@ def _admission_stop(trials, remaining, rounds, margin, reserve, *, adaptive):
         if min(o.score for o in eligible[-5:]) >= old * (1 - margin):
             return "diminishing_returns"
     return None
+
+
+def _confirmation_deadline(started, seconds, elapsed, reserve, *, family, progressive, eligible):
+    """Restore a bounded paired reserve consumed by a cold evaluation."""
+    deadline = started + seconds
+    if (progressive and eligible >= 2 and reserve > 0
+            and family in ("mxfp8_recompute_mlp", "balanced_routing")):
+        # A single cold trial cannot be preempted. Give an admitted pair its
+        # reserved window, without allowing another search trial or retry.
+        grace = min(reserve, .2 * seconds)
+        deadline = max(deadline, min(started + elapsed + grace, deadline + grace))
+    return deadline
 
 
 class NoEligibleTimingError(RuntimeError):
@@ -163,11 +189,15 @@ class AutotuneOrchestrator(Generic[ConfigT]):
         self.coverage_proposals = tuple(coverage_proposals)
         self.started_at=started_at
         self.pool_audit = None
+        self.initial_fallback = None
+        self.opening_evidence = None
+        self.backend_search = False
         self.checkpoint_key = None
         self.finalist_rounds = 0
         self.finalist_margin = 0.005
         self.finalist_reserve_s = 0.
         self.adaptive_admission = False
+        self.admission_reason: Callable[[], str | None] | None = None
         self.nearby_seed = None
         self.retain_block_candidates = False
         self.effort_contract = None
@@ -189,7 +219,8 @@ class AutotuneOrchestrator(Generic[ConfigT]):
     @tuning_resources
     def tune(self) -> ComposableTuningResult[ConfigT]:
         from .store import tuning_session_lock
-        with tuning_session_lock(self.store, self.adapter.context):
+        from .measurement import timing_session
+        with tuning_session_lock(self.store, self.adapter.context), timing_session(self.adapter.context.family):
             return self._tune_locked()
 
     def _tune_locked(self) -> ComposableTuningResult[ConfigT]:
@@ -228,13 +259,17 @@ class AutotuneOrchestrator(Generic[ConfigT]):
         terminal_by_id = {
             o.config_id: o for o in final_records
             if o.context_id == self.adapter.context.identifier
-            and (o.outcome.timing_eligible or not o.successful)
+            and (o.outcome.timing_eligible or o.outcome.metadata.get("screen_only") or not o.successful)
         }
         by_config = {}
         for item in history.current:
             by_config.setdefault(item.config_id, []).append(item)
+        # A stable screen is exhausted relative to its incumbent. Re-establish
+        # an anchor if no eligible timing survived reload or legality checks.
+        need_anchor = history.best is None
         history.retryable_config_ids.update(cid for cid,items in by_config.items()
-            if all(item.successful and not item.outcome.timing_eligible for item in items))
+            if all(item.successful and not item.outcome.timing_eligible
+                   and (need_anchor or not item.outcome.metadata.get("screen_only")) for item in items))
         incomplete = getattr(self.store, "incomplete_candidates", None)
         abandoned = (
             []
@@ -312,9 +347,10 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             observation: Observation[ConfigT],
             proposal: Proposal[ConfigT],
             incumbent_score: float,
+            captures,
         ) -> None:
             policy = self.confirmation
-            if policy.repeats == 0 or not observation.successful:
+            if policy.repeats == 0 or not observation.successful or observation.outcome.metadata.get("screen_only"):
                 return
             is_initial = proposal.strategy == "initial"
             contender = math.isfinite(incumbent_score) and (
@@ -328,7 +364,11 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             confirmation_started = time.monotonic()
             for _ in range(policy.repeats):
                 try:
-                    outcome = self.adapter.evaluate(proposal.config)
+                    if captures and len(captures) == 1 and screen.timing_eligible:
+                        from .interleaved import repeat_measurement
+                        outcome = repeat_measurement(captures[0], screen)
+                    else:
+                        outcome = self.adapter.evaluate(proposal.config)
                 except Exception as exc:
                     outcome = TrialOutcome(
                         "runtime_error",
@@ -399,7 +439,30 @@ class AutotuneOrchestrator(Generic[ConfigT]):
                 "elapsed_s": confirmation_elapsed,
             }
 
-        def run(proposal: Proposal[ConfigT]) -> Observation[ConfigT]:
+        from .compile_ahead import _active
+        compiler = _active.get()
+        if self.adapter.context.family not in (
+            "balanced_routing", "mxfp8_balanced_experts", "mxfp8_recompute_mlp"
+        ):
+            compiler = None
+
+        from .interleaved import collect_capture, remember_candidate
+        from .measurement import _session, screen_against
+        graph_cache = {}
+        retain_early = False
+        if self.backend_search:
+            from ._stable import early_reference
+            retain_early = early_reference(self.adapter.context)
+        keep_graphs = bool(self.finalist_rounds and _session.get() is not None)
+        capture_trial = keep_graphs or bool(self.confirmation.repeats and _session.get() is not None)
+
+        def within_budget(config):
+            if not self.backend_search or self.adapter.context.family != "mxfp8_recompute_mlp":
+                return True
+            from ._hierarchy import affordable
+            return affordable(config, self.budget.time_budget_s, history, self.adapter.context.workload)
+
+        def run(proposal: Proposal[ConfigT], following=()) -> Observation[ConfigT]:
             nonlocal evaluated
             before = math.inf if history.best is None else history.best.score
             config_id = self.adapter.config_id(proposal.config)
@@ -432,17 +495,51 @@ class AutotuneOrchestrator(Generic[ConfigT]):
                 },
             )
             self._log(started, f"TRY  {proposal.strategy} {config_id}")
-            observation = evaluate_proposal(
-                self.adapter,
-                proposal,
-                session_id=session_id,
-                sequence=evaluated,
-            )
+            wait = 0.0
+            if compiler is not None and self.adapter.rejection(proposal.config) is None:
+                begin = time.monotonic()
+                upcoming = []
+                limit = min(compiler.depth, search_limit - resumed_active - evaluated)
+                seen = history.seen_ids | {config_id}
+                for other in following:
+                    if not within_budget(other.config):
+                        continue
+                    if 1 + len(upcoming) >= limit:
+                        break
+                    cid = self.adapter.config_id(other.config)
+                    if cid not in seen and self.adapter.rejection(other.config) is None:
+                        seen.add(cid)
+                        upcoming.append(other.config)
+                if not upcoming and limit > 1 and getattr(compiler, "speculate", False):
+                    from ._compile_preview import previews
+                    forecast = previews(self, history, statistics, rng, proposal,
+                                        resumed_native + evaluated, min(limit - 1, 3))
+                    if self.backend_search:
+                        forecast = (item for item in forecast if within_budget(item[2]))
+                    compiler.prepare(self.adapter.context, proposal.config,
+                                     forecast=forecast, deadline=started + search_seconds)
+                elif getattr(compiler, "auto", False):
+                    compiler.prepare(self.adapter.context, proposal.config, upcoming,
+                                     deadline=started + search_seconds)
+                else:
+                    compiler.prepare(self.adapter.context, proposal.config, upcoming)
+                wait = time.monotonic() - begin
+            with screen_against(before), collect_capture(capture_trial) as captures:
+                observation = evaluate_proposal(
+                    self.adapter, proposal, session_id=session_id, sequence=evaluated,
+                )
+            if wait:
+                observation.elapsed_s += wait
+                observation.metadata["compile_ahead_wait_s"] = wait
             observation.metadata = {
                 **observation.metadata,
                 "attempt_id": attempt_id,
             }
-            confirm(observation, proposal, before)
+            reference = observation.outcome
+            confirm(observation, proposal, before, captures)
+            if keep_graphs and captures:
+                remember_candidate(graph_cache, observation, captures, reference,
+                                   self.adapter.config_id(self.adapter.initial_config), stable=retain_early)
             evaluated += 1
             history.observations.append(observation)
             history.retryable_config_ids.discard(observation.config_id)
@@ -501,7 +598,15 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             and resumed_active + evaluated < search_limit
             and time.monotonic()-started<search_seconds
         ):
-            initial = run(Proposal(self.adapter.initial_config, "initial"))
+            initial = run(Proposal(self.adapter.initial_config, "initial"), self.coverage_proposals)
+            # An accelerated opening may replace the usual seed. Its failure
+            # consumes a trial, then the original legal seed can restore coverage.
+            if (not initial.successful and self.initial_fallback is not None
+                    and resumed_active + evaluated < search_limit
+                    and time.monotonic() - started < search_seconds
+                    and self.adapter.config_id(self.initial_fallback) not in history.seen_ids | abandoned_ids
+                    and self.adapter.rejection(self.initial_fallback) is None):
+                initial = run(Proposal(self.initial_fallback, "initial"), self.coverage_proposals)
             if not initial.successful:
                 self.store.finish_session(
                     session_id,
@@ -521,12 +626,26 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             elapsed = time.monotonic() - started
             if admission_stop or elapsed >= search_seconds:
                 return True
+            if adaptive and self.backend_search:
+                from ._hierarchy import plateau
+                if plateau(history.current, self.adapter.context.workload):
+                    admission_stop = "backend_plateau"
+                    return True
+            if adaptive and self.admission_reason is not None:
+                admission_stop = self.admission_reason()
+                return admission_stop is not None
             if self.adaptive_admission and self.finalist_rounds and self.finalist_reserve_s:
                 admission_stop = _admission_stop(
                     [o for o in history.current if o.session_id == session_id],
                     search_seconds + self.finalist_reserve_s - elapsed,
                     self.finalist_rounds, self.finalist_margin, self.finalist_reserve_s,
-                    adaptive=adaptive)
+                    adaptive=adaptive,
+                    mlp=self.adapter.context.family == "mxfp8_recompute_mlp",
+                    saved_mxfp8=self.adapter.context.workload.get("backward_state") == "mxfp8",
+                    expert_portfolio=(
+                        self.adapter.context.family == "mxfp8_balanced_experts"
+                        and (self.pool_audit or {}).get("generation_skipped") == "explicit_pool_full"
+                    ))
             return admission_stop is not None
 
         coverage_evaluated = 0
@@ -540,7 +659,19 @@ class AutotuneOrchestrator(Generic[ConfigT]):
                 if cid not in history.seen_ids and all(
                         self.adapter.config_id(p.config) != cid for p in opening[:2]):
                     opening.insert(1, Proposal(seed, "nearby_shape"))
-        for proposal in opening:
+        while opening:
+            if self.backend_search:
+                from ._hierarchy import reorder
+                # Coverage shares the old ten-slot allocation. Count only
+                # recorded opening trials when resuming a partial sweep.
+                if sum("backend_role" in o.metadata for o in history.current) >= 10:
+                    break
+                opening = reorder(self.adapter.context.family, opening, history)
+                if len(history.current) < 8 and opening[0].metadata.get("backend_role") == "deferred":
+                    break
+            proposal = opening.pop(0)
+            if not within_budget(proposal.config):
+                continue
             if resumed_active + evaluated >= search_limit or stop_search():
                 break
             if self.adapter.config_id(proposal.config) in history.seen_ids:
@@ -548,7 +679,7 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             if self.adapter.rejection(proposal.config) is not None:
                 history.excluded_config_ids.add(self.adapter.config_id(proposal.config))
                 continue
-            run(proposal)
+            run(proposal, opening if compiler else ())
             coverage_evaluated += 1
 
         names = tuple(self.strategies)
@@ -589,7 +720,11 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             )
             proposal_started = time.monotonic()
             try:
-                proposals = strategy.propose(self.adapter, history, rng, 1)
+                stream = rng
+                if self.backend_search:
+                    from ._stable import proposal_rng
+                    stream = proposal_rng(self.seed, arm_name, statistics[arm_name])
+                proposals = strategy.propose(self.adapter, history, stream, 1)
                 take_audit = getattr(strategy, 'take_audit', None)
                 if take_audit is not None:
                     audit = take_audit()
@@ -627,6 +762,8 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             ]
             legal=[]
             for proposal in proposals:
+                if not within_budget(proposal.config):
+                    continue
                 rejection=self.adapter.rejection(proposal.config)
                 if rejection is None:legal.append(proposal)
                 else:
@@ -690,9 +827,14 @@ class AutotuneOrchestrator(Generic[ConfigT]):
         selected_score = best.score
         if self.finalist_rounds:
             from .paired_promotion import promote
+            deadline = _confirmation_deadline(
+                started, self.budget.time_budget_s, search_elapsed, self.finalist_reserve_s,
+                family=self.adapter.context.family, progressive=self.adaptive_admission,
+                eligible=sum(o.session_id == session_id and o.outcome.timing_eligible
+                             for o in history.current))
             decision = promote(self.adapter, self.store, history, session_id,
                 rounds=self.finalist_rounds, margin=self.finalist_margin,
-                deadline=started+self.budget.time_budget_s, seed=self.seed)
+                deadline=deadline, seed=self.seed, graph_cache=graph_cache, stable=self.backend_search)
             best = next(o for o in history.successful if o.config_id == decision['config_id'])
             selected_score = decision['median_ms']
         elapsed = time.monotonic() - started
@@ -764,6 +906,7 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             tuning_evidence=(None if self.effort_contract is None else dict(
                 schema=1, contract=self.effort_contract, attempted_trials=resumed_active+evaluated,
                 admission_stop=admission_stop,
+                **({"opening": self.opening_evidence} if self.opening_evidence else {}),
                 **({"block_candidates": block_candidates} if block_candidates else {}),
                 context_id=self.adapter.context.identifier, session_id=session_id,
                 backward_coordinate_revision=self.adapter.context.tags.get('runtime_backward_coordinate_revision'),

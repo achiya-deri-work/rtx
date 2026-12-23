@@ -69,6 +69,13 @@ class SharedModelFitState:
         return current_count - fitted_count >= interval
 
 
+def _parents(successes, stable):
+    if stable:
+        from ._stable import parents
+        return parents(successes)
+    return sorted(successes, key=lambda item: item.score)
+
+
 @dataclass(slots=True)
 class RandomSearch(Generic[ConfigT]):
     pool_multiplier: int = 4
@@ -76,6 +83,7 @@ class RandomSearch(Generic[ConfigT]):
     max_pool_size: int = 4096
     name: str = "random"
     require_timing_eligible: bool = False
+    stable_parents: bool = False
 
     def __post_init__(self) -> None:
         if self.pool_multiplier <= 0 or self.max_batches <= 0:
@@ -92,7 +100,7 @@ class RandomSearch(Generic[ConfigT]):
     ) -> list[Proposal[ConfigT]]:
         successes = [item for item in history.successful
                      if not self.require_timing_eligible or item.outcome.timing_eligible]
-        seeds = [item.config for item in sorted(successes, key=lambda item: item.score)[:8]]
+        seeds = [item.config for item in _parents(successes, self.stable_parents)[:8]]
         pool_size = max(limit * self.pool_multiplier, limit)
         eligible: list[ConfigT] = []
         eligible_ids: set[str] = set()
@@ -147,6 +155,7 @@ class CoordinateLocalSearch(Generic[ConfigT]):
     name: str = "coordinate_local"
     anchor_tolerance: float = 0.0
     require_timing_eligible: bool = False
+    stable_parents: bool = False
 
     def __post_init__(self):
         if not math.isfinite(self.anchor_tolerance) or not 0 <= self.anchor_tolerance < 1:
@@ -161,7 +170,7 @@ class CoordinateLocalSearch(Generic[ConfigT]):
     ) -> list[Proposal[ConfigT]]:
         successes = [item for item in history.successful
                      if not self.require_timing_eligible or item.outcome.timing_eligible]
-        ranked = sorted(successes, key=lambda item: item.score)
+        ranked = _parents(successes, self.stable_parents)
         if self.anchor_tolerance and ranked:
             # Stable chronological anchor: a near tie must not redirect the
             # local search. This is a policy margin, not a confidence interval;
@@ -175,18 +184,12 @@ class CoordinateLocalSearch(Generic[ConfigT]):
         if not bases:
             return [Proposal(adapter.initial_config, self.name)]
         candidates: list[Proposal[ConfigT]] = []
-        emitted: set[str] = set()
+        excluded = set(history.seen_ids)
         for base in bases:
-            neighbors = list(adapter.neighbors(base.config))
-            if self.shuffle_coordinates:
-                rng.shuffle(neighbors)
-            for coordinate, value, candidate in neighbors:
-                config_id = adapter.config_id(candidate)
-                if config_id in history.seen_ids or config_id in emitted:
-                    continue
-                if adapter.rejection(candidate) is not None:
-                    continue
-                emitted.add(config_id)
+            for coordinate, value, candidate, config_id in self._moves(
+                adapter, base.config, rng, excluded
+            ):
+                excluded.add(config_id)
                 candidates.append(
                     Proposal(
                         candidate,
@@ -199,6 +202,21 @@ class CoordinateLocalSearch(Generic[ConfigT]):
                 if len(candidates) >= limit:
                     return candidates
         return candidates
+
+    def _moves(self, adapter, parent, rng, excluded):
+        # Only a shuffle needs the complete, deduplicated neighborhood.
+        ordered = getattr(adapter, "ordered_local_moves", None)
+        if not self.shuffle_coordinates and ordered is not None:
+            yield from ordered(parent, excluded)
+            return
+        neighbors = adapter.neighbors(parent)
+        if self.shuffle_coordinates:
+            neighbors = list(neighbors)
+            rng.shuffle(neighbors)
+        for coordinate, value, candidate in neighbors:
+            key = adapter.config_id(candidate)
+            if key not in excluded and adapter.rejection(candidate) is None:
+                yield coordinate, value, candidate, key
 
     def observe(self, observation: Observation[ConfigT]) -> None:
         return None

@@ -22,6 +22,7 @@ from .outcomes import TrialOutcome
 
 SCHEMA_VERSION = 1
 FEATURE_REVISION = 2  # Strip offline SKU aliases; canonicalize target donor IDs.
+SCOPED_FEATURE_REVISION = 3  # Older readers must not silently drop scope checks.
 POLICY_NAMES = {'precision','activation','phase','silu_math','scaling','operand_state',
                 'outer_scale_scope','pass','scale_policy'}
 
@@ -102,7 +103,7 @@ def train_bundle(rows, contract):
 
 class FrozenPrior:
     def __init__(self,document,*,research=False):
-        if document.get('schema_version')!=SCHEMA_VERSION or document.get('feature_revision') not in (1,FEATURE_REVISION):
+        if document.get('schema_version')!=SCHEMA_VERSION or document.get('feature_revision') not in (1,FEATURE_REVISION,SCOPED_FEATURE_REVISION):
             raise ValueError('unsupported portable prior schema/features')
         if not research and not document.get('deployment_enabled',False):
             raise ValueError('prior is research-only until prospective qualification')
@@ -119,7 +120,23 @@ class FrozenPrior:
     def bundle(self,adapter):
         key=stable_id(semantic_contract(adapter.context.family,adapter.context.kernel_revision,
                                        adapter.context.features()))
-        return self.document['bundles'].get(key)
+        bundle = self.document['bundles'].get(key)
+        if bundle is None or self.document['feature_revision'] != SCOPED_FEATURE_REVISION:
+            return bundle
+        # A family can have several incompatible prepacked operand layouts.
+        # Match the target's actual seed before considering any donor.
+        scope = bundle.get('scope')
+        if not scope or scope.get('initial_config_id') != adapter.config_id(adapter.initial_config):
+            return None
+        if not scope.get('device') or not scope.get('bounds'):
+            return None
+        if any(adapter.context.device.get(k) != v for k, v in scope['device'].items()):
+            return None
+        for axis, (low, high, multiple) in scope['bounds'].items():
+            value = adapter.context.workload.get(axis)
+            if not isinstance(value, int) or not low <= value <= high or multiple <= 0 or value % multiple:
+                return None
+        return bundle
 
     def retrieval(self,adapter,limit=32):
         bundle=self.bundle(adapter)

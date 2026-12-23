@@ -32,6 +32,18 @@ def test_reserve_uses_observed_costs():
     )
 
 
+def test_expert_portfolio_reserves_for_cold_switch_after_cheap_reuse():
+    rows = [trial(1, 3.27, .1), trial(.55, 2.99, .1), trial(.8, .72, .1)]
+    args = (6.5, 2, .01, 3)
+    assert _admission_stop(rows, *args, adaptive=False) is None
+    assert _admission_stop(rows[:1], *args, adaptive=False, expert_portfolio=True) is None
+    assert (
+        _admission_stop(rows, *args, adaptive=False, expert_portfolio=True)
+        == "predicted_confirmation_cost"
+    )
+    assert _admission_stop(rows, 12, 2, .01, 3, adaptive=True, expert_portfolio=True) is None
+
+
 def test_plateau_only_after_structural_trials():
     rows = [trial(1)] * 8
     assert _admission_stop(rows, 12, 2, 0.01, 3, adaptive=False) is None

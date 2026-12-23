@@ -180,6 +180,13 @@ def _layout_updates_for(
     return tuple(result)
 
 
+def _fully_prequant_variant(activation_layout, weight_layout, policy):
+    variant = f"x-{activation_layout}_w-{weight_layout}"
+    if getattr(policy, "forward_measurement_mode", "host") == "cuda_graph":
+        variant += "_measurement_cuda_graph_v1"
+    return variant
+
+
 @tuning_resources
 def tune_mxfp8_inference_state(
     problem,
@@ -209,6 +216,7 @@ def tune_mxfp8_inference_state(
     from .autotune.winners import runtime_winner_key, save_runtime_winner
     from .inference_experiments import (
         FullyPrequantBenchmarkHarness,
+        FullyPrequantGraphEvaluator,
         WeightPrequantBenchmarkHarness,
     )
     from .prequant_experiments import BenchmarkProtocol, ShapeSpec
@@ -283,9 +291,13 @@ def tune_mxfp8_inference_state(
         harness = FullyPrequantBenchmarkHarness(
             shape, "hot", protocol, device=device, seed=20260809
         )
-        evaluator = CalibratedPrequantEvaluator(
-            harness, samples=samples, seed=20260809
-        )
+        graph = getattr(policy, "forward_measurement_mode", "host") == "cuda_graph"
+        if graph:
+            # Replay uses the process L2 policy, never a device limit change inside capture.
+            axes["global_l2_fetch"] = ({"l2_fetch_granularity": None},)
+            evaluator = FullyPrequantGraphEvaluator(harness, policy)
+        else:
+            evaluator = CalibratedPrequantEvaluator(harness, samples=samples, seed=20260809)
         adapter = make_mxfp8_fully_prequant_adapter(
             problem,
             evaluator,
@@ -293,8 +305,9 @@ def tune_mxfp8_inference_state(
             axes=axes,
             device=fingerprint,
             regime="hot",
+            tags={"measurement_mode": "cuda_graph_v1"} if graph else None,
         )
-        variant = f"x-{activation_layout}_w-{weight_layout}"
+        variant = _fully_prequant_variant(activation_layout, weight_layout, policy)
     else:
         raise ValueError(f"unsupported inference state {state!r}")
 

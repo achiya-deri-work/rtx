@@ -1,6 +1,7 @@
 """Composable autotuning framework plus compatibility with the original tuner."""
 
 from . import legacy as _legacy
+from .compile_ahead import compile_ahead
 from .training_memory import TrainingMeasurement, select_training_plan
 from .accuracy import AccuracySelectionResult, select_accuracy_policy
 from .effort import AutotunePolicy,make_effort_autotuner
@@ -198,6 +199,7 @@ def __getattr__(name: str):
 
 
 __all__ = [
+    "compile_ahead",
     "TrainingMeasurement",
     "select_training_plan",
     "tune_flash_attention",

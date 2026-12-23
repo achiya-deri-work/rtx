@@ -424,6 +424,9 @@ class BalancedRouter(nn.Module):
         self.logit_scale.fill_(-.5*math.log(self.router_dim));self.score_bias.zero_()
 
     def log_affinities(self,x):
+        return self._affinities(x, self.autotune)
+
+    def _affinities(self,x,mode):
         if x.ndim!=2 or x.shape[1]!=self.d_model or x.shape[0]<=0:
             raise ValueError('Expected positive [N,d_model] input')
         from ._routing_affinity import dispatch, log_sigmoid_row_broadcast
@@ -434,7 +437,7 @@ class BalancedRouter(nn.Module):
                     precision=self.affinity_precision,
                     _affine=log_sigmoid_row_broadcast if self.affinity_layout=='row_broadcast' else None)
         return dispatch(self._affinity_inputs(x),self.rms_epsilon,self.affinity_layout,
-                        'off' if self.backend=='torch' else self.autotune,self._selection_spec)
+                        'off' if self.backend=='torch' else mode,self._selection_spec)
 
     def _affinity_inputs(self,x):
         return x,self.projection_weight,self.expert_tokens,self.logit_scale,self.score_bias
@@ -447,15 +450,16 @@ class BalancedRouter(nn.Module):
                  dual_iterations=self.dual_iterations,repair_rounds=self.repair_rounds,
                  **({} if self.affinity_precision=='fp32' else dict(affinity_precision=self.affinity_precision))))
 
-    def _transport(self,x):
-        loga=self.log_affinities(x)
+    def _transport(self,x,spec=None):
+        loga=self.log_affinities(x) if spec is None else self._affinities(x,'off')
         scheduled=reference.padded_token_count(x.shape[0],self.num_experts,self.top_k)
         if self.padding=='error' and scheduled!=x.shape[0]:
             raise ValueError('Real token count*K is not divisible by E')
         loga=torch.nn.functional.pad(loga,(0,0,0,scheduled-x.shape[0]),value=-math.log(2.))
         if x.is_cuda and self.backend!='torch':
             from ._routing_autotune import dispatch_sinkhorn
-            return dispatch_sinkhorn(loga,self.top_k,self.sinkhorn_iterations,self._selection_spec,
+            return dispatch_sinkhorn(loga,self.top_k,self.sinkhorn_iterations,
+                                     self._selection_spec if spec is None else spec,
                                      torch.is_grad_enabled() and loga.requires_grad,x.shape[0])
         return log_sinkhorn(loga,top_k=self.top_k,iterations=self.sinkhorn_iterations,
                              config=self.sinkhorn_config,backend=self.backend),None
@@ -517,7 +521,10 @@ class BalancedRouter(nn.Module):
             return dispatch(scores,cu_seqlens,self.top_k,self.sinkhorn_iterations,self.dual_iterations,
                 self.repair_rounds,self._selection_spec,torch.is_grad_enabled() and scores.requires_grad,
                 self.padding=='error',id(self))
-        logp,token=self._transport(x)
+        return self._flat(x)
+
+    def _flat(self,x,spec=None):
+        logp,token=self._transport(x,spec)
         torch._assert_async(torch.isfinite(logp).all(),'BalancedRouter requires finite affinities/transport')
         scores=logp.detach().exp()
         if self.backend!='torch' and x.is_cuda:

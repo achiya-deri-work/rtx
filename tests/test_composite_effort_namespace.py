@@ -27,7 +27,7 @@ class CompositeEffortNamespaceTests(unittest.TestCase):
                 paths=[];a=adapter()
                 def factory(adapt,store,*args,**kwargs):
                     paths.append(store.path)
-                    return SimpleNamespace(strategies={},coverage_proposals=(),checkpoint_key=None,adaptive_admission=True,
+                    return SimpleNamespace(adapter=adapt,strategies={},coverage_proposals=(),checkpoint_key=None,adaptive_admission=True,
                         tune=lambda:SimpleNamespace(config=adapt.initial_config))
                 with patch('torch.cuda.device',side_effect=lambda *_:nullcontext()), \
                      patch('torch.cuda.is_current_stream_capturing',return_value=False), \

@@ -29,7 +29,7 @@ def decision_events(store, context_id, kind='winner_decision'):
             yield payload
 
 
-def promote(adapter, store, history, session_id, *, rounds, margin, deadline=None, seed=0):
+def promote(adapter, store, history, session_id, *, rounds, margin, deadline=None, seed=0, graph_cache=None, stable=False):
     """Return a confirmed selection or retain the incumbent on inconclusive timing.
 
     Numerical failures disqualify a finalist regardless of its speed. The
@@ -41,7 +41,17 @@ def promote(adapter, store, history, session_id, *, rounds, margin, deadline=Non
     if not math.isfinite(margin) or not 0 <= margin < 1:
         raise ValueError('promotion margin must be finite and in [0, 1)')
     evidence = stable_id([(o.config_id, o.outcome.as_dict()) for o in history.current])
-    contract = stable_id(dict(schema=PROMOTION_REVISION, rounds=rounds, margin=margin, seed=seed))
+    from .measurement import _session
+    interleave = _session.get() is not None and (
+        adapter.context.family != "mxfp8_recompute_mlp"
+        or adapter.context.tags.get("measurement_mode") == "outer_capture")
+    anchor = False
+    if stable:
+        from ._stable import early_reference
+        anchor = early_reference(adapter.context)
+    contract = stable_id(dict(schema=PROMOTION_REVISION, rounds=rounds, margin=margin, seed=seed,
+                              **({"stable": 2 if anchor else 3} if stable else {}),
+                              **({"interleaved": 1} if interleave else {})))
     failed = {event['config_id'] for event in decision_events(store, adapter.context.identifier,
               'winner_confirmation') if event.get('outcome', {}).get('status') != 'ok'}
     # Feasibility is not latency evidence. In particular, a noisy initial
@@ -65,19 +75,25 @@ def promote(adapter, store, history, session_id, *, rounds, margin, deadline=Non
                       and d.get('config_id') in eligible), None)
     if incumbent is None:
         incumbent = eligible.get(adapter.config_id(adapter.initial_config)) or next(iter(eligible.values()))
-    ranked = sorted(eligible.values(), key=lambda o:(o.score,o.config_id))
+    if anchor:
+        from ._stable import challengers
+        ids = challengers({k: o.score for k, o in eligible.items()}, incumbent.config_id)
+        ranked = [eligible[k] for k in ids]
+    else:
+        ranked = sorted(eligible.values(), key=lambda o:(o.score,o.config_id))
     finalists = {incumbent.config_id:incumbent.config}
     for item in ranked:
         finalists[item.config_id] = item.config
         if len(finalists) == 3:
             break
+    equivalent = []
     confirmation = None
     chosen = incumbent.config_id
     median = incumbent.score
     reason = 'only_candidate'
     if len(finalists) > 1:
         confirmation = confirm_finalists(adapter.evaluate, finalists, rounds=rounds, seed=seed,
-            deadline=deadline, record=lambda row:store.record_event(session_id,
+            deadline=deadline, interleave=interleave, graph_cache=graph_cache, record=lambda row:store.record_event(session_id,
                 'winner_confirmation', dict(context_id=adapter.context.identifier,
                     evidence=evidence, contract=contract, **row)))
         valid = [cid for cid in finalists if cid not in confirmation['invalid']]
@@ -112,6 +128,15 @@ def promote(adapter, store, history, session_id, *, rounds, margin, deadline=Non
                         candidates.append((statistics.median(ratios), cid))
                 if candidates:
                     _,chosen = min(candidates)
+                    if stable and len(candidates) > 1:
+                        # Only compare challengers that passed the incumbent gate.
+                        # Bound the cost of chronological preference in every leg.
+                        passed = {cid for _, cid in candidates}
+                        equivalent = [cid for cid in eligible if cid in passed and all(
+                            r['outcomes'][cid]['outcome']['median_ms'] <=
+                            r['outcomes'][chosen]['outcome']['median_ms'] * (1 + margin)
+                            for r in rounds_done)]
+                        chosen = equivalent[0]
                     reason = 'paired_improvement'
         timings = [r['outcomes'][chosen]['outcome']['median_ms'] for r in rounds_done
                    if chosen in r['outcomes'] and chosen not in confirmation['timing_unreliable']]
@@ -121,5 +146,7 @@ def promote(adapter, store, history, session_id, *, rounds, margin, deadline=Non
         promotion_revision=PROMOTION_REVISION,
         config_id=chosen, median_ms=median, reason=reason, reused=False,
         confirmation=confirmation, completed_trials=len(history.current))
+    if stable:
+        decision['equivalent_challengers'] = equivalent
     store.record_event(session_id, 'winner_decision', decision)
     return decision

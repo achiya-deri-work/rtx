@@ -942,18 +942,9 @@ class MXFP8ForwardEvaluator:
                     "ok", median_ms=float(statistics.median(timings)), timings_ms=timings,
                     compile_ms=compile_ms, max_abs_error=max_abs_error, metadata=metadata,
                 )
-            timings: list[float] = []
-            for _ in range(self.policy.samples):
-                start = torch.cuda.Event(enable_timing=True)
-                end = torch.cuda.Event(enable_timing=True)
-                start.record()
-                for _call in range(self.policy.calls_per_sample):
-                    launcher(self.x, self.weight, out)
-                end.record()
-                end.synchronize()
-                timings.append(
-                    float(start.elapsed_time(end)) / self.policy.calls_per_sample
-                )
+            from .measurement import queued_batches
+            timings = queued_batches(lambda: launcher(self.x, self.weight, out),
+                                     self.policy.samples, self.policy.calls_per_sample)
         except Exception as exc:
             return TrialOutcome(
                 "runtime_error",
@@ -967,7 +958,7 @@ class MXFP8ForwardEvaluator:
             timings_ms=timings,
             compile_ms=compile_ms,
             max_abs_error=max_abs_error,
-            metadata=runtime_timing_metadata(timings),
+            metadata={"queued": True, **runtime_timing_metadata(timings)},
         )
 
 

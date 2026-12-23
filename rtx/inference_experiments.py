@@ -351,6 +351,44 @@ class FullyPrequantBenchmarkHarness(MXFP8InferenceBenchmarkHarness):
         super().__init__("fully_prequantized", *args, **kwargs)
 
 
+class FullyPrequantGraphEvaluator:
+    """Replay the validated GEMM with the same persistent X and W allocations."""
+
+    def __init__(self, harness, policy):
+        self.harness = harness
+        self.policy = policy
+
+    def __call__(self, config, *, validate_only=False):
+        from statistics import median
+        from .autotune.measurement import measure_forward_graph
+        from .autotune.outcomes import TrialOutcome, raise_if_fatal_device_context_error
+
+        h = self.harness
+        try:
+            prepared = h.prepare(config)
+            stats = dict(compile_ms=prepared.compile_ms, max_abs_error=prepared.max_abs_error)
+            if validate_only:
+                return TrialOutcome("ok", **stats, metadata={"validation_only": True, "oracle_inputs": "harness"})
+
+            def launch():
+                prepared.runner(h.x, h.weight, prepared.out)
+
+            with torch.cuda.device(prepared.out.device):
+                for _ in range(self.policy.warmup):
+                    launch()
+                measured = measure_forward_graph(launch, prepared.out, self.policy)
+            if measured is None:
+                return TrialOutcome("correctness_error", **stats, error="GEMM replay differs from warmup")
+            times, metadata = measured
+            return TrialOutcome("ok", median_ms=median(times), timings_ms=times, **stats,
+                                metadata={**metadata, "compiled_resources": prepared.compiled_resources})
+        except Exception as exc:
+            raise_if_fatal_device_context_error(exc)
+            status = ("compile_error" if isinstance(exc, CandidateCompileError) else
+                      "correctness_error" if isinstance(exc, CandidateCorrectnessError) else "runtime_error")
+            return TrialOutcome(status, error=f"{type(exc).__name__}: {exc}"[:4000])
+
+
 __all__ = [
     "FullyPrequantBenchmarkHarness",
     "MXFP8InferenceBenchmarkHarness",
