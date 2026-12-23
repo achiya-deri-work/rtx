@@ -29,7 +29,7 @@ Focused checks passed 21 CPU tests/12 subtests (one CUDA skip), followed by
 three CUDA tests including compiled ragged 8→16 refinement and repeat-call
 reuse (`/tmp/rtx_backward_mode_gpu_v1.xml`). This is not yet qualification of
 every compiler capture/fallback, cross-mode prior transport or every
-backward family/shape under capture. Keep learned priors opt-in; historical
+backward family/shape under capture. For linear kernels, learned priors remain opt-in. Historical
 host-measured model quality does not establish graph-mode ranking quality.
 
 Cross-mode fresh-process isolation is also tested: host → graph → host → graph
@@ -61,7 +61,7 @@ selection, numerical checks and fresh-process no-retune reuse
 | CUDA graph replay | Warm the required shapes and paths before capture. | A cold tuning miss inside capture is not a supported way to autotune. |
 | GLU | Explicit tuning and opt-in `autotune="balanced"` first-hit selection accept effort policies. | Forward-only; first-hit search stays within the configured backend. See the focused qualification below. |
 | Recomputed MLP | Explicit tuning and opt-in `autotune="balanced"` support first-hit selection of a forward-owned recomputation plan. | MXFP8 precision only for automatic selection; compiled replay follows the caller's compiler option. Local lifecycle/effort tests exist, not universal quality or software/device coverage. |
-| Learned priors and new opening controls | Priors remain opt-in; factorial opening controls live in research drivers. | No universal learned default or prediction-only hard pruning has been justified. |
+| Learned priors and opening controls | [Automatic RTX 5090 FFN ranking](autotuning_integrated.md) applies to eligible mixed training searches. Custom priors remain opt-in. | The GPU still measures candidates. Explicit opening overrides take precedence. |
 
 Direct `AutotunePolicy()` construction retains legacy search. Named
 `AutotunePolicy.preset(...)` levels now use progressive/mixed search; explicit
@@ -351,14 +351,16 @@ compilation and install the returned configuration using their existing API.
 
 ## Budget and cache contract
 
-### Progressive schedule (experimental)
+### Progressive schedule
 
 `search_schedule="progressive"` uses a budget-independent search composition
 and retrieval opening, with two initial neighbors when no explicit nonzero
 neighborhood count is supplied. Exploration milestones target cumulative
 1/3/6/10 broad-arm trials by budgets 8/16/32/64; an unavailable arm releases
 its opportunity to UCB. `exploration_trials=0` disables these forced milestones.
-The schedule is opt-in and has not yet passed the full GPU qualification matrix.
+Named effort presets use the progressive schedule. Explicit policy construction defaults to legacy.
+The [5090 FFN opening](autotuning_integrated.md) is selected when a fresh journal starts.
+A quick search extended to balanced keeps its original opening to preserve its checkpoint.
 Compiled dynamic MXFP8 training has passed the focused matrix described below.
 
 Each completed observation carries a data-only checkpoint of the proposal RNG,

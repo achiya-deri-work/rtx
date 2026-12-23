@@ -43,3 +43,18 @@ python -m rtx.autotune.prior <5070-ti-dir> <laptop.zip> <5090.zip> \
 
 Do not rebuild or edit an artifact used by an active study. Plans pin its file
 SHA-256 and reject changes. Preserve each version for reproducibility.
+
+## Packed MXFP8 GEMM on RTX 5090
+
+The [scoped research prior](packed_gemm_5090_retrieval.json) contains winners
+from 24 training shapes. Feature revision 3 checks the target device, compiler,
+initial configuration and shape range before proposing schedules. See the
+[P3 comparison and opt-in recipe](../docs/shortlist_study.md) for measured
+results, cache behavior and limits.
+
+## Training search on held-out components
+
+[The frozen opening](quality_opening_v1.json.gz) packages ranking trees,
+training-only schedules, coupled mutations and the evaluation plan for
+[`benchmarks.quality_panel`](../docs/autotuning_quality.md). Only the experimental
+benchmark reads the unpacked bundle. The library does not load it by default.

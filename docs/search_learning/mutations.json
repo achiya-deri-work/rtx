@@ -1,0 +1,296 @@
+{
+  "threshold": 1.015,
+  "train": 3959,
+  "positives": 190,
+  "base_rates": {
+    "mxfp8_recompute_mlp": 0.015281173594132029,
+    "mxfp8_balanced_experts": 0.04809930178432894,
+    "balanced_routing": 0.09961315280464217
+  },
+  "validation": {
+    "n": 325,
+    "sessions": 26,
+    "wins": 17,
+    "rate": 0.052307692307692305,
+    "ineligible": 16,
+    "brier": 0.027909676640636816,
+    "family_baseline_brier": 0.05113710858418187,
+    "roc_auc": 0.9203590527119938,
+    "average_precision": 0.6152005471495195,
+    "top_quartile_rate": 0.1951219512195122,
+    "calibration": [
+      {
+        "n": 250,
+        "predicted": 0.018038997896235007,
+        "actual": 0.012
+      },
+      {
+        "n": 28,
+        "predicted": 0.035578532581702044,
+        "actual": 0.07142857142857142
+      },
+      {
+        "n": 16,
+        "predicted": 0.061508971062304914,
+        "actual": 0
+      },
+      {
+        "n": 9,
+        "predicted": 0.1362551028630811,
+        "actual": 0
+      },
+      {
+        "n": 22,
+        "predicted": 0.532599662666401,
+        "actual": 0.5454545454545454
+      }
+    ]
+  },
+  "device": {
+    "5060-laptop": {
+      "n": 5,
+      "sessions": 2,
+      "wins": 0,
+      "rate": 0,
+      "ineligible": 4,
+      "brier": 0.004533409718887205,
+      "family_baseline_brier": 0.008400932735772781,
+      "roc_auc": null,
+      "average_precision": null,
+      "top_quartile_rate": 0,
+      "calibration": [
+        {
+          "n": 3,
+          "predicted": 0.021797027784118687,
+          "actual": 0
+        },
+        {
+          "n": 1,
+          "predicted": 0.06995157472643851,
+          "actual": 0
+        },
+        {
+          "n": 1,
+          "predicted": 0.12777224101537177,
+          "actual": 0
+        }
+      ]
+    },
+    "5070-laptop": {
+      "n": 50,
+      "sessions": 6,
+      "wins": 3,
+      "rate": 0.06,
+      "ineligible": 10,
+      "brier": 0.03410504500475075,
+      "family_baseline_brier": 0.0570682132862519,
+      "roc_auc": 0.9645390070921986,
+      "average_precision": 0.5873015873015873,
+      "top_quartile_rate": 0.23076923076923078,
+      "calibration": [
+        {
+          "n": 27,
+          "predicted": 0.0190740576870365,
+          "actual": 0
+        },
+        {
+          "n": 5,
+          "predicted": 0.033334182448479424,
+          "actual": 0
+        },
+        {
+          "n": 5,
+          "predicted": 0.06590232621195556,
+          "actual": 0
+        },
+        {
+          "n": 6,
+          "predicted": 0.12814722530478695,
+          "actual": 0
+        },
+        {
+          "n": 7,
+          "predicted": 0.4808401329740847,
+          "actual": 0.42857142857142855
+        }
+      ]
+    },
+    "5090-0": {
+      "n": 224,
+      "sessions": 14,
+      "wins": 12,
+      "rate": 0.05357142857142857,
+      "ineligible": 2,
+      "brier": 0.029322180702076078,
+      "family_baseline_brier": 0.052813432002499675,
+      "roc_auc": 0.9137185534591195,
+      "average_precision": 0.6665305284075167,
+      "top_quartile_rate": 0.19642857142857142,
+      "calibration": [
+        {
+          "n": 183,
+          "predicted": 0.017916029426113533,
+          "actual": 0.01639344262295082
+        },
+        {
+          "n": 18,
+          "predicted": 0.03587064697926558,
+          "actual": 0.1111111111111111
+        },
+        {
+          "n": 10,
+          "predicted": 0.05846803312106623,
+          "actual": 0
+        },
+        {
+          "n": 2,
+          "predicted": 0.1648201664618182,
+          "actual": 0
+        },
+        {
+          "n": 11,
+          "predicted": 0.5418139759790983,
+          "actual": 0.6363636363636364
+        }
+      ]
+    },
+    "5090-1": {
+      "n": 46,
+      "sessions": 4,
+      "wins": 2,
+      "rate": 0.043478260869565216,
+      "ineligible": 0,
+      "brier": 0.01683819852412935,
+      "family_baseline_brier": 0.04117252594147221,
+      "roc_auc": 0.9886363636363636,
+      "average_precision": 0.8333333333333333,
+      "top_quartile_rate": 0.16666666666666666,
+      "calibration": [
+        {
+          "n": 37,
+          "predicted": 0.017587174275071185,
+          "actual": 0
+        },
+        {
+          "n": 5,
+          "predicted": 0.036771270883695965,
+          "actual": 0
+        },
+        {
+          "n": 4,
+          "predicted": 0.5978394780180374,
+          "actual": 0.5
+        }
+      ]
+    }
+  },
+  "family": {
+    "balanced_routing": {
+      "n": 112,
+      "sessions": 14,
+      "wins": 5,
+      "rate": 0.044642857142857144,
+      "ineligible": 13,
+      "brier": 0.032471966619514014,
+      "family_baseline_brier": 0.04567160585412365,
+      "roc_auc": 0.8186915887850468,
+      "average_precision": 0.5134615384615384,
+      "top_quartile_rate": 0.10714285714285714,
+      "calibration": [
+        {
+          "n": 67,
+          "predicted": 0.019023607275905626,
+          "actual": 0.029850746268656716
+        },
+        {
+          "n": 22,
+          "predicted": 0.03615751282162408,
+          "actual": 0
+        },
+        {
+          "n": 10,
+          "predicted": 0.0576093197539701,
+          "actual": 0
+        },
+        {
+          "n": 5,
+          "predicted": 0.13838631543262567,
+          "actual": 0
+        },
+        {
+          "n": 8,
+          "predicted": 0.4468241440049972,
+          "actual": 0.375
+        }
+      ]
+    },
+    "mxfp8_balanced_experts": {
+      "n": 135,
+      "sessions": 8,
+      "wins": 7,
+      "rate": 0.05185185185185185,
+      "ineligible": 3,
+      "brier": 0.020348817687639693,
+      "family_baseline_brier": 0.04917731894339472,
+      "roc_auc": 0.9280133928571428,
+      "average_precision": 0.6732048374905517,
+      "top_quartile_rate": 0.17647058823529413,
+      "calibration": [
+        {
+          "n": 111,
+          "predicted": 0.018687991660446768,
+          "actual": 0.009009009009009009
+        },
+        {
+          "n": 4,
+          "predicted": 0.03621098284310127,
+          "actual": 0
+        },
+        {
+          "n": 6,
+          "predicted": 0.06800838990952959,
+          "actual": 0
+        },
+        {
+          "n": 4,
+          "predicted": 0.1335910871511504,
+          "actual": 0
+        },
+        {
+          "n": 10,
+          "predicted": 0.5478190026937341,
+          "actual": 0.6
+        }
+      ]
+    },
+    "mxfp8_recompute_mlp": {
+      "n": 78,
+      "sessions": 4,
+      "wins": 5,
+      "rate": 0.0641025641025641,
+      "ineligible": 0,
+      "brier": 0.03444479819217996,
+      "family_baseline_brier": 0.06237695354921758,
+      "roc_auc": 0.9904109589041096,
+      "average_precision": 0.7833333333333333,
+      "top_quartile_rate": 0.25,
+      "calibration": [
+        {
+          "n": 72,
+          "predicted": 0.016122232114770606,
+          "actual": 0
+        },
+        {
+          "n": 2,
+          "predicted": 0.027944849419761233,
+          "actual": 1
+        },
+        {
+          "n": 4,
+          "predicted": 0.6661023499208761,
+          "actual": 0.75
+        }
+      ]
+    }
+  }
+}

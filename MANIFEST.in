@@ -9,6 +9,16 @@ include requirements-torch214-cu132.txt
 include requirements-dev.txt
 include requirements-first-hit.txt
 recursive-include docs *.md
+# Autotuning studies used by the benchmark suite and CPU contract tests.
+include autotune_priors/README.md autotune_priors/packed_gemm_5090_retrieval.json autotune_priors/quality_opening_v1.json.gz
+include benchmarks/mutation_dashboard.html
+include docs/autotuning_integrated*.json docs/autotuning_promotion.json docs/autotuning_quality.json docs/autotuning_research_5090.json
+include docs/block_qualification.json.gz docs/block_reprofile.json.gz docs/block_startup_profile.json.gz
+include docs/compile_ahead_*.json docs/dense_portfolio_*.json docs/hierarchical_search.json
+include docs/interaction_six_hour.json docs/interaction_snapshot.json docs/preflight_budget_5090.json.gz
+include docs/routing_selection.json docs/search_acquisition_pilots.json docs/search_stability.json
+recursive-include docs/search_learning *.json *.csv
+include docs/shortlist_study_5090.json.gz docs/tuning_followup.json.gz docs/tuning_reuse_and_packed.json docs/tuning_startup.json
 include docs/cute_dsl_49.json
 recursive-include docs/cute49 *.json.gz *.patch
 recursive-include docs/activation_state *.json *.json.gz

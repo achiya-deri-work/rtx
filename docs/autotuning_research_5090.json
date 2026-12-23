@@ -1,0 +1,710 @@
+{
+  "rtx_commit": "85452cb7d7da51d34293c8e9a0844c5f64b1a441",
+  "date": "2026-12-22",
+  "units": "seconds",
+  "runs": {
+    "dense-a": {
+      "case": "dense512",
+      "gpu": 0,
+      "cache": "fresh",
+      "observed": {
+        "ast": {
+          "calls": 2633,
+          "seconds": 0.625054
+        },
+        "backend": {
+          "calls": 45,
+          "seconds": 8.601519
+        },
+        "cute": {
+          "calls": 45,
+          "seconds": 14.598802
+        },
+        "dynamo": {
+          "calls": 7,
+          "seconds": 0.736094
+        },
+        "emit": {
+          "calls": 45,
+          "seconds": 5.641078
+        },
+        "passes": {
+          "calls": 45,
+          "seconds": 6.901047
+        },
+        "prepare": {
+          "calls": 1,
+          "seconds": 25.445794
+        }
+      },
+      "combined_compiler_entry_s": 15.334896,
+      "outside_combined_s": 10.110898,
+      "plan": 27,
+      "environment": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "b735607016c8368b94c3d6f5f76b837fef9341ba701eb5b8002e86d2a98c8030"
+      },
+      "before": {
+        "memory.free": "32097",
+        "power.draw": "4.45",
+        "clocks.sm": "195",
+        "temperature.gpu": "37",
+        "utilization.gpu": "0",
+        "driver_version": "595.112.07"
+      },
+      "after": {
+        "memory.free": "30802",
+        "power.draw": "600.16",
+        "clocks.sm": "2835",
+        "temperature.gpu": "57",
+        "utilization.gpu": "100",
+        "driver_version": "595.112.07"
+      }
+    },
+    "dense-b": {
+      "case": "dense512",
+      "gpu": 0,
+      "cache": "fresh",
+      "observed": {
+        "ast": {
+          "calls": 2633,
+          "seconds": 0.62656
+        },
+        "backend": {
+          "calls": 45,
+          "seconds": 8.616243
+        },
+        "cute": {
+          "calls": 45,
+          "seconds": 14.598306
+        },
+        "dynamo": {
+          "calls": 7,
+          "seconds": 0.748855
+        },
+        "emit": {
+          "calls": 45,
+          "seconds": 5.621456
+        },
+        "empty": {
+          "calls": 7,
+          "seconds": 0.004176
+        },
+        "gc": {
+          "calls": 533,
+          "seconds": 0.474481
+        },
+        "graph_enter": {
+          "calls": 7,
+          "seconds": 0.006671
+        },
+        "passes": {
+          "calls": 45,
+          "seconds": 6.9177
+        },
+        "prepare": {
+          "calls": 1,
+          "seconds": 24.889772
+        },
+        "sync": {
+          "calls": 16,
+          "seconds": 0.000283
+        },
+        "triton": {
+          "calls": 8,
+          "seconds": 2.748582
+        },
+        "warmgraph": {
+          "calls": 20,
+          "seconds": 0.04557
+        }
+      },
+      "combined_compiler_entry_s": 18.095743,
+      "outside_combined_s": 6.794029,
+      "plan": 27,
+      "environment": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "b735607016c8368b94c3d6f5f76b837fef9341ba701eb5b8002e86d2a98c8030"
+      },
+      "before": {
+        "memory.free": "32097",
+        "power.draw": "4.78",
+        "clocks.sm": "195",
+        "temperature.gpu": "39",
+        "utilization.gpu": "0",
+        "driver_version": "595.112.07"
+      },
+      "after": {
+        "memory.free": "30802",
+        "power.draw": "580.04",
+        "clocks.sm": "2842",
+        "temperature.gpu": "59",
+        "utilization.gpu": "49",
+        "driver_version": "595.112.07"
+      }
+    },
+    "dense-warm": {
+      "case": "dense512",
+      "gpu": 0,
+      "cache": "reload",
+      "observed": {
+        "ast": {
+          "calls": 1178,
+          "seconds": 0.20621
+        },
+        "backend": {
+          "calls": 22,
+          "seconds": 3.094155
+        },
+        "cute": {
+          "calls": 22,
+          "seconds": 4.154366
+        },
+        "emit": {
+          "calls": 22,
+          "seconds": 0.980902
+        },
+        "passes": {
+          "calls": 22,
+          "seconds": 2.291639
+        },
+        "prepare": {
+          "calls": 1,
+          "seconds": 5.559743
+        }
+      },
+      "combined_compiler_entry_s": 4.154366,
+      "outside_combined_s": 1.405377
+    },
+    "moe-a": {
+      "case": "moe512-skew",
+      "gpu": 1,
+      "cache": "fresh",
+      "observed": {
+        "ast": {
+          "calls": 3874,
+          "seconds": 0.821964
+        },
+        "backend": {
+          "calls": 112,
+          "seconds": 13.896664
+        },
+        "cute": {
+          "calls": 112,
+          "seconds": 18.098361
+        },
+        "dynamo": {
+          "calls": 12,
+          "seconds": 1.656225
+        },
+        "emit": {
+          "calls": 112,
+          "seconds": 3.562077
+        },
+        "passes": {
+          "calls": 112,
+          "seconds": 9.330979
+        },
+        "prepare": {
+          "calls": 1,
+          "seconds": 52.118635
+        }
+      },
+      "combined_compiler_entry_s": 19.754586,
+      "outside_combined_s": 32.364049,
+      "plan": 27,
+      "environment": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "b735607016c8368b94c3d6f5f76b837fef9341ba701eb5b8002e86d2a98c8030"
+      },
+      "before": {
+        "memory.free": "32097",
+        "power.draw": "8.00",
+        "clocks.sm": "225",
+        "temperature.gpu": "34",
+        "utilization.gpu": "0",
+        "driver_version": "595.112.07"
+      },
+      "after": {
+        "memory.free": "30608",
+        "power.draw": "78.61",
+        "clocks.sm": "2655",
+        "temperature.gpu": "36",
+        "utilization.gpu": "0",
+        "driver_version": "595.112.07"
+      }
+    },
+    "moe-b": {
+      "case": "moe512-skew",
+      "gpu": 1,
+      "cache": "fresh",
+      "observed": {
+        "ast": {
+          "calls": 3874,
+          "seconds": 0.818447
+        },
+        "backend": {
+          "calls": 112,
+          "seconds": 13.81699
+        },
+        "cute": {
+          "calls": 112,
+          "seconds": 17.999722
+        },
+        "dynamo": {
+          "calls": 12,
+          "seconds": 1.667219
+        },
+        "emit": {
+          "calls": 112,
+          "seconds": 3.550233
+        },
+        "empty": {
+          "calls": 63,
+          "seconds": 0.016752
+        },
+        "gc": {
+          "calls": 1309,
+          "seconds": 1.800163
+        },
+        "graph_enter": {
+          "calls": 63,
+          "seconds": 0.028553
+        },
+        "passes": {
+          "calls": 112,
+          "seconds": 9.281261
+        },
+        "prepare": {
+          "calls": 1,
+          "seconds": 52.176018
+        },
+        "sample": {
+          "calls": 22,
+          "seconds": 2.422172
+        },
+        "sync": {
+          "calls": 488,
+          "seconds": 0.801454
+        },
+        "triton": {
+          "calls": 112,
+          "seconds": 9.132558
+        },
+        "warmgraph": {
+          "calls": 16,
+          "seconds": 1.232391
+        }
+      },
+      "combined_compiler_entry_s": 28.24428,
+      "outside_combined_s": 23.931738,
+      "plan": 27,
+      "environment": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "b735607016c8368b94c3d6f5f76b837fef9341ba701eb5b8002e86d2a98c8030"
+      },
+      "before": {
+        "memory.free": "32097",
+        "power.draw": "8.00",
+        "clocks.sm": "225",
+        "temperature.gpu": "35",
+        "utilization.gpu": "0",
+        "driver_version": "595.112.07"
+      },
+      "after": {
+        "memory.free": "30608",
+        "power.draw": "70.43",
+        "clocks.sm": "2647",
+        "temperature.gpu": "39",
+        "utilization.gpu": "6",
+        "driver_version": "595.112.07"
+      }
+    },
+    "moe-warm": {
+      "case": "moe512-skew",
+      "gpu": 1,
+      "cache": "reload",
+      "observed": {
+        "ast": {
+          "calls": 2017,
+          "seconds": 0.600821
+        },
+        "backend": {
+          "calls": 64,
+          "seconds": 7.300748
+        },
+        "cute": {
+          "calls": 64,
+          "seconds": 9.671761
+        },
+        "emit": {
+          "calls": 64,
+          "seconds": 2.176454
+        },
+        "passes": {
+          "calls": 64,
+          "seconds": 4.874466
+        },
+        "prepare": {
+          "calls": 1,
+          "seconds": 12.372994
+        }
+      },
+      "combined_compiler_entry_s": 9.671761,
+      "outside_combined_s": 2.701233
+    }
+  },
+  "p5_journals": {
+    "5090-0/dense512/quick": {
+      "cold_s": 22.951843,
+      "observations": 2,
+      "families": {
+        "mxfp8_recompute_mlp": 2
+      },
+      "evaluator_s": 12.230661,
+      "setup_field_s": 11.38672,
+      "proposal_s": 0.0,
+      "session_s": 14.131379
+    },
+    "5090-0/dense512/balanced": {
+      "cold_s": 33.061323,
+      "observations": 11,
+      "families": {
+        "mxfp8_recompute_mlp": 11
+      },
+      "evaluator_s": 19.162458,
+      "setup_field_s": 16.438763,
+      "proposal_s": 2.22644,
+      "session_s": 24.101455
+    },
+    "5090-0/dense512/thorough": {
+      "cold_s": 65.869509,
+      "observations": 32,
+      "families": {
+        "mxfp8_recompute_mlp": 32
+      },
+      "evaluator_s": 36.537586,
+      "setup_field_s": 28.930848,
+      "proposal_s": 11.293191,
+      "session_s": 50.990525
+    },
+    "5090-0/dense512-rotate0/quick": {
+      "cold_s": 25.063842,
+      "observations": 2,
+      "families": {
+        "mxfp8_recompute_mlp": 2
+      },
+      "evaluator_s": 12.502844,
+      "setup_field_s": 11.637091,
+      "proposal_s": 0.0,
+      "session_s": 14.304916
+    },
+    "5090-0/dense512-rotate0/balanced": {
+      "cold_s": 38.60314,
+      "observations": 9,
+      "families": {
+        "mxfp8_recompute_mlp": 9
+      },
+      "evaluator_s": 19.293355,
+      "setup_field_s": 16.883272,
+      "proposal_s": 2.224106,
+      "session_s": 24.075823
+    },
+    "5090-0/dense512-rotate0/thorough": {
+      "cold_s": 69.593502,
+      "observations": 32,
+      "families": {
+        "mxfp8_recompute_mlp": 32
+      },
+      "evaluator_s": 39.265618,
+      "setup_field_s": 31.076322,
+      "proposal_s": 11.593656,
+      "session_s": 54.229165
+    },
+    "5090-1/moe512-skew/quick": {
+      "cold_s": 43.920119,
+      "observations": 9,
+      "families": {
+        "balanced_routing": 2,
+        "balanced_router_affinity": 2,
+        "mxfp8_recompute_mlp": 3,
+        "mxfp8_balanced_experts": 2
+      },
+      "evaluator_s": 22.809766,
+      "setup_field_s": 20.938178,
+      "proposal_s": 0.0,
+      "session_s": 36.275291
+    },
+    "5090-1/moe512-skew/balanced": {
+      "cold_s": 88.189673,
+      "observations": 26,
+      "families": {
+        "balanced_routing": 9,
+        "balanced_router_affinity": 2,
+        "mxfp8_recompute_mlp": 11,
+        "mxfp8_balanced_experts": 4
+      },
+      "evaluator_s": 53.299395,
+      "setup_field_s": 49.303085,
+      "proposal_s": 4.455546,
+      "session_s": 76.356179
+    },
+    "5090-1/moe512-skew/thorough": {
+      "cold_s": 182.728703,
+      "observations": 98,
+      "families": {
+        "balanced_routing": 32,
+        "balanced_router_affinity": 2,
+        "mxfp8_recompute_mlp": 32,
+        "mxfp8_balanced_experts": 32
+      },
+      "evaluator_s": 131.059354,
+      "setup_field_s": 112.417442,
+      "proposal_s": 17.658004,
+      "session_s": 169.324012
+    }
+  },
+  "cpu_parent_replay": {
+    "dense512-rotate0": [
+      {
+        "parent_id": "dd00bd85d97d16614df72324",
+        "expected_id": "9e1abeffd8a301314d3d5fbb",
+        "trial": 7,
+        "journal_s": 2.223317895026412,
+        "lazy_s": 0.396782,
+        "lazy_id": "9e1abeffd8a301314d3d5fbb",
+        "inspected": 1,
+        "neighbors": 3425,
+        "list_s": 2.147083,
+        "list_id": "9e1abeffd8a301314d3d5fbb"
+      },
+      {
+        "parent_id": "dd00bd85d97d16614df72324",
+        "expected_id": "41ff5af9e706aba1964830e5",
+        "trial": 11,
+        "journal_s": 2.2181637980393134,
+        "lazy_s": 0.402823,
+        "lazy_id": "41ff5af9e706aba1964830e5",
+        "inspected": 3,
+        "neighbors": 3425,
+        "list_s": 2.142694,
+        "list_id": "41ff5af9e706aba1964830e5"
+      },
+      {
+        "parent_id": "dd00bd85d97d16614df72324",
+        "expected_id": "0bb6a12f19ef4fade14cc9c2",
+        "trial": 16,
+        "journal_s": 2.5139921460067853,
+        "neighbors": 3425,
+        "list_s": 2.205125,
+        "list_id": "0bb6a12f19ef4fade14cc9c2",
+        "inspected": 247,
+        "lazy_s": 0.52677,
+        "lazy_id": "0bb6a12f19ef4fade14cc9c2"
+      },
+      {
+        "parent_id": "dd00bd85d97d16614df72324",
+        "expected_id": "b50bc52ec98f1e860e66650b",
+        "trial": 22,
+        "journal_s": 2.284426032041665,
+        "neighbors": 3425,
+        "list_s": 2.200015,
+        "list_id": "b50bc52ec98f1e860e66650b",
+        "inspected": 248,
+        "lazy_s": 0.523364,
+        "lazy_id": "b50bc52ec98f1e860e66650b"
+      },
+      {
+        "parent_id": "dd00bd85d97d16614df72324",
+        "expected_id": "6069fd32000cd66cc7f2c24f",
+        "trial": 27,
+        "journal_s": 2.2799410059815273,
+        "lazy_s": 0.5247,
+        "lazy_id": "6069fd32000cd66cc7f2c24f",
+        "inspected": 249,
+        "neighbors": 3425,
+        "list_s": 2.21324,
+        "list_id": "6069fd32000cd66cc7f2c24f"
+      }
+    ],
+    "dense512": [
+      {
+        "parent_id": "ac9cbf0bf58baf5ceb41b260",
+        "expected_id": "8511475dd2785df20cf7f66d",
+        "trial": 7,
+        "journal_s": 2.193532156990841,
+        "lazy_s": 0.400723,
+        "lazy_id": "8511475dd2785df20cf7f66d",
+        "inspected": 1,
+        "neighbors": 3417,
+        "list_s": 2.139488,
+        "list_id": "8511475dd2785df20cf7f66d"
+      },
+      {
+        "parent_id": "ac9cbf0bf58baf5ceb41b260",
+        "expected_id": "9246c148ac7e8d55b1a90259",
+        "trial": 11,
+        "journal_s": 2.21032228396507,
+        "lazy_s": 0.404465,
+        "lazy_id": "9246c148ac7e8d55b1a90259",
+        "inspected": 3,
+        "neighbors": 3417,
+        "list_s": 2.295977,
+        "list_id": "9246c148ac7e8d55b1a90259"
+      },
+      {
+        "parent_id": "ac9cbf0bf58baf5ceb41b260",
+        "expected_id": "88abc0838910bf3bec430081",
+        "trial": 16,
+        "journal_s": 2.2855042060255073,
+        "neighbors": 3417,
+        "list_s": 2.20213,
+        "list_id": "88abc0838910bf3bec430081",
+        "inspected": 247,
+        "lazy_s": 0.524095,
+        "lazy_id": "88abc0838910bf3bec430081"
+      },
+      {
+        "parent_id": "ac9cbf0bf58baf5ceb41b260",
+        "expected_id": "de30e918113252c98e8d3c92",
+        "trial": 22,
+        "journal_s": 2.277722936007194,
+        "neighbors": 3417,
+        "list_s": 2.195394,
+        "list_id": "de30e918113252c98e8d3c92",
+        "inspected": 248,
+        "lazy_s": 0.522649,
+        "lazy_id": "de30e918113252c98e8d3c92"
+      },
+      {
+        "parent_id": "ac9cbf0bf58baf5ceb41b260",
+        "expected_id": "b8c44d84a2221327d7a64e8e",
+        "trial": 27,
+        "journal_s": 2.257232687959913,
+        "lazy_s": 0.524696,
+        "lazy_id": "b8c44d84a2221327d7a64e8e",
+        "inspected": 249,
+        "neighbors": 3417,
+        "list_s": 2.204296,
+        "list_id": "b8c44d84a2221327d7a64e8e"
+      }
+    ],
+    "moe512-skew": [
+      {
+        "parent_id": "32995bd05ee8eb6566289d85",
+        "expected_id": "ca9078e23cb713a08058a203",
+        "trial": 7,
+        "journal_s": 2.2120496339630336,
+        "lazy_s": 0.400322,
+        "lazy_id": "ca9078e23cb713a08058a203",
+        "inspected": 1,
+        "neighbors": 3410,
+        "list_s": 2.147089,
+        "list_id": "ca9078e23cb713a08058a203"
+      },
+      {
+        "parent_id": "32995bd05ee8eb6566289d85",
+        "expected_id": "92eca7bd01742f3bce887859",
+        "trial": 10,
+        "journal_s": 2.2304338219692,
+        "neighbors": 3410,
+        "list_s": 2.147226,
+        "list_id": "92eca7bd01742f3bce887859",
+        "inspected": 3,
+        "lazy_s": 0.401302,
+        "lazy_id": "92eca7bd01742f3bce887859"
+      },
+      {
+        "parent_id": "92eca7bd01742f3bce887859",
+        "expected_id": "7d38c68f96abd8856798269f",
+        "trial": 12,
+        "journal_s": 2.1811894580023363,
+        "neighbors": 3882,
+        "list_s": 2.138607,
+        "list_id": "7d38c68f96abd8856798269f",
+        "inspected": 2,
+        "lazy_s": 0.001749,
+        "lazy_id": "7d38c68f96abd8856798269f"
+      },
+      {
+        "parent_id": "92eca7bd01742f3bce887859",
+        "expected_id": "f09b9d4da2cf81e0ec34be8a",
+        "trial": 15,
+        "journal_s": 2.545448900957126,
+        "lazy_s": 0.002703,
+        "lazy_id": "f09b9d4da2cf81e0ec34be8a",
+        "inspected": 5,
+        "neighbors": 3882,
+        "list_s": 2.144623,
+        "list_id": "f09b9d4da2cf81e0ec34be8a"
+      },
+      {
+        "parent_id": "92eca7bd01742f3bce887859",
+        "expected_id": "dc0a853369b36e3c8d2ca527",
+        "trial": 20,
+        "journal_s": 2.1711311630206183,
+        "neighbors": 3882,
+        "list_s": 2.144612,
+        "list_id": "dc0a853369b36e3c8d2ca527",
+        "inspected": 10,
+        "lazy_s": 0.006641,
+        "lazy_id": "dc0a853369b36e3c8d2ca527"
+      },
+      {
+        "parent_id": "f22f4961e9365f3841bfe7e3",
+        "expected_id": "668bbf25202d758d1bd01256",
+        "trial": 25,
+        "journal_s": 2.195657462987583,
+        "lazy_s": 0.002512,
+        "lazy_id": "668bbf25202d758d1bd01256",
+        "inspected": 4,
+        "neighbors": 3882,
+        "list_s": 2.180635,
+        "list_id": "668bbf25202d758d1bd01256"
+      },
+      {
+        "parent_id": "f22f4961e9365f3841bfe7e3",
+        "expected_id": "698ba3f88bc1418eb06339a0",
+        "trial": 30,
+        "journal_s": 2.18677856301656,
+        "neighbors": 3882,
+        "list_s": 2.159377,
+        "list_id": "698ba3f88bc1418eb06339a0",
+        "inspected": 7,
+        "lazy_s": 0.004433,
+        "lazy_id": "698ba3f88bc1418eb06339a0"
+      }
+    ]
+  },
+  "cpu_scoring": {
+    "numpy": "2.5.5",
+    "full_features_128_ms": 201.7451,
+    "feature_count_first": 948,
+    "geometry_128_ms": 3.29342,
+    "synthetic_score_128_ms": 0.015,
+    "synthetic_score_4096_ms": 0.34935,
+    "synthetic_score_65536_ms": 7.3008
+  },
+  "measurement_notes": {
+    "runs": "Inclusive interval union per function within prepare. Only -b also watched triton.compile, GC, graph entry, measurement helpers, empty_cache, global sync. combined_compiler_entry_s unions watched cute.compile, convert_frame._compile and when enabled triton.compile. Absence is not proof of no work. See accompanying review.",
+    "p5_journals": "Summed per-session and per-observation fields for non-attention families. setup_field_s is compile_ms divided by 1000. Nested costs must not be added.",
+    "cpu_parent_replay": "Frozen logged parent with seen IDs and actual adapter on meta tensors. Stop after first unseen legal neighbor, with and without list(). Excludes obtaining the parent. Trial indices zero-based.",
+    "cpu_scoring": "Ryzen 9 9900X one BLAS thread. No trained predictor. Timings in milliseconds."
+  }
+}

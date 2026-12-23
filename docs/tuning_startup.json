@@ -1,0 +1,1652 @@
+{
+  "main": "85452cb",
+  "replay": {
+    "dense512-rotate0": [
+      {
+        "trial": 7,
+        "config_id": "9e1abeffd8a301314d3d5fbb",
+        "main_s": 2.1830177159863524,
+        "p0_s": 0.001117197040002793
+      },
+      {
+        "trial": 11,
+        "config_id": "41ff5af9e706aba1964830e5",
+        "main_s": 2.2004262059926987,
+        "p0_s": 0.001148835988715291
+      },
+      {
+        "trial": 16,
+        "config_id": "0bb6a12f19ef4fade14cc9c2",
+        "main_s": 2.258085541019682,
+        "p0_s": 0.06875866203336045
+      },
+      {
+        "trial": 22,
+        "config_id": "b50bc52ec98f1e860e66650b",
+        "main_s": 2.2754376329830848,
+        "p0_s": 0.00066611502552405
+      },
+      {
+        "trial": 27,
+        "config_id": "6069fd32000cd66cc7f2c24f",
+        "main_s": 2.278404582000803,
+        "p0_s": 0.0006629489944316447
+      }
+    ],
+    "dense512": [
+      {
+        "trial": 7,
+        "config_id": "8511475dd2785df20cf7f66d",
+        "main_s": 2.4010295949992724,
+        "p0_s": 0.0006522079929709435
+      },
+      {
+        "trial": 11,
+        "config_id": "9246c148ac7e8d55b1a90259",
+        "main_s": 2.22821341000963,
+        "p0_s": 0.0011055649956688285
+      },
+      {
+        "trial": 16,
+        "config_id": "88abc0838910bf3bec430081",
+        "main_s": 2.285591096035205,
+        "p0_s": 0.06825699500041083
+      },
+      {
+        "trial": 22,
+        "config_id": "de30e918113252c98e8d3c92",
+        "main_s": 2.2889795219525695,
+        "p0_s": 0.0006850690115243196
+      },
+      {
+        "trial": 27,
+        "config_id": "b8c44d84a2221327d7a64e8e",
+        "main_s": 2.289716034953017,
+        "p0_s": 0.000663690036162734
+      }
+    ],
+    "moe512-skew": [
+      {
+        "trial": 7,
+        "config_id": "ca9078e23cb713a08058a203",
+        "main_s": 2.225403434014879,
+        "p0_s": 0.0006697220378555357
+      },
+      {
+        "trial": 10,
+        "config_id": "92eca7bd01742f3bce887859",
+        "main_s": 2.240929838968441,
+        "p0_s": 0.0010677139507606626
+      },
+      {
+        "trial": 12,
+        "config_id": "7d38c68f96abd8856798269f",
+        "main_s": 2.268235760042444,
+        "p0_s": 0.00088380096713081
+      },
+      {
+        "trial": 15,
+        "config_id": "f09b9d4da2cf81e0ec34be8a",
+        "main_s": 2.3036173649597913,
+        "p0_s": 0.0011298510362394154
+      },
+      {
+        "trial": 20,
+        "config_id": "dc0a853369b36e3c8d2ca527",
+        "main_s": 2.2988581630052067,
+        "p0_s": 0.001894127984996885
+      },
+      {
+        "trial": 25,
+        "config_id": "668bbf25202d758d1bd01256",
+        "main_s": 2.2801166840363294,
+        "p0_s": 0.0016531090368516743
+      },
+      {
+        "trial": 30,
+        "config_id": "698ba3f88bc1418eb06339a0",
+        "main_s": 2.45305593701778,
+        "p0_s": 0.00114797503920272
+      }
+    ]
+  },
+  "runs": {
+    "dense_main": {
+      "case": "dense512",
+      "effort": "thorough",
+      "plan": 27,
+      "spec": {
+        "width": 512,
+        "depth": 8,
+        "heads": 8,
+        "kv": 8,
+        "lengths": [
+          512,
+          512,
+          512,
+          512
+        ],
+        "hidden": 1536,
+        "experts": 0,
+        "top_k": 0,
+        "shared": 0,
+        "causal": false,
+        "recipe": "ordinary"
+      },
+      "env": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "vram_bytes": 33670758400,
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "9ce118ae80a135984b696300ca4104a6796fcdc64243488cc85329dc6333d914"
+      },
+      "cold": {
+        "prepare_ns": 80386207985,
+        "exclusive_ns": {
+          "prepare": 3793681133,
+          "attention": 11176473,
+          "attention_capture": 2901730129,
+          "triton": 9771050114,
+          "cute_compile": 317306854,
+          "cute_preprocess": 489845347,
+          "cute_ir": 10434613067,
+          "cute_backend": 4439778938,
+          "fingerprint": 272626227,
+          "cute_passes": 20492899653,
+          "attention_check": 33888720,
+          "attention_compare": 475444157,
+          "search_setup": 98752272,
+          "candidate_pool": 554508848,
+          "search": 1004302848,
+          "journal_append": 866359483,
+          "candidate": 7733705392,
+          "dynamo": 3940580187,
+          "graph_warmup": 145126220,
+          "local_proposal": 11307990236,
+          "finalists": 1300841687
+        },
+        "calls": {
+          "triton": 21,
+          "attention_capture": 31,
+          "cute_preprocess": 8883,
+          "cute_ir": 109,
+          "fingerprint": 109,
+          "cute_passes": 109,
+          "cute_backend": 109,
+          "cute_compile": 109,
+          "attention_check": 29,
+          "attention_compare": 29,
+          "attention": 1,
+          "candidate_pool": 1,
+          "search_setup": 1,
+          "journal_append": 132,
+          "dynamo": 39,
+          "graph_warmup": 54,
+          "candidate": 32,
+          "local_proposal": 5,
+          "finalists": 1,
+          "search": 1,
+          "prepare": 1
+        },
+        "build_count": 130,
+        "distinct_build_inputs": 127,
+        "builds_by_compiler": {
+          "triton": 21,
+          "cute_passes": 109
+        },
+        "triton_hits": 0
+      },
+      "reload": {
+        "prepare_ns": 4409707183,
+        "exclusive_ns": {
+          "prepare": 1247042661,
+          "attention": 2250711,
+          "cute_compile": 43798709,
+          "cute_preprocess": 332545892,
+          "cute_ir": 528690033,
+          "cute_backend": 491950689,
+          "fingerprint": 16105758,
+          "cute_passes": 1523410747,
+          "triton": 223911983
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 693,
+          "cute_ir": 16,
+          "fingerprint": 16,
+          "cute_passes": 16,
+          "cute_backend": 16,
+          "cute_compile": 16,
+          "triton": 1,
+          "prepare": 1
+        },
+        "build_count": 16,
+        "distinct_build_inputs": 16,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "mxfp8_recompute_mlp": "7af49f6dccf1d9e9ca72e114"
+        },
+        "builds_by_compiler": {
+          "cute_passes": 16
+        },
+        "triton_hits": 1,
+        "distinct_inputs_also_built_cold": 16
+      },
+      "mlp_effort": {
+        "elapsed_s": 53.620082940964494,
+        "best_config_id": "ac9cbf0bf58baf5ceb41b260",
+        "evaluated_trials": 32,
+        "stop_reason": "trial_budget",
+        "finalist_evaluations": 6,
+        "decision": "paired_improvement",
+        "confirmation": "complete",
+        "origins_sha256": "f0e9099b53632a43b4e37d39c71d02fb643968214e9b8b13e27d147b723e215d",
+        "pool": {
+          "local": 31,
+          "seed": 86,
+          "structural": 11
+        },
+        "skip": null
+      }
+    },
+    "dense_p0": {
+      "case": "dense512",
+      "effort": "thorough",
+      "plan": 27,
+      "spec": {
+        "width": 512,
+        "depth": 8,
+        "heads": 8,
+        "kv": 8,
+        "lengths": [
+          512,
+          512,
+          512,
+          512
+        ],
+        "hidden": 1536,
+        "experts": 0,
+        "top_k": 0,
+        "shared": 0,
+        "causal": false,
+        "recipe": "ordinary"
+      },
+      "env": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "vram_bytes": 33670758400,
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "3a3b81520193d01f6582d5fe164b37625d2d2884a5943a0847b87352ec548c8e"
+      },
+      "cold": {
+        "prepare_ns": 65945599991,
+        "exclusive_ns": {
+          "prepare": 3884174294,
+          "attention": 11634906,
+          "attention_capture": 2823839489,
+          "triton": 9617202050,
+          "cute_compile": 303572670,
+          "cute_preprocess": 459114335,
+          "cute_ir": 9437156105,
+          "cute_backend": 4253439901,
+          "fingerprint": 251366873,
+          "cute_passes": 18826654606,
+          "attention_check": 32715116,
+          "attention_compare": 475878490,
+          "search_setup": 92182286,
+          "candidate_pool": 511422222,
+          "search": 1371224333,
+          "journal_append": 476724376,
+          "candidate": 7667657107,
+          "dynamo": 3925514945,
+          "graph_warmup": 145327203,
+          "local_proposal": 77757867,
+          "finalists": 1301040817
+        },
+        "calls": {
+          "triton": 21,
+          "attention_capture": 31,
+          "cute_preprocess": 8514,
+          "cute_ir": 107,
+          "fingerprint": 107,
+          "cute_passes": 107,
+          "cute_backend": 107,
+          "cute_compile": 107,
+          "attention_check": 29,
+          "attention_compare": 29,
+          "attention": 1,
+          "candidate_pool": 1,
+          "search_setup": 1,
+          "journal_append": 130,
+          "dynamo": 39,
+          "graph_warmup": 56,
+          "candidate": 32,
+          "local_proposal": 8,
+          "finalists": 1,
+          "search": 1,
+          "prepare": 1
+        },
+        "build_count": 128,
+        "distinct_build_inputs": 127,
+        "builds_by_compiler": {
+          "triton": 21,
+          "cute_passes": 107
+        },
+        "triton_hits": 0
+      },
+      "reload": {
+        "prepare_ns": 4392361303,
+        "exclusive_ns": {
+          "prepare": 1228624657,
+          "attention": 2217785,
+          "cute_compile": 43811369,
+          "cute_preprocess": 137375684,
+          "cute_ir": 701767373,
+          "cute_backend": 496898547,
+          "fingerprint": 16247912,
+          "cute_passes": 1539208795,
+          "triton": 226209181
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 693,
+          "cute_ir": 16,
+          "fingerprint": 16,
+          "cute_passes": 16,
+          "cute_backend": 16,
+          "cute_compile": 16,
+          "triton": 1,
+          "prepare": 1
+        },
+        "build_count": 16,
+        "distinct_build_inputs": 16,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "mxfp8_recompute_mlp": "7af49f6dccf1d9e9ca72e114"
+        },
+        "builds_by_compiler": {
+          "cute_passes": 16
+        },
+        "triton_hits": 1,
+        "distinct_inputs_also_built_cold": 16
+      },
+      "mlp_effort": {
+        "elapsed_s": 39.71475995302899,
+        "best_config_id": "ac9cbf0bf58baf5ceb41b260",
+        "evaluated_trials": 32,
+        "stop_reason": "trial_budget",
+        "finalist_evaluations": 6,
+        "decision": "paired_improvement",
+        "confirmation": "complete",
+        "origins_sha256": "f0e9099b53632a43b4e37d39c71d02fb643968214e9b8b13e27d147b723e215d",
+        "pool": {
+          "local": 31,
+          "seed": 86,
+          "structural": 11
+        },
+        "skip": null
+      },
+      "checks": {
+        "relative_l2": [
+          1.1546323562755937e-05,
+          0.0006892701100343621,
+          0.0007383138480192529
+        ],
+        "compiled": true,
+        "reference": "off",
+        "replay": [
+          [
+            0.0,
+            1.3822712454588343e-05,
+            1.3147855863708817e-05
+          ],
+          [
+            0.0,
+            2.7386916023912534e-06,
+            1.1860230408226268e-05
+          ]
+        ]
+      }
+    },
+    "dense_p0_repeat": {
+      "case": "dense512",
+      "effort": "thorough",
+      "plan": 27,
+      "spec": {
+        "width": 512,
+        "depth": 8,
+        "heads": 8,
+        "kv": 8,
+        "lengths": [
+          512,
+          512,
+          512,
+          512
+        ],
+        "hidden": 1536,
+        "experts": 0,
+        "top_k": 0,
+        "shared": 0,
+        "causal": false,
+        "recipe": "ordinary"
+      },
+      "env": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "vram_bytes": 33670758400,
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "aa6e19f554f408fbaa2ad46944a8b9481870611bb3268ce11afec4135ee6efab"
+      },
+      "cold": {
+        "prepare_ns": 66865006655,
+        "exclusive_ns": {
+          "prepare": 3676877319,
+          "attention": 194684474,
+          "attention_capture": 2848360364,
+          "triton": 9657602455,
+          "cute_compile": 307062015,
+          "cute_preprocess": 457303600,
+          "cute_ir": 9497986243,
+          "cute_backend": 4275668954,
+          "fingerprint": 252712323,
+          "cute_passes": 18975443063,
+          "attention_check": 34093994,
+          "attention_compare": 493046889,
+          "search_setup": 92386685,
+          "candidate_pool": 510797643,
+          "search": 1968337878,
+          "journal_append": 431351911,
+          "candidate": 7674204283,
+          "dynamo": 3982278471,
+          "graph_warmup": 151501584,
+          "local_proposal": 79894733,
+          "finalists": 1303411774
+        },
+        "calls": {
+          "triton": 21,
+          "attention_capture": 33,
+          "cute_preprocess": 8514,
+          "cute_ir": 107,
+          "fingerprint": 107,
+          "cute_passes": 107,
+          "cute_backend": 107,
+          "cute_compile": 107,
+          "attention_check": 30,
+          "attention_compare": 30,
+          "attention": 1,
+          "candidate_pool": 1,
+          "search_setup": 1,
+          "journal_append": 130,
+          "dynamo": 39,
+          "graph_warmup": 59,
+          "candidate": 32,
+          "local_proposal": 8,
+          "finalists": 1,
+          "search": 1,
+          "prepare": 1
+        },
+        "build_count": 128,
+        "distinct_build_inputs": 127,
+        "builds_by_compiler": {
+          "triton": 21,
+          "cute_passes": 107
+        },
+        "triton_hits": 0
+      },
+      "reload": {
+        "prepare_ns": 4470065936,
+        "exclusive_ns": {
+          "prepare": 1204221173,
+          "attention": 2385754,
+          "cute_compile": 45530049,
+          "cute_preprocess": 140549662,
+          "cute_ir": 725679249,
+          "cute_backend": 516698841,
+          "fingerprint": 16710084,
+          "cute_passes": 1582326082,
+          "triton": 235965042
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 693,
+          "cute_ir": 16,
+          "fingerprint": 16,
+          "cute_passes": 16,
+          "cute_backend": 16,
+          "cute_compile": 16,
+          "triton": 1,
+          "prepare": 1
+        },
+        "build_count": 16,
+        "distinct_build_inputs": 16,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "mxfp8_recompute_mlp": "7af49f6dccf1d9e9ca72e114"
+        },
+        "builds_by_compiler": {
+          "cute_passes": 16
+        },
+        "triton_hits": 1,
+        "distinct_inputs_also_built_cold": 16
+      },
+      "mlp_effort": {
+        "elapsed_s": 40.54233669600217,
+        "best_config_id": "ac9cbf0bf58baf5ceb41b260",
+        "evaluated_trials": 32,
+        "stop_reason": "trial_budget",
+        "finalist_evaluations": 6,
+        "decision": "paired_improvement",
+        "confirmation": "complete",
+        "origins_sha256": "f0e9099b53632a43b4e37d39c71d02fb643968214e9b8b13e27d147b723e215d",
+        "pool": {
+          "local": 31,
+          "seed": 86,
+          "structural": 11
+        },
+        "skip": null
+      }
+    },
+    "packed_main": {
+      "case": "moe512-skew",
+      "effort": "quick",
+      "plan": 27,
+      "spec": {
+        "width": 512,
+        "depth": 8,
+        "heads": 8,
+        "kv": 8,
+        "lengths": [
+          64,
+          144,
+          256,
+          576,
+          1024,
+          1444,
+          324,
+          144,
+          120
+        ],
+        "hidden": 128,
+        "experts": 32,
+        "top_k": 4,
+        "shared": 256,
+        "causal": false,
+        "recipe": "ordinary"
+      },
+      "env": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "vram_bytes": 33670758400,
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "9ce118ae80a135984b696300ca4104a6796fcdc64243488cc85329dc6333d914"
+      },
+      "cold": {
+        "prepare_ns": 53648394282,
+        "exclusive_ns": {
+          "prepare": 1754521628,
+          "attention": 9173906,
+          "attention_capture": 1548217772,
+          "triton": 9345856804,
+          "cute_compile": 304345164,
+          "cute_preprocess": 858714945,
+          "cute_ir": 3178492954,
+          "cute_backend": 4702151574,
+          "fingerprint": 87243361,
+          "cute_passes": 9566340946,
+          "attention_check": 23784305,
+          "attention_compare": 124995577,
+          "search": 962122986,
+          "journal_append": 405226479,
+          "candidate": 5367858253,
+          "sample": 2417342291,
+          "finalists": 1591553991,
+          "search_setup": 121892113,
+          "candidate_pool": 9027900691,
+          "dynamo": 1019557499,
+          "graph_warmup": 1231101043
+        },
+        "calls": {
+          "triton": 112,
+          "attention_capture": 6,
+          "cute_preprocess": 3874,
+          "cute_ir": 112,
+          "fingerprint": 112,
+          "cute_passes": 112,
+          "cute_backend": 112,
+          "cute_compile": 112,
+          "attention_check": 4,
+          "attention_compare": 4,
+          "attention": 1,
+          "journal_append": 57,
+          "sample": 22,
+          "candidate": 9,
+          "finalists": 4,
+          "search": 4,
+          "candidate_pool": 3,
+          "search_setup": 3,
+          "dynamo": 10,
+          "graph_warmup": 16,
+          "prepare": 1
+        },
+        "build_count": 224,
+        "distinct_build_inputs": 217,
+        "builds_by_compiler": {
+          "triton": 112,
+          "cute_passes": 112
+        },
+        "triton_hits": 0
+      },
+      "reload": {
+        "prepare_ns": 11554240806,
+        "exclusive_ns": {
+          "prepare": 2902290528,
+          "attention": 1663953,
+          "cute_compile": 145528665,
+          "cute_preprocess": 646714754,
+          "cute_ir": 1404920027,
+          "cute_backend": 2149720635,
+          "fingerprint": 41797743,
+          "cute_passes": 4235097817,
+          "triton": 26506684
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1348,
+          "cute_ir": 52,
+          "fingerprint": 52,
+          "cute_passes": 52,
+          "cute_backend": 52,
+          "cute_compile": 52,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 52,
+        "distinct_build_inputs": 51,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "d3d49d54a9cf28f0b3e02aa0"
+        },
+        "builds_by_compiler": {
+          "cute_passes": 52
+        },
+        "triton_hits": 18,
+        "distinct_inputs_also_built_cold": 51
+      },
+      "mlp_effort": {
+        "elapsed_s": 10.772741937020328,
+        "best_config_id": "2454078ce3f947db4862ccfe",
+        "evaluated_trials": 3,
+        "stop_reason": "predicted_confirmation_cost",
+        "finalist_evaluations": 6,
+        "decision": "incumbent_retained",
+        "confirmation": "complete",
+        "origins_sha256": "20a5c03bd916f37bfa14ac7634414ddecc9ccd02515a3c6217211b2be35be4cf",
+        "pool": {
+          "local": 3,
+          "seed": 93,
+          "structural": 32
+        },
+        "skip": null
+      },
+      "moe_effort": {
+        "elapsed_s": 13.072803666000254,
+        "best_config_id": "e60b1e4f0ec7f6353f50b5d5",
+        "evaluated_trials": 2,
+        "stop_reason": "confirmation_reserve",
+        "finalist_evaluations": 4,
+        "decision": "paired_improvement",
+        "confirmation": "complete",
+        "origins_sha256": "e1153d1b25488d5637bfb400a5b12f47cd14fc29ce4abe9a0f7f05b028a31df8",
+        "pool": {
+          "seed": 128
+        },
+        "skip": null
+      }
+    },
+    "packed_before_pool_skip": {
+      "case": "moe512-skew",
+      "effort": "quick",
+      "plan": 27,
+      "spec": {
+        "width": 512,
+        "depth": 8,
+        "heads": 8,
+        "kv": 8,
+        "lengths": [
+          64,
+          144,
+          256,
+          576,
+          1024,
+          1444,
+          324,
+          144,
+          120
+        ],
+        "hidden": 128,
+        "experts": 32,
+        "top_k": 4,
+        "shared": 256,
+        "causal": false,
+        "recipe": "ordinary"
+      },
+      "env": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "vram_bytes": 33670758400,
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "3a3b81520193d01f6582d5fe164b37625d2d2884a5943a0847b87352ec548c8e"
+      },
+      "cold": {
+        "prepare_ns": 53145928170,
+        "exclusive_ns": {
+          "prepare": 1700102850,
+          "attention": 7570087,
+          "attention_capture": 1596023659,
+          "triton": 9331251526,
+          "cute_compile": 300912092,
+          "cute_preprocess": 842302356,
+          "cute_ir": 3118966530,
+          "cute_backend": 4664069760,
+          "fingerprint": 85976058,
+          "cute_passes": 9461979139,
+          "attention_check": 22927312,
+          "attention_compare": 125048871,
+          "search": 970505895,
+          "journal_append": 600322055,
+          "candidate": 5306800468,
+          "sample": 2419041661,
+          "finalists": 1602856731,
+          "search_setup": 118678841,
+          "candidate_pool": 8631605840,
+          "dynamo": 1008612837,
+          "graph_warmup": 1230373602
+        },
+        "calls": {
+          "triton": 112,
+          "attention_capture": 6,
+          "cute_preprocess": 3874,
+          "cute_ir": 112,
+          "fingerprint": 112,
+          "cute_passes": 112,
+          "cute_backend": 112,
+          "cute_compile": 112,
+          "attention_check": 4,
+          "attention_compare": 4,
+          "attention": 1,
+          "journal_append": 57,
+          "sample": 22,
+          "candidate": 9,
+          "finalists": 4,
+          "search": 4,
+          "candidate_pool": 3,
+          "search_setup": 3,
+          "dynamo": 10,
+          "graph_warmup": 16,
+          "prepare": 1
+        },
+        "build_count": 224,
+        "distinct_build_inputs": 217,
+        "builds_by_compiler": {
+          "triton": 112,
+          "cute_passes": 112
+        },
+        "triton_hits": 0
+      },
+      "reload": {
+        "prepare_ns": 11111572216,
+        "exclusive_ns": {
+          "prepare": 2735110369,
+          "attention": 1718450,
+          "cute_compile": 139733080,
+          "cute_preprocess": 635548300,
+          "cute_ir": 1360935211,
+          "cute_backend": 2083250584,
+          "fingerprint": 40356823,
+          "cute_passes": 4090007995,
+          "triton": 24911404
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1348,
+          "cute_ir": 52,
+          "fingerprint": 52,
+          "cute_passes": 52,
+          "cute_backend": 52,
+          "cute_compile": 52,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 52,
+        "distinct_build_inputs": 51,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "d3d49d54a9cf28f0b3e02aa0"
+        },
+        "builds_by_compiler": {
+          "cute_passes": 52
+        },
+        "triton_hits": 18,
+        "distinct_inputs_also_built_cold": 51
+      },
+      "mlp_effort": {
+        "elapsed_s": 10.251621521019842,
+        "best_config_id": "2454078ce3f947db4862ccfe",
+        "evaluated_trials": 3,
+        "stop_reason": "predicted_confirmation_cost",
+        "finalist_evaluations": 6,
+        "decision": "incumbent_retained",
+        "confirmation": "complete",
+        "origins_sha256": "20a5c03bd916f37bfa14ac7634414ddecc9ccd02515a3c6217211b2be35be4cf",
+        "pool": {
+          "local": 3,
+          "seed": 93,
+          "structural": 32
+        },
+        "skip": null
+      },
+      "moe_effort": {
+        "elapsed_s": 13.005957102985121,
+        "best_config_id": "e60b1e4f0ec7f6353f50b5d5",
+        "evaluated_trials": 2,
+        "stop_reason": "confirmation_reserve",
+        "finalist_evaluations": 4,
+        "decision": "paired_improvement",
+        "confirmation": "complete",
+        "origins_sha256": "e1153d1b25488d5637bfb400a5b12f47cd14fc29ce4abe9a0f7f05b028a31df8",
+        "pool": {
+          "seed": 128
+        },
+        "skip": null
+      }
+    },
+    "packed_skip_only": {
+      "case": "moe512-skew",
+      "effort": "quick",
+      "plan": 27,
+      "spec": {
+        "width": 512,
+        "depth": 8,
+        "heads": 8,
+        "kv": 8,
+        "lengths": [
+          64,
+          144,
+          256,
+          576,
+          1024,
+          1444,
+          324,
+          144,
+          120
+        ],
+        "hidden": 128,
+        "experts": 32,
+        "top_k": 4,
+        "shared": 256,
+        "causal": false,
+        "recipe": "ordinary"
+      },
+      "env": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "vram_bytes": 33670758400,
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "2d120ccd6428e556039517e035d1ec262a348f80d897ece842548888301a5459"
+      },
+      "cold": {
+        "prepare_ns": 58148290286,
+        "exclusive_ns": {
+          "prepare": 2078829349,
+          "attention": 207979243,
+          "attention_capture": 1584127035,
+          "triton": 9321917105,
+          "cute_compile": 335099933,
+          "cute_preprocess": 947951887,
+          "cute_ir": 7513217023,
+          "cute_backend": 5218330413,
+          "fingerprint": 222824612,
+          "cute_passes": 13183920923,
+          "attention_check": 23956307,
+          "attention_compare": 125033943,
+          "search": 934010353,
+          "journal_append": 2311364221,
+          "candidate": 5266003387,
+          "sample": 1988397106,
+          "finalists": 1515392687,
+          "search_setup": 118007663,
+          "candidate_pool": 2932489256,
+          "dynamo": 1090485666,
+          "graph_warmup": 1228952174
+        },
+        "calls": {
+          "triton": 112,
+          "attention_capture": 6,
+          "cute_preprocess": 4767,
+          "cute_ir": 126,
+          "fingerprint": 126,
+          "cute_passes": 126,
+          "cute_backend": 126,
+          "cute_compile": 126,
+          "attention_check": 4,
+          "attention_compare": 4,
+          "attention": 1,
+          "journal_append": 59,
+          "sample": 20,
+          "candidate": 11,
+          "finalists": 4,
+          "search": 4,
+          "candidate_pool": 3,
+          "search_setup": 3,
+          "dynamo": 12,
+          "graph_warmup": 14,
+          "prepare": 1
+        },
+        "build_count": 238,
+        "distinct_build_inputs": 229,
+        "builds_by_compiler": {
+          "triton": 112,
+          "cute_passes": 126
+        },
+        "triton_hits": 0
+      },
+      "reload": {
+        "prepare_ns": 10378081862,
+        "exclusive_ns": {
+          "prepare": 2674710797,
+          "attention": 1657153,
+          "cute_compile": 140810223,
+          "cute_preprocess": 251896878,
+          "cute_ir": 1292400488,
+          "cute_backend": 2022614776,
+          "fingerprint": 35815731,
+          "cute_passes": 3935045305,
+          "triton": 23130511
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1499,
+          "cute_ir": 55,
+          "fingerprint": 55,
+          "cute_passes": 55,
+          "cute_backend": 55,
+          "cute_compile": 55,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 55,
+        "distinct_build_inputs": 54,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "beb629b57459c48da4eb45ee",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "f23258044c2d68032e2d4d66",
+          "mxfp8_recompute_mlp": "7b967ec267509dba149b3dc3"
+        },
+        "builds_by_compiler": {
+          "cute_passes": 55
+        },
+        "triton_hits": 18,
+        "distinct_inputs_also_built_cold": 54
+      },
+      "mlp_effort": {
+        "elapsed_s": 10.302662811009213,
+        "best_config_id": "e29fc54bf2bc9f22ea224632",
+        "evaluated_trials": 3,
+        "stop_reason": "predicted_confirmation_cost",
+        "finalist_evaluations": 6,
+        "decision": "paired_improvement",
+        "confirmation": "complete",
+        "origins_sha256": "20a5c03bd916f37bfa14ac7634414ddecc9ccd02515a3c6217211b2be35be4cf",
+        "pool": {
+          "local": 3,
+          "seed": 93,
+          "structural": 32
+        },
+        "skip": null
+      },
+      "moe_effort": {
+        "elapsed_s": 17.147833149996586,
+        "best_config_id": "f23258044c2d68032e2d4d66",
+        "evaluated_trials": 4,
+        "stop_reason": "confirmation_reserve",
+        "finalist_evaluations": 0,
+        "decision": "incumbent_retained",
+        "confirmation": "deadline",
+        "origins_sha256": "e1153d1b25488d5637bfb400a5b12f47cd14fc29ce4abe9a0f7f05b028a31df8",
+        "pool": {
+          "seed": 128
+        },
+        "skip": "explicit_pool_full"
+      }
+    },
+    "packed_p0": {
+      "case": "moe512-skew",
+      "effort": "quick",
+      "plan": 27,
+      "spec": {
+        "width": 512,
+        "depth": 8,
+        "heads": 8,
+        "kv": 8,
+        "lengths": [
+          64,
+          144,
+          256,
+          576,
+          1024,
+          1444,
+          324,
+          144,
+          120
+        ],
+        "hidden": 128,
+        "experts": 32,
+        "top_k": 4,
+        "shared": 256,
+        "causal": false,
+        "recipe": "ordinary"
+      },
+      "env": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "vram_bytes": 33670758400,
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "aa6e19f554f408fbaa2ad46944a8b9481870611bb3268ce11afec4135ee6efab"
+      },
+      "cold": {
+        "prepare_ns": 47441867930,
+        "exclusive_ns": {
+          "prepare": 1657259943,
+          "attention": 8099862,
+          "attention_capture": 1564419094,
+          "triton": 9429229313,
+          "cute_compile": 294526414,
+          "cute_preprocess": 861847582,
+          "cute_ir": 3026007314,
+          "cute_backend": 4608466715,
+          "fingerprint": 81133377,
+          "cute_passes": 9149174956,
+          "attention_check": 23887370,
+          "attention_compare": 124939688,
+          "search": 980896570,
+          "journal_append": 926287899,
+          "candidate": 5319004795,
+          "sample": 2416849394,
+          "finalists": 1592119025,
+          "search_setup": 120416555,
+          "candidate_pool": 3327533698,
+          "dynamo": 699023065,
+          "graph_warmup": 1230745301
+        },
+        "calls": {
+          "triton": 112,
+          "attention_capture": 6,
+          "cute_preprocess": 3606,
+          "cute_ir": 106,
+          "fingerprint": 106,
+          "cute_passes": 106,
+          "cute_backend": 106,
+          "cute_compile": 106,
+          "attention_check": 4,
+          "attention_compare": 4,
+          "attention": 1,
+          "journal_append": 52,
+          "sample": 22,
+          "candidate": 8,
+          "finalists": 4,
+          "search": 4,
+          "candidate_pool": 3,
+          "search_setup": 3,
+          "dynamo": 7,
+          "graph_warmup": 16,
+          "prepare": 1
+        },
+        "build_count": 218,
+        "distinct_build_inputs": 211,
+        "builds_by_compiler": {
+          "triton": 112,
+          "cute_passes": 106
+        },
+        "triton_hits": 0
+      },
+      "reload": {
+        "prepare_ns": 11422633373,
+        "exclusive_ns": {
+          "prepare": 2833461255,
+          "attention": 1513874,
+          "cute_compile": 142307422,
+          "cute_preprocess": 646104754,
+          "cute_ir": 1394921373,
+          "cute_backend": 2134635096,
+          "fingerprint": 41287446,
+          "cute_passes": 4203108979,
+          "triton": 25293174
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1348,
+          "cute_ir": 52,
+          "fingerprint": 52,
+          "cute_passes": 52,
+          "cute_backend": 52,
+          "cute_compile": 52,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 52,
+        "distinct_build_inputs": 51,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "d3d49d54a9cf28f0b3e02aa0"
+        },
+        "builds_by_compiler": {
+          "cute_passes": 52
+        },
+        "triton_hits": 18,
+        "distinct_inputs_also_built_cold": 51
+      },
+      "mlp_effort": {
+        "elapsed_s": 9.441685230995063,
+        "best_config_id": "2454078ce3f947db4862ccfe",
+        "evaluated_trials": 2,
+        "stop_reason": "predicted_confirmation_cost",
+        "finalist_evaluations": 4,
+        "decision": "incumbent_retained",
+        "confirmation": "complete",
+        "origins_sha256": "20a5c03bd916f37bfa14ac7634414ddecc9ccd02515a3c6217211b2be35be4cf",
+        "pool": {
+          "local": 3,
+          "seed": 93,
+          "structural": 32
+        },
+        "skip": null
+      },
+      "moe_effort": {
+        "elapsed_s": 7.774278120021336,
+        "best_config_id": "e60b1e4f0ec7f6353f50b5d5",
+        "evaluated_trials": 2,
+        "stop_reason": "predicted_confirmation_cost",
+        "finalist_evaluations": 4,
+        "decision": "paired_improvement",
+        "confirmation": "complete",
+        "origins_sha256": "e1153d1b25488d5637bfb400a5b12f47cd14fc29ce4abe9a0f7f05b028a31df8",
+        "pool": {
+          "seed": 128
+        },
+        "skip": "explicit_pool_full"
+      },
+      "checks": {
+        "relative_l2": [
+          3.816509274602378e-06,
+          0.0006316352229177512,
+          0.001798769684819817
+        ],
+        "compiled": true,
+        "reference": "off",
+        "replay": [
+          [
+            0.0,
+            4.536637975456365e-06,
+            2.1559442191146822e-05
+          ],
+          [
+            0.0,
+            4.171012226685862e-06,
+            2.199557659180608e-05
+          ]
+        ]
+      }
+    },
+    "packed_p0_repeat": {
+      "case": "moe512-skew",
+      "effort": "quick",
+      "plan": 27,
+      "spec": {
+        "width": 512,
+        "depth": 8,
+        "heads": 8,
+        "kv": 8,
+        "lengths": [
+          64,
+          144,
+          256,
+          576,
+          1024,
+          1444,
+          324,
+          144,
+          120
+        ],
+        "hidden": 128,
+        "experts": 32,
+        "top_k": 4,
+        "shared": 256,
+        "causal": false,
+        "recipe": "ordinary"
+      },
+      "env": {
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "vram_bytes": 33670758400,
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "aa6e19f554f408fbaa2ad46944a8b9481870611bb3268ce11afec4135ee6efab"
+      },
+      "cold": {
+        "prepare_ns": 47190032143,
+        "exclusive_ns": {
+          "prepare": 1796428690,
+          "attention": 9199750,
+          "attention_capture": 1569547607,
+          "triton": 9226528630,
+          "cute_compile": 296375037,
+          "cute_preprocess": 843415482,
+          "cute_ir": 3075780743,
+          "cute_backend": 4581197346,
+          "fingerprint": 84720957,
+          "cute_passes": 9384847874,
+          "attention_check": 24123149,
+          "attention_compare": 125183122,
+          "search": 932547110,
+          "journal_append": 823237075,
+          "candidate": 5153299704,
+          "sample": 2426288303,
+          "finalists": 1520287342,
+          "search_setup": 114393221,
+          "candidate_pool": 2868139514,
+          "dynamo": 1103199015,
+          "graph_warmup": 1231292472
+        },
+        "calls": {
+          "triton": 112,
+          "attention_capture": 6,
+          "cute_preprocess": 3874,
+          "cute_ir": 112,
+          "fingerprint": 112,
+          "cute_passes": 112,
+          "cute_backend": 112,
+          "cute_compile": 112,
+          "attention_check": 4,
+          "attention_compare": 4,
+          "attention": 1,
+          "journal_append": 57,
+          "sample": 22,
+          "candidate": 9,
+          "finalists": 4,
+          "search": 4,
+          "candidate_pool": 3,
+          "search_setup": 3,
+          "dynamo": 12,
+          "graph_warmup": 16,
+          "prepare": 1
+        },
+        "build_count": 224,
+        "distinct_build_inputs": 217,
+        "builds_by_compiler": {
+          "triton": 112,
+          "cute_passes": 112
+        },
+        "triton_hits": 0
+      },
+      "reload": {
+        "prepare_ns": 10867503937,
+        "exclusive_ns": {
+          "prepare": 2687118615,
+          "attention": 1558004,
+          "cute_compile": 148586810,
+          "cute_preprocess": 308723099,
+          "cute_ir": 1372830398,
+          "cute_backend": 2160309360,
+          "fingerprint": 40770169,
+          "cute_passes": 4124877815,
+          "triton": 22729667
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1532,
+          "cute_ir": 58,
+          "fingerprint": 58,
+          "cute_passes": 58,
+          "cute_backend": 58,
+          "cute_compile": 58,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 58,
+        "distinct_build_inputs": 57,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "383cdaf68ac5c2c93cf899f0"
+        },
+        "builds_by_compiler": {
+          "cute_passes": 58
+        },
+        "triton_hits": 18,
+        "distinct_inputs_also_built_cold": 57
+      },
+      "mlp_effort": {
+        "elapsed_s": 10.16447242203867,
+        "best_config_id": "32995bd05ee8eb6566289d85",
+        "evaluated_trials": 3,
+        "stop_reason": "predicted_confirmation_cost",
+        "finalist_evaluations": 6,
+        "decision": "paired_improvement",
+        "confirmation": "complete",
+        "origins_sha256": "20a5c03bd916f37bfa14ac7634414ddecc9ccd02515a3c6217211b2be35be4cf",
+        "pool": {
+          "local": 3,
+          "seed": 93,
+          "structural": 32
+        },
+        "skip": null
+      },
+      "moe_effort": {
+        "elapsed_s": 7.540892279008403,
+        "best_config_id": "e60b1e4f0ec7f6353f50b5d5",
+        "evaluated_trials": 2,
+        "stop_reason": "predicted_confirmation_cost",
+        "finalist_evaluations": 4,
+        "decision": "paired_improvement",
+        "confirmation": "complete",
+        "origins_sha256": "e1153d1b25488d5637bfb400a5b12f47cd14fc29ce4abe9a0f7f05b028a31df8",
+        "pool": {
+          "seed": 128
+        },
+        "skip": "explicit_pool_full"
+      },
+      "checks": {
+        "relative_l2": [
+          3.816508594324877e-06,
+          0.0006317255930528598,
+          0.0017992031740820345
+        ],
+        "compiled": true,
+        "reference": "off",
+        "replay": [
+          [
+            0.0,
+            9.269668754825604e-06,
+            2.7106566226296676e-05
+          ],
+          [
+            0.0,
+            6.9988479597574455e-06,
+            2.3649946638672266e-05
+          ]
+        ]
+      }
+    },
+    "5070_balanced": {
+      "case": "dense512",
+      "effort": "balanced",
+      "plan": 25,
+      "spec": {
+        "width": 512,
+        "depth": 8,
+        "heads": 8,
+        "kv": 8,
+        "lengths": [
+          512,
+          512,
+          512,
+          512
+        ],
+        "hidden": 1536,
+        "experts": 0,
+        "top_k": 0,
+        "shared": 0,
+        "causal": false,
+        "recipe": "ordinary"
+      },
+      "env": {
+        "gpu": "NVIDIA GeForce RTX 5070 Laptop GPU",
+        "vram_bytes": 8518369280,
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "97a619683034c8297fcfa5e4df63b582f83da43a58e0fd78abc7bdc210f0b5a4"
+      },
+      "cold": {
+        "prepare_ns": 48556028261,
+        "exclusive_ns": {
+          "prepare": 7522165447,
+          "attention": 11665479,
+          "attention_capture": 7652863368,
+          "triton": 9776989996,
+          "cute_compile": 132410374,
+          "cute_preprocess": 603165046,
+          "cute_ir": 8298394459,
+          "cute_backend": 1622935066,
+          "fingerprint": 191322915,
+          "cute_passes": 7448169719,
+          "attention_check": 86535682,
+          "attention_compare": 706132134,
+          "search_setup": 110990624,
+          "candidate_pool": 637697046,
+          "search": 420897717,
+          "journal_append": 60558122,
+          "candidate": 492339459,
+          "dynamo": 1601256909,
+          "graph_warmup": 266601563,
+          "finalists": 912937136
+        },
+        "calls": {
+          "triton": 20,
+          "attention_capture": 11,
+          "cute_preprocess": 2307,
+          "cute_ir": 43,
+          "fingerprint": 43,
+          "cute_passes": 43,
+          "cute_backend": 43,
+          "cute_compile": 43,
+          "attention_check": 10,
+          "attention_compare": 10,
+          "attention": 1,
+          "candidate_pool": 1,
+          "search_setup": 1,
+          "journal_append": 13,
+          "dynamo": 7,
+          "graph_warmup": 20,
+          "candidate": 2,
+          "finalists": 1,
+          "search": 1,
+          "prepare": 1
+        },
+        "build_count": 63,
+        "distinct_build_inputs": 63,
+        "builds_by_compiler": {
+          "triton": 20,
+          "cute_passes": 43
+        },
+        "triton_hits": 0
+      },
+      "reload": {
+        "prepare_ns": 11917521990,
+        "exclusive_ns": {
+          "prepare": 1866431010,
+          "attention": 1830460,
+          "triton": 161125669,
+          "cute_compile": 63169958,
+          "cute_preprocess": 311234696,
+          "cute_ir": 5137337355,
+          "cute_backend": 518233610,
+          "fingerprint": 157349623,
+          "cute_passes": 3700809609
+        },
+        "calls": {
+          "attention": 1,
+          "triton": 8,
+          "cute_preprocess": 737,
+          "cute_ir": 16,
+          "fingerprint": 16,
+          "cute_passes": 16,
+          "cute_backend": 16,
+          "cute_compile": 16,
+          "prepare": 1
+        },
+        "build_count": 16,
+        "distinct_build_inputs": 16,
+        "winners": {
+          "mxfp8_self_attention": "25",
+          "mxfp8_recompute_mlp": "47dc715a6c24d5d3b34757f2"
+        },
+        "builds_by_compiler": {
+          "cute_passes": 16
+        },
+        "triton_hits": 8,
+        "distinct_inputs_also_built_cold": 16
+      }
+    },
+    "5060_balanced": {
+      "case": "dense512",
+      "effort": "balanced",
+      "plan": 25,
+      "spec": {
+        "width": 512,
+        "depth": 8,
+        "heads": 8,
+        "kv": 8,
+        "lengths": [
+          512,
+          512,
+          512,
+          512
+        ],
+        "hidden": 1536,
+        "experts": 0,
+        "top_k": 0,
+        "shared": 0,
+        "causal": false,
+        "recipe": "ordinary"
+      },
+      "env": {
+        "gpu": "NVIDIA GeForce RTX 5060 Laptop GPU",
+        "vram_bytes": 8518369280,
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "triton": "3.9.0",
+        "cutlass": "4.9.0",
+        "source": "97a619683034c8297fcfa5e4df63b582f83da43a58e0fd78abc7bdc210f0b5a4"
+      },
+      "cold": {
+        "prepare_ns": 66881999044,
+        "exclusive_ns": {
+          "prepare": 9604820535,
+          "attention": 14280735,
+          "attention_capture": 10490243305,
+          "triton": 13821380969,
+          "cute_compile": 168963095,
+          "cute_preprocess": 935100967,
+          "cute_ir": 11722998120,
+          "cute_backend": 2416965899,
+          "fingerprint": 247058424,
+          "cute_passes": 10246208695,
+          "attention_check": 129478923,
+          "attention_compare": 986197403,
+          "search_setup": 169630061,
+          "candidate_pool": 886595066,
+          "search": 478328243,
+          "journal_append": 69815760,
+          "candidate": 679111574,
+          "dynamo": 2447862453,
+          "graph_warmup": 283377220,
+          "finalists": 1083581597
+        },
+        "calls": {
+          "triton": 20,
+          "attention_capture": 11,
+          "cute_preprocess": 2307,
+          "cute_ir": 43,
+          "fingerprint": 43,
+          "cute_passes": 43,
+          "cute_backend": 43,
+          "cute_compile": 43,
+          "attention_check": 10,
+          "attention_compare": 10,
+          "attention": 1,
+          "candidate_pool": 1,
+          "search_setup": 1,
+          "journal_append": 13,
+          "dynamo": 7,
+          "graph_warmup": 20,
+          "candidate": 2,
+          "finalists": 1,
+          "search": 1,
+          "prepare": 1
+        },
+        "build_count": 63,
+        "distinct_build_inputs": 63,
+        "builds_by_compiler": {
+          "triton": 20,
+          "cute_passes": 43
+        },
+        "triton_hits": 0
+      },
+      "reload": {
+        "prepare_ns": 16297065343,
+        "exclusive_ns": {
+          "prepare": 2786403249,
+          "attention": 3343668,
+          "triton": 284826863,
+          "cute_compile": 76555809,
+          "cute_preprocess": 441412484,
+          "cute_ir": 6870590167,
+          "cute_backend": 727028989,
+          "fingerprint": 184351010,
+          "cute_passes": 4922553104
+        },
+        "calls": {
+          "attention": 1,
+          "triton": 8,
+          "cute_preprocess": 737,
+          "cute_ir": 16,
+          "fingerprint": 16,
+          "cute_passes": 16,
+          "cute_backend": 16,
+          "cute_compile": 16,
+          "prepare": 1
+        },
+        "build_count": 16,
+        "distinct_build_inputs": 16,
+        "winners": {
+          "mxfp8_self_attention": "25",
+          "mxfp8_recompute_mlp": "47dc715a6c24d5d3b34757f2"
+        },
+        "builds_by_compiler": {
+          "cute_passes": 16
+        },
+        "triton_hits": 8,
+        "distinct_inputs_also_built_cold": 16
+      }
+    }
+  }
+}

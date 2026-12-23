@@ -1,0 +1,3344 @@
+{
+  "base": "85452cb",
+  "expert_cache": {
+    "2.15.0+cu132": {
+      "cold": {
+        "schema": 1,
+        "case": "moe512-skew",
+        "spec": {
+          "width": 512,
+          "depth": 8,
+          "heads": 8,
+          "kv": 8,
+          "lengths": [
+            64,
+            144,
+            256,
+            576,
+            1024,
+            1444,
+            324,
+            144,
+            120
+          ],
+          "hidden": 128,
+          "experts": 32,
+          "top_k": 4,
+          "shared": 256,
+          "causal": false,
+          "recipe": "ordinary"
+        },
+        "effort": "quick",
+        "env": {
+          "gpu": "NVIDIA GeForce RTX 5090",
+          "vram_bytes": 33670758400,
+          "torch": "2.15.0+cu132",
+          "cuda": "13.2",
+          "triton": "3.9.0",
+          "cutlass": "4.9.0",
+          "source": "8a3d52425c8248dedd445d480e19beac72fe0c7e2d57cf03449aec0eb4ae7f22"
+        },
+        "before": {
+          "memory.free": "32097",
+          "power.draw": "5.51",
+          "clocks.sm": "195",
+          "temperature.gpu": "41",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "after": {
+          "memory.free": "30736",
+          "power.draw": "67.41",
+          "clocks.sm": "2587",
+          "temperature.gpu": "44",
+          "utilization.gpu": "3",
+          "driver_version": "595.112.07"
+        },
+        "cold_seconds": 47.32319579902105,
+        "plan": 27,
+        "cold_peak_bytes": 345371136
+      },
+      "trace": {
+        "prepare_ns": 47259400112,
+        "exclusive_ns": {
+          "prepare": 1594857712,
+          "attention": 241780676,
+          "attention_capture": 1484680918,
+          "triton": 9129809328,
+          "cute_compile": 295144655,
+          "cute_preprocess": 803934778,
+          "cute_ir": 3062776247,
+          "cute_backend": 4544222277,
+          "fingerprint": 84730104,
+          "cute_passes": 9290833259,
+          "attention_check": 23103189,
+          "attention_compare": 130394265,
+          "search": 946524430,
+          "journal_append": 979635971,
+          "candidate": 5162464617,
+          "sample": 2438620488,
+          "finalists": 1554727372,
+          "search_setup": 114819358,
+          "candidate_pool": 3180323715,
+          "dynamo": 970412215,
+          "graph_warmup": 1225604538
+        },
+        "calls": {
+          "triton": 112,
+          "attention_capture": 6,
+          "cute_preprocess": 3874,
+          "cute_ir": 112,
+          "fingerprint": 112,
+          "cute_passes": 112,
+          "cute_backend": 112,
+          "cute_compile": 112,
+          "attention_check": 4,
+          "attention_compare": 4,
+          "attention": 1,
+          "journal_append": 57,
+          "sample": 22,
+          "candidate": 9,
+          "finalists": 4,
+          "search": 4,
+          "candidate_pool": 3,
+          "search_setup": 3,
+          "dynamo": 10,
+          "graph_warmup": 16,
+          "prepare": 1
+        },
+        "build_count": 224,
+        "distinct_build_inputs": 217
+      },
+      "object_bytes": 290184,
+      "control": {
+        "prepare_ns": 10955369390,
+        "exclusive_ns": {
+          "prepare": 2705038030,
+          "attention": 1421307,
+          "cute_compile": 134811446,
+          "cute_preprocess": 639849072,
+          "cute_ir": 1332460043,
+          "cute_backend": 2036622678,
+          "fingerprint": 39795438,
+          "cute_passes": 4042695677,
+          "triton": 22675699
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1348,
+          "cute_ir": 52,
+          "fingerprint": 52,
+          "cute_passes": 52,
+          "cute_backend": 52,
+          "cute_compile": 52,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 52,
+        "distinct_build_inputs": 51,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "d3d49d54a9cf28f0b3e02aa0"
+        },
+        "objects": {},
+        "before": {
+          "memory.free": "32094",
+          "power.draw": "6.05",
+          "clocks.sm": "195",
+          "temperature.gpu": "42",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "capture_s": 6.3210313860327005,
+        "checks": [
+          {
+            "relative_l2": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "replay": [
+              0.0,
+              8.123636033748154e-06,
+              1.9312130054456768e-05
+            ]
+          },
+          {
+            "relative_l2": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "replay": [
+              0.0,
+              7.217756739034053e-06,
+              2.270009978006511e-05
+            ]
+          }
+        ],
+        "replay_ms": 1.2987979650497437,
+        "after": {
+          "memory.free": "30848",
+          "power.draw": "106.81",
+          "clocks.sm": "2595",
+          "temperature.gpu": "50",
+          "utilization.gpu": "96",
+          "driver_version": "595.112.07"
+        }
+      },
+      "export": {
+        "prepare_ns": 11140882313,
+        "exclusive_ns": {
+          "prepare": 2958077159,
+          "attention": 1424614,
+          "cute_compile": 136141697,
+          "cute_preprocess": 629545612,
+          "cute_ir": 1331275762,
+          "cute_backend": 2025973950,
+          "fingerprint": 39669661,
+          "cute_passes": 3995612210,
+          "triton": 23161648
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1348,
+          "cute_ir": 52,
+          "fingerprint": 52,
+          "cute_passes": 52,
+          "cute_backend": 52,
+          "cute_compile": 52,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 52,
+        "distinct_build_inputs": 51,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "d3d49d54a9cf28f0b3e02aa0"
+        },
+        "objects": {
+          "builds": 6,
+          "exports": 6
+        },
+        "before": {
+          "memory.free": "32094",
+          "power.draw": "91.40",
+          "clocks.sm": "2910",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "capture_s": 2.4172858020174317,
+        "checks": [
+          {
+            "relative_l2": [
+              0.0,
+              6.074427562495923e-06,
+              1.4641798391153566e-05
+            ],
+            "replay": [
+              0.0,
+              8.212275391939215e-06,
+              1.5353159108502432e-05
+            ]
+          },
+          {
+            "relative_l2": [
+              0.0,
+              1.0487521774132587e-05,
+              2.4443257014713632e-05
+            ],
+            "replay": [
+              0.0,
+              4.220324888934231e-06,
+              2.7182521023745756e-05
+            ]
+          }
+        ],
+        "replay_ms": 1.2991634607315063,
+        "after": {
+          "memory.free": "30848",
+          "power.draw": "63.03",
+          "clocks.sm": "2542",
+          "temperature.gpu": "44",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        }
+      },
+      "reuse": {
+        "prepare_ns": 9569049798,
+        "exclusive_ns": {
+          "prepare": 2676165962,
+          "attention": 1409425,
+          "cute_compile": 120253987,
+          "cute_preprocess": 617450825,
+          "cute_ir": 1068605089,
+          "cute_backend": 1819124747,
+          "fingerprint": 28911752,
+          "cute_passes": 3214052153,
+          "triton": 23075858
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 932,
+          "cute_ir": 46,
+          "fingerprint": 46,
+          "cute_passes": 46,
+          "cute_backend": 46,
+          "cute_compile": 46,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 46,
+        "distinct_build_inputs": 45,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "d3d49d54a9cf28f0b3e02aa0"
+        },
+        "objects": {
+          "hits": 6
+        },
+        "before": {
+          "memory.free": "32094",
+          "power.draw": "90.55",
+          "clocks.sm": "2910",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "capture_s": 2.4040078800171614,
+        "checks": [
+          {
+            "relative_l2": [
+              0.0,
+              7.187371178255981e-06,
+              2.5977466261018363e-05
+            ],
+            "replay": [
+              0.0,
+              7.165249871255364e-06,
+              2.6870129887000432e-05
+            ]
+          },
+          {
+            "relative_l2": [
+              0.0,
+              7.055042296884694e-06,
+              2.0865294990335545e-05
+            ],
+            "replay": [
+              0.0,
+              6.374240596387631e-06,
+              2.270590101672939e-05
+            ]
+          }
+        ],
+        "replay_ms": 1.2990144491195679,
+        "after": {
+          "memory.free": "30848",
+          "power.draw": "62.67",
+          "clocks.sm": "2565",
+          "temperature.gpu": "44",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        }
+      },
+      "repeat": {
+        "prepare_ns": 10824689788,
+        "exclusive_ns": {
+          "prepare": 2681538018,
+          "attention": 1481740,
+          "cute_compile": 134217367,
+          "cute_preprocess": 398356908,
+          "cute_ir": 1540189167,
+          "cute_backend": 2022135833,
+          "fingerprint": 39520394,
+          "cute_passes": 3983447468,
+          "triton": 23802893
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1348,
+          "cute_ir": 52,
+          "fingerprint": 52,
+          "cute_passes": 52,
+          "cute_backend": 52,
+          "cute_compile": 52,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 52,
+        "distinct_build_inputs": 51,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "d3d49d54a9cf28f0b3e02aa0"
+        },
+        "objects": {},
+        "before": {
+          "memory.free": "32094",
+          "power.draw": "81.22",
+          "clocks.sm": "2872",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "capture_s": 2.435041173011996,
+        "checks": [
+          {
+            "relative_l2": [
+              0.0,
+              8.095668794114527e-06,
+              1.6137562587819034e-05
+            ],
+            "replay": [
+              0.0,
+              7.148348118198971e-07,
+              1.3800363777343777e-05
+            ]
+          },
+          {
+            "relative_l2": [
+              0.0,
+              8.728836438904249e-06,
+              2.2432838122609168e-05
+            ],
+            "replay": [
+              0.0,
+              6.757167206237925e-06,
+              2.0212478821805145e-05
+            ]
+          }
+        ],
+        "replay_ms": 1.2991814613342285,
+        "after": {
+          "memory.free": "30848",
+          "power.draw": "63.06",
+          "clocks.sm": "2565",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        }
+      },
+      "damaged_copy": {
+        "prepare_ns": 10155375261,
+        "exclusive_ns": {
+          "prepare": 2872534921,
+          "attention": 1676915,
+          "cute_compile": 126729228,
+          "cute_preprocess": 638268160,
+          "cute_ir": 1139982471,
+          "cute_backend": 1893779114,
+          "fingerprint": 31650733,
+          "cute_passes": 3426613807,
+          "triton": 24139912
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1001,
+          "cute_ir": 47,
+          "fingerprint": 47,
+          "cute_passes": 47,
+          "cute_backend": 47,
+          "cute_compile": 47,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 47,
+        "distinct_build_inputs": 46,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "d3d49d54a9cf28f0b3e02aa0"
+        },
+        "objects": {
+          "hits": 5,
+          "invalid": 1,
+          "builds": 1,
+          "exports": 1
+        },
+        "before": {
+          "memory.free": "32094",
+          "power.draw": "5.73",
+          "clocks.sm": "195",
+          "temperature.gpu": "42",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "capture_s": 2.471208230010234,
+        "checks": [
+          {
+            "relative_l2": [
+              0.0,
+              5.598940364723111e-06,
+              1.2704360267067734e-05
+            ],
+            "replay": [
+              0.0,
+              8.967071753067659e-06,
+              1.6419319514386577e-05
+            ]
+          },
+          {
+            "relative_l2": [
+              0.0,
+              7.36597230418504e-06,
+              2.5649603402542285e-05
+            ],
+            "replay": [
+              0.0,
+              3.7217025941081205e-06,
+              2.124580452945675e-05
+            ]
+          }
+        ],
+        "replay_ms": 1.298959493637085,
+        "after": {
+          "memory.free": "30848",
+          "power.draw": "62.65",
+          "clocks.sm": "2542",
+          "temperature.gpu": "44",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        }
+      }
+    },
+    "2.14.1+cu132": {
+      "cold": {
+        "schema": 1,
+        "case": "moe512-skew",
+        "spec": {
+          "width": 512,
+          "depth": 8,
+          "heads": 8,
+          "kv": 8,
+          "lengths": [
+            64,
+            144,
+            256,
+            576,
+            1024,
+            1444,
+            324,
+            144,
+            120
+          ],
+          "hidden": 128,
+          "experts": 32,
+          "top_k": 4,
+          "shared": 256,
+          "causal": false,
+          "recipe": "ordinary"
+        },
+        "effort": "quick",
+        "env": {
+          "gpu": "NVIDIA GeForce RTX 5090",
+          "vram_bytes": 33670758400,
+          "torch": "2.14.1+cu132",
+          "cuda": "13.2",
+          "triton": "3.8.0",
+          "cutlass": "4.9.0",
+          "source": "8123bc4977c090744bec99fedbe27992760aeaef86a90f7c4d59a881690ca1f6"
+        },
+        "before": {
+          "memory.free": "32097",
+          "power.draw": "7.86",
+          "clocks.sm": "195",
+          "temperature.gpu": "41",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "after": {
+          "memory.free": "30792",
+          "power.draw": "418.31",
+          "clocks.sm": "2880",
+          "temperature.gpu": "58",
+          "utilization.gpu": "100",
+          "driver_version": "595.112.07"
+        },
+        "cold_seconds": 49.08933084801538,
+        "plan": 27,
+        "cold_peak_bytes": 378925568
+      },
+      "trace": {
+        "prepare_ns": 49025560977,
+        "exclusive_ns": {
+          "prepare": 4285003297,
+          "attention": 8184731,
+          "attention_capture": 1533884371,
+          "triton": 8119123411,
+          "cute_compile": 284245283,
+          "cute_preprocess": 907660941,
+          "cute_ir": 2925647447,
+          "cute_backend": 4460606699,
+          "fingerprint": 78440655,
+          "cute_passes": 8841325234,
+          "attention_check": 23063158,
+          "attention_compare": 130373509,
+          "search": 1334584341,
+          "journal_append": 208984279,
+          "candidate": 5606344392,
+          "sample": 2529736824,
+          "finalists": 2292607445,
+          "search_setup": 118677501,
+          "candidate_pool": 3078843789,
+          "dynamo": 1063894940,
+          "graph_warmup": 1194328730
+        },
+        "calls": {
+          "triton": 112,
+          "attention_capture": 6,
+          "cute_preprocess": 3606,
+          "cute_ir": 106,
+          "fingerprint": 106,
+          "cute_passes": 106,
+          "cute_backend": 106,
+          "cute_compile": 106,
+          "attention_check": 4,
+          "attention_compare": 4,
+          "attention": 1,
+          "journal_append": 52,
+          "sample": 22,
+          "candidate": 8,
+          "finalists": 4,
+          "search": 4,
+          "candidate_pool": 3,
+          "search_setup": 3,
+          "dynamo": 9,
+          "graph_warmup": 36,
+          "prepare": 1
+        },
+        "build_count": 218,
+        "distinct_build_inputs": 211
+      },
+      "object_bytes": 290184,
+      "control": {
+        "prepare_ns": 11218484852,
+        "exclusive_ns": {
+          "prepare": 2732285116,
+          "attention": 1747948,
+          "cute_compile": 150731982,
+          "cute_preprocess": 318124563,
+          "cute_ir": 1593110936,
+          "cute_backend": 2185912293,
+          "fingerprint": 40998830,
+          "cute_passes": 4171102237,
+          "triton": 24470947
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1534,
+          "cute_ir": 58,
+          "fingerprint": 58,
+          "cute_passes": 58,
+          "cute_backend": 58,
+          "cute_compile": 58,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 58,
+        "distinct_build_inputs": 57,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "7b967ec267509dba149b3dc3"
+        },
+        "objects": {},
+        "before": {
+          "memory.free": "32094",
+          "power.draw": "62.99",
+          "clocks.sm": "2542",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "capture_s": 6.127681510988623,
+        "checks": [
+          {
+            "relative_l2": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "replay": [
+              0.0,
+              7.644224928512788e-06,
+              1.9933172189966882e-05
+            ]
+          },
+          {
+            "relative_l2": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "replay": [
+              0.0,
+              1.3869498127474474e-05,
+              3.0034714037248745e-05
+            ]
+          }
+        ],
+        "replay_ms": 1.0316940546035767,
+        "after": {
+          "memory.free": "30782",
+          "power.draw": "141.63",
+          "clocks.sm": "2902",
+          "temperature.gpu": "49",
+          "utilization.gpu": "60",
+          "driver_version": "595.112.07"
+        }
+      },
+      "export": {
+        "prepare_ns": 11463125106,
+        "exclusive_ns": {
+          "prepare": 2937654085,
+          "attention": 1689669,
+          "cute_compile": 151750573,
+          "cute_preprocess": 319748841,
+          "cute_ir": 1616295043,
+          "cute_backend": 2197148371,
+          "fingerprint": 41053648,
+          "cute_passes": 4173857142,
+          "triton": 23927734
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1534,
+          "cute_ir": 58,
+          "fingerprint": 58,
+          "cute_passes": 58,
+          "cute_backend": 58,
+          "cute_compile": 58,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 58,
+        "distinct_build_inputs": 57,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "7b967ec267509dba149b3dc3"
+        },
+        "objects": {
+          "builds": 6,
+          "exports": 6
+        },
+        "before": {
+          "memory.free": "32094",
+          "power.draw": "89.20",
+          "clocks.sm": "2865",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "capture_s": 2.5091396429925226,
+        "checks": [
+          {
+            "relative_l2": [
+              0.0,
+              2.742918358160568e-06,
+              1.4936058077143901e-05
+            ],
+            "replay": [
+              0.0,
+              5.408594481192075e-06,
+              1.4750400562468561e-05
+            ]
+          },
+          {
+            "relative_l2": [
+              0.0,
+              1.144867169577132e-05,
+              2.8602058634467014e-05
+            ],
+            "replay": [
+              0.0,
+              1.1809050198194852e-05,
+              2.6879717644351854e-05
+            ]
+          }
+        ],
+        "replay_ms": 1.0313055515289307,
+        "after": {
+          "memory.free": "30782",
+          "power.draw": "62.72",
+          "clocks.sm": "2572",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        }
+      },
+      "reuse": {
+        "prepare_ns": 9749107714,
+        "exclusive_ns": {
+          "prepare": 2672878471,
+          "attention": 1754420,
+          "cute_compile": 138987727,
+          "cute_preprocess": 316317580,
+          "cute_ir": 1128898221,
+          "cute_backend": 2001669116,
+          "fingerprint": 30921789,
+          "cute_passes": 3434225769,
+          "triton": 23454621
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1118,
+          "cute_ir": 52,
+          "fingerprint": 52,
+          "cute_passes": 52,
+          "cute_backend": 52,
+          "cute_compile": 52,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 52,
+        "distinct_build_inputs": 51,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "7b967ec267509dba149b3dc3"
+        },
+        "objects": {
+          "hits": 6
+        },
+        "before": {
+          "memory.free": "32094",
+          "power.draw": "83.48",
+          "clocks.sm": "2572",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "capture_s": 2.892864953028038,
+        "checks": [
+          {
+            "relative_l2": [
+              0.0,
+              7.634945137621682e-06,
+              1.966679186724576e-05
+            ],
+            "replay": [
+              0.0,
+              8.942108904917018e-06,
+              1.7135845374570816e-05
+            ]
+          },
+          {
+            "relative_l2": [
+              0.0,
+              1.1424123471235346e-05,
+              3.412542649489658e-05
+            ],
+            "replay": [
+              0.0,
+              3.9971209572271555e-06,
+              3.016598225495548e-05
+            ]
+          }
+        ],
+        "replay_ms": 1.0315580368041992,
+        "after": {
+          "memory.free": "30782",
+          "power.draw": "62.61",
+          "clocks.sm": "2565",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        }
+      },
+      "repeat": {
+        "prepare_ns": 11661579705,
+        "exclusive_ns": {
+          "prepare": 2801214590,
+          "attention": 2800034,
+          "cute_compile": 159496544,
+          "cute_preprocess": 334851702,
+          "cute_ir": 1663095563,
+          "cute_backend": 2291443194,
+          "fingerprint": 42445899,
+          "cute_passes": 4340663018,
+          "triton": 25569161
+        },
+        "calls": {
+          "attention": 1,
+          "cute_preprocess": 1534,
+          "cute_ir": 58,
+          "fingerprint": 58,
+          "cute_passes": 58,
+          "cute_backend": 58,
+          "cute_compile": 58,
+          "triton": 18,
+          "prepare": 1
+        },
+        "build_count": 58,
+        "distinct_build_inputs": 57,
+        "winners": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "7b967ec267509dba149b3dc3"
+        },
+        "objects": {},
+        "before": {
+          "memory.free": "32094",
+          "power.draw": "63.56",
+          "clocks.sm": "2542",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        },
+        "capture_s": 2.580854872998316,
+        "checks": [
+          {
+            "relative_l2": [
+              0.0,
+              4.747141563213908e-06,
+              2.3179140121948556e-05
+            ],
+            "replay": [
+              0.0,
+              6.1020628221118605e-06,
+              2.3987742118729688e-05
+            ]
+          },
+          {
+            "relative_l2": [
+              0.0,
+              1.2856391544142315e-05,
+              3.3514356269815e-05
+            ],
+            "replay": [
+              0.0,
+              6.843210471165456e-06,
+              2.8578564366832516e-05
+            ]
+          }
+        ],
+        "replay_ms": 1.0313390493392944,
+        "after": {
+          "memory.free": "30782",
+          "power.draw": "62.90",
+          "clocks.sm": "2565",
+          "temperature.gpu": "45",
+          "utilization.gpu": "0",
+          "driver_version": "595.112.07"
+        }
+      }
+    }
+  },
+  "factory_diagnostic": {
+    "routing_sinkhorn.py/build": [
+      0.0947,
+      0.0719,
+      0.0597,
+      0.0604,
+      0.05,
+      0.0518
+    ],
+    "routing_flat.py/compile_flat_shards": [
+      0.2147,
+      0.1299
+    ],
+    "routing_flat.py/compile_flat_rows": [
+      0.0667,
+      0.057
+    ],
+    "routing_selection.py/<genexpr>": [
+      0.1098,
+      0.0934,
+      0.098,
+      0.096,
+      0.1714,
+      0.0988,
+      0.098,
+      0.0949,
+      0.1525,
+      0.1002
+    ],
+    "routing_selection.py/compile_warp_quantile": [
+      0.0674
+    ],
+    "routing_selection.py/compile_quantile": [
+      0.0737
+    ],
+    "routing_topk.py/_compile_banks": [
+      0.1113
+    ],
+    "routing_selection.py/compile_condition": [
+      0.0542,
+      0.0477
+    ],
+    "mxfp8_moe_prepared.py/compile_expert_quant": [
+      0.1763,
+      0.2848
+    ],
+    "mxfp8_moe_input.py/compile_packed_input_gather": [
+      0.0841,
+      0.077
+    ],
+    "mxfp8_moe_prepared.py/compile_expert_packed_gemm": [
+      0.3554,
+      0.1908,
+      0.2021,
+      0.1908,
+      0.1965,
+      0.1921
+    ],
+    "mxfp8_moe.py/compile_movement": [
+      0.0763,
+      0.0962
+    ],
+    "mxfp8_quant.py/compile_mxfp8_dual_quant": [
+      0.1141,
+      0.1079
+    ],
+    "mxfp8_glu_prequant.py/compile_prequant_glu": [
+      0.2715
+    ],
+    "mxfp8_quant.py/compile_mxfp8_quant": [
+      0.0756
+    ],
+    "mxfp8_gemm.py/compile_mxfp8_gemm": [
+      0.1913,
+      0.2159,
+      0.2056,
+      0.2126,
+      0.2054
+    ],
+    "mxfp8_quant.py/compile_mxfp8_oriented_dual_quant": [
+      0.1508,
+      0.155,
+      0.1267,
+      0.1564
+    ],
+    "mxfp8_mlp.py/compile_prequant_glu_derivative": [
+      0.3372
+    ],
+    "mxfp8_reduce.py/compile_mxfp8_workspace_reduce": [
+      0.0574,
+      0.0535
+    ],
+    "mxfp8_moe_dy.py/compile_routed_dy_quant": [
+      0.1361
+    ],
+    "mxfp8_moe_warp_quant.py/compile_indexed_expert_transpose": [
+      0.0998
+    ],
+    "mxfp8_moe_prepared.py/compile_expert_joint_recompute": [
+      0.4062
+    ],
+    "mxfp8_moe_route_epilogue.py/compile_expert_route_gradient": [
+      0.3108
+    ],
+    "mxfp8_moe_route_epilogue.py/compile_route_gradient_reduce": [
+      0.0436
+    ]
+  },
+  "swaps": {
+    "case": "moe512-skew",
+    "env": {
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "vram_bytes": 33670758400,
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "triton": "3.9.0",
+      "cutlass": "4.9.0",
+      "source": "b735607016c8368b94c3d6f5f76b837fef9341ba701eb5b8002e86d2a98c8030"
+    },
+    "record": "48f1a81d002d9c80065f62b9584a1c1ad10fd9783cabe9ea3ec2ba9f5c5c9406",
+    "families": [
+      "balanced_routing",
+      "mxfp8_balanced_experts",
+      "mxfp8_recompute_mlp"
+    ],
+    "arms": {
+      "QQQ": {
+        "ids": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "383cdaf68ac5c2c93cf899f0"
+        },
+        "plan": 27,
+        "errors": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            6.903788988514683e-06,
+            2.797729472505698e-05
+          ]
+        ]
+      },
+      "TTT": {
+        "ids": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "7ed37f20fb60a368eeb7dd3d",
+          "mxfp8_balanced_experts": "f4a3c379f145ec77c71ebe0e",
+          "mxfp8_recompute_mlp": "b83016506ac7fe3a933501d4"
+        },
+        "plan": 27,
+        "errors": [
+          [
+            1.0953083423677265e-08,
+            0.00013497384849420451,
+            0.00047506282934124867
+          ],
+          [
+            1.1773425155442727e-08,
+            0.00010792311703805479,
+            0.00045556253904101296
+          ],
+          [
+            0.0,
+            9.660962134116562e-07,
+            1.6623553666196196e-05
+          ]
+        ],
+        "timing": {
+          "groups": [
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                1.0416640043258667,
+                1.1251200437545776,
+                1.124884009361267,
+                1.0444719791412354,
+                1.12472403049469,
+                1.0443559885025024,
+                1.0449880361557007,
+                1.1280280351638794
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.58",
+                "clocks.sm": "2580",
+                "temperature.gpu": "38",
+                "utilization.gpu": "1",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "62.08",
+                "clocks.sm": "2602",
+                "temperature.gpu": "38",
+                "utilization.gpu": "14",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                1.0639359951019287,
+                0.9822720289230347,
+                0.9827839732170105,
+                1.0657399892807007,
+                0.9832839965820312,
+                1.0644479990005493,
+                1.0662399530410767,
+                0.9822360277175903
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.48",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "58.48",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                1.0652159452438354,
+                0.9830399751663208,
+                0.9843199849128723,
+                1.0657559633255005,
+                0.9835240244865417,
+                1.0639560222625732,
+                1.0662200450897217,
+                0.9847959876060486
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "57.96",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "78.88",
+                "clocks.sm": "2640",
+                "temperature.gpu": "41",
+                "utilization.gpu": "56",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                0.9830120205879211,
+                1.064195990562439,
+                1.064188003540039,
+                0.984063982963562,
+                1.0647079944610596,
+                0.9850839972496033,
+                0.9853479862213135,
+                1.0674799680709839
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.22",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "58.22",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            }
+          ],
+          "repeats": 8,
+          "gap": 4.0,
+          "ratios": [
+            1.077161014678446,
+            1.0840342392081284,
+            1.0828967633566182,
+            1.081129506982527
+          ],
+          "speedup": 0.924203198183246,
+          "reference_ms": 0.9842479974031448,
+          "tuned_ms": 1.0652899742126465
+        }
+      },
+      "TQQ": {
+        "ids": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "7ed37f20fb60a368eeb7dd3d",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "383cdaf68ac5c2c93cf899f0"
+        },
+        "plan": 27,
+        "errors": [
+          [
+            1.0953083423677265e-08,
+            0.0001351097770318468,
+            0.00047499862067377623
+          ],
+          [
+            1.1773425155442727e-08,
+            0.00010789783789844524,
+            0.00045552544717471823
+          ],
+          [
+            0.0,
+            3.0678934170497683e-06,
+            2.3910952335538608e-05
+          ]
+        ],
+        "timing": {
+          "groups": [
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                0.9835280179977417,
+                0.9733399748802185,
+                0.972648024559021,
+                0.9845920205116272,
+                0.9748280048370361,
+                0.9856079816818237,
+                0.9852079749107361,
+                0.9735320210456848
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.22",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "58.22",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9720320105552673,
+                0.9835759997367859,
+                0.9826480150222778,
+                0.973039984703064,
+                0.9825279712677002,
+                0.9738240242004395,
+                0.9742079973220825,
+                0.9853079915046692
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.31",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "58.31",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9728040099143982,
+                0.9828000068664551,
+                0.9828919768333435,
+                0.9735680222511292,
+                0.9838079810142517,
+                0.97434002161026,
+                0.9736959934234619,
+                0.9860720038414001
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.27",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "58.27",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                0.9832959771156311,
+                0.9733359813690186,
+                0.9718800187110901,
+                0.9828000068664551,
+                0.9725480079650879,
+                0.983788013458252,
+                0.9847040176391602,
+                0.9732760190963745
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.01",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "58.01",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            }
+          ],
+          "repeats": 8,
+          "gap": 4.0,
+          "ratios": [
+            0.9883602398468156,
+            0.9901537130508842,
+            0.9901174848275914,
+            0.9891921424736835
+          ],
+          "speedup": 1.0104533279752375,
+          "reference_ms": 0.9834459871053696,
+          "tuned_ms": 0.9734340012073517
+        }
+      },
+      "QTQ": {
+        "ids": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "f4a3c379f145ec77c71ebe0e",
+          "mxfp8_recompute_mlp": "383cdaf68ac5c2c93cf899f0"
+        },
+        "plan": 27,
+        "errors": [
+          [
+            0.0,
+            8.327872057433564e-06,
+            1.9500034869844133e-05
+          ],
+          [
+            0.0,
+            7.900111176066961e-06,
+            2.2602594803985445e-05
+          ],
+          [
+            0.0,
+            6.320676380312415e-06,
+            2.7109698878519347e-05
+          ]
+        ],
+        "timing": {
+          "groups": [
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                0.9835519790649414,
+                0.9815040230751038,
+                0.9813759922981262,
+                0.9855999946594238,
+                0.9820160269737244,
+                0.9858599901199341,
+                0.9844440221786499,
+                0.9817240238189697
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.01",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "58.01",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.97843998670578,
+                0.9837999939918518,
+                0.9826560020446777,
+                0.9797120094299316,
+                0.9830399751663208,
+                0.9815120100975037,
+                0.9805999994277954,
+                0.9850519895553589
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.03",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "58.15",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9781759977340698,
+                0.9820160269737244,
+                0.9826560020446777,
+                0.9789440035820007,
+                0.9845920205116272,
+                0.9820119738578796,
+                0.9805960059165955,
+                0.9847959876060486
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.19",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "58.19",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                0.9835519790649414,
+                0.9797239899635315,
+                0.9777799844741821,
+                0.9825279712677002,
+                0.9797120094299316,
+                0.9835519790649414,
+                0.9852280020713806,
+                0.9799200296401978
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "57.76",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "57.76",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            }
+          ],
+          "repeats": 8,
+          "gap": 4.0,
+          "ratios": [
+            0.9965401940841201,
+            0.9966809906231265,
+            0.9960818295561468,
+            0.9961019046783325
+          ],
+          "speedup": 1.0036925352737038,
+          "reference_ms": 0.9835879951715469,
+          "tuned_ms": 0.9799630045890808
+        }
+      },
+      "QQT": {
+        "ids": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "b83016506ac7fe3a933501d4"
+        },
+        "plan": 27,
+        "errors": [
+          [
+            0.0,
+            7.627901325947234e-06,
+            1.4477925940125252e-05
+          ],
+          [
+            0.0,
+            8.212874373866329e-06,
+            2.449051507604297e-05
+          ],
+          [
+            0.0,
+            3.5960038553122e-06,
+            1.9516991568806854e-05
+          ]
+        ],
+        "timing": {
+          "groups": [
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                0.9840840101242065,
+                1.0813239812850952,
+                1.0793240070343018,
+                0.986083984375,
+                1.0833920240402222,
+                0.9861119985580444,
+                0.9858559966087341,
+                1.0797719955444336
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "57.76",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "98.33",
+                "clocks.sm": "2730",
+                "temperature.gpu": "40",
+                "utilization.gpu": "37",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                1.0784120559692383,
+                0.9829000234603882,
+                0.981764018535614,
+                1.0787800550460815,
+                0.9845759868621826,
+                1.081347942352295,
+                1.0803159475326538,
+                0.984283983707428
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "57.77",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "57.77",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                1.0789120197296143,
+                0.9826800227165222,
+                0.9814800024032593,
+                1.0790519714355469,
+                0.9832839965820312,
+                1.0810879468917847,
+                1.0810960531234741,
+                0.9840199947357178
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "58.00",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "58.00",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                0.9820160269737244,
+                1.079576015472412,
+                1.078760027885437,
+                0.984063982963562,
+                1.0808320045471191,
+                0.9855999946594238,
+                0.9845759868621826,
+                1.0807960033416748
+              ],
+              "before": {
+                "memory.free": "30068",
+                "power.draw": "57.80",
+                "clocks.sm": "2572",
+                "temperature.gpu": "38",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30068",
+                "power.draw": "86.71",
+                "clocks.sm": "2670",
+                "temperature.gpu": "44",
+                "utilization.gpu": "74",
+                "driver_version": "595.112.07"
+              }
+            }
+          ],
+          "repeats": 8,
+          "gap": 4.0,
+          "ratios": [
+            1.0959238098876778,
+            1.0975567078176982,
+            1.0987687959304866,
+            1.097393150564404
+          ],
+          "speedup": 0.9111825458619817,
+          "reference_ms": 0.9839559942483902,
+          "tuned_ms": 1.0801279842853546
+        }
+      }
+    },
+    "before": {
+      "memory.free": "32094",
+      "power.draw": "8.58",
+      "clocks.sm": "225",
+      "temperature.gpu": "36",
+      "utilization.gpu": "0",
+      "driver_version": "595.112.07"
+    },
+    "after": {
+      "memory.free": "30068",
+      "power.draw": "86.71",
+      "clocks.sm": "2670",
+      "temperature.gpu": "44",
+      "utilization.gpu": "74",
+      "driver_version": "595.112.07"
+    }
+  },
+  "shared_mlp": {
+    "outer_capture": {
+      "promoted": false,
+      "rounds": 6,
+      "margin": 0.01,
+      "samples_ms": {
+        "incumbent": [
+          0.0865666667620341,
+          0.08714000384012859,
+          0.08654399712880452,
+          0.08654666940371196,
+          0.0866106649239858,
+          0.08659600218137105
+        ],
+        "challenger": [
+          0.17003999650478363,
+          0.16998599469661713,
+          0.1700039952993393,
+          0.1700039952993393,
+          0.17003199458122253,
+          0.1700039952993393
+        ]
+      },
+      "paired_speedups": [
+        -0.4909040899703925,
+        -0.4873695094960505,
+        -0.49092962799833173,
+        -0.490913909103592,
+        -0.4906213672473696,
+        -0.4906237231137144
+      ],
+      "failures": [],
+      "retries": [],
+      "timing_fallback": false,
+      "decision_rule": "paired_lower_quartile_and_aggregate_median_speedup",
+      "decision_revision": 2,
+      "aggregate_speedup": -0.49071000173112367,
+      "median_ms": 0.08658133447170258
+    },
+    "selected_direct": {
+      "promoted": true,
+      "rounds": 6,
+      "margin": 0.01,
+      "samples_ms": {
+        "incumbent": [
+          0.38670000433921814,
+          0.3853760063648224,
+          0.3824720084667206,
+          0.3829919993877411,
+          0.37910398840904236,
+          0.3813520073890686
+        ],
+        "challenger": [
+          0.35589599609375,
+          0.36094799637794495,
+          0.3560279905796051,
+          0.3612320125102997,
+          0.35740798711776733,
+          0.357699990272522
+        ]
+      },
+      "paired_speedups": [
+        0.08655339926149042,
+        0.06767736691160109,
+        0.07427510922403946,
+        0.06023825719715514,
+        0.06070373934907636,
+        0.06612249862944308
+      ],
+      "failures": [],
+      "retries": [],
+      "timing_fallback": false,
+      "decision_rule": "paired_lower_quartile_and_aggregate_median_speedup",
+      "decision_revision": 2,
+      "aggregate_speedup": 0.07041738039049905,
+      "median_ms": 0.35755398869514465
+    }
+  },
+  "controlled_endpoints": {
+    "case": "moe512-skew",
+    "env": {
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "vram_bytes": 33670758400,
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "triton": "3.9.0",
+      "cutlass": "4.9.0",
+      "source": "8123bc4977c090744bec99fedbe27992760aeaef86a90f7c4d59a881690ca1f6"
+    },
+    "record": "7d232fe392b4870e5106ad742c97c5e93337e5bc18d33d43b15155e2f13169f3",
+    "families": [
+      "balanced_routing",
+      "mxfp8_balanced_experts",
+      "mxfp8_recompute_mlp"
+    ],
+    "arms": {
+      "quick": {
+        "ids": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "05cdf30bf5360b4c8d3c9f4e",
+          "mxfp8_balanced_experts": "e60b1e4f0ec7f6353f50b5d5",
+          "mxfp8_recompute_mlp": "7b967ec267509dba149b3dc3"
+        },
+        "plan": 27,
+        "errors": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            9.33644346992348e-06,
+            3.04026168380268e-05
+          ]
+        ]
+      },
+      "thorough": {
+        "ids": {
+          "mxfp8_self_attention": "27",
+          "balanced_router_affinity": "20b33f1bcb33226dbd7375cf",
+          "balanced_routing": "24370234b85ce80cedb8f56d",
+          "mxfp8_balanced_experts": "dc3dbb714cfbc7633fd89d63",
+          "mxfp8_recompute_mlp": "4c27a8691abdcbdb84f5fe50"
+        },
+        "plan": 27,
+        "errors": [
+          [
+            1.1245476841139497e-08,
+            0.00016921469611397318,
+            0.0006489007243202408
+          ],
+          [
+            6.739856604192426e-07,
+            0.00013639440918701348,
+            0.0004814364797091118
+          ],
+          [
+            0.0,
+            3.1054368905513047e-06,
+            2.3063381744845834e-05
+          ]
+        ],
+        "timing": {
+          "groups": [
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                1.0610040426254272,
+                1.0269320011138916,
+                1.0273280143737793,
+                1.0644479990005493,
+                1.0283600091934204,
+                1.0636719465255737,
+                1.0636839866638184,
+                1.0272879600524902
+              ],
+              "before": {
+                "memory.free": "30600",
+                "power.draw": "60.93",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30600",
+                "power.draw": "60.93",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9638400077819824,
+                1.001471996307373,
+                1.0024960041046143,
+                0.9672960042953491,
+                1.0030080080032349,
+                0.9661440253257751,
+                0.9667999744415283,
+                1.0026999711990356
+              ],
+              "before": {
+                "memory.free": "30600",
+                "power.draw": "60.43",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30600",
+                "power.draw": "60.43",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9661440253257751,
+                1.0030080080032349,
+                1.0020040273666382,
+                0.966763973236084,
+                1.0030080080032349,
+                0.9674360156059265,
+                0.967028021812439,
+                1.0029720067977905
+              ],
+              "before": {
+                "memory.free": "30600",
+                "power.draw": "61.17",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30600",
+                "power.draw": "61.36",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                1.0019840002059937,
+                0.9661440253257751,
+                0.9672960042953491,
+                1.0032639503479004,
+                0.9681919813156128,
+                1.0030080080032349,
+                1.0032639503479004,
+                0.9675160050392151
+              ],
+              "before": {
+                "memory.free": "30600",
+                "power.draw": "60.76",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30600",
+                "power.draw": "60.76",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            }
+          ],
+          "repeats": 8,
+          "gap": 4.0,
+          "ratios": [
+            0.9658073396988774,
+            0.9639676239000005,
+            0.9640135897566942,
+            0.964381723664572
+          ],
+          "speedup": 1.0371317468365426,
+          "reference_ms": 1.0030629932880402,
+          "tuned_ms": 0.9671510010957718
+        }
+      }
+    },
+    "before": {
+      "memory.free": "32094",
+      "power.draw": "10.87",
+      "clocks.sm": "225",
+      "temperature.gpu": "41",
+      "utilization.gpu": "0",
+      "driver_version": "595.112.07"
+    },
+    "after": {
+      "memory.free": "30600",
+      "power.draw": "60.76",
+      "clocks.sm": "2572",
+      "temperature.gpu": "42",
+      "utilization.gpu": "0",
+      "driver_version": "595.112.07"
+    }
+  },
+  "shared_qualification": {
+    "quick": {
+      "id": "7b967ec267509dba149b3dc3",
+      "gate": "prequant",
+      "trials": 2,
+      "decision": "deployment_improvement",
+      "evidence": {
+        "aggregate_speedup": 1.6213930933713825,
+        "decision_revision": 2,
+        "decision_rule": "paired_lower_quartile_and_aggregate_median_speedup",
+        "elapsed_s": 2.573876657988876,
+        "failures": [],
+        "margin": 0.01,
+        "median_ms": 0.1053546667098999,
+        "paired_speedups": [
+          1.6266234481066872,
+          1.6236067905209293,
+          1.6214054823555104,
+          1.6204697493650544,
+          1.6162625479254835,
+          1.6187297373996192
+        ],
+        "promoted": true,
+        "retries": [],
+        "rounds": 6,
+        "samples_ms": {
+          "challenger": [
+            0.10513066252072652,
+            0.10528000195821126,
+            0.10534399747848511,
+            0.1053653359413147,
+            0.10559999942779541,
+            0.10547199845314026
+          ],
+          "incumbent": [
+            0.27613866329193115,
+            0.2762133280436198,
+            0.27614933252334595,
+            0.2761066754659017,
+            0.2762773235638936,
+            0.276202658812205
+          ]
+        },
+        "timing_fallback": false
+      }
+    },
+    "balanced": {
+      "id": "383cdaf68ac5c2c93cf899f0",
+      "gate": "prequant",
+      "trials": 12,
+      "decision": "deployment_improvement",
+      "evidence": {
+        "aggregate_speedup": 0.20614329865429792,
+        "decision_revision": 2,
+        "decision_rule": "paired_lower_quartile_and_aggregate_median_speedup",
+        "elapsed_s": 2.6300756270065904,
+        "failures": [],
+        "margin": 0.01,
+        "median_ms": 0.08716266353925069,
+        "paired_speedups": [
+          0.20710344193554486,
+          0.20401666207430136,
+          0.20533196689243383,
+          0.20264323757455882,
+          0.2059218805764833,
+          0.2090319487769139
+        ],
+        "promoted": true,
+        "retries": [],
+        "rounds": 6,
+        "samples_ms": {
+          "challenger": [
+            0.08709333340326945,
+            0.08710400263468425,
+            0.0872213343779246,
+            0.08716799815495808,
+            0.08717866738637288,
+            0.08715732892354329
+          ],
+          "incumbent": [
+            0.10513066252072652,
+            0.10487467050552368,
+            0.10513066252072652,
+            0.10483200351397197,
+            0.10513066252072652,
+            0.10537599523862202
+          ]
+        },
+        "timing_fallback": false
+      }
+    },
+    "thorough": {
+      "id": "4c27a8691abdcbdb84f5fe50",
+      "gate": "prequant",
+      "trials": 32,
+      "decision": "deployment_improvement",
+      "evidence": {
+        "aggregate_speedup": 0.24131409097152656,
+        "decision_revision": 2,
+        "decision_rule": "paired_lower_quartile_and_aggregate_median_speedup",
+        "elapsed_s": 2.620846951031126,
+        "failures": [],
+        "margin": 0.01,
+        "median_ms": 0.08458133041858673,
+        "paired_speedups": [
+          0.23642784109118775,
+          0.2410534178517969,
+          0.24822974508753215,
+          0.23642529460860695,
+          0.24397326235392458,
+          0.24267306999978833
+        ],
+        "promoted": true,
+        "retries": [],
+        "rounds": 6,
+        "samples_ms": {
+          "challenger": [
+            0.08468266328175862,
+            0.0846506655216217,
+            0.08435199658075969,
+            0.0848640004793803,
+            0.08451199531555176,
+            0.08443733056386311
+          ],
+          "incumbent": [
+            0.10470400253931682,
+            0.10505599776903789,
+            0.10529067118962605,
+            0.10492799679438274,
+            0.10513066252072652,
+            0.10492799679438274
+          ]
+        },
+        "timing_fallback": false
+      }
+    }
+  },
+  "panel": {
+    "schema": 1,
+    "env": {
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "vram_bytes": 33670758400,
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "triton": "3.9.0",
+      "cutlass": "4.9.0",
+      "source": "8123bc4977c090744bec99fedbe27992760aeaef86a90f7c4d59a881690ca1f6"
+    },
+    "case": "moe512-skew",
+    "spec": {
+      "width": 512,
+      "depth": 8,
+      "heads": 8,
+      "kv": 8,
+      "lengths": [
+        64,
+        144,
+        256,
+        576,
+        1024,
+        1444,
+        324,
+        144,
+        120
+      ],
+      "hidden": 128,
+      "experts": 32,
+      "top_k": 4,
+      "shared": 256,
+      "causal": false,
+      "recipe": "ordinary"
+    },
+    "tokens": 4096,
+    "before": {
+      "memory.free": "32094",
+      "power.draw": "80.56",
+      "clocks.sm": "2692",
+      "temperature.gpu": "43",
+      "utilization.gpu": "0",
+      "driver_version": "595.112.07"
+    },
+    "after": {
+      "memory.free": "30246",
+      "power.draw": "60.08",
+      "clocks.sm": "2572",
+      "temperature.gpu": "42",
+      "utilization.gpu": "0",
+      "driver_version": "595.112.07"
+    },
+    "arms": {
+      "off": {
+        "memory": {
+          "live_forward_bytes": 45097472,
+          "step_peak_bytes": 160244224
+        },
+        "setup_s": 16.90040996897733,
+        "compile_s": 7.980256016,
+        "relative_l2": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "replay": [
+          0.0,
+          1.3282982854258718e-05,
+          3.6340051324376506e-05
+        ],
+        "changed_relative_l2": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "quick": {
+        "reload_s": 7.678343996987678,
+        "winners": {
+          "mxfp8_self_attention": {
+            "id": "27",
+            "trials": 4,
+            "decision": null,
+            "confirmation": null,
+            "median_ms": null
+          },
+          "balanced_router_affinity": {
+            "id": "20b33f1bcb33226dbd7375cf",
+            "trials": 2,
+            "decision": "paired_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.057342588901519775
+          },
+          "balanced_routing": {
+            "id": "05cdf30bf5360b4c8d3c9f4e",
+            "trials": 2,
+            "decision": "paired_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.2091589942574501
+          },
+          "mxfp8_balanced_experts": {
+            "id": "e60b1e4f0ec7f6353f50b5d5",
+            "trials": 2,
+            "decision": "paired_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.2328172280238225
+          },
+          "mxfp8_recompute_mlp": {
+            "id": "7b967ec267509dba149b3dc3",
+            "trials": 2,
+            "decision": "deployment_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.1053546667098999
+          }
+        },
+        "cold": {
+          "schema": 1,
+          "case": "moe512-skew",
+          "spec": {
+            "width": 512,
+            "depth": 8,
+            "heads": 8,
+            "kv": 8,
+            "lengths": [
+              64,
+              144,
+              256,
+              576,
+              1024,
+              1444,
+              324,
+              144,
+              120
+            ],
+            "hidden": 128,
+            "experts": 32,
+            "top_k": 4,
+            "shared": 256,
+            "causal": false,
+            "recipe": "ordinary"
+          },
+          "effort": "quick",
+          "env": {
+            "gpu": "NVIDIA GeForce RTX 5090",
+            "vram_bytes": 33670758400,
+            "torch": "2.15.0+cu132",
+            "cuda": "13.2",
+            "triton": "3.9.0",
+            "cutlass": "4.9.0",
+            "source": "8123bc4977c090744bec99fedbe27992760aeaef86a90f7c4d59a881690ca1f6"
+          },
+          "before": {
+            "memory.free": "32097",
+            "power.draw": "8.67",
+            "clocks.sm": "225",
+            "temperature.gpu": "36",
+            "utilization.gpu": "0",
+            "driver_version": "595.112.07"
+          },
+          "after": {
+            "memory.free": "30816",
+            "power.draw": "397.54",
+            "clocks.sm": "2985",
+            "temperature.gpu": "50",
+            "utilization.gpu": "100",
+            "driver_version": "595.112.07"
+          },
+          "cold_seconds": 50.73377626697766,
+          "plan": 27,
+          "cold_peak_bytes": 345371136
+        },
+        "memory": {
+          "live_forward_bytes": 46850560,
+          "step_peak_bytes": 148103680
+        },
+        "setup_s": 3.2953095459961332,
+        "compile_s": 2.194952805,
+        "relative_l2": [
+          3.816508367565683e-06,
+          0.0006318016976711997,
+          0.001799032831873351
+        ],
+        "replay": [
+          0.0,
+          6.342414472303464e-06,
+          1.8501693479233735e-05
+        ],
+        "changed_relative_l2": [
+          1.0668966685244258e-05,
+          0.0006240642947545318,
+          0.0018020380096237603
+        ],
+        "timing": {
+          "groups": [
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                2.555781364440918,
+                1.0610506534576416,
+                1.0613653659820557,
+                2.559312025705973,
+                1.062069336573283,
+                2.553285280863444,
+                2.5550986925760903,
+                1.0616693496704102
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.12",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "65.13",
+                "clocks.sm": "2572",
+                "temperature.gpu": "43",
+                "utilization.gpu": "27",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9978720347086588,
+                2.4833226203918457,
+                2.4810293515523276,
+                1.0005706946055095,
+                2.483760039011637,
+                1.0002773602803547,
+                0.9992586771647135,
+                2.4819520314534507
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.21",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "60.21",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9965279897054037,
+                2.487071990966797,
+                2.482053279876709,
+                1.0005760192871094,
+                2.48307196299235,
+                1.0002773602803547,
+                1.0002773602803547,
+                2.4857120513916016
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.58",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "90.12",
+                "clocks.sm": "2572",
+                "temperature.gpu": "48",
+                "utilization.gpu": "99",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                2.4847893714904785,
+                1.0009546279907227,
+                1.0006293455759685,
+                2.486090660095215,
+                1.001306692759196,
+                2.4850239753723145,
+                2.481712023417155,
+                0.9988640149434408
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.90",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "60.90",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            }
+          ],
+          "repeats": 6,
+          "gap": 4.0,
+          "ratios": [
+            0.4153951358607281,
+            0.40270401491324553,
+            0.4026246089122362,
+            0.40274831947767137
+          ],
+          "speedup": 2.483076793752668,
+          "reference_ms": 2.484649340311686,
+          "tuned_ms": 1.0005346735318503
+        }
+      },
+      "balanced": {
+        "reload_s": 1.5331238369690254,
+        "winners": {
+          "mxfp8_self_attention": {
+            "id": "27",
+            "trials": 15,
+            "decision": null,
+            "confirmation": null,
+            "median_ms": null
+          },
+          "balanced_router_affinity": {
+            "id": "20b33f1bcb33226dbd7375cf",
+            "trials": 2,
+            "decision": "paired_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.057344469953985774
+          },
+          "balanced_routing": {
+            "id": "05cdf30bf5360b4c8d3c9f4e",
+            "trials": 9,
+            "decision": "paired_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.21076799929141998
+          },
+          "mxfp8_balanced_experts": {
+            "id": "e60b1e4f0ec7f6353f50b5d5",
+            "trials": 4,
+            "decision": "paired_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.2328172280238225
+          },
+          "mxfp8_recompute_mlp": {
+            "id": "383cdaf68ac5c2c93cf899f0",
+            "trials": 12,
+            "decision": "deployment_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.08716266353925069
+          }
+        },
+        "cold": {
+          "schema": 1,
+          "case": "moe512-skew",
+          "spec": {
+            "width": 512,
+            "depth": 8,
+            "heads": 8,
+            "kv": 8,
+            "lengths": [
+              64,
+              144,
+              256,
+              576,
+              1024,
+              1444,
+              324,
+              144,
+              120
+            ],
+            "hidden": 128,
+            "experts": 32,
+            "top_k": 4,
+            "shared": 256,
+            "causal": false,
+            "recipe": "ordinary"
+          },
+          "effort": "balanced",
+          "env": {
+            "gpu": "NVIDIA GeForce RTX 5090",
+            "vram_bytes": 33670758400,
+            "torch": "2.15.0+cu132",
+            "cuda": "13.2",
+            "triton": "3.9.0",
+            "cutlass": "4.9.0",
+            "source": "8123bc4977c090744bec99fedbe27992760aeaef86a90f7c4d59a881690ca1f6"
+          },
+          "before": {
+            "memory.free": "32097",
+            "power.draw": "38.71",
+            "clocks.sm": "870",
+            "temperature.gpu": "41",
+            "utilization.gpu": "0",
+            "driver_version": "595.112.07"
+          },
+          "after": {
+            "memory.free": "30774",
+            "power.draw": "500.96",
+            "clocks.sm": "2977",
+            "temperature.gpu": "58",
+            "utilization.gpu": "100",
+            "driver_version": "595.112.07"
+          },
+          "cold_seconds": 78.33575428801123,
+          "plan": 27,
+          "cold_peak_bytes": 345371136,
+          "shared_quick_control": "7b967ec267509dba149b3dc3"
+        },
+        "memory": {
+          "live_forward_bytes": 46850560,
+          "step_peak_bytes": 149217792
+        },
+        "setup_s": 2.050364904978778,
+        "compile_s": 2.017109769000001,
+        "relative_l2": [
+          3.816508367565683e-06,
+          0.0006318302766601408,
+          0.0017991704498365798
+        ],
+        "replay": [
+          0.0,
+          8.848747184376585e-06,
+          2.5476987388198776e-05
+        ],
+        "changed_relative_l2": [
+          1.0668966685244258e-05,
+          0.0006240615716413271,
+          0.0018021249548986892
+        ],
+        "timing": {
+          "groups": [
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                2.481712023417155,
+                0.9849173227945963,
+                0.9845759868621826,
+                2.488149325052897,
+                0.9847520192464193,
+                2.4886080423990884,
+                2.4827359517415366,
+                0.9843573570251465
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.90",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "60.90",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9825173219045004,
+                2.4833173751831055,
+                2.486149311065674,
+                0.985215981801351,
+                2.4851199785868325,
+                0.9852800369262695,
+                0.9843893051147461,
+                2.4846827189127603
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.41",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "60.41",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9828693072001139,
+                2.483664035797119,
+                2.483760039011637,
+                0.9848693211873373,
+                2.485466639200846,
+                0.9845759868621826,
+                0.9844106833140055,
+                2.4819520314534507
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.18",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "60.18",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                2.4834133783976235,
+                0.9845759868621826,
+                0.9840693473815918,
+                2.4886560440063477,
+                0.986794630686442,
+                2.4807626406351724,
+                2.487856070200602,
+                0.9846986929575602
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.12",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "61.20",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "10",
+                "driver_version": "595.112.07"
+              }
+            }
+          ],
+          "repeats": 6,
+          "gap": 4.0,
+          "ratios": [
+            0.39617249170927543,
+            0.39631458365682104,
+            0.3963798219204776,
+            0.39613114923292464
+          ],
+          "speedup": 2.5237004642329115,
+          "reference_ms": 2.4851719935735064,
+          "tuned_ms": 0.9846506714820862
+        }
+      },
+      "thorough": {
+        "reload_s": 2.8763419479946606,
+        "winners": {
+          "mxfp8_self_attention": {
+            "id": "27",
+            "trials": 26,
+            "decision": null,
+            "confirmation": null,
+            "median_ms": null
+          },
+          "balanced_router_affinity": {
+            "id": "20b33f1bcb33226dbd7375cf",
+            "trials": 2,
+            "decision": "paired_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.05734329495691892
+          },
+          "balanced_routing": {
+            "id": "24370234b85ce80cedb8f56d",
+            "trials": 32,
+            "decision": "paired_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.20722199976444244
+          },
+          "mxfp8_balanced_experts": {
+            "id": "dc3dbb714cfbc7633fd89d63",
+            "trials": 32,
+            "decision": "paired_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.2259005733898708
+          },
+          "mxfp8_recompute_mlp": {
+            "id": "4c27a8691abdcbdb84f5fe50",
+            "trials": 32,
+            "decision": "deployment_improvement",
+            "confirmation": "complete",
+            "median_ms": 0.08458133041858673
+          }
+        },
+        "cold": {
+          "schema": 1,
+          "case": "moe512-skew",
+          "spec": {
+            "width": 512,
+            "depth": 8,
+            "heads": 8,
+            "kv": 8,
+            "lengths": [
+              64,
+              144,
+              256,
+              576,
+              1024,
+              1444,
+              324,
+              144,
+              120
+            ],
+            "hidden": 128,
+            "experts": 32,
+            "top_k": 4,
+            "shared": 256,
+            "causal": false,
+            "recipe": "ordinary"
+          },
+          "effort": "thorough",
+          "env": {
+            "gpu": "NVIDIA GeForce RTX 5090",
+            "vram_bytes": 33670758400,
+            "torch": "2.15.0+cu132",
+            "cuda": "13.2",
+            "triton": "3.9.0",
+            "cutlass": "4.9.0",
+            "source": "8123bc4977c090744bec99fedbe27992760aeaef86a90f7c4d59a881690ca1f6"
+          },
+          "before": {
+            "memory.free": "32097",
+            "power.draw": "8.83",
+            "clocks.sm": "225",
+            "temperature.gpu": "37",
+            "utilization.gpu": "0",
+            "driver_version": "595.112.07"
+          },
+          "after": {
+            "memory.free": "30774",
+            "power.draw": "494.57",
+            "clocks.sm": "2977",
+            "temperature.gpu": "56",
+            "utilization.gpu": "100",
+            "driver_version": "595.112.07"
+          },
+          "cold_seconds": 177.40530991501873,
+          "plan": 27,
+          "cold_peak_bytes": 345371136,
+          "shared_quick_control": "7b967ec267509dba149b3dc3"
+        },
+        "memory": {
+          "live_forward_bytes": 46850560,
+          "step_peak_bytes": 148365824
+        },
+        "setup_s": 2.056994193000719,
+        "compile_s": 2.023303573999999,
+        "relative_l2": [
+          3.816495442269362e-06,
+          0.0006292330578566745,
+          0.0017852664584280709
+        ],
+        "replay": [
+          0.0,
+          6.452122309630277e-06,
+          3.084215283586496e-05
+        ],
+        "changed_relative_l2": [
+          1.0690223807942388e-05,
+          0.0006250068672905216,
+          0.0017963476959834456
+        ],
+        "timing": {
+          "groups": [
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                2.483418623606364,
+                0.9698987007141113,
+                0.9673706690470377,
+                2.483679930369059,
+                0.9682186444600424,
+                2.483978589375814,
+                2.48582394917806,
+                0.9671040376027426
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "61.20",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "10",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "61.20",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "10",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9690612951914469,
+                2.4875733057657876,
+                2.486149311065674,
+                0.9689973195393881,
+                2.4771199226379395,
+                0.9680053393046061,
+                0.9685386816660563,
+                2.482634703318278
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.13",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "60.13",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "BAABABBA",
+              "ms": [
+                0.9676480293273926,
+                2.482810656229655,
+                2.484117348988851,
+                0.9683039983113607,
+                2.483242670694987,
+                0.9683679739634196,
+                0.9692320028940836,
+                2.4809120496114097
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.22",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "60.22",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            },
+            {
+              "order": "ABBABAAB",
+              "ms": [
+                2.485461393992106,
+                0.9675359725952148,
+                0.9683413505554199,
+                2.4830239613850913,
+                0.9678560098012289,
+                2.4819520314534507,
+                2.483418623606364,
+                0.967461347579956
+              ],
+              "before": {
+                "memory.free": "30246",
+                "power.draw": "60.08",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              },
+              "after": {
+                "memory.free": "30246",
+                "power.draw": "60.08",
+                "clocks.sm": "2572",
+                "temperature.gpu": "42",
+                "utilization.gpu": "0",
+                "driver_version": "595.112.07"
+              }
+            }
+          ],
+          "repeats": 6,
+          "gap": 4.0,
+          "ratios": [
+            0.3896381576579236,
+            0.3899416830348315,
+            0.3899821135175194,
+            0.38969381992760393
+          ],
+          "speedup": 2.5653013394085575,
+          "reference_ms": 2.483525276184082,
+          "tuned_ms": 0.9680653214454651
+        }
+      }
+    },
+    "gap_s": 4.0
+  },
+  "score": {
+    "best": "thorough",
+    "metrics": {
+      "off": {
+        "speedup": 1.0,
+        "ratios": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "latency_ms": 2.484649340311686,
+        "tokens_per_s": 1648522.362308952,
+        "gap_pct": 156.53013394085576,
+        "cold_s": null,
+        "compile_s": 7.980256016,
+        "setup_s": 16.90040996897733,
+        "step_peak_bytes": 160244224,
+        "max_relative_l2": 3.6340051324376506e-05,
+        "flags": []
+      },
+      "quick": {
+        "speedup": 2.483076793752668,
+        "ratios": [
+          0.4153951358607281,
+          0.40270401491324553,
+          0.4026246089122362,
+          0.40274831947767137
+        ],
+        "latency_ms": 1.0005346735318503,
+        "tokens_per_s": 4093811.147535019,
+        "gap_pct": 3.3113976121384336,
+        "cold_s": 50.73377626697766,
+        "compile_s": 2.194952805,
+        "setup_s": 3.2953095459961332,
+        "step_peak_bytes": 148103680,
+        "max_relative_l2": 0.0018020380096237603,
+        "flags": []
+      },
+      "balanced": {
+        "speedup": 2.5237004642329115,
+        "ratios": [
+          0.39617249170927543,
+          0.39631458365682104,
+          0.3963798219204776,
+          0.39613114923292464
+        ],
+        "latency_ms": 0.9846506714820862,
+        "tokens_per_s": 4159850.918331008,
+        "gap_pct": 1.6484077950308818,
+        "cold_s": 78.33575428801123,
+        "compile_s": 2.017109769000001,
+        "setup_s": 2.050364904978778,
+        "step_peak_bytes": 149217792,
+        "max_relative_l2": 0.0018021249548986892,
+        "flags": []
+      },
+      "thorough": {
+        "speedup": 2.5653013394085575,
+        "ratios": [
+          0.3896381576579236,
+          0.3899416830348315,
+          0.3899821135175194,
+          0.38969381992760393
+        ],
+        "latency_ms": 0.9680653214454651,
+        "tokens_per_s": 4231119.439217247,
+        "gap_pct": 0.0,
+        "cold_s": 177.40530991501873,
+        "compile_s": 2.023303573999999,
+        "setup_s": 2.056994193000719,
+        "step_peak_bytes": 148365824,
+        "max_relative_l2": 0.0017963476959834456,
+        "flags": []
+      }
+    },
+    "shared_quick_control": "7b967ec267509dba149b3dc3",
+    "spec": {
+      "width": 512,
+      "depth": 8,
+      "heads": 8,
+      "kv": 8,
+      "lengths": [
+        64,
+        144,
+        256,
+        576,
+        1024,
+        1444,
+        324,
+        144,
+        120
+      ],
+      "hidden": 128,
+      "experts": 32,
+      "top_k": 4,
+      "shared": 256,
+      "causal": false,
+      "recipe": "ordinary"
+    },
+    "gap_s": 4.0
+  },
+  "first_direct_check": {
+    "samples": 7,
+    "calls_per_sample": 3,
+    "status": "unqualified_incumbent",
+    "failures": [
+      {
+        "round": 0,
+        "candidate": "incumbent",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.40778664747873944,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.043031891667283086,
+            "relative_mad": 0.021507973807397992,
+            "relative_range": 0.1149489387696914,
+            "relative_split_drift": 0.017178919279883714,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 1.149489387696914
+          }
+        }
+      },
+      {
+        "round": 0,
+        "candidate": "challenger",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.38780800501505536,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.041858228183508595,
+            "relative_mad": 0.012418556345258482,
+            "relative_range": 0.10938748141812066,
+            "relative_split_drift": 0.03213266488433638,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 1.0938748141812065
+          }
+        }
+      },
+      {
+        "round": 1,
+        "candidate": "challenger",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.38095998764038086,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.06237871590132009,
+            "relative_mad": 0.04068311280949168,
+            "relative_range": 0.1649867134959089,
+            "relative_split_drift": 0.04741711111472705,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 1.649867134959089
+          }
+        }
+      },
+      {
+        "round": 1,
+        "candidate": "incumbent",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.3973653316497803,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.1442099865926344,
+            "relative_mad": 0.03881569907918239,
+            "relative_range": 0.37496312509587465,
+            "relative_split_drift": 0.07059831644437715,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 3.749631250958746
+          }
+        }
+      },
+      {
+        "round": 2,
+        "candidate": "incumbent",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.4065599838892619,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.1182213073983151,
+            "relative_mad": 0.04743536501346783,
+            "relative_range": 0.3014168027752167,
+            "relative_split_drift": 0.22571174647656325,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 7.523724882552108
+          }
+        }
+      },
+      {
+        "round": 2,
+        "candidate": "challenger",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.3719093402226766,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.061251544818082995,
+            "relative_mad": 0.013322214392902213,
+            "relative_range": 0.17902569661212434,
+            "relative_split_drift": 0.046376879726862934,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 1.7902569661212433
+          }
+        }
+      },
+      {
+        "round": 3,
+        "candidate": "challenger",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.3845599889755249,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.07643505061631103,
+            "relative_mad": 0.04991325996725077,
+            "relative_range": 0.19527072820192345,
+            "relative_split_drift": 0.03604467103936873,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 1.9527072820192344
+          }
+        }
+      },
+      {
+        "round": 4,
+        "candidate": "incumbent",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.42978131771087646,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.08083117213353648,
+            "relative_mad": 0.05487443787103701,
+            "relative_range": 0.2210240369622186,
+            "relative_split_drift": 0.1361684631586694,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 4.5389487719556465
+          }
+        }
+      },
+      {
+        "round": 4,
+        "candidate": "challenger",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.37671999136606854,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.09754274631266774,
+            "relative_mad": 0.034487112399186254,
+            "relative_range": 0.2896580327407852,
+            "relative_split_drift": 0.04674737083154852,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 2.896580327407852
+          }
+        }
+      },
+      {
+        "round": 5,
+        "candidate": "challenger",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.3773973385492961,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.1248364314866534,
+            "relative_mad": 0.06312714431090663,
+            "relative_range": 0.38175859685401914,
+            "relative_split_drift": 0.1460812644149548,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 4.869375480498494
+          }
+        }
+      },
+      {
+        "round": 5,
+        "candidate": "incumbent",
+        "status": "timing_ineligible",
+        "error": "nonstationary deployment timing",
+        "median_ms": 0.3988746802012126,
+        "collection": {
+          "stationary": false,
+          "quality": {
+            "stationary": false,
+            "relative_stdev": 0.039775681346332664,
+            "relative_mad": 0.020631380124148065,
+            "relative_range": 0.10718150310669156,
+            "relative_split_drift": 0.01928091324874153,
+            "drift_limit": 0.03,
+            "range_limit": 0.1,
+            "quality_score": 1.0718150310669154
+          }
+        }
+      }
+    ]
+  }
+}

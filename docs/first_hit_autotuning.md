@@ -1,9 +1,18 @@
 # First-hit autotuning: use and current evidence
 
+See [joint mutations and the 100-model cohort](interaction_cohort.md) for grouped search, how to disable it and the measurement schema.
+
 The first real input can tune a new workload, persist the winner, and reuse it
 on later calls or in a fresh process. This works through the tested
 `torch.compile(fullgraph=True)` linear paths; no separate tuning call is needed.
 Compilation and first backward can each incur setup cost.
+
+On RTX 5090, fresh progressive mixed training searches with at least 16 trials
+automatically rank proposals for supported MXFP8 dense MLPs, balanced experts
+and flat routers. The model runs on the CPU during search. It cannot publish
+a winner. See [scope, opt-outs and measured costs](autotuning_integrated.md).
+
+For an opt-in comparison of execution paths before local refinement, see [hierarchical FFN search](hierarchical_search.md). The existing policy remains the default.
 
 ## Start without a learned model
 
@@ -64,6 +73,38 @@ Scores and confirmations stay with the original shape. The progressive
 mixed recompute MLP search builds a smaller initial pool of structural
 proposals (64 instead of 512) when using the default without a prior or
 predictor. Explicit nondefault pool sizes still apply.
+
+## How graph trials are timed
+
+Dense MXFP8 MLP with `measurement_mode="outer_capture"`, routed MXFP8
+experts and flat routing share the following search protocol. The MLP's
+direct and private replay modes keep their own execution boundaries.
+
+1. Validate the requested workload and warm it before capture. Queue a
+   series of CUDA event boundaries and wait once at the end of the series.
+   Calibration pilots have their own waits and never enter the score.
+2. Target 200 ms of graph warmup, bounded to 10–4096 replays. Within
+   250 ms of a stable series on the same device and in the same search,
+   compare two adjacent windows targeting 10 ms each. Restore the full
+   target when their relative change exceeds 1.5%.
+3. With a measured incumbent and at least five requested samples, screen
+   new proposals with three batches targeting 2 ms each. A stationary
+   series whose **fastest** sample is over 5% slower than the incumbent
+   is recorded as `screen_only`. It cannot win. Otherwise collect the
+   full requested series at a minimum target of 4 ms per batch. A noisy
+   full series can be repeated at 4× and 16× the target.
+4. Contender confirmations collect fresh samples on the validated graph.
+   With `finalist_rounds=2`, finalists also compete in both orders.
+   With two graphs the first round runs `ABBABAAB BAABABBA` and the
+   second reverses the starting arm. Three graphs use the same forward
+   and reverse permutations. Normalize each event interval by its own
+   workload count. Keep the existing margin and consistency requirements.
+
+The search retains up to three finalist captures with separate allocation
+pools. Limited headroom or incompatible streams can force fresh captures or
+serial confirmation. Graphs and device timing history stay local to the
+search. The independent benchmark's four blocks with four-second gaps
+remain separate from first-hit tuning.
 
 ## Reuse versus refinement
 

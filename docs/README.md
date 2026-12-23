@@ -20,8 +20,17 @@ the [generated reference](api_reference.md) owns exact signatures and defaults.
 | Understand precision | [Training](training.md) · [Formats](formats.md) |
 | Build a packed attention block | [MXFP8SelfAttention and its functional API](flash_attention.md#projected-mxfp8-training) |
 | Tune variable-length attention | [Calibration and cache](attention_autotuning/plans.md) · [Causal and bidirectional measurements](attention_autotuning/coverage.md) · [Original review](attention_autotuning/README.md) |
-| Configure effort and cache reuse/refinement | [First-hit autotuning](first_hit_autotuning.md) |
-| Compare dense and MoE blocks with compiled BF16 | [Five-model autotuning checks](model_autotune.md) |
+| Configure effort and cache reuse/refinement | [First-hit autotuning](first_hit_autotuning.md) · [Joint mutations and 100-model cohort](interaction_cohort.md) |
+| Try backend competition and selective search | [Hierarchical FFN search](hierarchical_search.md) |
+| Check repeatability and winner selection | [FFN search stability](search_stability.md) · [Flat routing search](routing_selection.md) |
+| Evaluate joint edits against simpler alternatives | [Six-hour cohort and fresh replays](interaction_six_hour.md) |
+| Measure cold search quality and compare learned orderings | [Time to winner and held-out GPU comparisons](search_learning.md) |
+| Compare fixed-time search regret and replay the finalists | [Structural coverage, mutation transfer and ranking](autotuning_quality.md) |
+| Check automatic FFN proposal ranking and the routing safeguard | [Integrated RTX 5090 search and fresh reprofile](autotuning_integrated.md) |
+| Check which learned schedules survive first-hit confirmation and cache reload | [Compiled dense and MoE layer qualification](autotuning_promotion.md) |
+| Inspect verified proposals, compile cost and the second dataset | [Cost-aware search](search_acquisition.md) |
+| Compare dense MLP schedules by kernel role | [MXFP8 MLP tuning and replay](dense_portfolio.md) |
+| Compare dense and MoE blocks with compiled BF16 | [Five-model autotuning checks](model_autotune.md) · [Block preflight budgets and compiler overlap](preflight_budget.md) · [Parallel CuTe compilation](compile_ahead.md) · [Routing, executable caching and selective refinement](tuning_followup.md) · [Earlier five-model reprofile](block_reprofile.md) · [Selective default and routing qualification](block_qualification.md) |
 | Compare tuning effort across GPUs and flag regressions | [Tuning quality benchmark](tuning_regression.md) |
 | Compile and use graphs, streams and caches | [Execution](execution.md) |
 | Retire warmup scratch and share reduction workspaces safely | [Execution resources](execution_resources.md) |

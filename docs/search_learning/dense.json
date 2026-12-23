@@ -1,0 +1,6293 @@
+{
+  "mxfp8/balanced": {
+    "summary": {
+      "sessions": 22,
+      "unique_best": 8,
+      "trials": {
+        "4": 21,
+        "2": 1
+      },
+      "best_trial": {
+        "4": 21,
+        "2": 1
+      },
+      "best_strategy": {
+        "structural": 22
+      },
+      "best_backends": {
+        "prequant/prequant": 22
+      },
+      "varied_within_prepared": {
+        "down_backward.dw.reduction_tile": 21,
+        "down_backward.dw.split_reduction": 21,
+        "down_backward.dx.gemm.a_swizzle": 21,
+        "down_backward.dx.gemm.epilogue": 21,
+        "down_backward.dx.gemm.epilogue_stages": 21,
+        "down_backward.dx.gemm.grid_swizzle": 21,
+        "down_backward.dx.gemm.mma_schedule": 21,
+        "down_backward.dx.gemm.persistent_waves": 21,
+        "down_backward.dx.gemm.producer_registers": 21,
+        "down_backward.dx.gemm.scale_role": 21,
+        "down_backward.dx.gemm.store_vec": 21,
+        "down_gemm.a_swizzle": 21,
+        "down_gemm.b_swizzle": 21,
+        "down_gemm.consumer_registers": 21,
+        "down_gemm.epilogue": 21,
+        "down_gemm.epilogue_stages": 21,
+        "down_gemm.grid_swizzle": 21,
+        "down_gemm.mma_schedule": 21,
+        "down_gemm.persistent_waves": 21,
+        "down_gemm.producer_registers": 21,
+        "down_gemm.scale_role": 21,
+        "down_gemm.store_vec": 21,
+        "gate_backward.dw.reduction_tile": 21,
+        "gate_backward.dw.split_reduction": 21,
+        "gate_backward.dx.gemm.a_swizzle": 21,
+        "gate_backward.dx.gemm.epilogue": 21,
+        "gate_backward.dx.gemm.epilogue_stages": 21,
+        "gate_backward.dx.gemm.grid_swizzle": 21,
+        "gate_backward.dx.gemm.mma_schedule": 21,
+        "gate_backward.dx.gemm.persistent_waves": 21,
+        "gate_backward.dx.gemm.producer_registers": 21,
+        "gate_backward.dx.gemm.store_vec": 21,
+        "gate_prequant.gemm.a_swizzle": 21,
+        "gate_prequant.gemm.atom_layout_m": 21,
+        "gate_prequant.gemm.b_swizzle": 21,
+        "gate_prequant.gemm.consumer_registers": 21,
+        "gate_prequant.gemm.glu_quant_vec": 21,
+        "gate_prequant.gemm.grid_swizzle": 21,
+        "gate_prequant.gemm.mma_schedule": 21,
+        "gate_prequant.gemm.persistent_waves": 21,
+        "gate_prequant.gemm.producer_registers": 21,
+        "gate_prequant.gemm.scale_role": 21,
+        "gate_prequant.gemm.tile_m": 21,
+        "gate_prequant.gemm.tile_n": 21
+      },
+      "after_2": {
+        "n": 22,
+        "median_gain": 1.134158051272573,
+        "max_gain": 1.30460732533926,
+        "above_1p5": 21,
+        "above_5": 20
+      },
+      "after_4": {
+        "n": 21,
+        "median_gain": 1.0,
+        "max_gain": 1.0,
+        "above_1p5": 0,
+        "above_5": 0
+      }
+    },
+    "sessions": [
+      {
+        "model": 84,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "f9106d79319801787d65f7f2",
+        "prefix": {
+          "2": 1.1518211671086096,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 90,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "240fa73f518fcdf2c86b8fde",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 68,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "f9106d79319801787d65f7f2",
+        "prefix": {
+          "2": 1.0433216049566432,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 74,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "b41548f5fde11a94914c2f8a",
+        "prefix": {
+          "2": 1.0866166096468128,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 78,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d28ff0ff37c8ae3272ab84fa",
+        "prefix": {
+          "2": 1.105739602205693,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 4,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d28ff0ff37c8ae3272ab84fa",
+        "prefix": {
+          "2": 1.167646603865815,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 8,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "904b9e493af205d575d53ffc",
+        "prefix": {
+          "2": 1.1330306185513557,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 16,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "904b9e493af205d575d53ffc",
+        "prefix": {
+          "2": 1.167432464349632,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 20,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d28ff0ff37c8ae3272ab84fa",
+        "prefix": {
+          "2": 1.1951616156236093,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 24,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d28ff0ff37c8ae3272ab84fa",
+        "prefix": {
+          "2": 1.1699868026618996,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 30,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "b41548f5fde11a94914c2f8a",
+        "prefix": {
+          "2": 1.1088843607822507,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 32,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "1fa1ba80abe5550ed532b903",
+        "prefix": {
+          "2": 1.30460732533926,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 36,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "5a475cfa7b04818560b0cf85",
+        "prefix": {
+          "2": 1.1218231112754251,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 40,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "1fa1ba80abe5550ed532b903",
+        "prefix": {
+          "2": 1.1287746638908587,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 44,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "7e9bf03107d9bad839ef5afa",
+        "prefix": {
+          "2": 1.1352854839937907,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 52,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "5a475cfa7b04818560b0cf85",
+        "prefix": {
+          "2": 1.1538638544073605,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 54,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "5a475cfa7b04818560b0cf85",
+        "prefix": {
+          "2": 1.1247860822313909,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 56,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "904b9e493af205d575d53ffc",
+        "prefix": {
+          "2": 1.183089721505698,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 58,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d28ff0ff37c8ae3272ab84fa",
+        "prefix": {
+          "2": 1.1272496619458463,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 62,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "904b9e493af205d575d53ffc",
+        "prefix": {
+          "2": 1.2031000419837565,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 64,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d28ff0ff37c8ae3272ab84fa",
+        "prefix": {
+          "2": 1.1316480160536346,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 66,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "mxfp8",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "5a475cfa7b04818560b0cf85",
+        "prefix": {
+          "2": 1.1880939633408667,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "mxfp8/extensive": {
+    "summary": {
+      "sessions": 7,
+      "unique_best": 6,
+      "trials": {
+        "64": 7
+      },
+      "best_trial": {
+        "4": 3,
+        "55": 2,
+        "25": 1,
+        "64": 1
+      },
+      "best_strategy": {
+        "structural": 3,
+        "grouped_mutation": 3,
+        "random": 1
+      },
+      "best_backends": {
+        "prequant/prequant": 7
+      },
+      "varied_within_prepared": {
+        "backward_overlap": 4,
+        "down_backward.dw.gemm.k_tile_unroll": 1,
+        "down_backward.dw.gemm.scale_layout": 7,
+        "down_backward.dw.gemm.scale_role": 7,
+        "down_backward.dw.reduction_tile": 7,
+        "down_backward.dw.split_reduction": 7,
+        "down_backward.dx.gemm.a_ldmatrix_matrices": 2,
+        "down_backward.dx.gemm.a_swizzle": 7,
+        "down_backward.dx.gemm.epilogue": 7,
+        "down_backward.dx.gemm.epilogue_stages": 7,
+        "down_backward.dx.gemm.grid_swizzle": 7,
+        "down_backward.dx.gemm.mma_schedule": 7,
+        "down_backward.dx.gemm.persistent_waves": 7,
+        "down_backward.dx.gemm.producer_registers": 7,
+        "down_backward.dx.gemm.scale_role": 7,
+        "down_backward.dx.gemm.store_vec": 7,
+        "down_backward.dx.quant_a.load_bits": 7,
+        "down_backward.dx.quant_a.num_warps": 6,
+        "down_backward.dx.quant_a.persistent_waves": 7,
+        "down_gemm.a_swizzle": 7,
+        "down_gemm.atom_layout_m": 7,
+        "down_gemm.b_swizzle": 7,
+        "down_gemm.consumer_registers": 7,
+        "down_gemm.epilogue": 7,
+        "down_gemm.epilogue_stages": 7,
+        "down_gemm.grid_swizzle": 7,
+        "down_gemm.mma_schedule": 7,
+        "down_gemm.persistent_waves": 7,
+        "down_gemm.producer_registers": 7,
+        "down_gemm.scale_role": 7,
+        "down_gemm.store_vec": 7,
+        "down_quant.load_bits": 5,
+        "down_quant.quant_vec": 4,
+        "gate_backward.dw.gemm.atom_layout_m": 2,
+        "gate_backward.dw.gemm.scale_layout": 7,
+        "gate_backward.dw.gemm.scale_role": 7,
+        "gate_backward.dw.gemm.sfa_s2r_bits": 3,
+        "gate_backward.dw.gemm.tile_m": 1,
+        "gate_backward.dw.quant_a.scale_layout": 2,
+        "gate_backward.dw.quant_b.load_bits": 7,
+        "gate_backward.dw.quant_b.num_warps": 5,
+        "gate_backward.dw.quant_b.persistent_waves": 5,
+        "gate_backward.dw.quant_b.quant_store_bits": 6,
+        "gate_backward.dw.quant_b.quant_vec": 7,
+        "gate_backward.dw.quant_b.scale_layout": 2,
+        "gate_backward.dw.quant_b.transposed_smem_padding": 2,
+        "gate_backward.dw.quant_b.transposed_tile_k": 4,
+        "gate_backward.dw.quant_launches": 2,
+        "gate_backward.dw.reduction_tile": 7,
+        "gate_backward.dw.split_reduction": 7,
+        "gate_backward.dx.gemm.a_swizzle": 7,
+        "gate_backward.dx.gemm.epilogue": 7,
+        "gate_backward.dx.gemm.epilogue_stages": 7,
+        "gate_backward.dx.gemm.grid_swizzle": 7,
+        "gate_backward.dx.gemm.mma_schedule": 7,
+        "gate_backward.dx.gemm.persistent_waves": 7,
+        "gate_backward.dx.gemm.producer_registers": 7,
+        "gate_backward.dx.gemm.scale_layout": 7,
+        "gate_backward.dx.gemm.scale_role": 7,
+        "gate_backward.dx.gemm.store_vec": 7,
+        "gate_backward.dx.quant_a.scale_layout": 2,
+        "gate_backward.dx.quant_b.load_bits": 7,
+        "gate_backward.dx.quant_b.num_warps": 5,
+        "gate_backward.dx.quant_b.persistent_waves": 4,
+        "gate_backward.dx.quant_b.quant_store_bits": 6,
+        "gate_backward.dx.quant_b.quant_vec": 7,
+        "gate_backward.dx.quant_b.scale_layout": 7,
+        "gate_backward.dx.quant_b.transposed_smem_padding": 2,
+        "gate_backward.dx.quant_b.transposed_tile_k": 4,
+        "gate_backward.dx.quant_launches": 2,
+        "gate_prequant.gemm.a_swizzle": 7,
+        "gate_prequant.gemm.atom_layout_m": 7,
+        "gate_prequant.gemm.b_swizzle": 7,
+        "gate_prequant.gemm.consumer_registers": 7,
+        "gate_prequant.gemm.glu_quant_vec": 7,
+        "gate_prequant.gemm.grid_swizzle": 7,
+        "gate_prequant.gemm.mma_schedule": 7,
+        "gate_prequant.gemm.persistent_waves": 7,
+        "gate_prequant.gemm.producer_registers": 7,
+        "gate_prequant.gemm.scale_role": 7,
+        "gate_prequant.gemm.tile_m": 7,
+        "gate_prequant.gemm.tile_n": 7,
+        "gate_prequant.quant.load_bits": 7,
+        "gate_prequant.quant.num_warps": 3,
+        "gate_prequant.quant.quant_store_bits": 7,
+        "gate_prequant.quant.quant_vec": 7,
+        "recompute.gemm.atom_layout_m": 7,
+        "recompute.gemm.consumer_registers": 5,
+        "recompute.gemm.glu_grad_load": 5,
+        "recompute.gemm.glu_grad_store": 7,
+        "recompute.gemm.glu_scratch_swizzle": 7,
+        "recompute.gemm.maxrregcount": 4,
+        "recompute.gemm.mma_schedule": 2,
+        "recompute.gemm.producer_registers": 6,
+        "recompute.gemm.scale_load_vec": 4,
+        "recompute.gemm.scale_recycle": 5,
+        "recompute.gemm.scale_role": 6,
+        "recompute.gemm.scale_schedule": 3,
+        "recompute.gemm.stages": 7,
+        "recompute.gemm.tile_m": 7,
+        "down_backward.dw.gemm.grid_swizzle": 2,
+        "down_backward.dw.gemm.raster": 2,
+        "down_backward.dx.gemm.atom_layout_m": 2,
+        "down_backward.dx.gemm.b_swizzle": 1,
+        "down_backward.dx.gemm.consumer_registers": 1,
+        "down_backward.dx.gemm.tile_m": 2,
+        "down_backward.dx.quant_a.maxrregcount": 2,
+        "down_backward.dx.quant_a.quant_amax": 1,
+        "down_backward.dx.quant_a.quant_math": 1,
+        "down_backward.dx.quant_a.quant_store_bits": 6,
+        "down_backward.dx.quant_a.quant_vec": 4,
+        "down_backward.dx.quant_a.transposed_load_engine": 2,
+        "down_backward.dx.quant_a.transposed_smem_padding": 2,
+        "down_backward.dx.quant_a.transposed_tile_k": 2,
+        "down_backward.dx.quant_a.transposed_tile_rows": 1,
+        "down_backward.dx.quant_b.transposed_smem_padding": 4,
+        "down_backward.dx.quant_b.transposed_tile_k": 3,
+        "down_backward.dx.quant_b.transposed_tile_rows": 2,
+        "down_backward.quant_schedule": 1,
+        "down_quant.quant_amax": 1,
+        "down_quant.quant_math": 1,
+        "down_quant.reduction": 1,
+        "gate_backward.dw.quant_b.maxrregcount": 2,
+        "gate_backward.dx.gemm.tile_locality": 1,
+        "gate_backward.dx.gemm.tiles_per_cta": 1,
+        "gate_backward.dx.quant_b.native_scale_store": 3,
+        "gate_prequant.gemm.stages": 3,
+        "recompute.gemm.a_swizzle": 3,
+        "recompute.quant.load_bits": 3,
+        "recompute.quant.num_warps": 3,
+        "recompute.quant.quant_amax": 1,
+        "recompute.quant.quant_store_bits": 3,
+        "recompute.quant.quant_vec": 2,
+        "recompute.quant.reduction": 1,
+        "down_backward.dw.gemm.a_swizzle": 3,
+        "down_backward.dw.gemm.b_swizzle": 3,
+        "down_backward.dw.gemm.epilogue": 1,
+        "down_backward.dw.gemm.stages": 1,
+        "down_backward.dw.gemm.store_vec": 1,
+        "down_backward.dw.reduction": 1,
+        "down_backward.dw.workspace_epilogue": 1,
+        "down_backward.dx.quant_b.quant_amax": 1,
+        "down_backward.dx.quant_b.quant_math": 1,
+        "down_backward.dx.quant_b.reduction": 1,
+        "down_backward.execution_order": 3,
+        "down_backward.stream_schedule": 4,
+        "down_quant.num_warps": 4,
+        "down_quant.quant_store_bits": 4,
+        "gate_backward.dw.gemm.consumer_registers": 1,
+        "gate_backward.dw.gemm.maxrregcount": 1,
+        "gate_backward.dw.quant_b.transposed_load_engine": 1,
+        "gate_backward.dw.split_partition": 3,
+        "recompute.gemm.b_swizzle": 2,
+        "down_backward.dw.gemm.a_ldmatrix_matrices": 3,
+        "down_backward.dw.gemm.b_ldmatrix_matrices": 2,
+        "down_backward.dx.gemm.scale_layout": 2,
+        "down_backward.dx.quant_a.scale_layout": 1,
+        "down_backward.dx.quant_b.maxrregcount": 1,
+        "down_backward.dx.quant_b.scale_layout": 1,
+        "gate_prequant.gemm.scale_smem_store": 1,
+        "recompute.gemm.glu_quant_vec": 1,
+        "recompute.quant.persistent_waves": 1,
+        "down_backward.dx.quant_b.load_bits": 1,
+        "down_backward.dx.quant_b.num_warps": 1,
+        "down_backward.dx.quant_b.persistent_waves": 2,
+        "gate_backward.dw.gemm.a_swizzle": 1,
+        "gate_backward.dw.gemm.b_swizzle": 1,
+        "gate_prequant.gemm.scale_load_vec": 1,
+        "gate_prequant.quant.maxrregcount": 2,
+        "recompute.gemm.tile_locality": 1,
+        "down_backward.dw.gemm.consumer_registers": 1,
+        "down_backward.dw.gemm.maxrregcount": 1,
+        "down_backward.dw.gemm.producer_registers": 1,
+        "down_backward.dw.split_partition": 2,
+        "down_backward.dx.gemm.b_ldmatrix_matrices": 1,
+        "down_backward.dx.quant_b.transposed_load_engine": 1,
+        "down_gemm.a_ldmatrix_matrices": 1,
+        "down_gemm.stages": 1,
+        "down_gemm.tile_m": 1,
+        "gate_backward.dw.gemm.k_tile_unroll": 1,
+        "gate_backward.dw.gemm.sfb_s2r_bits": 1,
+        "gate_backward.dw.quant_a.transposed_smem_padding": 1,
+        "gate_backward.dw.quant_a.transposed_tile_k": 1,
+        "gate_backward.dw.quant_a.transposed_tile_rows": 1,
+        "gate_backward.dw.quant_b.native_scale_store": 2,
+        "gate_backward.dw.reduction_threads": 2,
+        "gate_backward.dw.reduction_vector": 1,
+        "gate_backward.dw.reduction_waves": 2,
+        "gate_backward.dx.gemm.k_tile_unroll": 1,
+        "gate_backward.dx.quant_a.transposed_smem_padding": 1,
+        "gate_backward.dx.quant_a.transposed_tile_k": 1,
+        "gate_backward.dx.quant_a.transposed_tile_rows": 1,
+        "gate_backward.dx.quant_b.transposed_tile_rows": 1,
+        "gate_prequant.gemm.maxrregcount": 1,
+        "gate_prequant.gemm.scale_l1_evict": 1,
+        "gate_prequant.gemm.scale_l2_prefetch": 1,
+        "recompute.gemm.a_ldmatrix_matrices": 1,
+        "recompute.gemm.tile_n": 1,
+        "saved_vector_pack": 1,
+        "down_backward.dw.gemm.sfa_s2r_bits": 1,
+        "down_backward.dw.gemm.sfb_s2r_bits": 1,
+        "down_backward.dx.quant_launches": 1,
+        "down_quant.persistent_waves": 1,
+        "gate_backward.dx.quant_b.quant_amax": 1,
+        "gate_backward.dx.quant_b.quant_math": 1,
+        "gate_backward.dx.quant_b.reduction": 1
+      },
+      "after_2": {
+        "n": 7,
+        "median_gain": 1.161039330568189,
+        "max_gain": 1.3031989584226273,
+        "above_1p5": 7,
+        "above_5": 7
+      },
+      "after_4": {
+        "n": 7,
+        "median_gain": 1.0003523622692498,
+        "max_gain": 1.070250361387237,
+        "above_1p5": 1,
+        "above_5": 1
+      },
+      "after_8": {
+        "n": 7,
+        "median_gain": 1.0003523622692498,
+        "max_gain": 1.070250361387237,
+        "above_1p5": 1,
+        "above_5": 1
+      },
+      "after_16": {
+        "n": 7,
+        "median_gain": 1.0003523622692498,
+        "max_gain": 1.070250361387237,
+        "above_1p5": 1,
+        "above_5": 1
+      }
+    },
+    "sessions": [
+      {
+        "model": 8,
+        "device": "5090-0",
+        "effort": "extensive",
+        "group": "mxfp8",
+        "trials": 64,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "904b9e493af205d575d53ffc",
+        "prefix": {
+          "2": 1.1363717655124592,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 44,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 16,
+        "device": "5090-0",
+        "effort": "extensive",
+        "group": "mxfp8",
+        "trials": 64,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "904b9e493af205d575d53ffc",
+        "prefix": {
+          "2": 1.161039330568189,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 45,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 24,
+        "device": "5090-0",
+        "effort": "extensive",
+        "group": "mxfp8",
+        "trials": 64,
+        "best_trial": 55,
+        "strategy": "grouped_mutation",
+        "best": "fe51066e863c85e46a96651d",
+        "prefix": {
+          "2": 1.2593656737447483,
+          "4": 1.070250361387237,
+          "8": 1.070250361387237,
+          "16": 1.070250361387237
+        },
+        "prepared": 38,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 32,
+        "device": "5090-0",
+        "effort": "extensive",
+        "group": "mxfp8",
+        "trials": 64,
+        "best_trial": 25,
+        "strategy": "grouped_mutation",
+        "best": "3420c92fe6edfbbde79df928",
+        "prefix": {
+          "2": 1.3031989584226273,
+          "4": 1.0056350360319766,
+          "8": 1.0056350360319766,
+          "16": 1.0056350360319766
+        },
+        "prepared": 39,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 40,
+        "device": "5090-1",
+        "effort": "extensive",
+        "group": "mxfp8",
+        "trials": 64,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "1fa1ba80abe5550ed532b903",
+        "prefix": {
+          "2": 1.1301565672465623,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 44,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 56,
+        "device": "5090-1",
+        "effort": "extensive",
+        "group": "mxfp8",
+        "trials": 64,
+        "best_trial": 64,
+        "strategy": "random",
+        "best": "4eb7b5bc7e3a09a952f67caa",
+        "prefix": {
+          "2": 1.1829286314361034,
+          "4": 1.0003523622692498,
+          "8": 1.0003523622692498,
+          "16": 1.0003523622692498
+        },
+        "prepared": 45,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 64,
+        "device": "5090-1",
+        "effort": "extensive",
+        "group": "mxfp8",
+        "trials": 64,
+        "best_trial": 55,
+        "strategy": "grouped_mutation",
+        "best": "663eaef3fe22bacf9f085018",
+        "prefix": {
+          "2": 1.1443317109300637,
+          "4": 1.012239671175265,
+          "8": 1.012239671175265,
+          "16": 1.0120980719458972
+        },
+        "prepared": 38,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "mxfp8/quick": {
+    "summary": {
+      "sessions": 22,
+      "unique_best": 8,
+      "trials": {
+        "2": 21,
+        "1": 1
+      },
+      "best_trial": {
+        "2": 21,
+        "1": 1
+      },
+      "best_strategy": {
+        "structural": 21,
+        "initial": 1
+      },
+      "best_backends": {
+        "prequant/prequant": 21,
+        "onchip/onchip": 1
+      },
+      "varied_within_prepared": {},
+      "after_2": {
+        "n": 21,
+        "median_gain": 1.0,
+        "max_gain": 1.0,
+        "above_1p5": 0,
+        "above_5": 0
+      }
+    },
+    "sessions": [
+      {
+        "model": 84,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "337509d9660be3e01521c487",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 90,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 1,
+        "best_trial": 1,
+        "strategy": "initial",
+        "best": "2d42b16bdb33f4b6b7ff67aa",
+        "prefix": {},
+        "prepared": 0,
+        "winner_pair": "onchip/onchip"
+      },
+      {
+        "model": 68,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "337509d9660be3e01521c487",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 74,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "81d74414e23414c61ad8674d",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 78,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "22d06ade29b02ae1dbced6e0",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 4,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "22d06ade29b02ae1dbced6e0",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 8,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "c95064ddc1ea273fd8aa860c",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 16,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "c95064ddc1ea273fd8aa860c",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 20,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "22d06ade29b02ae1dbced6e0",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 24,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "22d06ade29b02ae1dbced6e0",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 30,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "81d74414e23414c61ad8674d",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 32,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "909ee56c4a957ec8ada1a9f4",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 36,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "db3b121d579209e6cca35c94",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 40,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "909ee56c4a957ec8ada1a9f4",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 44,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "240fa73f518fcdf2c86b8fde",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 52,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "db3b121d579209e6cca35c94",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 54,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "db3b121d579209e6cca35c94",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 56,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "c95064ddc1ea273fd8aa860c",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 58,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "22d06ade29b02ae1dbced6e0",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 62,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "c95064ddc1ea273fd8aa860c",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 64,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "22d06ade29b02ae1dbced6e0",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 66,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "mxfp8",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "db3b121d579209e6cca35c94",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "mxfp8/thorough": {
+    "summary": {
+      "sessions": 22,
+      "unique_best": 12,
+      "trials": {
+        "32": 18,
+        "18": 1,
+        "24": 1,
+        "31": 2
+      },
+      "best_trial": {
+        "4": 16,
+        "8": 3,
+        "29": 1,
+        "11": 1,
+        "28": 1
+      },
+      "best_strategy": {
+        "structural": 16,
+        "grouped_mutation": 4,
+        "random": 2
+      },
+      "best_backends": {
+        "prequant/prequant": 22
+      },
+      "varied_within_prepared": {
+        "backward_overlap": 13,
+        "down_backward.dw.gemm.scale_layout": 22,
+        "down_backward.dw.gemm.scale_role": 22,
+        "down_backward.dw.gemm.stages": 1,
+        "down_backward.dw.reduction_tile": 22,
+        "down_backward.dw.split_reduction": 22,
+        "down_backward.dx.gemm.a_swizzle": 22,
+        "down_backward.dx.gemm.epilogue": 22,
+        "down_backward.dx.gemm.epilogue_stages": 22,
+        "down_backward.dx.gemm.grid_swizzle": 22,
+        "down_backward.dx.gemm.mma_schedule": 22,
+        "down_backward.dx.gemm.persistent_waves": 22,
+        "down_backward.dx.gemm.producer_registers": 22,
+        "down_backward.dx.gemm.scale_role": 22,
+        "down_backward.dx.gemm.store_vec": 22,
+        "down_backward.dx.quant_a.load_bits": 13,
+        "down_backward.dx.quant_a.quant_vec": 8,
+        "down_backward.execution_order": 3,
+        "down_backward.stream_schedule": 4,
+        "down_gemm.a_swizzle": 22,
+        "down_gemm.atom_layout_m": 22,
+        "down_gemm.b_swizzle": 22,
+        "down_gemm.consumer_registers": 22,
+        "down_gemm.epilogue": 22,
+        "down_gemm.epilogue_stages": 22,
+        "down_gemm.grid_swizzle": 22,
+        "down_gemm.mma_schedule": 22,
+        "down_gemm.persistent_waves": 22,
+        "down_gemm.producer_registers": 22,
+        "down_gemm.scale_role": 22,
+        "down_gemm.store_vec": 22,
+        "down_quant.load_bits": 8,
+        "down_quant.num_warps": 7,
+        "down_quant.quant_store_bits": 8,
+        "gate_backward.dw.gemm.scale_layout": 22,
+        "gate_backward.dw.gemm.scale_role": 22,
+        "gate_backward.dw.quant_b.load_bits": 9,
+        "gate_backward.dw.quant_b.maxrregcount": 3,
+        "gate_backward.dw.quant_b.native_scale_store": 3,
+        "gate_backward.dw.quant_b.num_warps": 11,
+        "gate_backward.dw.quant_b.persistent_waves": 13,
+        "gate_backward.dw.quant_b.transposed_tile_k": 5,
+        "gate_backward.dw.reduction_tile": 22,
+        "gate_backward.dw.split_reduction": 22,
+        "gate_backward.dx.gemm.a_swizzle": 22,
+        "gate_backward.dx.gemm.epilogue": 22,
+        "gate_backward.dx.gemm.epilogue_stages": 22,
+        "gate_backward.dx.gemm.grid_swizzle": 22,
+        "gate_backward.dx.gemm.mma_schedule": 22,
+        "gate_backward.dx.gemm.persistent_waves": 22,
+        "gate_backward.dx.gemm.producer_registers": 22,
+        "gate_backward.dx.gemm.scale_layout": 22,
+        "gate_backward.dx.gemm.scale_role": 22,
+        "gate_backward.dx.gemm.store_vec": 22,
+        "gate_backward.dx.quant_b.load_bits": 9,
+        "gate_backward.dx.quant_b.num_warps": 11,
+        "gate_backward.dx.quant_b.persistent_waves": 12,
+        "gate_backward.dx.quant_b.scale_layout": 22,
+        "gate_prequant.gemm.a_swizzle": 22,
+        "gate_prequant.gemm.atom_layout_m": 22,
+        "gate_prequant.gemm.b_swizzle": 22,
+        "gate_prequant.gemm.consumer_registers": 22,
+        "gate_prequant.gemm.glu_quant_vec": 22,
+        "gate_prequant.gemm.grid_swizzle": 22,
+        "gate_prequant.gemm.mma_schedule": 22,
+        "gate_prequant.gemm.persistent_waves": 22,
+        "gate_prequant.gemm.producer_registers": 22,
+        "gate_prequant.gemm.scale_role": 22,
+        "gate_prequant.gemm.tile_m": 22,
+        "gate_prequant.gemm.tile_n": 22,
+        "gate_prequant.quant.load_bits": 22,
+        "gate_prequant.quant.num_warps": 8,
+        "gate_prequant.quant.quant_store_bits": 22,
+        "gate_prequant.quant.quant_vec": 22,
+        "recompute.gemm.atom_layout_m": 22,
+        "recompute.gemm.consumer_registers": 16,
+        "recompute.gemm.glu_grad_store": 22,
+        "recompute.gemm.glu_scratch_swizzle": 22,
+        "recompute.gemm.grid_swizzle": 5,
+        "recompute.gemm.producer_registers": 16,
+        "recompute.gemm.scale_load_vec": 8,
+        "recompute.gemm.scale_recycle": 11,
+        "recompute.gemm.tile_locality": 5,
+        "recompute.gemm.tile_m": 22,
+        "down_backward.dx.quant_a.persistent_waves": 14,
+        "down_backward.dx.quant_a.quant_store_bits": 13,
+        "down_backward.dx.quant_a.transposed_tile_k": 4,
+        "down_backward.quant_schedule": 4,
+        "recompute.gemm.raster": 3,
+        "recompute.gemm.tiles_per_cta": 4,
+        "down_backward.dx.quant_a.num_warps": 10,
+        "down_backward.dx.quant_a.transposed_load_engine": 4,
+        "down_backward.dx.quant_a.transposed_smem_padding": 4,
+        "down_backward.dx.quant_a.transposed_tile_rows": 3,
+        "gate_backward.dw.reduction_threads": 1,
+        "gate_backward.dw.reduction_waves": 1,
+        "gate_backward.dw.split_partition": 7,
+        "gate_backward.dx.gemm.b_swizzle": 2,
+        "gate_backward.dx.gemm.consumer_registers": 2,
+        "recompute.gemm.mma_schedule": 4,
+        "recompute.gemm.stages": 15,
+        "down_backward.dx.quant_a.maxrregcount": 3,
+        "down_backward.dx.quant_a.quant_amax": 2,
+        "down_backward.dx.quant_a.quant_math": 2,
+        "down_backward.dx.quant_a.reduction": 1,
+        "gate_backward.dw.quant_b.quant_store_bits": 10,
+        "gate_backward.dw.quant_b.quant_vec": 10,
+        "gate_backward.dw.quant_b.scale_layout": 3,
+        "gate_backward.dx.quant_b.quant_store_bits": 12,
+        "gate_backward.dx.quant_b.quant_vec": 12,
+        "recompute.gemm.maxrregcount": 5,
+        "recompute.quant.load_bits": 10,
+        "recompute.quant.num_warps": 10,
+        "recompute.quant.quant_store_bits": 8,
+        "recompute.quant.quant_vec": 6,
+        "down_backward.dx.quant_b.num_warps": 2,
+        "down_backward.dx.quant_b.transposed_load_engine": 2,
+        "down_backward.dx.quant_b.transposed_smem_padding": 4,
+        "gate_backward.dx.gemm.atom_layout_m": 2,
+        "gate_backward.dx.quant_b.transposed_tile_rows": 2,
+        "gate_prequant.gemm.stages": 4,
+        "down_backward.dw.gemm.sfb_s2r_bits": 1,
+        "down_backward.dx.quant_b.persistent_waves": 1,
+        "gate_backward.dx.quant_b.transposed_smem_padding": 3,
+        "gate_backward.dx.quant_b.transposed_tile_k": 4,
+        "down_backward.dw.reduction_threads": 1,
+        "down_backward.dw.reduction_vector": 1,
+        "down_backward.dx.gemm.a_ldmatrix_matrices": 2,
+        "gate_backward.dw.gemm.atom_layout_m": 1,
+        "gate_backward.dw.gemm.tile_m": 1,
+        "recompute.gemm.tile_n": 2,
+        "down_backward.dw.gemm.grid_swizzle": 1,
+        "down_backward.dx.quant_b.transposed_tile_k": 2,
+        "down_backward.dx.quant_b.transposed_tile_rows": 2,
+        "down_quant.quant_amax": 1,
+        "down_quant.reduction": 1,
+        "gate_backward.dx.gemm.tile_locality": 1,
+        "gate_backward.dx.gemm.tiles_per_cta": 1,
+        "gate_backward.dx.quant_b.native_scale_store": 2,
+        "recompute.gemm.a_swizzle": 2,
+        "recompute.gemm.scale_schedule": 5,
+        "down_backward.dw.split_partition": 2,
+        "gate_backward.dx.quant_b.maxrregcount": 2,
+        "gate_backward.dx.quant_launches": 2,
+        "recompute.gemm.a_ldmatrix_matrices": 2,
+        "down_backward.dx.gemm.atom_layout_m": 2,
+        "down_backward.dx.gemm.tile_m": 2,
+        "down_backward.dx.quant_b.quant_amax": 1,
+        "down_backward.dx.quant_b.quant_math": 1,
+        "down_backward.dx.quant_b.reduction": 1,
+        "gate_backward.dw.gemm.consumer_registers": 2,
+        "gate_backward.dw.gemm.maxrregcount": 2,
+        "gate_backward.dw.gemm.sfa_s2r_bits": 1,
+        "down_backward.dx.gemm.raster": 1,
+        "down_quant.quant_vec": 3,
+        "gate_backward.dw.gemm.grid_swizzle": 1,
+        "gate_backward.dw.gemm.raster": 1,
+        "gate_backward.dw.gemm.stages": 1,
+        "gate_backward.dw.quant_b.transposed_smem_padding": 1,
+        "gate_backward.dw.quant_b.transposed_tile_rows": 1,
+        "gate_prequant.gemm.scale_smem_store": 1,
+        "recompute.gemm.glu_grad_load": 5,
+        "recompute.gemm.scale_role": 5,
+        "recompute.quant.persistent_waves": 1,
+        "down_backward.dx.quant_b.load_bits": 2,
+        "down_backward.dx.quant_b.quant_store_bits": 3,
+        "down_backward.dx.quant_b.quant_vec": 2,
+        "gate_backward.dx.gemm.tile_m": 1,
+        "gate_backward.dx.quant_a.maxrregcount": 1,
+        "gate_backward.dx.quant_a.persistent_waves": 1,
+        "gate_backward.dx.quant_a.quant_amax": 1,
+        "gate_backward.dx.quant_a.quant_math": 1,
+        "gate_backward.dx.quant_a.quant_store_bits": 1,
+        "gate_backward.dx.quant_a.transposed_tile_rows": 2,
+        "gate_backward.dw.gemm.a_swizzle": 1,
+        "gate_backward.dw.gemm.b_swizzle": 1,
+        "gate_prequant.gemm.scale_load_vec": 1,
+        "gate_prequant.quant.maxrregcount": 2,
+        "down_backward.dw.gemm.consumer_registers": 2,
+        "down_backward.dw.gemm.maxrregcount": 2,
+        "down_backward.dw.gemm.producer_registers": 2,
+        "gate_backward.dw.gemm.producer_registers": 1,
+        "gate_backward.dw.quant_a.load_bits": 1,
+        "gate_backward.dw.quant_a.quant_vec": 1,
+        "gate_prequant.quant.quant_amax": 1,
+        "gate_prequant.quant.reduction": 2,
+        "gate_prequant.quant.quant_math": 2,
+        "down_backward.dx.gemm.scale_l1_evict": 1,
+        "down_backward.dx.gemm.scale_l2_prefetch": 1,
+        "down_backward.dw.gemm.a_ldmatrix_matrices": 1,
+        "down_backward.dw.gemm.a_swizzle": 2,
+        "down_backward.dw.gemm.b_swizzle": 1,
+        "down_backward.dx.gemm.b_ldmatrix_matrices": 1,
+        "down_gemm.a_ldmatrix_matrices": 1,
+        "down_gemm.stages": 1,
+        "down_gemm.tile_m": 1,
+        "gate_backward.dw.gemm.k_tile_unroll": 2,
+        "gate_backward.dw.quant_a.scale_layout": 1,
+        "gate_backward.dw.quant_a.transposed_smem_padding": 1,
+        "gate_backward.dw.quant_a.transposed_tile_k": 1,
+        "gate_backward.dw.quant_a.transposed_tile_rows": 1,
+        "gate_backward.dw.quant_launches": 1,
+        "gate_backward.dx.gemm.k_tile_unroll": 1,
+        "gate_backward.dx.quant_a.scale_layout": 1,
+        "gate_backward.dx.quant_a.transposed_smem_padding": 1,
+        "gate_backward.dx.quant_a.transposed_tile_k": 1,
+        "gate_prequant.gemm.maxrregcount": 1,
+        "gate_prequant.gemm.scale_l1_evict": 1,
+        "gate_prequant.gemm.scale_l2_prefetch": 1,
+        "down_backward.dx.gemm.b_swizzle": 1,
+        "down_backward.dx.gemm.consumer_registers": 1,
+        "down_backward.dx.gemm.scale_load_vec": 1,
+        "recompute.gemm.b_swizzle": 1,
+        "down_backward.dx.quant_launches": 1,
+        "gate_backward.dx.quant_b.quant_amax": 1,
+        "gate_backward.dx.quant_b.quant_math": 1,
+        "gate_backward.dx.quant_b.reduction": 1
+      },
+      "after_2": {
+        "n": 22,
+        "median_gain": 1.1455862246942505,
+        "max_gain": 1.2930911899985544,
+        "above_1p5": 22,
+        "above_5": 21
+      },
+      "after_4": {
+        "n": 22,
+        "median_gain": 1.0,
+        "max_gain": 1.0862022791754167,
+        "above_1p5": 2,
+        "above_5": 1
+      },
+      "after_8": {
+        "n": 22,
+        "median_gain": 1.0,
+        "max_gain": 1.0083428027934258,
+        "above_1p5": 0,
+        "above_5": 0
+      },
+      "after_16": {
+        "n": 22,
+        "median_gain": 1.0,
+        "max_gain": 1.0043515438311426,
+        "above_1p5": 0,
+        "above_5": 0
+      }
+    },
+    "sessions": [
+      {
+        "model": 84,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "f9106d79319801787d65f7f2",
+        "prefix": {
+          "2": 1.1726774141920935,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 22,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 90,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 18,
+        "best_trial": 8,
+        "strategy": "grouped_mutation",
+        "best": "ebc1ea31a7b95d2341281ff0",
+        "prefix": {
+          "2": 1.1214312756000218,
+          "4": 1.0862022791754167,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 13,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 68,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 24,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "f9106d79319801787d65f7f2",
+        "prefix": {
+          "2": 1.028953375932522,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 17,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 74,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "b41548f5fde11a94914c2f8a",
+        "prefix": {
+          "2": 1.1458259605451384,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 78,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d28ff0ff37c8ae3272ab84fa",
+        "prefix": {
+          "2": 1.1348025592450615,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 4,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 29,
+        "strategy": "random",
+        "best": "93e26ed26c96c89aab42dbc6",
+        "prefix": {
+          "2": 1.1977996662878883,
+          "4": 1.0214253899196664,
+          "8": 1.0083428027934258,
+          "16": 1.0012523983786041
+        },
+        "prepared": 19,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 8,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "904b9e493af205d575d53ffc",
+        "prefix": {
+          "2": 1.1341325684953083,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 22,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 16,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "904b9e493af205d575d53ffc",
+        "prefix": {
+          "2": 1.1668048906427035,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 23,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 20,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d28ff0ff37c8ae3272ab84fa",
+        "prefix": {
+          "2": 1.188430433304982,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 22,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 24,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d28ff0ff37c8ae3272ab84fa",
+        "prefix": {
+          "2": 1.178520900470655,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 22,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 30,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "b41548f5fde11a94914c2f8a",
+        "prefix": {
+          "2": 1.1141233392573888,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 32,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "1fa1ba80abe5550ed532b903",
+        "prefix": {
+          "2": 1.2930911899985544,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 36,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "5a475cfa7b04818560b0cf85",
+        "prefix": {
+          "2": 1.1212908954922172,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 40,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 31,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "1fa1ba80abe5550ed532b903",
+        "prefix": {
+          "2": 1.1325668407951006,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 44,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 8,
+        "strategy": "grouped_mutation",
+        "best": "b5d71830acef1120999f9754",
+        "prefix": {
+          "2": 1.1453464888433629,
+          "4": 1.0079025534728678,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 52,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "5a475cfa7b04818560b0cf85",
+        "prefix": {
+          "2": 1.1521238325604033,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 22,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 54,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "5a475cfa7b04818560b0cf85",
+        "prefix": {
+          "2": 1.1257744858371148,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 22,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 56,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "904b9e493af205d575d53ffc",
+        "prefix": {
+          "2": 1.1837795415830723,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 24,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 58,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 31,
+        "best_trial": 8,
+        "strategy": "grouped_mutation",
+        "best": "fd8e248794d94bddf31da560",
+        "prefix": {
+          "2": 1.127416394648266,
+          "4": 1.000484923703278,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 62,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 11,
+        "strategy": "grouped_mutation",
+        "best": "23b32096694f26aefa028b66",
+        "prefix": {
+          "2": 1.2064382660324657,
+          "4": 1.000618236000335,
+          "8": 1.000618236000335,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 64,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 28,
+        "strategy": "random",
+        "best": "2d86edfe4c8edd57e4d497be",
+        "prefix": {
+          "2": 1.1383567137711657,
+          "4": 1.0043515438311426,
+          "8": 1.0043515438311426,
+          "16": 1.0043515438311426
+        },
+        "prepared": 18,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 66,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "mxfp8",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "5a475cfa7b04818560b0cf85",
+        "prefix": {
+          "2": 1.1888403945473318,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "recompute/balanced": {
+    "summary": {
+      "sessions": 24,
+      "unique_best": 8,
+      "trials": {
+        "2": 24
+      },
+      "best_trial": {
+        "2": 24
+      },
+      "best_strategy": {
+        "structural": 24
+      },
+      "best_backends": {
+        "prequant/prequant": 24
+      },
+      "varied_within_prepared": {},
+      "after_2": {
+        "n": 24,
+        "median_gain": 1.0,
+        "max_gain": 1.0,
+        "above_1p5": 0,
+        "above_5": 0
+      }
+    },
+    "sessions": [
+      {
+        "model": 0,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 86,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 88,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 96,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 98,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 70,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 76,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "9c92c4da45e6292878066350",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 80,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "f71881048f97150f495e2e29",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 14,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "5845332819760f7d7df16ef0",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 18,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 22,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "88d17946d1ae6a43d6116f53",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 26,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 38,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "88d17946d1ae6a43d6116f53",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 46,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 48,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 50,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 60,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "recompute/extensive": {
+    "summary": {
+      "sessions": 12,
+      "unique_best": 12,
+      "trials": {
+        "64": 11,
+        "54": 1
+      },
+      "best_trial": {
+        "2": 3,
+        "45": 1,
+        "31": 1,
+        "59": 2,
+        "11": 1,
+        "15": 1,
+        "47": 1,
+        "62": 1,
+        "20": 1
+      },
+      "best_strategy": {
+        "structural": 3,
+        "random": 4,
+        "grouped_mutation": 5
+      },
+      "best_backends": {
+        "prequant/prequant": 12
+      },
+      "varied_within_prepared": {
+        "down_backward.dw.quant_a.load_bits": 10,
+        "down_backward.dw.quant_a.num_warps": 11,
+        "down_backward.dw.quant_a.persistent_waves": 11,
+        "down_backward.dw.quant_a.quant_store_bits": 10,
+        "down_backward.dw.quant_a.quant_vec": 10,
+        "down_backward.dw.quant_a.transposed_load_engine": 7,
+        "down_backward.dw.quant_a.transposed_smem_padding": 7,
+        "down_backward.dw.quant_a.transposed_tile_rows": 4,
+        "down_backward.dw.reduction_tile": 12,
+        "down_backward.dw.split_reduction": 12,
+        "down_backward.dx.gemm.a_swizzle": 12,
+        "down_backward.dx.gemm.atom_layout_m": 8,
+        "down_backward.dx.gemm.b_swizzle": 8,
+        "down_backward.dx.gemm.consumer_registers": 8,
+        "down_backward.dx.gemm.epilogue": 12,
+        "down_backward.dx.gemm.epilogue_stages": 12,
+        "down_backward.dx.gemm.grid_swizzle": 12,
+        "down_backward.dx.gemm.mma_schedule": 12,
+        "down_backward.dx.gemm.persistent_waves": 12,
+        "down_backward.dx.gemm.producer_registers": 12,
+        "down_backward.dx.gemm.raster": 5,
+        "down_backward.dx.gemm.scale_role": 12,
+        "down_backward.dx.gemm.store_vec": 12,
+        "down_backward.dx.gemm.tile_m": 8,
+        "down_backward.dx.quant_a.load_bits": 11,
+        "down_backward.dx.quant_a.maxrregcount": 9,
+        "down_backward.dx.quant_a.num_warps": 11,
+        "down_backward.dx.quant_a.persistent_waves": 10,
+        "down_backward.dx.quant_a.quant_amax": 8,
+        "down_backward.dx.quant_a.quant_math": 8,
+        "down_backward.dx.quant_a.quant_store_bits": 10,
+        "down_backward.dx.quant_a.quant_vec": 11,
+        "down_backward.dx.quant_a.transposed_smem_padding": 3,
+        "down_backward.dx.quant_a.transposed_tile_rows": 9,
+        "down_backward.dx.quant_b.transposed_load_engine": 4,
+        "down_backward.dx.quant_b.transposed_smem_padding": 6,
+        "down_backward.dx.quant_b.transposed_tile_rows": 3,
+        "down_backward.stream_schedule": 9,
+        "down_gemm.a_swizzle": 12,
+        "down_gemm.atom_layout_m": 12,
+        "down_gemm.b_swizzle": 12,
+        "down_gemm.consumer_registers": 12,
+        "down_gemm.epilogue": 12,
+        "down_gemm.epilogue_stages": 12,
+        "down_gemm.grid_swizzle": 12,
+        "down_gemm.mma_schedule": 12,
+        "down_gemm.persistent_waves": 12,
+        "down_gemm.producer_registers": 12,
+        "down_gemm.scale_role": 12,
+        "down_gemm.store_vec": 12,
+        "gate_backward.dw.gemm.consumer_registers": 6,
+        "gate_backward.dw.gemm.producer_registers": 6,
+        "gate_backward.dw.quant_a.load_bits": 8,
+        "gate_backward.dw.quant_a.maxrregcount": 5,
+        "gate_backward.dw.quant_a.num_warps": 7,
+        "gate_backward.dw.quant_a.persistent_waves": 9,
+        "gate_backward.dw.quant_a.quant_store_bits": 9,
+        "gate_backward.dw.quant_a.quant_vec": 9,
+        "gate_backward.dw.quant_a.transposed_smem_padding": 7,
+        "gate_backward.dw.quant_a.transposed_tile_k": 3,
+        "gate_backward.dw.reduction_tile": 12,
+        "gate_backward.dw.split_reduction": 12,
+        "gate_backward.dx.gemm.a_swizzle": 12,
+        "gate_backward.dx.gemm.epilogue": 12,
+        "gate_backward.dx.gemm.epilogue_stages": 12,
+        "gate_backward.dx.gemm.grid_swizzle": 12,
+        "gate_backward.dx.gemm.mma_schedule": 12,
+        "gate_backward.dx.gemm.persistent_waves": 12,
+        "gate_backward.dx.gemm.producer_registers": 12,
+        "gate_backward.dx.gemm.scale_role": 12,
+        "gate_backward.dx.gemm.store_vec": 12,
+        "gate_backward.dx.quant_a.load_bits": 6,
+        "gate_backward.dx.quant_a.num_warps": 7,
+        "gate_backward.dx.quant_a.persistent_waves": 9,
+        "gate_backward.dx.quant_a.quant_store_bits": 7,
+        "gate_backward.dx.quant_a.quant_vec": 7,
+        "gate_backward.dx.quant_a.transposed_smem_padding": 2,
+        "gate_backward.dx.quant_a.transposed_tile_k": 1,
+        "gate_backward.dx.quant_a.transposed_tile_rows": 6,
+        "gate_backward.dx.quant_b.transposed_smem_padding": 7,
+        "gate_backward.dx.quant_b.transposed_tile_k": 3,
+        "gate_backward.dx.quant_b.transposed_tile_rows": 5,
+        "gate_prequant.gemm.a_swizzle": 12,
+        "gate_prequant.gemm.atom_layout_m": 12,
+        "gate_prequant.gemm.b_swizzle": 12,
+        "gate_prequant.gemm.consumer_registers": 12,
+        "gate_prequant.gemm.glu_quant_vec": 12,
+        "gate_prequant.gemm.grid_swizzle": 12,
+        "gate_prequant.gemm.mma_schedule": 12,
+        "gate_prequant.gemm.producer_registers": 12,
+        "gate_prequant.gemm.scale_role": 12,
+        "gate_prequant.gemm.tile_m": 12,
+        "gate_prequant.quant.load_bits": 12,
+        "gate_prequant.quant.maxrregcount": 7,
+        "gate_prequant.quant.num_warps": 8,
+        "gate_prequant.quant.quant_store_bits": 12,
+        "gate_prequant.quant.quant_vec": 12,
+        "recompute.gemm.a_ldmatrix_matrices": 4,
+        "recompute.gemm.a_swizzle": 4,
+        "recompute.gemm.consumer_registers": 11,
+        "recompute.gemm.glu_grad_load": 8,
+        "recompute.gemm.glu_quant_vec": 4,
+        "recompute.gemm.maxrregcount": 5,
+        "recompute.gemm.producer_registers": 11,
+        "recompute.gemm.scale_role": 6,
+        "recompute.gemm.stages": 11,
+        "recompute.quant.load_bits": 11,
+        "recompute.quant.num_warps": 10,
+        "recompute.quant.quant_store_bits": 10,
+        "recompute.quant.quant_vec": 9,
+        "down_backward.dw.gemm.consumer_registers": 3,
+        "down_backward.dw.gemm.maxrregcount": 2,
+        "down_backward.dw.gemm.producer_registers": 3,
+        "down_backward.dw.quant_a.maxrregcount": 4,
+        "down_backward.execution_order": 6,
+        "down_quant.maxrregcount": 3,
+        "down_quant.num_warps": 7,
+        "down_quant.persistent_waves": 2,
+        "gate_backward.dw.backend": 1,
+        "gate_backward.dw.gemm.a_swizzle": 1,
+        "gate_backward.dw.gemm.b_swizzle": 2,
+        "gate_backward.dw.quant_a.transposed_load_engine": 5,
+        "gate_backward.dx.gemm.scale_layout": 3,
+        "gate_backward.dx.quant_a.scale_layout": 3,
+        "gate_backward.dx.quant_b.load_bits": 5,
+        "gate_backward.dx.quant_b.quant_store_bits": 5,
+        "gate_backward.dx.quant_b.quant_vec": 5,
+        "gate_backward.dx.quant_b.scale_layout": 3,
+        "gate_backward.dx.quant_launches": 3,
+        "recompute.gemm.scale_recycle": 2,
+        "recompute.gemm.scale_schedule": 3,
+        "recompute.gemm.tiles_per_cta": 7,
+        "down_backward.dw.gemm.scale_load_vec": 1,
+        "down_backward.dw.quant_a.quant_amax": 3,
+        "down_backward.dx.gemm.scale_layout": 1,
+        "down_backward.dx.quant_a.scale_layout": 1,
+        "down_backward.dx.quant_b.scale_layout": 1,
+        "down_backward.dx.quant_b.transposed_tile_k": 3,
+        "down_quant.load_bits": 7,
+        "down_quant.quant_store_bits": 3,
+        "gate_backward.dw.gemm.grid_swizzle": 2,
+        "gate_backward.dw.gemm.maxrregcount": 2,
+        "gate_backward.dw.gemm.sfb_s2r_bits": 1,
+        "gate_backward.dw.quant_a.quant_amax": 2,
+        "gate_backward.dw.quant_a.reduction": 2,
+        "gate_backward.dx.quant_b.transposed_load_engine": 3,
+        "recompute.gemm.atom_layout_m": 2,
+        "recompute.gemm.grid_swizzle": 4,
+        "recompute.gemm.tile_n": 2,
+        "down_backward.dw.gemm.grid_swizzle": 1,
+        "down_backward.dw.quant_a.transposed_tile_k": 3,
+        "down_backward.dw.split_partition": 2,
+        "down_backward.dx.quant_a.transposed_tile_k": 2,
+        "down_gemm.sfa_s2r_bits": 1,
+        "down_gemm.sfb_s2r_bits": 1,
+        "down_quant.quant_vec": 4,
+        "gate_backward.dw.gemm.k_tile_unroll": 3,
+        "gate_backward.dw.gemm.scale_cache": 1,
+        "gate_backward.dw.gemm.scale_l2_prefetch": 1,
+        "gate_backward.dw.reduction_threads": 1,
+        "gate_backward.dw.reduction_waves": 2,
+        "gate_backward.dx.gemm.atom_layout_m": 1,
+        "gate_backward.dx.gemm.b_swizzle": 1,
+        "gate_backward.dx.gemm.consumer_registers": 1,
+        "gate_backward.dx.gemm.tile_m": 1,
+        "gate_backward.dx.quant_a.maxrregcount": 1,
+        "gate_backward.dx.quant_a.quant_amax": 1,
+        "gate_backward.dx.quant_a.quant_math": 1,
+        "recompute.gemm.glu_scratch_swizzle": 3,
+        "recompute.gemm.sfb_s2r_bits": 2,
+        "down_backward.dw.gemm.a_swizzle": 2,
+        "down_backward.dw.gemm.b_swizzle": 2,
+        "down_gemm.raster": 1,
+        "gate_prequant.gemm.scale_layout": 1,
+        "gate_prequant.gemm.sfa_s2r_bits": 3,
+        "gate_prequant.gemm.sfb_s2r_bits": 3,
+        "gate_prequant.quant.scale_layout": 1,
+        "down_backward.dw.gemm.raster": 2,
+        "down_backward.dw.quant_a.quant_math": 2,
+        "down_backward.dx.quant_b.num_warps": 3,
+        "down_backward.dx.quant_b.persistent_waves": 4,
+        "down_backward.dx.quant_b.quant_store_bits": 1,
+        "gate_backward.dw.split_partition": 1,
+        "recompute.gemm.glu_grad_store": 1,
+        "gate_backward.dw.quant_a.transposed_tile_rows": 2,
+        "gate_prequant.gemm.a_ldmatrix_matrices": 1,
+        "gate_prequant.gemm.b_ldmatrix_matrices": 1,
+        "gate_prequant.gemm.stages": 1,
+        "gate_prequant.quant.quant_amax": 1,
+        "gate_prequant.quant.quant_math": 1,
+        "gate_prequant.quant.reduction": 1,
+        "recompute.gemm.raster": 3,
+        "gate_backward.dw.gemm.scale_load_vec": 3,
+        "recompute.gemm.scale_l1_evict": 3,
+        "recompute.gemm.scale_l2_prefetch": 3,
+        "backward_overlap": 2,
+        "backward_recompute": 1,
+        "down_backward.dx.quant_b.quant_amax": 1,
+        "down_backward.dx.quant_b.quant_math": 1,
+        "gate_backward.dw.gemm.scale_layout": 1,
+        "gate_backward.dw.gemm.scale_role": 1,
+        "gate_backward.dw.quant_a.scale_layout": 1,
+        "down_backward.dw.gemm.k_tile_unroll": 2,
+        "down_backward.dx.quant_b.load_bits": 1,
+        "down_backward.dx.quant_b.maxrregcount": 1,
+        "recompute.gemm.scale_load_vec": 1,
+        "recompute.gemm.sfa_s2r_bits": 1,
+        "recompute.gemm.tile_locality": 1,
+        "down_backward.dw.gemm.scale_role": 1,
+        "down_backward.dx.quant_a.transposed_load_engine": 1,
+        "down_backward.quant_schedule": 1,
+        "gate_backward.dw.gemm.scale_schedule": 1,
+        "gate_backward.dw.gemm.tile_locality": 1,
+        "gate_backward.dw.reduction_vector": 1,
+        "gate_backward.execution_order": 1,
+        "gate_backward.stream_schedule": 1,
+        "recompute.quant.persistent_waves": 1
+      },
+      "after_2": {
+        "n": 12,
+        "median_gain": 1.0049435018607533,
+        "max_gain": 1.1025994632459861,
+        "above_1p5": 4,
+        "above_5": 2
+      },
+      "after_4": {
+        "n": 12,
+        "median_gain": 1.0049435018607533,
+        "max_gain": 1.1025994632459861,
+        "above_1p5": 4,
+        "above_5": 2
+      },
+      "after_8": {
+        "n": 12,
+        "median_gain": 1.0049435018607533,
+        "max_gain": 1.0435499956292347,
+        "above_1p5": 4,
+        "above_5": 0
+      },
+      "after_16": {
+        "n": 12,
+        "median_gain": 1.0014621452117045,
+        "max_gain": 1.0422343340973506,
+        "above_1p5": 4,
+        "above_5": 0
+      }
+    },
+    "sessions": [
+      {
+        "model": 0,
+        "device": "5060-laptop",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 55,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5060-laptop",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 54,
+        "best_trial": 45,
+        "strategy": "random",
+        "best": "506ca1ef4db1830e9aec22fe",
+        "prefix": {
+          "2": 1.0563266747316196,
+          "4": 1.0563266747316196,
+          "8": 1.0390809736754087,
+          "16": 1.033122480956078
+        },
+        "prepared": 41,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 88,
+        "device": "5060-laptop",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 49,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 96,
+        "device": "5060-laptop",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 31,
+        "strategy": "grouped_mutation",
+        "best": "862dbdbe7a72ed4fb18e0774",
+        "prefix": {
+          "2": 1.1025994632459861,
+          "4": 1.1025994632459861,
+          "8": 1.0435499956292347,
+          "16": 1.018638179467227
+        },
+        "prepared": 47,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5070-laptop",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 59,
+        "strategy": "random",
+        "best": "07fd7365cbda390e9c70b1f9",
+        "prefix": {
+          "2": 1.0285910336452253,
+          "4": 1.0285910336452253,
+          "8": 1.0285910336452253,
+          "16": 1.0285910336452253
+        },
+        "prepared": 51,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5070-laptop",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 11,
+        "strategy": "grouped_mutation",
+        "best": "0c16648c11c7d0cfedcb7c17",
+        "prefix": {
+          "2": 1.0077079906774764,
+          "4": 1.0077079906774764,
+          "8": 1.0077079906774764,
+          "16": 1.0
+        },
+        "prepared": 54,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 80,
+        "device": "5070-laptop",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 15,
+        "strategy": "grouped_mutation",
+        "best": "4c65ac4f34e0a543558ddca7",
+        "prefix": {
+          "2": 1.0045335100936548,
+          "4": 1.0045335100936548,
+          "8": 1.0045335100936548,
+          "16": 1.0
+        },
+        "prepared": 53,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5090-0",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 47,
+        "strategy": "grouped_mutation",
+        "best": "3647388c46cbb671a52e1b56",
+        "prefix": {
+          "2": 1.0053534936278516,
+          "4": 1.0053534936278516,
+          "8": 1.0053534936278516,
+          "16": 1.0053534936278516
+        },
+        "prepared": 53,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5090-0",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 62,
+        "strategy": "random",
+        "best": "12f2b4523cdd4694ae216491",
+        "prefix": {
+          "2": 1.0422343340973506,
+          "4": 1.0422343340973506,
+          "8": 1.0422343340973506,
+          "16": 1.0422343340973506
+        },
+        "prepared": 50,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5090-1",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 59,
+        "strategy": "random",
+        "best": "1dfc4e28db488ed569cc824a",
+        "prefix": {
+          "2": 1.0015307015961472,
+          "4": 1.0015307015961472,
+          "8": 1.0015307015961472,
+          "16": 1.0015307015961472
+        },
+        "prepared": 51,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5090-1",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 20,
+        "strategy": "grouped_mutation",
+        "best": "be645c3cf42aaf9ba8fab60a",
+        "prefix": {
+          "2": 1.001969005509974,
+          "4": 1.001969005509974,
+          "8": 1.0013935888272616,
+          "16": 1.0013935888272616
+        },
+        "prepared": 53,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 48,
+        "device": "5090-1",
+        "effort": "extensive",
+        "group": "recompute",
+        "trials": 64,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 52,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "recompute/quick": {
+    "summary": {
+      "sessions": 24,
+      "unique_best": 8,
+      "trials": {
+        "2": 24
+      },
+      "best_trial": {
+        "2": 24
+      },
+      "best_strategy": {
+        "structural": 24
+      },
+      "best_backends": {
+        "prequant/prequant": 24
+      },
+      "varied_within_prepared": {},
+      "after_2": {
+        "n": 24,
+        "median_gain": 1.0,
+        "max_gain": 1.0,
+        "above_1p5": 0,
+        "above_5": 0
+      }
+    },
+    "sessions": [
+      {
+        "model": 0,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 86,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 88,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 96,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 98,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 70,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 76,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "9c92c4da45e6292878066350",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 80,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "f71881048f97150f495e2e29",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 14,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "5845332819760f7d7df16ef0",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 18,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 22,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "88d17946d1ae6a43d6116f53",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 26,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 38,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "88d17946d1ae6a43d6116f53",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 46,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 48,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 50,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 60,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "recompute",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "recompute/thorough": {
+    "summary": {
+      "sessions": 24,
+      "unique_best": 16,
+      "trials": {
+        "32": 20,
+        "20": 1,
+        "25": 1,
+        "21": 1,
+        "29": 1
+      },
+      "best_trial": {
+        "15": 2,
+        "31": 2,
+        "2": 13,
+        "19": 1,
+        "8": 2,
+        "23": 1,
+        "20": 2,
+        "29": 1
+      },
+      "best_strategy": {
+        "grouped_mutation": 8,
+        "structural": 13,
+        "random": 3
+      },
+      "best_backends": {
+        "prequant/prequant": 24
+      },
+      "varied_within_prepared": {
+        "down_backward.dw.gemm.consumer_registers": 4,
+        "down_backward.dw.gemm.maxrregcount": 2,
+        "down_backward.dw.gemm.producer_registers": 4,
+        "down_backward.dw.quant_a.load_bits": 12,
+        "down_backward.dw.quant_a.persistent_waves": 10,
+        "down_backward.dw.quant_a.quant_store_bits": 15,
+        "down_backward.dw.quant_a.quant_vec": 15,
+        "down_backward.dw.reduction_tile": 24,
+        "down_backward.dw.split_reduction": 24,
+        "down_backward.dx.gemm.a_swizzle": 24,
+        "down_backward.dx.gemm.epilogue": 24,
+        "down_backward.dx.gemm.epilogue_stages": 24,
+        "down_backward.dx.gemm.grid_swizzle": 24,
+        "down_backward.dx.gemm.mma_schedule": 24,
+        "down_backward.dx.gemm.persistent_waves": 24,
+        "down_backward.dx.gemm.producer_registers": 24,
+        "down_backward.dx.gemm.scale_role": 24,
+        "down_backward.dx.gemm.store_vec": 24,
+        "down_backward.dx.quant_a.load_bits": 12,
+        "down_backward.dx.quant_a.persistent_waves": 10,
+        "down_backward.dx.quant_a.quant_store_bits": 13,
+        "down_backward.dx.quant_a.quant_vec": 11,
+        "down_backward.execution_order": 10,
+        "down_backward.stream_schedule": 13,
+        "down_gemm.a_swizzle": 24,
+        "down_gemm.atom_layout_m": 24,
+        "down_gemm.b_swizzle": 24,
+        "down_gemm.consumer_registers": 24,
+        "down_gemm.epilogue": 24,
+        "down_gemm.epilogue_stages": 24,
+        "down_gemm.grid_swizzle": 24,
+        "down_gemm.mma_schedule": 24,
+        "down_gemm.persistent_waves": 24,
+        "down_gemm.producer_registers": 24,
+        "down_gemm.scale_role": 24,
+        "down_gemm.store_vec": 24,
+        "down_quant.load_bits": 6,
+        "down_quant.num_warps": 6,
+        "down_quant.quant_store_bits": 5,
+        "gate_backward.dw.quant_a.transposed_load_engine": 3,
+        "gate_backward.dw.quant_a.transposed_smem_padding": 3,
+        "gate_backward.dw.reduction_tile": 24,
+        "gate_backward.dw.split_reduction": 24,
+        "gate_backward.dx.gemm.a_swizzle": 24,
+        "gate_backward.dx.gemm.epilogue": 24,
+        "gate_backward.dx.gemm.epilogue_stages": 24,
+        "gate_backward.dx.gemm.grid_swizzle": 24,
+        "gate_backward.dx.gemm.mma_schedule": 24,
+        "gate_backward.dx.gemm.persistent_waves": 24,
+        "gate_backward.dx.gemm.producer_registers": 24,
+        "gate_backward.dx.gemm.scale_role": 24,
+        "gate_backward.dx.gemm.store_vec": 24,
+        "gate_prequant.gemm.a_swizzle": 24,
+        "gate_prequant.gemm.atom_layout_m": 24,
+        "gate_prequant.gemm.b_swizzle": 24,
+        "gate_prequant.gemm.consumer_registers": 24,
+        "gate_prequant.gemm.glu_quant_vec": 24,
+        "gate_prequant.gemm.grid_swizzle": 24,
+        "gate_prequant.gemm.mma_schedule": 24,
+        "gate_prequant.gemm.producer_registers": 24,
+        "gate_prequant.gemm.scale_role": 24,
+        "gate_prequant.gemm.sfa_s2r_bits": 4,
+        "gate_prequant.gemm.sfb_s2r_bits": 4,
+        "gate_prequant.gemm.tile_m": 24,
+        "gate_prequant.quant.load_bits": 23,
+        "gate_prequant.quant.num_warps": 14,
+        "gate_prequant.quant.quant_store_bits": 23,
+        "gate_prequant.quant.quant_vec": 23,
+        "recompute.gemm.consumer_registers": 16,
+        "recompute.gemm.glu_grad_load": 11,
+        "recompute.gemm.maxrregcount": 6,
+        "recompute.gemm.producer_registers": 16,
+        "recompute.gemm.scale_role": 11,
+        "recompute.gemm.stages": 13,
+        "recompute.quant.load_bits": 10,
+        "recompute.quant.num_warps": 11,
+        "recompute.quant.quant_store_bits": 9,
+        "recompute.quant.quant_vec": 9,
+        "down_backward.dw.quant_a.num_warps": 13,
+        "down_backward.dx.quant_a.num_warps": 13,
+        "gate_backward.dw.quant_a.num_warps": 9,
+        "gate_backward.dw.quant_a.persistent_waves": 10,
+        "gate_backward.dx.quant_a.num_warps": 8,
+        "gate_backward.dx.quant_a.persistent_waves": 9,
+        "gate_backward.dx.quant_a.quant_store_bits": 8,
+        "recompute.gemm.scale_recycle": 4,
+        "recompute.gemm.scale_schedule": 2,
+        "down_backward.dw.gemm.a_swizzle": 1,
+        "down_backward.dw.gemm.b_swizzle": 1,
+        "down_backward.dw.gemm.scale_role": 2,
+        "down_quant.quant_vec": 4,
+        "gate_backward.dw.gemm.sfa_s2r_bits": 1,
+        "gate_backward.dw.gemm.sfb_s2r_bits": 2,
+        "gate_backward.dw.quant_a.load_bits": 7,
+        "gate_backward.dw.quant_a.quant_store_bits": 8,
+        "gate_backward.dw.quant_a.quant_vec": 4,
+        "gate_backward.dx.quant_a.load_bits": 6,
+        "gate_backward.dx.quant_a.quant_vec": 5,
+        "gate_prequant.gemm.stages": 4,
+        "recompute.gemm.atom_layout_m": 3,
+        "recompute.gemm.scale_load_vec": 3,
+        "down_backward.dw.gemm.scale_load_vec": 1,
+        "down_backward.dw.quant_a.quant_amax": 1,
+        "gate_backward.dw.gemm.consumer_registers": 3,
+        "gate_backward.dw.gemm.maxrregcount": 2,
+        "gate_backward.dw.gemm.producer_registers": 3,
+        "recompute.gemm.grid_swizzle": 6,
+        "recompute.gemm.tile_n": 2,
+        "recompute.gemm.tiles_per_cta": 4,
+        "down_backward.dw.split_partition": 6,
+        "down_gemm.sfb_s2r_bits": 1,
+        "gate_backward.dw.quant_a.quant_math": 2,
+        "gate_backward.dw.quant_a.reduction": 1,
+        "recompute.gemm.glu_scratch_swizzle": 1,
+        "backward_overlap": 3,
+        "backward_recompute": 3,
+        "gate_backward.dx.gemm.atom_layout_m": 1,
+        "gate_backward.dx.gemm.b_swizzle": 1,
+        "gate_backward.dx.gemm.consumer_registers": 1,
+        "gate_backward.dx.gemm.scale_load_vec": 2,
+        "gate_backward.dx.gemm.tile_m": 1,
+        "gate_backward.dx.quant_a.maxrregcount": 1,
+        "gate_backward.dx.quant_a.quant_amax": 2,
+        "gate_backward.dx.quant_a.quant_math": 2,
+        "recompute.gemm.raster": 4,
+        "recompute.gemm.tile_locality": 4,
+        "down_backward.dx.gemm.atom_layout_m": 3,
+        "down_backward.dx.gemm.b_swizzle": 3,
+        "down_backward.dx.gemm.consumer_registers": 3,
+        "down_backward.dx.gemm.tile_m": 3,
+        "down_backward.dx.quant_a.maxrregcount": 5,
+        "down_backward.dx.quant_a.quant_amax": 4,
+        "down_backward.dx.quant_a.quant_math": 4,
+        "down_backward.dx.quant_a.transposed_tile_rows": 3,
+        "gate_backward.dx.quant_a.transposed_tile_rows": 4,
+        "gate_backward.dx.quant_b.transposed_tile_rows": 4,
+        "gate_backward.dx.quant_b.load_bits": 4,
+        "gate_backward.dx.quant_b.quant_store_bits": 4,
+        "gate_backward.dx.quant_b.quant_vec": 3,
+        "down_backward.dx.gemm.scale_layout": 1,
+        "down_backward.dx.gemm.tiles_per_cta": 1,
+        "down_backward.dx.quant_a.scale_layout": 1,
+        "down_backward.dx.quant_b.scale_layout": 1,
+        "down_backward.dx.quant_launches": 2,
+        "gate_backward.dw.split_partition": 3,
+        "gate_prequant.quant.quant_amax": 1,
+        "recompute.gemm.b_ldmatrix_matrices": 2,
+        "gate_backward.dx.gemm.scale_schedule": 1,
+        "gate_prequant.gemm.scale_l1_evict": 1,
+        "gate_prequant.gemm.scale_l2_prefetch": 1,
+        "down_quant.maxrregcount": 1,
+        "gate_prequant.gemm.a_ldmatrix_matrices": 1,
+        "gate_prequant.gemm.b_ldmatrix_matrices": 1,
+        "down_backward.dx.quant_b.persistent_waves": 3,
+        "down_backward.dw.quant_a.transposed_smem_padding": 3,
+        "down_backward.dw.quant_a.transposed_tile_k": 2,
+        "down_backward.dw.quant_a.transposed_tile_rows": 1,
+        "gate_backward.dw.quant_a.maxrregcount": 2,
+        "gate_backward.dw.quant_a.transposed_tile_rows": 2,
+        "gate_backward.dx.quant_b.quant_amax": 2,
+        "gate_backward.dx.quant_b.reduction": 1,
+        "gate_backward.execution_order": 3,
+        "gate_backward.stream_schedule": 3,
+        "gate_prequant.quant.maxrregcount": 1,
+        "down_backward.dw.quant_a.transposed_load_engine": 2,
+        "gate_backward.dw.gemm.epilogue": 1,
+        "gate_backward.dw.gemm.scale_layout": 1,
+        "gate_backward.dw.gemm.scale_role": 1,
+        "gate_backward.dw.gemm.store_vec": 1,
+        "gate_backward.dw.quant_a.scale_layout": 1,
+        "gate_backward.dw.quant_launches": 1,
+        "gate_backward.dw.reduction": 1,
+        "gate_backward.dw.workspace_epilogue": 1,
+        "gate_backward.dx.gemm.scale_layout": 2,
+        "gate_backward.dx.quant_a.scale_layout": 2,
+        "gate_backward.dx.quant_b.scale_layout": 2,
+        "gate_prequant.quant.quant_math": 1,
+        "gate_prequant.quant.reduction": 1,
+        "recompute.gemm.a_ldmatrix_matrices": 1,
+        "down_backward.dw.quant_a.maxrregcount": 1,
+        "gate_backward.dw.quant_a.transposed_tile_k": 1,
+        "gate_backward.dx.quant_launches": 1,
+        "recompute.quant.maxrregcount": 1,
+        "gate_backward.dw.gemm.scale_cache": 1,
+        "gate_backward.dw.gemm.scale_l2_prefetch": 1,
+        "gate_backward.dw.quant_a.quant_amax": 1,
+        "gate_backward.dx.quant_b.quant_math": 1,
+        "down_backward.dw.gemm.scale_l1_evict": 1,
+        "down_backward.dw.gemm.scale_l2_prefetch": 1,
+        "down_gemm.scale_recycle": 1,
+        "down_backward.dx.gemm.raster": 1,
+        "down_backward.dx.quant_a.transposed_load_engine": 1,
+        "down_backward.dx.quant_a.transposed_smem_padding": 1,
+        "down_backward.dx.quant_a.transposed_tile_k": 1,
+        "down_backward.quant_schedule": 1,
+        "gate_backward.dx.quant_b.persistent_waves": 1,
+        "recompute.gemm.tile_m": 1,
+        "down_backward.dw.quant_a.quant_math": 1,
+        "down_backward.dx.quant_a.reduction": 1,
+        "down_gemm.maxrregcount": 1,
+        "gate_backward.dx.quant_b.transposed_load_engine": 1,
+        "gate_backward.dx.quant_b.transposed_smem_padding": 1,
+        "recompute_backend": 1
+      },
+      "after_2": {
+        "n": 24,
+        "median_gain": 1.0,
+        "max_gain": 1.0393750507614667,
+        "above_1p5": 2,
+        "above_5": 0
+      },
+      "after_4": {
+        "n": 24,
+        "median_gain": 1.0,
+        "max_gain": 1.0393750507614667,
+        "above_1p5": 2,
+        "above_5": 0
+      },
+      "after_8": {
+        "n": 24,
+        "median_gain": 1.0,
+        "max_gain": 1.0393750507614667,
+        "above_1p5": 2,
+        "above_5": 0
+      },
+      "after_16": {
+        "n": 24,
+        "median_gain": 1.0,
+        "max_gain": 1.0393750507614667,
+        "above_1p5": 2,
+        "above_5": 0
+      }
+    },
+    "sessions": [
+      {
+        "model": 0,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 15,
+        "strategy": "grouped_mutation",
+        "best": "9389795c165d877ea72afd52",
+        "prefix": {
+          "2": 1.001065947727132,
+          "4": 1.001065947727132,
+          "8": 1.001065947727132,
+          "16": 1.0
+        },
+        "prepared": 22,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 20,
+        "best_trial": 15,
+        "strategy": "grouped_mutation",
+        "best": "de00e43c99bee8ff41a03b16",
+        "prefix": {
+          "2": 1.012989034185933,
+          "4": 1.012989034185933,
+          "8": 1.012989034185933,
+          "16": 1.0
+        },
+        "prepared": 13,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 86,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 31,
+        "strategy": "grouped_mutation",
+        "best": "c5c341d9d6130fe52aeab404",
+        "prefix": {
+          "2": 1.0293520391437292,
+          "4": 1.0293520391437292,
+          "8": 1.0293520391437292,
+          "16": 1.0293520391437292
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 88,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 22,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 96,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 25,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 17,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 98,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 23,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 21,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 14,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 70,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 76,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 19,
+        "strategy": "random",
+        "best": "6bb791be917a7ae2875e5f66",
+        "prefix": {
+          "2": 1.0039505578101258,
+          "4": 1.0039505578101258,
+          "8": 1.0024868154865485,
+          "16": 1.0024868154865485
+        },
+        "prepared": 19,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 80,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "f71881048f97150f495e2e29",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 23,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 23,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 8,
+        "strategy": "grouped_mutation",
+        "best": "e47ea6c31fbf01bc461edce7",
+        "prefix": {
+          "2": 1.0021104772261344,
+          "4": 1.0021104772261344,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 23,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 14,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 23,
+        "strategy": "random",
+        "best": "47f0f83f98f3433b915a8aaf",
+        "prefix": {
+          "2": 1.012094411378861,
+          "4": 1.012094411378861,
+          "8": 1.012094411378861,
+          "16": 1.012094411378861
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 18,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 23,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 22,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "88d17946d1ae6a43d6116f53",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 26,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 20,
+        "strategy": "grouped_mutation",
+        "best": "21369895a2b6a1662815dcc2",
+        "prefix": {
+          "2": 1.005091040758062,
+          "4": 1.005091040758062,
+          "8": 1.005091040758062,
+          "16": 1.005091040758062
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 0,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 23,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 2,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 8,
+        "strategy": "grouped_mutation",
+        "best": "e47ea6c31fbf01bc461edce7",
+        "prefix": {
+          "2": 1.000106674178224,
+          "4": 1.000106674178224,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 23,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 38,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 20,
+        "strategy": "grouped_mutation",
+        "best": "a3e9885be1e50d5964157757",
+        "prefix": {
+          "2": 1.004034174203878,
+          "4": 1.004034174203878,
+          "8": 1.004034174203878,
+          "16": 1.0017043889248158
+        },
+        "prepared": 28,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 46,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 29,
+        "strategy": "random",
+        "best": "4ad16107e1b1e15050104460",
+        "prefix": {
+          "2": 1.0055530505495858,
+          "4": 1.0055530505495858,
+          "8": 1.0055530505495858,
+          "16": 1.0055530505495858
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 48,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 29,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 18,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 50,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 31,
+        "strategy": "grouped_mutation",
+        "best": "c4815157bb89b29c2881da45",
+        "prefix": {
+          "2": 1.0393750507614667,
+          "4": 1.0393750507614667,
+          "8": 1.0393750507614667,
+          "16": 1.0393750507614667
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 60,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "recompute",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "shared/balanced": {
+    "summary": {
+      "sessions": 31,
+      "unique_best": 15,
+      "trials": {
+        "3": 6,
+        "2": 5,
+        "4": 18,
+        "5": 2
+      },
+      "best_trial": {
+        "3": 9,
+        "2": 9,
+        "4": 12,
+        "5": 1
+      },
+      "best_strategy": {
+        "structural": 31
+      },
+      "best_backends": {
+        "prequant/prequant": 31
+      },
+      "varied_within_prepared": {
+        "down_backward.dw.reduction_tile": 23,
+        "down_backward.dw.split_reduction": 23,
+        "down_backward.dx.gemm.epilogue": 23,
+        "down_backward.dx.gemm.store_vec": 23,
+        "gate_backward.dw.reduction_tile": 23,
+        "gate_backward.dw.split_reduction": 23,
+        "gate_backward.dx.gemm.epilogue": 23,
+        "gate_backward.dx.gemm.store_vec": 23,
+        "down_backward.dx.gemm.a_swizzle": 23,
+        "down_backward.dx.gemm.epilogue_stages": 23,
+        "down_backward.dx.gemm.grid_swizzle": 23,
+        "down_backward.dx.gemm.mma_schedule": 23,
+        "down_backward.dx.gemm.persistent_waves": 23,
+        "down_backward.dx.gemm.producer_registers": 23,
+        "down_backward.dx.gemm.scale_role": 23,
+        "down_gemm.a_swizzle": 23,
+        "down_gemm.atom_layout_m": 23,
+        "down_gemm.b_swizzle": 23,
+        "down_gemm.consumer_registers": 23,
+        "down_gemm.epilogue_stages": 23,
+        "down_gemm.grid_swizzle": 23,
+        "down_gemm.mma_schedule": 23,
+        "down_gemm.persistent_waves": 23,
+        "down_gemm.producer_registers": 23,
+        "down_gemm.scale_role": 23,
+        "gate_backward.dx.gemm.a_swizzle": 23,
+        "gate_backward.dx.gemm.epilogue_stages": 23,
+        "gate_backward.dx.gemm.grid_swizzle": 23,
+        "gate_backward.dx.gemm.mma_schedule": 23,
+        "gate_backward.dx.gemm.persistent_waves": 23,
+        "gate_backward.dx.gemm.producer_registers": 23,
+        "gate_backward.dx.gemm.scale_role": 23,
+        "gate_prequant.gemm.a_swizzle": 23,
+        "gate_prequant.gemm.atom_layout_m": 23,
+        "gate_prequant.gemm.b_swizzle": 23,
+        "gate_prequant.gemm.consumer_registers": 23,
+        "gate_prequant.gemm.glu_quant_vec": 23,
+        "gate_prequant.gemm.grid_swizzle": 23,
+        "gate_prequant.gemm.mma_schedule": 23,
+        "gate_prequant.gemm.producer_registers": 23,
+        "gate_prequant.gemm.scale_role": 23,
+        "gate_prequant.gemm.tile_m": 23
+      },
+      "after_2": {
+        "n": 31,
+        "median_gain": 1.2067904170746722,
+        "max_gain": 2.6386958195782033,
+        "above_1p5": 22,
+        "above_5": 21
+      },
+      "after_4": {
+        "n": 20,
+        "median_gain": 1.0,
+        "max_gain": 1.0613592887257808,
+        "above_1p5": 1,
+        "above_5": 1
+      }
+    },
+    "sessions": [
+      {
+        "model": 1,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 3,
+        "best_trial": 3,
+        "strategy": "structural",
+        "best": "32995bd05ee8eb6566289d85",
+        "prefix": {
+          "2": 1.025855242276957
+        },
+        "prepared": 2,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 85,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "a79fe0a372ab487427082a2a",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 89,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "a79fe0a372ab487427082a2a",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 91,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 3,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "8e4eae6e7f08d75981ee2255",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 2,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 93,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 97,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 3,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "9c442faf5bccb1d391abbae3",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 2,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 99,
+        "device": "5060-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.2945733972713847,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.2266933359042977,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 77,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "9c92c4da45e6292878066350",
+        "prefix": {
+          "2": 1.249536613344114,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 79,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 3,
+        "best_trial": 3,
+        "strategy": "structural",
+        "best": "e29fc54bf2bc9f22ea224632",
+        "prefix": {
+          "2": 2.6386958195782033
+        },
+        "prepared": 2,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 81,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.2461698416832838,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 83,
+        "device": "5070-laptop",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "9c92c4da45e6292878066350",
+        "prefix": {
+          "2": 1.287143023933787,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 3,
+        "strategy": "structural",
+        "best": "32995bd05ee8eb6566289d85",
+        "prefix": {
+          "2": 1.2067904170746722,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 7,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "88d17946d1ae6a43d6116f53",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 9,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.2082871685694796,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 13,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 3,
+        "strategy": "structural",
+        "best": "adb1672634a565c328daa45d",
+        "prefix": {
+          "2": 1.2223519295215564,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 15,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "9c92c4da45e6292878066350",
+        "prefix": {
+          "2": 1.186960270787316,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 17,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 3,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 2,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 21,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 3,
+        "strategy": "structural",
+        "best": "adb1672634a565c328daa45d",
+        "prefix": {
+          "2": 1.220459932989149,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 29,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.27067598287138,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 33,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 3,
+        "strategy": "structural",
+        "best": "5f1032c40847c25a250ec980",
+        "prefix": {
+          "2": 1.29629629249976,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 35,
+        "device": "5090-0",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 3,
+        "strategy": "structural",
+        "best": "32995bd05ee8eb6566289d85",
+        "prefix": {
+          "2": 1.2010365327187524,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 37,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "5845332819760f7d7df16ef0",
+        "prefix": {
+          "2": 1.195466187052703,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 39,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 5,
+        "best_trial": 3,
+        "strategy": "structural",
+        "best": "5f1032c40847c25a250ec980",
+        "prefix": {
+          "2": 1.260150441513724,
+          "4": 1.0
+        },
+        "prepared": 4,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 43,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 3,
+        "strategy": "structural",
+        "best": "c545d69a8a95a40c4ca304d4",
+        "prefix": {
+          "2": 1.2980668410371867,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 47,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.173116050705843,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 49,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 3,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "9c92c4da45e6292878066350",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 2,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 55,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 5,
+        "best_trial": 5,
+        "strategy": "structural",
+        "best": "4963edd34dc136840b72e866",
+        "prefix": {
+          "2": 1.356319695266299,
+          "4": 1.0613592887257808
+        },
+        "prepared": 4,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 65,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0591616440980276,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 67,
+        "device": "5090-1",
+        "effort": "balanced",
+        "group": "shared",
+        "trials": 4,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.22788228484798,
+          "4": 1.0
+        },
+        "prepared": 3,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "shared/extensive": {
+    "summary": {
+      "sessions": 12,
+      "unique_best": 11,
+      "trials": {
+        "64": 12
+      },
+      "best_trial": {
+        "4": 2,
+        "57": 1,
+        "52": 1,
+        "38": 1,
+        "58": 1,
+        "20": 1,
+        "47": 1,
+        "60": 2,
+        "61": 1,
+        "46": 1
+      },
+      "best_strategy": {
+        "structural": 2,
+        "random": 5,
+        "coordinate_local": 3,
+        "grouped_mutation": 2
+      },
+      "best_backends": {
+        "prequant/prequant": 12
+      },
+      "varied_within_prepared": {
+        "down_backward.dw.gemm.scale_role": 8,
+        "down_backward.dw.quant_a.load_bits": 6,
+        "down_backward.dw.quant_a.num_warps": 9,
+        "down_backward.dw.quant_a.persistent_waves": 9,
+        "down_backward.dw.quant_a.quant_amax": 3,
+        "down_backward.dw.quant_a.quant_math": 3,
+        "down_backward.dw.quant_a.quant_store_bits": 9,
+        "down_backward.dw.quant_a.quant_vec": 4,
+        "down_backward.dw.quant_a.reduction": 2,
+        "down_backward.dw.quant_a.transposed_load_engine": 3,
+        "down_backward.dw.quant_a.transposed_smem_padding": 5,
+        "down_backward.dw.quant_a.transposed_tile_k": 7,
+        "down_backward.dw.quant_a.transposed_tile_rows": 6,
+        "down_backward.dw.reduction_tile": 12,
+        "down_backward.dw.split_reduction": 12,
+        "down_backward.dx.gemm.a_swizzle": 12,
+        "down_backward.dx.gemm.epilogue": 12,
+        "down_backward.dx.gemm.epilogue_stages": 12,
+        "down_backward.dx.gemm.grid_swizzle": 12,
+        "down_backward.dx.gemm.mma_schedule": 12,
+        "down_backward.dx.gemm.persistent_waves": 12,
+        "down_backward.dx.gemm.producer_registers": 12,
+        "down_backward.dx.gemm.scale_role": 12,
+        "down_backward.dx.gemm.store_vec": 12,
+        "down_backward.dx.quant_a.load_bits": 7,
+        "down_backward.dx.quant_a.num_warps": 9,
+        "down_backward.dx.quant_a.persistent_waves": 9,
+        "down_backward.dx.quant_a.quant_amax": 4,
+        "down_backward.dx.quant_a.quant_math": 4,
+        "down_backward.dx.quant_a.quant_store_bits": 8,
+        "down_backward.dx.quant_a.quant_vec": 5,
+        "down_backward.dx.quant_a.reduction": 2,
+        "down_backward.dx.quant_a.transposed_tile_k": 4,
+        "down_backward.dx.quant_a.transposed_tile_rows": 7,
+        "down_backward.dx.quant_b.quant_amax": 2,
+        "down_backward.dx.quant_b.quant_math": 2,
+        "down_backward.dx.quant_b.reduction": 2,
+        "down_backward.dx.quant_launches": 3,
+        "down_backward.execution_order": 3,
+        "down_backward.quant_schedule": 5,
+        "down_backward.stream_schedule": 5,
+        "down_gemm.a_swizzle": 12,
+        "down_gemm.atom_layout_m": 12,
+        "down_gemm.b_swizzle": 12,
+        "down_gemm.consumer_registers": 12,
+        "down_gemm.epilogue": 12,
+        "down_gemm.epilogue_stages": 12,
+        "down_gemm.grid_swizzle": 12,
+        "down_gemm.mma_schedule": 12,
+        "down_gemm.persistent_waves": 12,
+        "down_gemm.producer_registers": 12,
+        "down_gemm.scale_role": 12,
+        "down_gemm.store_vec": 12,
+        "down_quant.load_bits": 7,
+        "down_quant.num_warps": 8,
+        "down_quant.quant_store_bits": 7,
+        "down_quant.quant_vec": 5,
+        "gate_backward.dw.gemm.consumer_registers": 2,
+        "gate_backward.dw.gemm.producer_registers": 3,
+        "gate_backward.dw.quant_a.load_bits": 8,
+        "gate_backward.dw.quant_a.num_warps": 7,
+        "gate_backward.dw.quant_a.persistent_waves": 10,
+        "gate_backward.dw.quant_a.quant_store_bits": 8,
+        "gate_backward.dw.quant_a.quant_vec": 8,
+        "gate_backward.dw.reduction_tile": 12,
+        "gate_backward.dw.split_partition": 5,
+        "gate_backward.dw.split_reduction": 12,
+        "gate_backward.dx.gemm.a_swizzle": 12,
+        "gate_backward.dx.gemm.epilogue": 12,
+        "gate_backward.dx.gemm.epilogue_stages": 12,
+        "gate_backward.dx.gemm.grid_swizzle": 12,
+        "gate_backward.dx.gemm.mma_schedule": 12,
+        "gate_backward.dx.gemm.persistent_waves": 12,
+        "gate_backward.dx.gemm.producer_registers": 12,
+        "gate_backward.dx.gemm.scale_role": 12,
+        "gate_backward.dx.gemm.store_vec": 12,
+        "gate_backward.dx.quant_a.load_bits": 9,
+        "gate_backward.dx.quant_a.num_warps": 6,
+        "gate_backward.dx.quant_a.persistent_waves": 12,
+        "gate_backward.execution_order": 4,
+        "gate_backward.stream_schedule": 6,
+        "gate_prequant.gemm.a_swizzle": 12,
+        "gate_prequant.gemm.atom_layout_m": 12,
+        "gate_prequant.gemm.b_swizzle": 12,
+        "gate_prequant.gemm.consumer_registers": 12,
+        "gate_prequant.gemm.glu_quant_vec": 12,
+        "gate_prequant.gemm.grid_swizzle": 12,
+        "gate_prequant.gemm.mma_schedule": 12,
+        "gate_prequant.gemm.producer_registers": 12,
+        "gate_prequant.gemm.scale_role": 12,
+        "gate_prequant.gemm.tile_m": 12,
+        "gate_prequant.quant.load_bits": 6,
+        "gate_prequant.quant.num_warps": 6,
+        "gate_prequant.quant.quant_store_bits": 7,
+        "gate_prequant.quant.quant_vec": 6,
+        "recompute.gemm.glu_grad_store": 4,
+        "recompute.gemm.scale_recycle": 4,
+        "recompute.gemm.scale_schedule": 4,
+        "recompute.gemm.stages": 9,
+        "recompute.gemm.tile_n": 2,
+        "recompute.quant.maxrregcount": 2,
+        "backward_overlap": 3,
+        "backward_recompute": 2,
+        "down_backward.dw.gemm.a_ldmatrix_matrices": 2,
+        "down_backward.dw.split_partition": 3,
+        "down_backward.dx.quant_a.maxrregcount": 5,
+        "down_quant.maxrregcount": 1,
+        "gate_backward.dw.gemm.scale_cache": 1,
+        "gate_backward.dw.gemm.scale_l2_prefetch": 2,
+        "gate_backward.dw.gemm.scale_layout": 1,
+        "gate_backward.dw.gemm.scale_role": 3,
+        "gate_backward.dw.quant_a.scale_layout": 1,
+        "gate_backward.dx.quant_b.load_bits": 2,
+        "gate_backward.dx.quant_b.quant_store_bits": 2,
+        "gate_backward.dx.quant_b.transposed_tile_k": 4,
+        "gate_backward.dx.quant_b.transposed_tile_rows": 4,
+        "gate_prequant.quant.persistent_waves": 1,
+        "recompute.gemm.consumer_registers": 9,
+        "recompute.gemm.grid_swizzle": 2,
+        "recompute.gemm.maxrregcount": 3,
+        "recompute.gemm.producer_registers": 8,
+        "recompute.gemm.tile_locality": 3,
+        "recompute.gemm.tiles_per_cta": 2,
+        "recompute.quant.load_bits": 4,
+        "recompute.quant.num_warps": 5,
+        "recompute.quant.quant_store_bits": 5,
+        "down_backward.dw.gemm.scale_load_vec": 1,
+        "down_backward.dw.gemm.scale_schedule": 1,
+        "down_backward.dx.gemm.atom_layout_m": 3,
+        "down_backward.dx.gemm.b_swizzle": 3,
+        "down_backward.dx.gemm.consumer_registers": 3,
+        "down_backward.dx.gemm.tile_m": 3,
+        "down_backward.dx.quant_b.load_bits": 2,
+        "down_backward.dx.quant_b.quant_vec": 2,
+        "down_gemm.scale_load_vec": 2,
+        "down_gemm.scale_recycle": 2,
+        "down_gemm.tile_locality": 6,
+        "down_gemm.tiles_per_cta": 7,
+        "gate_backward.dw.quant_a.transposed_tile_rows": 5,
+        "gate_backward.dx.gemm.raster": 1,
+        "gate_backward.dx.quant_a.maxrregcount": 3,
+        "gate_backward.dx.quant_a.quant_store_bits": 6,
+        "gate_backward.dx.quant_a.quant_vec": 6,
+        "gate_backward.dx.quant_b.persistent_waves": 2,
+        "gate_backward.dx.quant_b.quant_vec": 1,
+        "gate_prequant.gemm.b_ldmatrix_matrices": 1,
+        "gate_prequant.gemm.stages": 7,
+        "gate_prequant.gemm.tile_n": 7,
+        "recompute.quant.quant_amax": 1,
+        "recompute.quant.reduction": 1,
+        "down_backward.dx.quant_b.persistent_waves": 5,
+        "down_backward.dw.gemm.b_ldmatrix_matrices": 2,
+        "down_backward.dw.quant_a.maxrregcount": 1,
+        "down_backward.dw.quant_launches": 4,
+        "down_backward.dw.reduction": 3,
+        "down_backward.dw.workspace_epilogue": 3,
+        "down_backward.dx.backend": 1,
+        "gate_backward.dw.quant_a.transposed_smem_padding": 3,
+        "gate_backward.dw.quant_a.transposed_tile_k": 5,
+        "gate_backward.dx.gemm.atom_layout_m": 2,
+        "gate_backward.dx.gemm.b_swizzle": 2,
+        "gate_backward.dx.gemm.consumer_registers": 2,
+        "gate_backward.dx.gemm.tile_m": 2,
+        "gate_backward.dx.quant_a.quant_amax": 4,
+        "gate_backward.dx.quant_a.quant_math": 2,
+        "gate_backward.dx.quant_a.transposed_smem_padding": 2,
+        "gate_backward.dx.quant_a.transposed_tile_k": 2,
+        "gate_backward.dx.quant_a.transposed_tile_rows": 4,
+        "gate_backward.dx.quant_b.maxrregcount": 2,
+        "gate_backward.dx.quant_b.transposed_smem_padding": 2,
+        "recompute.gemm.raster": 1,
+        "recompute.gemm.scale_load_vec": 2,
+        "down_backward.dx.quant_b.num_warps": 4,
+        "down_gemm.k_tile_unroll": 2,
+        "down_gemm.maxrregcount": 3,
+        "down_gemm.raster": 4,
+        "down_gemm.stages": 5,
+        "down_quant.quant_amax": 2,
+        "gate_backward.dw.gemm.atom_layout_m": 2,
+        "gate_backward.dw.gemm.scale_load_vec": 2,
+        "gate_backward.dw.gemm.tile_m": 2,
+        "gate_backward.dw.quant_a.maxrregcount": 4,
+        "gate_backward.dw.reduction_threads": 3,
+        "gate_backward.dw.reduction_waves": 2,
+        "gate_backward.dx.quant_b.quant_math": 3,
+        "gate_backward.dx.quant_b.reduction": 3,
+        "gate_prequant.gemm.scale_load_vec": 4,
+        "gate_prequant.gemm.scale_recycle": 4,
+        "gate_prequant.gemm.scale_schedule": 2,
+        "recompute.gemm.a_ldmatrix_matrices": 2,
+        "recompute.gemm.b_ldmatrix_matrices": 2,
+        "down_backward.dw.gemm.consumer_registers": 3,
+        "down_backward.dw.gemm.maxrregcount": 2,
+        "down_backward.dw.gemm.producer_registers": 3,
+        "down_backward.dw.gemm.sfa_s2r_bits": 2,
+        "gate_backward.dw.quant_a.quant_amax": 3,
+        "gate_backward.dw.quant_a.quant_math": 2,
+        "gate_backward.dw.quant_a.reduction": 2,
+        "gate_backward.dw.reduction_vector": 1,
+        "gate_backward.dx.quant_b.quant_amax": 2,
+        "gate_backward.dx.quant_launches": 4,
+        "recompute.gemm.atom_layout_m": 1,
+        "recompute.gemm.k_tile_unroll": 1,
+        "recompute.quant.quant_vec": 1,
+        "down_backward.dw.gemm.epilogue": 1,
+        "down_backward.dw.gemm.k_tile_unroll": 1,
+        "down_backward.dw.gemm.scale_layout": 1,
+        "down_backward.dw.gemm.sfb_s2r_bits": 2,
+        "down_backward.dw.gemm.store_vec": 1,
+        "down_backward.dw.quant_a.scale_layout": 1,
+        "down_backward.dx.gemm.k_tile_unroll": 1,
+        "down_quant.persistent_waves": 1,
+        "gate_backward.dw.gemm.grid_swizzle": 1,
+        "gate_backward.dx.gemm.scale_layout": 1,
+        "gate_backward.dx.quant_a.scale_layout": 1,
+        "gate_backward.dx.quant_b.scale_layout": 1,
+        "gate_prequant.gemm.k_tile_unroll": 3,
+        "gate_prequant.gemm.scale_l1_evict": 1,
+        "gate_prequant.gemm.scale_smem_store": 1,
+        "recompute.gemm.a_swizzle": 1,
+        "recompute.gemm.b_swizzle": 1,
+        "recompute.gemm.glu_grad_load": 3,
+        "recompute.gemm.glu_scratch_swizzle": 2,
+        "recompute.gemm.scale_role": 2,
+        "down_backward.dw.gemm.a_swizzle": 1,
+        "down_backward.dx.gemm.maxrregcount": 1,
+        "down_backward.dx.gemm.scale_load_vec": 1,
+        "down_backward.dx.quant_b.transposed_tile_rows": 1,
+        "down_gemm.tile_m": 2,
+        "down_gemm.tile_n": 1,
+        "gate_backward.dx.gemm.k_tile_unroll": 1,
+        "gate_prequant.quant.quant_amax": 2,
+        "down_backward.dw.gemm.atom_layout_m": 1,
+        "down_backward.dw.gemm.tile_m": 1,
+        "down_backward.dw.gemm.tile_n": 1,
+        "down_backward.dx.quant_b.maxrregcount": 2,
+        "gate_backward.dw.quant_launches": 2,
+        "gate_prequant.gemm.maxrregcount": 1,
+        "gate_prequant.quant.quant_math": 1,
+        "gate_backward.dx.quant_a.reduction": 1,
+        "gate_prequant.gemm.sfa_s2r_bits": 1,
+        "gate_prequant.gemm.sfb_s2r_bits": 1,
+        "gate_prequant.gemm.tiles_per_cta": 1,
+        "recompute.gemm.scale_l1_evict": 1
+      },
+      "after_2": {
+        "n": 12,
+        "median_gain": 1.2535777350970534,
+        "max_gain": 1.378860880366172,
+        "above_1p5": 12,
+        "above_5": 12
+      },
+      "after_4": {
+        "n": 12,
+        "median_gain": 1.0538792931995562,
+        "max_gain": 1.1134532070869563,
+        "above_1p5": 8,
+        "above_5": 7
+      },
+      "after_8": {
+        "n": 12,
+        "median_gain": 1.0513130444834442,
+        "max_gain": 1.1134532070869563,
+        "above_1p5": 8,
+        "above_5": 6
+      },
+      "after_16": {
+        "n": 12,
+        "median_gain": 1.030241483970115,
+        "max_gain": 1.1101467136187886,
+        "above_1p5": 7,
+        "above_5": 3
+      }
+    },
+    "sessions": [
+      {
+        "model": 1,
+        "device": "5060-laptop",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.2940348331999372,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 42,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 89,
+        "device": "5060-laptop",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 57,
+        "strategy": "random",
+        "best": "b57d3cede3862d9b6482785b",
+        "prefix": {
+          "2": 1.3082482151107404,
+          "4": 1.0577853849210237,
+          "8": 1.0577853849210237,
+          "16": 1.031202299690272
+        },
+        "prepared": 40,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 97,
+        "device": "5060-laptop",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 52,
+        "strategy": "coordinate_local",
+        "best": "3abaec8fea4bb2ae56d28e07",
+        "prefix": {
+          "2": 1.297857707869955,
+          "4": 1.1134532070869563,
+          "8": 1.1134532070869563,
+          "16": 1.1101467136187886
+        },
+        "prepared": 39,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5070-laptop",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.2196264490198299,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 43,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 81,
+        "device": "5070-laptop",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 38,
+        "strategy": "coordinate_local",
+        "best": "fea4fa4ab5d75ce447d97422",
+        "prefix": {
+          "2": 1.1189820092991212,
+          "4": 1.0089192644277312,
+          "8": 1.0089192644277312,
+          "16": 1.0089192644277312
+        },
+        "prepared": 42,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5090-0",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 58,
+        "strategy": "coordinate_local",
+        "best": "654e5fd77728d146484fc86e",
+        "prefix": {
+          "2": 1.24219608656719,
+          "4": 1.033341474252148,
+          "8": 1.033341474252148,
+          "16": 1.0301834840176307
+        },
+        "prepared": 37,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 9,
+        "device": "5090-0",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 20,
+        "strategy": "grouped_mutation",
+        "best": "accb3b797fc675ecd4a4fc7b",
+        "prefix": {
+          "2": 1.2183457335253498,
+          "4": 1.0075865650420555,
+          "8": 1.0075865650420555,
+          "16": 1.0075865650420555
+        },
+        "prepared": 40,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 17,
+        "device": "5090-0",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 47,
+        "strategy": "grouped_mutation",
+        "best": "2304e193bb2fad8f79fab557",
+        "prefix": {
+          "2": 1.0849959955014232,
+          "4": 1.0526084116099816,
+          "8": 1.0474759141777576,
+          "16": 1.0033398859974634
+        },
+        "prepared": 57,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 33,
+        "device": "5090-0",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 60,
+        "strategy": "random",
+        "best": "0d38f1ee655403f504039591",
+        "prefix": {
+          "2": 1.378860880366172,
+          "4": 1.0598355895712213,
+          "8": 1.0593658267391082,
+          "16": 1.0302994839225994
+        },
+        "prepared": 51,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5090-1",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 60,
+        "strategy": "random",
+        "best": "2b3bdc513de12ebad85a922e",
+        "prefix": {
+          "2": 1.272973806529807,
+          "4": 1.0551501747891308,
+          "8": 1.0551501747891308,
+          "16": 1.0551501747891308
+        },
+        "prepared": 39,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 49,
+        "device": "5090-1",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 61,
+        "strategy": "random",
+        "best": "2cbbab9c3a1640c14944d885",
+        "prefix": {
+          "2": 1.2649593836269168,
+          "4": 1.083798192740678,
+          "8": 1.083798192740678,
+          "16": 1.0349898883375164
+        },
+        "prepared": 56,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 65,
+        "device": "5090-1",
+        "effort": "extensive",
+        "group": "shared",
+        "trials": 64,
+        "best_trial": 46,
+        "strategy": "random",
+        "best": "f00d7dbcf224e06dec1bee2e",
+        "prefix": {
+          "2": 1.1590586313133526,
+          "4": 1.093716090868574,
+          "8": 1.0681798760570789,
+          "16": 1.0681798760570789
+        },
+        "prepared": 39,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "shared/quick": {
+    "summary": {
+      "sessions": 31,
+      "unique_best": 14,
+      "trials": {
+        "2": 31
+      },
+      "best_trial": {
+        "2": 31
+      },
+      "best_strategy": {
+        "structural": 31
+      },
+      "best_backends": {
+        "prequant/prequant": 31
+      },
+      "varied_within_prepared": {},
+      "after_2": {
+        "n": 31,
+        "median_gain": 1.0,
+        "max_gain": 1.0,
+        "above_1p5": 0,
+        "above_5": 0
+      }
+    },
+    "sessions": [
+      {
+        "model": 1,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "e29fc54bf2bc9f22ea224632",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 85,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "a79fe0a372ab487427082a2a",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 89,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "a79fe0a372ab487427082a2a",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 91,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "8e4eae6e7f08d75981ee2255",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 93,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 97,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "9c442faf5bccb1d391abbae3",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 99,
+        "device": "5060-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "a79fe0a372ab487427082a2a",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "e29fc54bf2bc9f22ea224632",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 77,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "b2607b89997dc35c9416cd72",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 79,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 81,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "e29fc54bf2bc9f22ea224632",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 83,
+        "device": "5070-laptop",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "b2607b89997dc35c9416cd72",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "e29fc54bf2bc9f22ea224632",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 7,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "88d17946d1ae6a43d6116f53",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 9,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "a79fe0a372ab487427082a2a",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 13,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "518a5ea58ad4682f60d31a89",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 15,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "b2607b89997dc35c9416cd72",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 17,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 21,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "518a5ea58ad4682f60d31a89",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 29,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "a79fe0a372ab487427082a2a",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 33,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "b2607b89997dc35c9416cd72",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 35,
+        "device": "5090-0",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "7b72d0e712fd99b7e3541a46",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "e29fc54bf2bc9f22ea224632",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 37,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "aa419c3569873b5998b4e11b",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 39,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "b2607b89997dc35c9416cd72",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 43,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "51ce77483f7aaa10b6db35c8",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 47,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "e29fc54bf2bc9f22ea224632",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 49,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "9c92c4da45e6292878066350",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 55,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "b43941e4344659ec14fc80b7",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 65,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "9c442faf5bccb1d391abbae3",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 67,
+        "device": "5090-1",
+        "effort": "quick",
+        "group": "shared",
+        "trials": 2,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "e29fc54bf2bc9f22ea224632",
+        "prefix": {
+          "2": 1.0
+        },
+        "prepared": 1,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  },
+  "shared/thorough": {
+    "summary": {
+      "sessions": 31,
+      "unique_best": 24,
+      "trials": {
+        "32": 27,
+        "26": 1,
+        "30": 1,
+        "21": 1,
+        "31": 1
+      },
+      "best_trial": {
+        "4": 9,
+        "8": 3,
+        "24": 1,
+        "2": 1,
+        "30": 3,
+        "20": 1,
+        "31": 4,
+        "28": 1,
+        "32": 1,
+        "19": 1,
+        "11": 1,
+        "29": 2,
+        "14": 1,
+        "13": 1,
+        "26": 1
+      },
+      "best_strategy": {
+        "structural": 10,
+        "grouped_mutation": 9,
+        "random": 6,
+        "coordinate_local": 6
+      },
+      "best_backends": {
+        "prequant/prequant": 31
+      },
+      "varied_within_prepared": {
+        "down_backward.dw.reduction_tile": 31,
+        "down_backward.dw.split_reduction": 31,
+        "down_backward.dx.gemm.a_swizzle": 31,
+        "down_backward.dx.gemm.epilogue": 31,
+        "down_backward.dx.gemm.epilogue_stages": 31,
+        "down_backward.dx.gemm.grid_swizzle": 31,
+        "down_backward.dx.gemm.mma_schedule": 31,
+        "down_backward.dx.gemm.persistent_waves": 31,
+        "down_backward.dx.gemm.producer_registers": 31,
+        "down_backward.dx.gemm.scale_role": 31,
+        "down_backward.dx.gemm.store_vec": 31,
+        "down_gemm.a_swizzle": 31,
+        "down_gemm.atom_layout_m": 31,
+        "down_gemm.b_swizzle": 31,
+        "down_gemm.consumer_registers": 31,
+        "down_gemm.epilogue": 31,
+        "down_gemm.epilogue_stages": 31,
+        "down_gemm.grid_swizzle": 31,
+        "down_gemm.k_tile_unroll": 3,
+        "down_gemm.mma_schedule": 31,
+        "down_gemm.persistent_waves": 31,
+        "down_gemm.producer_registers": 31,
+        "down_gemm.scale_role": 31,
+        "down_gemm.store_vec": 31,
+        "down_quant.load_bits": 10,
+        "down_quant.num_warps": 12,
+        "down_quant.quant_store_bits": 10,
+        "down_quant.quant_vec": 6,
+        "gate_backward.dw.gemm.sfa_s2r_bits": 1,
+        "gate_backward.dw.quant_a.quant_amax": 6,
+        "gate_backward.dw.quant_a.reduction": 2,
+        "gate_backward.dw.reduction_tile": 31,
+        "gate_backward.dw.split_partition": 9,
+        "gate_backward.dw.split_reduction": 31,
+        "gate_backward.dx.gemm.a_swizzle": 31,
+        "gate_backward.dx.gemm.epilogue": 31,
+        "gate_backward.dx.gemm.epilogue_stages": 31,
+        "gate_backward.dx.gemm.grid_swizzle": 31,
+        "gate_backward.dx.gemm.mma_schedule": 31,
+        "gate_backward.dx.gemm.persistent_waves": 31,
+        "gate_backward.dx.gemm.producer_registers": 31,
+        "gate_backward.dx.gemm.scale_role": 31,
+        "gate_backward.dx.gemm.store_vec": 31,
+        "gate_backward.dx.quant_b.transposed_load_engine": 3,
+        "gate_backward.dx.quant_b.transposed_smem_padding": 6,
+        "gate_backward.execution_order": 6,
+        "gate_backward.stream_schedule": 8,
+        "gate_prequant.gemm.a_swizzle": 31,
+        "gate_prequant.gemm.atom_layout_m": 31,
+        "gate_prequant.gemm.b_swizzle": 31,
+        "gate_prequant.gemm.consumer_registers": 31,
+        "gate_prequant.gemm.glu_quant_vec": 31,
+        "gate_prequant.gemm.grid_swizzle": 31,
+        "gate_prequant.gemm.mma_schedule": 31,
+        "gate_prequant.gemm.producer_registers": 31,
+        "gate_prequant.gemm.scale_role": 31,
+        "gate_prequant.gemm.tile_m": 31,
+        "gate_prequant.quant.load_bits": 25,
+        "gate_prequant.quant.quant_store_bits": 24,
+        "gate_prequant.quant.quant_vec": 21,
+        "recompute.gemm.consumer_registers": 17,
+        "recompute.gemm.glu_grad_load": 8,
+        "recompute.gemm.producer_registers": 15,
+        "recompute.gemm.scale_role": 10,
+        "gate_backward.dw.quant_a.num_warps": 17,
+        "gate_backward.dw.quant_a.persistent_waves": 18,
+        "gate_backward.dw.quant_a.quant_math": 3,
+        "gate_backward.dx.quant_a.num_warps": 16,
+        "gate_backward.dx.quant_a.persistent_waves": 18,
+        "gate_backward.dx.quant_a.quant_store_bits": 14,
+        "gate_prequant.gemm.scale_l2_prefetch": 1,
+        "gate_prequant.quant.num_warps": 18,
+        "recompute.gemm.k_tile_unroll": 1,
+        "recompute.quant.load_bits": 10,
+        "recompute.quant.num_warps": 10,
+        "recompute.quant.quant_store_bits": 7,
+        "recompute.quant.quant_vec": 5,
+        "backward_overlap": 6,
+        "backward_recompute": 4,
+        "down_backward.dw.quant_a.load_bits": 17,
+        "down_backward.dw.quant_a.num_warps": 13,
+        "down_backward.dw.quant_a.persistent_waves": 18,
+        "down_backward.dw.quant_a.quant_store_bits": 16,
+        "down_backward.dw.quant_a.quant_vec": 12,
+        "down_backward.dx.quant_a.load_bits": 16,
+        "down_backward.dx.quant_a.num_warps": 12,
+        "down_backward.dx.quant_a.persistent_waves": 17,
+        "down_backward.dx.quant_a.quant_vec": 12,
+        "gate_backward.dw.gemm.scale_cache": 1,
+        "gate_backward.dw.gemm.scale_l2_prefetch": 2,
+        "gate_backward.dw.quant_a.transposed_load_engine": 2,
+        "gate_backward.dw.quant_a.transposed_smem_padding": 6,
+        "gate_prequant.quant.persistent_waves": 2,
+        "recompute.gemm.grid_swizzle": 4,
+        "recompute.gemm.maxrregcount": 5,
+        "recompute.gemm.stages": 12,
+        "recompute.gemm.tile_locality": 4,
+        "recompute.gemm.tiles_per_cta": 5,
+        "down_backward.dx.quant_a.quant_store_bits": 10,
+        "down_backward.execution_order": 7,
+        "down_backward.stream_schedule": 6,
+        "down_quant.persistent_waves": 2,
+        "down_backward.dw.gemm.a_swizzle": 3,
+        "down_backward.dw.reduction_threads": 2,
+        "down_backward.dw.reduction_vector": 2,
+        "down_backward.dw.reduction_waves": 2,
+        "down_backward.dx.gemm.consumer_registers": 3,
+        "down_backward.dx.gemm.maxrregcount": 2,
+        "gate_backward.dw.gemm.a_ldmatrix_matrices": 2,
+        "gate_backward.dw.gemm.b_ldmatrix_matrices": 2,
+        "gate_backward.dw.quant_a.load_bits": 14,
+        "gate_backward.dw.quant_a.quant_store_bits": 14,
+        "gate_backward.dw.quant_a.transposed_tile_rows": 3,
+        "gate_backward.dx.quant_b.load_bits": 2,
+        "gate_backward.dx.quant_b.quant_store_bits": 2,
+        "gate_backward.dx.quant_b.quant_vec": 1,
+        "down_backward.dw.gemm.scale_load_vec": 1,
+        "down_backward.dw.gemm.scale_schedule": 1,
+        "gate_backward.dw.quant_a.quant_vec": 15,
+        "gate_backward.dx.quant_a.load_bits": 13,
+        "gate_backward.dx.quant_a.maxrregcount": 2,
+        "gate_backward.dx.quant_a.quant_vec": 12,
+        "gate_backward.dx.quant_b.transposed_tile_k": 4,
+        "gate_prequant.gemm.stages": 8,
+        "recompute.gemm.glu_grad_store": 2,
+        "recompute.quant.quant_amax": 1,
+        "down_backward.dw.quant_a.quant_amax": 5,
+        "down_backward.dw.quant_a.quant_math": 5,
+        "down_backward.dw.quant_a.reduction": 5,
+        "down_backward.dw.quant_a.transposed_smem_padding": 7,
+        "down_backward.dw.quant_a.transposed_tile_k": 5,
+        "down_backward.dw.quant_a.transposed_tile_rows": 4,
+        "down_backward.dx.quant_b.num_warps": 4,
+        "down_backward.dx.quant_b.persistent_waves": 4,
+        "gate_backward.dw.quant_a.transposed_tile_k": 4,
+        "gate_backward.dx.quant_a.quant_amax": 5,
+        "gate_backward.dx.quant_a.quant_math": 3,
+        "gate_backward.dx.quant_a.transposed_smem_padding": 1,
+        "gate_backward.dx.quant_a.transposed_tile_k": 1,
+        "gate_backward.dx.quant_b.quant_amax": 4,
+        "gate_backward.dx.quant_b.quant_math": 2,
+        "recompute.gemm.glu_quant_vec": 1,
+        "down_backward.dx.quant_a.quant_amax": 3,
+        "down_backward.dx.quant_a.quant_math": 3,
+        "down_backward.dx.quant_a.reduction": 3,
+        "down_backward.dx.quant_b.quant_amax": 3,
+        "down_backward.dx.quant_b.quant_math": 2,
+        "down_backward.dx.quant_b.reduction": 3,
+        "down_backward.dx.quant_launches": 3,
+        "recompute.gemm.tile_n": 3,
+        "down_backward.dw.quant_a.maxrregcount": 3,
+        "down_backward.dw.reduction": 2,
+        "down_backward.dw.workspace_epilogue": 2,
+        "gate_backward.dx.quant_b.persistent_waves": 2,
+        "recompute.gemm.a_swizzle": 2,
+        "recompute.gemm.b_swizzle": 2,
+        "down_backward.dw.gemm.scale_l1_evict": 1,
+        "down_backward.dw.gemm.scale_l2_prefetch": 1,
+        "down_backward.dw.quant_a.transposed_load_engine": 1,
+        "down_backward.dw.split_partition": 1,
+        "gate_backward.dw.gemm.scale_role": 6,
+        "gate_backward.dw.quant_launches": 4,
+        "gate_backward.dw.reduction": 2,
+        "gate_backward.dw.workspace_epilogue": 3,
+        "down_backward.dx.quant_b.load_bits": 2,
+        "down_backward.dx.quant_b.quant_vec": 2,
+        "gate_backward.dw.gemm.producer_registers": 1,
+        "gate_backward.dx.quant_b.transposed_tile_rows": 4,
+        "recompute.gemm.raster": 2,
+        "recompute.gemm.scale_load_vec": 3,
+        "recompute.gemm.scale_recycle": 2,
+        "recompute.gemm.scale_schedule": 1,
+        "down_gemm.tile_m": 2,
+        "gate_backward.dw.gemm.atom_layout_m": 6,
+        "gate_backward.dx.quant_b.reduction": 1,
+        "gate_backward.quant_schedule": 1,
+        "recompute.gemm.atom_layout_m": 3,
+        "recompute.gemm.tile_m": 3,
+        "down_gemm.stages": 7,
+        "gate_backward.dw.gemm.tile_m": 4,
+        "gate_backward.dw.quant_a.maxrregcount": 3,
+        "gate_prequant.gemm.scale_load_vec": 5,
+        "gate_prequant.gemm.scale_recycle": 6,
+        "gate_prequant.gemm.scale_schedule": 3,
+        "gate_prequant.gemm.tile_n": 11,
+        "recompute.gemm.a_ldmatrix_matrices": 3,
+        "recompute.gemm.b_ldmatrix_matrices": 2,
+        "gate_backward.dw.reduction_threads": 1,
+        "gate_backward.dw.reduction_vector": 1,
+        "gate_backward.dx.quant_launches": 3,
+        "gate_backward.dw.gemm.a_swizzle": 1,
+        "gate_backward.dw.gemm.b_swizzle": 1,
+        "gate_prequant.quant.maxrregcount": 2,
+        "down_backward.dw.gemm.a_ldmatrix_matrices": 2,
+        "down_backward.dx.quant_b.quant_store_bits": 1,
+        "down_backward.dw.gemm.k_tile_unroll": 1,
+        "down_gemm.raster": 3,
+        "down_gemm.tile_locality": 4,
+        "down_gemm.tiles_per_cta": 5,
+        "gate_backward.dw.gemm.grid_swizzle": 1,
+        "gate_backward.dx.quant_b.maxrregcount": 2,
+        "gate_prequant.gemm.k_tile_unroll": 2,
+        "gate_prequant.gemm.scale_l1_evict": 2,
+        "recompute.gemm.glu_scratch_swizzle": 2,
+        "down_backward.dx.backend": 1,
+        "down_backward.dx.reduction": 1,
+        "down_backward.dx.reduction_tile": 1,
+        "down_backward.dx.split_reduction": 1,
+        "down_backward.dw.gemm.stages": 1,
+        "down_gemm.a_ldmatrix_matrices": 1,
+        "gate_backward.dw.gemm.epilogue": 1,
+        "gate_backward.dw.gemm.scale_layout": 1,
+        "gate_backward.dw.gemm.store_vec": 1,
+        "gate_backward.dw.quant_a.scale_layout": 1,
+        "recompute.gemm.sfb_s2r_bits": 2,
+        "down_backward.dx.gemm.b_swizzle": 1,
+        "gate_backward.dx.gemm.k_tile_unroll": 1,
+        "down_backward.dw.gemm.tile_locality": 1,
+        "gate_backward.dx.gemm.scale_layout": 1,
+        "gate_backward.dx.quant_a.scale_layout": 1,
+        "gate_backward.dx.quant_b.scale_layout": 1,
+        "down_backward.dw.gemm.b_ldmatrix_matrices": 1,
+        "down_backward.dw.gemm.consumer_registers": 2,
+        "down_backward.dw.gemm.maxrregcount": 1,
+        "down_backward.dx.quant_a.transposed_tile_k": 1,
+        "down_backward.quant_schedule": 1,
+        "down_gemm.scale_load_vec": 1,
+        "down_gemm.scale_recycle": 1,
+        "gate_backward.dx.quant_b.num_warps": 1,
+        "gate_backward.dw.gemm.tile_n": 1,
+        "gate_backward.dx.gemm.scale_l1_evict": 1,
+        "gate_backward.dx.gemm.scale_l2_prefetch": 1,
+        "gate_prequant.gemm.raster": 1,
+        "gate_backward.dx.gemm.atom_layout_m": 1,
+        "gate_backward.dx.gemm.b_swizzle": 1,
+        "gate_backward.dx.gemm.consumer_registers": 1,
+        "gate_backward.dx.gemm.tile_m": 1,
+        "gate_backward.dx.quant_a.transposed_tile_rows": 2,
+        "recompute.gemm.mma_schedule": 1,
+        "down_backward.dw.gemm.producer_registers": 1,
+        "down_backward.dw.gemm.scale_role": 1,
+        "down_backward.dw.quant_launches": 2,
+        "down_backward.dx.gemm.atom_layout_m": 1,
+        "down_backward.dx.gemm.tile_m": 1,
+        "down_backward.dx.quant_b.maxrregcount": 1,
+        "gate_prequant.quant.quant_amax": 1,
+        "gate_prequant.quant.quant_math": 1,
+        "down_backward.dx.quant_a.maxrregcount": 1,
+        "down_backward.dx.quant_a.transposed_smem_padding": 1,
+        "down_backward.dx.quant_a.transposed_tile_rows": 1,
+        "down_backward.dx.quant_b.transposed_load_engine": 1,
+        "down_backward.dx.quant_b.transposed_smem_padding": 1,
+        "down_backward.dx.quant_b.transposed_tile_rows": 1,
+        "gate_prequant.gemm.maxrregcount": 1,
+        "gate_prequant.gemm.tiles_per_cta": 1,
+        "recompute.gemm.scale_l1_evict": 1,
+        "gate_backward.dw.gemm.consumer_registers": 1,
+        "gate_backward.dw.gemm.maxrregcount": 1
+      },
+      "after_2": {
+        "n": 31,
+        "median_gain": 1.2464312711678804,
+        "max_gain": 1.4572438964171543,
+        "above_1p5": 29,
+        "above_5": 28
+      },
+      "after_4": {
+        "n": 31,
+        "median_gain": 1.0082701910626888,
+        "max_gain": 1.1211451451797252,
+        "above_1p5": 13,
+        "above_5": 8
+      },
+      "after_8": {
+        "n": 31,
+        "median_gain": 1.0028055545974046,
+        "max_gain": 1.1211451451797252,
+        "above_1p5": 12,
+        "above_5": 3
+      },
+      "after_16": {
+        "n": 31,
+        "median_gain": 1.0,
+        "max_gain": 1.1071813819033696,
+        "above_1p5": 9,
+        "above_5": 1
+      }
+    },
+    "sessions": [
+      {
+        "model": 1,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.2924906343888563,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 85,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 26,
+        "best_trial": 8,
+        "strategy": "grouped_mutation",
+        "best": "d2bf0ea39fc3ad4f07a96fe5",
+        "prefix": {
+          "2": 1.2060972561121415,
+          "4": 1.0082701910626888,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 17,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 89,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 30,
+        "best_trial": 24,
+        "strategy": "random",
+        "best": "41479e984bda21b2b2177dd5",
+        "prefix": {
+          "2": 1.2934618027297657,
+          "4": 1.0434602874789036,
+          "8": 1.0434602874789036,
+          "16": 1.0434602874789036
+        },
+        "prepared": 17,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 91,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 21,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "ac9cbf0bf58baf5ceb41b260",
+        "prefix": {
+          "2": 1.1933041428185036,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 13,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 93,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 8,
+        "strategy": "grouped_mutation",
+        "best": "e862ca409d131e21078ef611",
+        "prefix": {
+          "2": 1.0206928180353803,
+          "4": 1.0206928180353803,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 26,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 97,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 8,
+        "strategy": "grouped_mutation",
+        "best": "23f06ee72ae87c7cd4d5d82c",
+        "prefix": {
+          "2": 1.1823674043156165,
+          "4": 1.0033857900688974,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 22,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 99,
+        "device": "5060-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "d7f3cb7d35daf80eed06c040",
+        "prefix": {
+          "2": 1.2794461522573948,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 29,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.279757328474912,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 21,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 77,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "9c92c4da45e6292878066350",
+        "prefix": {
+          "2": 1.2775346943342243,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 29,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 79,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 2,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.0,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 22,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 81,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 31,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.255694362132129,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 83,
+        "device": "5070-laptop",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "9c92c4da45e6292878066350",
+        "prefix": {
+          "2": 1.2813897359509436,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 29,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 30,
+        "strategy": "coordinate_local",
+        "best": "ae9c2ff71f62a241420d2789",
+        "prefix": {
+          "2": 1.2488737069082578,
+          "4": 1.0328747347309675,
+          "8": 1.0328747347309675,
+          "16": 1.0328747347309675
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 7,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 20,
+        "strategy": "grouped_mutation",
+        "best": "798ccdc33a22b566ff0122a5",
+        "prefix": {
+          "2": 1.0091531190298135,
+          "4": 1.0091531190298135,
+          "8": 1.0091531190298135,
+          "16": 1.0000129437559033
+        },
+        "prepared": 27,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 9,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 31,
+        "strategy": "grouped_mutation",
+        "best": "d6cc5b2090348fcfff75f050",
+        "prefix": {
+          "2": 1.210872967338848,
+          "4": 1.0047676661023315,
+          "8": 1.0047676661023315,
+          "16": 1.0047676661023315
+        },
+        "prepared": 18,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 13,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 28,
+        "strategy": "random",
+        "best": "9d8f8f28a76705c3249c9018",
+        "prefix": {
+          "2": 1.2544838487741508,
+          "4": 1.0282152858515659,
+          "8": 1.0282152858515659,
+          "16": 1.0282152858515659
+        },
+        "prepared": 18,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 15,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "9c92c4da45e6292878066350",
+        "prefix": {
+          "2": 1.1879239311090073,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 17,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 32,
+        "strategy": "coordinate_local",
+        "best": "95e52ef4e434dd793d9b69c7",
+        "prefix": {
+          "2": 1.0880947550875906,
+          "4": 1.0546543832205522,
+          "8": 1.0492603460238106,
+          "16": 1.0053417969083285
+        },
+        "prepared": 28,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 21,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 19,
+        "strategy": "coordinate_local",
+        "best": "aad0d46b1d03a6b2e8c453df",
+        "prefix": {
+          "2": 1.2469143738303075,
+          "4": 1.0144211919991322,
+          "8": 1.0144211919991322,
+          "16": 1.0144211919991322
+        },
+        "prepared": 19,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 29,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 11,
+        "strategy": "grouped_mutation",
+        "best": "c62b4c21b5df633ea77f33a7",
+        "prefix": {
+          "2": 1.2771538486650196,
+          "4": 1.0018122782148862,
+          "8": 1.0018122782148862,
+          "16": 1.0
+        },
+        "prepared": 25,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 33,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 29,
+        "strategy": "coordinate_local",
+        "best": "7cc3557635871a2d4f165996",
+        "prefix": {
+          "2": 1.3635097630786048,
+          "4": 1.0501392795296733,
+          "8": 1.0475278255049976,
+          "16": 1.0193245111704934
+        },
+        "prepared": 26,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 35,
+        "device": "5090-0",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 14,
+        "strategy": "random",
+        "best": "78bbda287f5d56ee544648df",
+        "prefix": {
+          "2": 1.1101350760833026,
+          "4": 1.1101350760833026,
+          "8": 1.0852932973407254,
+          "16": 1.0
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 1,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 30,
+        "strategy": "coordinate_local",
+        "best": "ae9c2ff71f62a241420d2789",
+        "prefix": {
+          "2": 1.2416734458163972,
+          "4": 1.0251520766863493,
+          "8": 1.0251520766863493,
+          "16": 1.0251520766863493
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 37,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 13,
+        "strategy": "random",
+        "best": "692703817f243cdef5201d11",
+        "prefix": {
+          "2": 1.2056756349470592,
+          "4": 1.0028055545974046,
+          "8": 1.0028055545974046,
+          "16": 1.0
+        },
+        "prepared": 20,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 39,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 26,
+        "strategy": "random",
+        "best": "8e9e7fa3ebf99d6485a2de23",
+        "prefix": {
+          "2": 1.4177270034796055,
+          "4": 1.1211451451797252,
+          "8": 1.1211451451797252,
+          "16": 1.1071813819033696
+        },
+        "prepared": 25,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 43,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 31,
+        "strategy": "grouped_mutation",
+        "best": "3840fc3b26013c8e9a2cd992",
+        "prefix": {
+          "2": 1.4572438964171543,
+          "4": 1.1192372573529314,
+          "8": 1.0437790766064763,
+          "16": 1.0417838671773505
+        },
+        "prepared": 26,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 47,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 4,
+        "strategy": "structural",
+        "best": "47f48f3bfc9a771ebc23dbc5",
+        "prefix": {
+          "2": 1.1801950824046574,
+          "4": 1.0,
+          "8": 1.0,
+          "16": 1.0
+        },
+        "prepared": 19,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 49,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 29,
+        "strategy": "coordinate_local",
+        "best": "1347fad3540383f71e287536",
+        "prefix": {
+          "2": 1.2464312711678804,
+          "4": 1.0654896114264631,
+          "8": 1.0654896114264631,
+          "16": 1.022414250331957
+        },
+        "prepared": 26,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 55,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 30,
+        "strategy": "random",
+        "best": "b811d7a5f316367a4c7959bd",
+        "prefix": {
+          "2": 1.4083738872191205,
+          "4": 1.1031487872652361,
+          "8": 1.0351243041070306,
+          "16": 1.0027214412399759
+        },
+        "prepared": 25,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 65,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 31,
+        "strategy": "grouped_mutation",
+        "best": "32dd68f8d2927c98efabda34",
+        "prefix": {
+          "2": 1.1333005230080877,
+          "4": 1.0732086871825874,
+          "8": 1.0440236203801594,
+          "16": 1.0426299196113944
+        },
+        "prepared": 19,
+        "winner_pair": "prequant/prequant"
+      },
+      {
+        "model": 67,
+        "device": "5090-1",
+        "effort": "thorough",
+        "group": "shared",
+        "trials": 32,
+        "best_trial": 31,
+        "strategy": "grouped_mutation",
+        "best": "9f83f0676bdbe06ef8e317c8",
+        "prefix": {
+          "2": 1.2202601525912131,
+          "4": 1.0011628495598381,
+          "8": 1.0011628495598381,
+          "16": 1.0004737639238097
+        },
+        "prepared": 19,
+        "winner_pair": "prequant/prequant"
+      }
+    ]
+  }
+}

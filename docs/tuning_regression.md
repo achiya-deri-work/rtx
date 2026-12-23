@@ -2,6 +2,10 @@
 
 This benchmark asks how much performance an effort level leaves on the table. It measures one compiled training block with the same precision, weights, input, upstream gradient and packing at four settings. It uses the ordinary recipe from the [five-model suite](model_autotune.md). The optional [block refinement pass](transformer_autotuning.md) is outside the comparison.
 
+For a breakdown of first-hit latency, compiler work and fresh-process reuse, see the [startup profiler and P0 measurements](tuning_startup.md).
+
+The [expert cache and packed MoE follow-up](tuning_reuse_and_packed.md) isolates the original Thorough slowdown. The benchmark now times shared MLPs under outer CUDA Graph replay. Add `--quick-shared-control` to qualify deeper shared MLP searches against the measured Quick winner. This option requires a new run directory when changing an existing campaign. Each deeper arm starts with only that one winner and still measures new candidates.
+
 ## Run a shard
 
 Run from the repository root with the RTX environment active and one idle GPU visible. A short first run can use one fixed case.
