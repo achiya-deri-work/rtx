@@ -1,0 +1,4649 @@
+{
+  "meta": {
+    "key": "moe82-muon-712",
+    "board": "e49400af2589b51122b72676e3b53739fc6f20117f5dd80952731549b0d7a127",
+    "source": "83487208a07966c12d4f743204a1f10fcfd92c54f75b484d8156fe851f593a18",
+    "hash": "4f634f316c39fbfe1f124c4e430ef73a85fac506344d529a7c61341a1e0e7b14",
+    "log": "721a9afbeec9a0897e83c6913bbf73b27c6fa9aee12b32e31719d0fc993bcd31",
+    "matched_validation": 1
+  },
+  "configs": {
+    "direct": {
+      "config": {
+        "forward": {
+          "threads": 128,
+          "row_groups": 1,
+          "column_groups": 4
+        },
+        "backward": {
+          "threads": 128,
+          "row_groups": 1,
+          "column_groups": 4
+        },
+        "segmented_quotas": true,
+        "quota_threshold": 1024,
+        "qb_backend": "native_warp",
+        "qb_threads": 128,
+        "metadata_backend": "cute",
+        "metadata_threads": 128,
+        "quota_cache_items": 4,
+        "quota_threads": 256,
+        "quota_early_exit": true,
+        "packed_column_cache_items": 0,
+        "packed_row_backend": "cta",
+        "packed_column_shards_forward": 0,
+        "packed_column_shards_backward": 0,
+        "packed_qb_column_backend": "row_major",
+        "packed_sinkhorn_backend": "staged",
+        "packed_persistent_threads": 0,
+        "flat_column_shards_forward": 8,
+        "flat_column_shards_backward": 8,
+        "flat_row_backend": "warp",
+        "packed_repair_backend": "mixed"
+      },
+      "autotune": "off"
+    },
+    "segmented": {
+      "config": {
+        "forward": {
+          "threads": 128,
+          "row_groups": 1,
+          "column_groups": 4
+        },
+        "backward": {
+          "threads": 128,
+          "row_groups": 1,
+          "column_groups": 4
+        },
+        "segmented_quotas": true,
+        "quota_threshold": 512,
+        "qb_backend": "native_warp",
+        "qb_threads": 128,
+        "metadata_backend": "cute",
+        "metadata_threads": 128,
+        "quota_cache_items": 4,
+        "quota_threads": 256,
+        "quota_early_exit": true,
+        "packed_column_cache_items": 0,
+        "packed_row_backend": "cta",
+        "packed_column_shards_forward": 0,
+        "packed_column_shards_backward": 0,
+        "packed_qb_column_backend": "row_major",
+        "packed_sinkhorn_backend": "staged",
+        "packed_persistent_threads": 0,
+        "flat_column_shards_forward": 8,
+        "flat_column_shards_backward": 8,
+        "flat_row_backend": "warp",
+        "packed_repair_backend": "mixed"
+      },
+      "autotune": "off"
+    }
+  },
+  "captures": {
+    "direct_nv": {
+      "shape": [
+        1,
+        128
+      ],
+      "compile_s": 3.9424973420100287,
+      "hash": "cfc7d104a034f395b602c2b0259e6e1ee5af3e321cc1f38228efb9c98bec679f",
+      "eager_equal": false,
+      "eager_relative_l2": 0.027671419084072113
+    },
+    "direct_mx": {
+      "shape": [
+        1,
+        128
+      ],
+      "compile_s": 3.9408566540805623,
+      "hash": "ef33451432213f03a269c91bcad2947524f9876a1e6ab9f36403f8089aa47887",
+      "eager_equal": false,
+      "eager_relative_l2": 0.011982616037130356
+    },
+    "segmented_nv": {
+      "shape": [
+        1,
+        128
+      ],
+      "compile_s": 3.6849804610246792,
+      "hash": "cfc7d104a034f395b602c2b0259e6e1ee5af3e321cc1f38228efb9c98bec679f",
+      "eager_equal": false,
+      "eager_relative_l2": 0.027671419084072113
+    },
+    "segmented_mx": {
+      "shape": [
+        1,
+        128
+      ],
+      "compile_s": 3.9350455820094794,
+      "hash": "ef33451432213f03a269c91bcad2947524f9876a1e6ab9f36403f8089aa47887",
+      "eager_equal": false,
+      "eager_relative_l2": 0.011982616037130356
+    }
+  },
+  "hashes": [
+    {
+      "input": "edf714bf712537cbff54c4b393569bc56532f9ce0c723258f0dc1f8ec2a59944",
+      "direct_nv": "cfc7d104a034f395b602c2b0259e6e1ee5af3e321cc1f38228efb9c98bec679f",
+      "direct_mx": "ef33451432213f03a269c91bcad2947524f9876a1e6ab9f36403f8089aa47887",
+      "segmented_nv": "cfc7d104a034f395b602c2b0259e6e1ee5af3e321cc1f38228efb9c98bec679f",
+      "segmented_mx": "ef33451432213f03a269c91bcad2947524f9876a1e6ab9f36403f8089aa47887"
+    },
+    {
+      "input": "d7b5f6d8de60f9677b7e7ffb8a8c2a71dfde742b74ab2087dc8d9224e3403cb9",
+      "direct_nv": "744b37fe9200fdb30f52a719ca6ed66c329ab54d292fd654675f368f84dafcd1",
+      "direct_mx": "888427fa1cdf5f6794bfbe0d1efc5d16fb8f953c2922dbc413371e571cb8de4d",
+      "segmented_nv": "744b37fe9200fdb30f52a719ca6ed66c329ab54d292fd654675f368f84dafcd1",
+      "segmented_mx": "888427fa1cdf5f6794bfbe0d1efc5d16fb8f953c2922dbc413371e571cb8de4d"
+    },
+    {
+      "input": "3aca959c7f3dbafb920efb0453be14b1dc210717912a4a5ea953778edf8f76b2",
+      "direct_nv": "077942649784709db957bc38620d35e72fa54937c4b2dcd17146b4d27465743b",
+      "direct_mx": "5d9ea4feb0ff1d2bde3db7f1819cb4f969ca2cba17560f824470f7f5731c8e7f",
+      "segmented_nv": "077942649784709db957bc38620d35e72fa54937c4b2dcd17146b4d27465743b",
+      "segmented_mx": "5d9ea4feb0ff1d2bde3db7f1819cb4f969ca2cba17560f824470f7f5731c8e7f"
+    },
+    {
+      "input": "ed937feedcbdd2d9616455beb4f71e62075500680e376f4cc06388ea51542272",
+      "direct_nv": "8016ff552d20f3ea4f3a49a6df6a7f5f23983bfe341a3faf6997638a96e62722",
+      "direct_mx": "48968ef7dfff7836b62a4db97a3e7c0ba654e00c84ed1a245daebe2811ae6130",
+      "segmented_nv": "8016ff552d20f3ea4f3a49a6df6a7f5f23983bfe341a3faf6997638a96e62722",
+      "segmented_mx": "48968ef7dfff7836b62a4db97a3e7c0ba654e00c84ed1a245daebe2811ae6130"
+    },
+    {
+      "input": "2f2f0f2e08608ff4713db1e9c8e94c3891aca97c31fefd85a77c312dc53b983c",
+      "direct_nv": "92e35de963d498e6655bcc81d8e60cbac2e4729d2ab8443d0a38a28bfb26a65c",
+      "direct_mx": "d026074f8d1e31d16f6c51db0736f4380f4d08a8f0403a90bf525e82923f7a84",
+      "segmented_nv": "92e35de963d498e6655bcc81d8e60cbac2e4729d2ab8443d0a38a28bfb26a65c",
+      "segmented_mx": "d026074f8d1e31d16f6c51db0736f4380f4d08a8f0403a90bf525e82923f7a84"
+    },
+    {
+      "input": "345f7b77e4b44b382c148520eee9ec22cb6e1966a8862697d854f4d18bbd3e68",
+      "direct_nv": "402f7523a72a89c6b1621a6116737f629b11877a8dc1fa33563084eae709212a",
+      "direct_mx": "970dbc01a8c33f8ddee44bb773f6db448cb6dc4967bd1ee3a43a5296aaf19c55",
+      "segmented_nv": "402f7523a72a89c6b1621a6116737f629b11877a8dc1fa33563084eae709212a",
+      "segmented_mx": "970dbc01a8c33f8ddee44bb773f6db448cb6dc4967bd1ee3a43a5296aaf19c55"
+    },
+    {
+      "input": "675e21589cb078dbfa442244775f0def4ccda1a1cfe2498fe71b310569c0d0bb",
+      "direct_nv": "ab3c5981e8f4af60611dedf6b903251a8e0b34dbcd6056c0077ef4c37bcfb854",
+      "direct_mx": "f550f8ed012408c9c3c6ba7bcc831b6aa35fe93cceacbf9246d3635119a90b4e",
+      "segmented_nv": "ab3c5981e8f4af60611dedf6b903251a8e0b34dbcd6056c0077ef4c37bcfb854",
+      "segmented_mx": "f550f8ed012408c9c3c6ba7bcc831b6aa35fe93cceacbf9246d3635119a90b4e"
+    },
+    {
+      "input": "41883058fc1622a820d5323a842dd8640d51c5dfc4b69b529b23801a34dfc074",
+      "direct_nv": "19e0af706bb63d94a1bab5b6d5e7357ea8eebbb130c321192965f15754eb8cea",
+      "direct_mx": "1a6a48af7cd52de1803b869ac4be6671a66aa41a7c01d43f1ec40d3854e5cbaa",
+      "segmented_nv": "19e0af706bb63d94a1bab5b6d5e7357ea8eebbb130c321192965f15754eb8cea",
+      "segmented_mx": "1a6a48af7cd52de1803b869ac4be6671a66aa41a7c01d43f1ec40d3854e5cbaa"
+    }
+  ],
+  "before": {
+    "clocks.sm": "2542",
+    "clocks.mem": "13801",
+    "temperature.gpu": "46",
+    "power.draw": "64.46",
+    "utilization.gpu": "0",
+    "memory.used": "1603"
+  },
+  "after": {
+    "clocks.sm": "2902",
+    "clocks.mem": "13801",
+    "temperature.gpu": "51",
+    "power.draw": "154.17",
+    "utilization.gpu": "99",
+    "memory.used": "1603"
+  },
+  "timings": [
+    {
+      "tokens": "0-nv",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1349.2090106010437,
+        "p95": 1474.500983953476,
+        "p99": 1482.577008008957
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2555.150032043457,
+        "p95": 2664.000451564789,
+        "p99": 2664.232051372528
+      },
+      "groups": [
+        1.8108404733631713,
+        1.8929302544804474,
+        1.8935165082482062,
+        1.8997342740398677
+      ],
+      "nv_speedup": 1.8932233813643267,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1484.5960140228271
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2663.61403465271
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2663.9039516448975
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1471.135973930359
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2664.289951324463
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1470.878005027771
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1344.9280261993408
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2555.016040802002
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2553.652048110962
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1350.2399921417236
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1349.146008491516
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2554.56805229187
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1349.5240211486816
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2553.826093673706
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2554.8501014709473
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1348.6260175704956
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2555.7680130004883
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1349.2560386657715
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1349.161982536316
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2554.3479919433594
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1350.2839803695679
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2555.314064025879
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2555.7820796966553
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1349.9979972839355
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1344.7779417037964
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2554.3720722198486
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2555.284023284912
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1345.1319932937622
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2554.8300743103027
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1344.3739414215088
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1346.4579582214355
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2556.2140941619873
+        }
+      ]
+    },
+    {
+      "tokens": "0-mx",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1315.1870369911194,
+        "p95": 1422.220528125763,
+        "p99": 1427.2569298744202
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2279.0359258651733,
+        "p95": 2488.941013813019,
+        "p99": 2489.6249413490295
+      },
+      "groups": [
+        1.735504268259154,
+        1.7321753993842905,
+        1.7324165783786112,
+        1.7356317359125055
+      ],
+      "nv_speedup": 1.7339604233188826,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1428.5160303115845
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2440.1519298553467
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2488.6560440063477
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1420.1220273971558
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2489.795923233032
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1419.8640584945679
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1312.4920129776
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2278.80597114563
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2278.239965438843
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1315.026044845581
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1313.0220174789429
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2278.172016143799
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1315.5100345611572
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2278.0520915985107
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2278.117895126343
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1315.3599500656128
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2277.6739597320557
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1315.3480291366577
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1312.4860525131226
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2279.9859046936035
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1315.690040588379
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2278.898000717163
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2279.155969619751
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1315.7340288162231
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1312.6139640808105
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2278.9158821105957
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2279.19602394104
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1314.039945602417
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2280.8361053466797
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1314.7799968719482
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1313.264012336731
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2281.827926635742
+        }
+      ]
+    },
+    {
+      "tokens": "0-formats",
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 1347.128987312317,
+        "p95": 1483.955979347229,
+        "p99": 1484.0423822402954
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1316.049039363861,
+        "p95": 1427.0099699497223,
+        "p99": 1427.1107494831085
+      },
+      "groups": [
+        0.9601571648279328,
+        0.9784569189361969,
+        0.978200839074954,
+        0.9754847438235518
+      ],
+      "nv_speedup": 0.9768427914492529,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1483.9199781417847
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1422.5499629974365
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1426.967978477478
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1483.8420152664185
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1427.135944366455
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1484.063982963562
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1349.9979972839355
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1315.071940422058
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1312.7299547195435
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1345.1600074768066
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1344.2679643630981
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1315.8220052719116
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1344.5080518722534
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1315.7260417938232
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1315.2819871902466
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1344.4279432296753
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1316.8580532073975
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1344.406008720398
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1345.1420068740845
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1315.2680397033691
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1344.7200059890747
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1315.850019454956
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1315.3400421142578
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1345.1060056686401
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1349.0979671478271
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1316.606044769287
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1316.4499998092651
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1349.560022354126
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1316.248059272766
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1349.4919538497925
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1350.633978843689
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1316.4340257644653
+        }
+      ]
+    },
+    {
+      "tokens": "1-nv",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1244.9620366096497,
+        "p95": 1357.4300110340118,
+        "p99": 1365.9739553928375
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2178.855061531067,
+        "p95": 2283.4540605545044,
+        "p99": 2283.5115671157837
+      },
+      "groups": [
+        1.7298469169654305,
+        1.7500072168872576,
+        1.7497358463545025,
+        1.7563207930430471
+      ],
+      "nv_speedup": 1.74987153162088,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1353.8700342178345
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2283.5259437561035
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2282.4559211730957
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1368.109941482544
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2283.4300994873047
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1285.6040000915527
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1240.1260137557983
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2178.323984146118
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2178.9560317993164
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1245.4999685287476
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1245.2260255813599
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2179.179906845093
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1244.6340322494507
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2178.744077682495
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2178.555965423584
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1244.8780536651611
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2177.855968475342
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1244.7559833526611
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1245.0460195541382
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2179.2140007019043
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1245.6339597702026
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2178.6420345306396
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2179.152011871338
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1245.4979419708252
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1240.6460046768188
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2178.7540912628174
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2178.6460876464844
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1240.3359413146973
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2178.1458854675293
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1240.1039600372314
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1240.7759428024292
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2179.8439025878906
+        }
+      ]
+    },
+    {
+      "tokens": "1-mx",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1421.429991722107,
+        "p95": 1548.103004693985,
+        "p99": 1548.1293976306915
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2646.7080116271973,
+        "p95": 2866.3219809532166,
+        "p99": 2867.3203349113464
+      },
+      "groups": [
+        1.9162434248786422,
+        1.8615287143874466,
+        1.8569388817911097,
+        1.863555859988605
+      ],
+      "nv_speedup": 1.8625422871880257,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1548.092007637024
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2867.569923400879
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2865.906000137329
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1548.1359958648682
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2819.8680877685547
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1419.0540313720703
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1418.3119535446167
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2646.768093109131
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2646.5160846710205
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1418.3859825134277
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1415.526032447815
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2647.819995880127
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1426.6040325164795
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2646.941900253296
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2645.937919616699
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1425.2220392227173
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2646.101951599121
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1424.9579906463623
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1419.2839860916138
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2646.481990814209
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1425.3900051116943
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2646.440029144287
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2646.578073501587
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1426.200032234192
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1419.211983680725
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2647.2818851470947
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2646.493911743164
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1419.4719791412354
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2646.6479301452637
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1421.563982963562
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1421.2960004806519
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2648.03409576416
+        }
+      ]
+    },
+    {
+      "tokens": "1-formats",
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 1242.628037929535,
+        "p95": 1366.5850162506104,
+        "p99": 1367.7345752716064
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1425.5459904670715,
+        "p95": 1545.2255010604858,
+        "p99": 1547.2450971603394
+      },
+      "groups": [
+        1.1305097610404446,
+        1.1496644697924752,
+        1.1490004858237177,
+        1.1442572814788121
+      ],
+      "nv_speedup": 1.1466288836512648,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1366.1060333251953
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1547.7499961853027
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1544.1980361938477
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1365.9199476242065
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1544.3840026855469
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1368.0219650268555
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1245.0740337371826
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1426.4600276947021
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1425.4039525985718
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1240.2160167694092
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1239.9100065231323
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1419.2440509796143
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1240.0239706039429
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1425.6880283355713
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1425.75204372406
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1239.7420406341553
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1421.8499660491943
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1240.5940294265747
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1239.6340370178223
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1426.4479875564575
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1240.380048751831
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1425.3380298614502
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1424.7599840164185
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1240.1219606399536
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1245.0519800186157
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1424.54195022583
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1425.2560138702393
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1245.4700469970703
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1424.515962600708
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1244.6620464324951
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1245.5699443817139
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1427.075982093811
+        }
+      ]
+    },
+    {
+      "tokens": "2-nv",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1267.4360275268555,
+        "p95": 1378.6805272102356,
+        "p99": 1378.8208603858948
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2248.4411001205444,
+        "p95": 2351.7725467681885,
+        "p99": 2352.8345584869385
+      },
+      "groups": [
+        1.705846103655618,
+        1.7736709860824051,
+        1.7738614720316581,
+        1.7799901633188244
+      ],
+      "nv_speedup": 1.7737662290570317,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1377.9959678649902
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2351.0360717773438
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2351.330041885376
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1378.8559436798096
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2353.100061416626
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1378.622055053711
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1266.8479681015015
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2249.537944793701
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2247.5719451904297
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1267.1639919281006
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1266.7560577392578
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2248.4540939331055
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1268.1360244750977
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2248.826026916504
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2247.659921646118
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1267.7559852600098
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2248.4281063079834
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1267.4640417099
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1267.408013343811
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2248.121976852417
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1267.5479650497437
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2248.3320236206055
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2248.8300800323486
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1267.9699659347534
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1262.8660202026367
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2248.3739852905273
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2248.0900287628174
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1262.2959613800049
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2248.408079147339
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1263.4299993515015
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1264.016032218933
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2250.380039215088
+        }
+      ]
+    },
+    {
+      "tokens": "2-mx",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1268.1379914283752,
+        "p95": 1380.8014690876007,
+        "p99": 1381.07390999794
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2135.990023612976,
+        "p95": 2344.85000371933,
+        "p99": 2345.0180888175964
+      },
+      "groups": [
+        1.70062209709426,
+        1.6855784276456391,
+        1.6824348313056876,
+        1.6856355589024166
+      ],
+      "nv_speedup": 1.6856069932740279,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1376.296043395996
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2344.7799682617188
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2343.8079357147217
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1381.142020225525
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2345.060110092163
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1380.687952041626
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1265.69402217865
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2137.932062149048
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2135.446071624756
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1265.5739784240723
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1266.2479877471924
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2135.7359886169434
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1267.8660154342651
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2135.711908340454
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2135.8559131622314
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1273.3299732208252
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2135.878086090088
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1266.0139799118042
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1262.902021408081
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2135.8039379119873
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1273.0740308761597
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2136.0080242156982
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2135.972023010254
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1273.4299898147583
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1266.327977180481
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2136.3840103149414
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2136.284112930298
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1266.342043876648
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2135.796070098877
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1269.6880102157593
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1268.4099674224854
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2136.3940238952637
+        }
+      ]
+    },
+    {
+      "tokens": "2-formats",
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 1265.042006969452,
+        "p95": 1392.1684622764587,
+        "p99": 1392.7888751029968
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1271.7089653015137,
+        "p95": 1379.993975162506,
+        "p99": 1381.410038471222
+      },
+      "groups": [
+        0.9907662844521526,
+        1.0069168576380214,
+        1.0073582816674902,
+        1.0029789632574322
+      ],
+      "nv_speedup": 1.0049479104477268,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1391.9099569320679
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1379.4039487838745
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1377.9540061950684
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1392.9439783096313
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1381.7640542984009
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1391.145944595337
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1267.1780586242676
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1268.6560153961182
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1271.5500593185425
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1262.9059553146362
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1261.8759870529175
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1270.527958869934
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1262.3900175094604
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1271.198034286499
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1269.3339586257935
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1261.8399858474731
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1271.7779874801636
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1262.6700401306152
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1262.645959854126
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1266.2700414657593
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1262.2859477996826
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1273.5400199890137
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1272.1199989318848
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1262.761950492859
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1268.0820226669312
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1272.3560333251953
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1271.5840339660645
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1268.3579921722412
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1271.6399431228638
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1267.706036567688
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1269.0420150756836
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1273.3819484710693
+        }
+      ]
+    },
+    {
+      "tokens": "3-nv",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1310.0320100784302,
+        "p95": 1424.737960100174,
+        "p99": 1425.0979483127594
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2398.1709480285645,
+        "p95": 2506.3815116882324,
+        "p99": 2506.8650245666504
+      },
+      "groups": [
+        1.7595077305828215,
+        1.8307500774888013,
+        1.8299205626516861,
+        1.8366846684052376
+      ],
+      "nv_speedup": 1.8303353200702437,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1423.535943031311
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2505.1159858703613
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2506.1800479888916
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1425.1879453659058
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2506.985902786255
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1424.5879650115967
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1304.8219680786133
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2399.022102355957
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2396.7339992523193
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1321.8339681625366
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1309.1620206832886
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2397.902011871338
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1308.9100122451782
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2397.8960514068604
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2397.794008255005
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1310.3599548339844
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2397.186040878296
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.9900484085083
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1310.073971748352
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2397.1900939941406
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1310.4419708251953
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2398.145914077759
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2398.19598197937
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1310.479998588562
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.7259998321533
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2397.13191986084
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2398.397922515869
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1305.3799867630005
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2409.450054168701
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1306.157946586609
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1306.2599897384644
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2399.790048599243
+        }
+      ]
+    },
+    {
+      "tokens": "3-mx",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1267.0069932937622,
+        "p95": 1380.0124824047089,
+        "p99": 1380.5417001247406
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2141.008973121643,
+        "p95": 2346.172511577606,
+        "p99": 2346.8504309654236
+      },
+      "groups": [
+        1.7033711990975373,
+        1.690610113549873,
+        1.6906039207772088,
+        1.687901280482792
+      ],
+      "nv_speedup": 1.6906070171635408,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1374.511957168579
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2345.8900451660156
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2345.7119464874268
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1379.7919750213623
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2347.019910812378
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1380.6740045547485
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1264.3580436706543
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2141.118049621582
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2140.360116958618
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1266.793966293335
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1264.3539905548096
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2140.712022781372
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1265.7699584960938
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2140.4919624328613
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2140.6400203704834
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1266.5300369262695
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2141.132116317749
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1265.6259536743164
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1267.009973526001
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2141.010046005249
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1265.8920288085938
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2139.2738819122314
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2141.1240100860596
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1271.5779542922974
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1270.1619863510132
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2138.740062713623
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2141.007900238037
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1267.0040130615234
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2139.594078063965
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1267.1539783477783
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1268.895983695984
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2141.132116317749
+        }
+      ]
+    },
+    {
+      "tokens": "3-formats",
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 1307.3810338974,
+        "p95": 1436.8905425071716,
+        "p99": 1437.0357394218445
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1269.6959972381592,
+        "p95": 1379.3110251426697,
+        "p99": 1379.414165019989
+      },
+      "groups": [
+        0.9596905647762438,
+        0.9728421142843725,
+        0.9718903342384575,
+        0.9687514221267811
+      ],
+      "nv_speedup": 0.9703208781826194,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1436.642050743103
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1379.4399499893188
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1378.3760070800781
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1437.0720386505127
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1379.2680501937866
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1436.8300437927246
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1310.636043548584
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1269.826054573059
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1269.1140174865723
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1304.5200109481812
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1304.9620389938354
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1269.5000171661377
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1305.456042289734
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1269.919991493225
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1268.854022026062
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1304.4140338897705
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1268.5840129852295
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1306.1740398406982
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1305.4039478302002
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1268.9419984817505
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1305.4280281066895
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1269.6000337600708
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1267.3380374908447
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1305.4900169372559
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1308.5880279541016
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1266.4380073547363
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1269.7919607162476
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1310.7579946517944
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1270.4099416732788
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1311.3820552825928
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1312.1860027313232
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1270.5299854278564
+        }
+      ]
+    },
+    {
+      "tokens": "4-nv",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1289.536952972412,
+        "p95": 1401.392012834549,
+        "p99": 1401.8575727939606
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2329.9590349197388,
+        "p95": 2435.056984424591,
+        "p99": 2435.2081894874573
+      },
+      "groups": [
+        1.7378867900250992,
+        1.8064852107500986,
+        1.806707911961348,
+        1.8118956294603605
+      ],
+      "nv_speedup": 1.8065965613557233,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1400.462031364441
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2433.974027633667
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2434.9939823150635
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1401.9739627838135
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2435.245990753174
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1401.1980295181274
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1285.5459451675415
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2330.0979137420654
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2329.3418884277344
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1289.5920276641846
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1288.7959480285645
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2329.2899131774902
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1289.5499467849731
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2330.019950866699
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2329.8399448394775
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1289.597988128662
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2329.3840885162354
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1288.416028022766
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1289.389967918396
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2329.9601078033447
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1289.523959159851
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2329.348087310791
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2329.9999237060547
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1290.6160354614258
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1285.5600118637085
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2329.8680782318115
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2329.483985900879
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1289.8379564285278
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2329.957962036133
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1285.5579853057861
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1286.236047744751
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2331.023931503296
+        }
+      ]
+    },
+    {
+      "tokens": "4-mx",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1269.9000239372253,
+        "p95": 1375.7425248622894,
+        "p99": 1380.058878660202
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2141.493082046509,
+        "p95": 2348.1005430221558,
+        "p99": 2348.168921470642
+      },
+      "groups": [
+        1.7103797725158392,
+        1.686590541530993,
+        1.6877732033228385,
+        1.6835155779795936
+      ],
+      "nv_speedup": 1.6871818724269159,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1371.3200092315674
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2348.072052001953
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2347.372055053711
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1373.9440441131592
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2348.1860160827637
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1381.1379671096802
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1266.983985900879
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2141.8540477752686
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2141.3938999176025
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1271.5280055999756
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1267.3759460449219
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2140.763998031616
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1269.8160409927368
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2141.5340900421143
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2141.8380737304688
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1269.5839405059814
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2141.3180828094482
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1268.470048904419
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1267.6359415054321
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2139.9381160736084
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1268.1599855422974
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2141.8778896331787
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2139.7500038146973
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1269.9840068817139
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1272.4740505218506
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2141.4520740509033
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2141.0300731658936
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1273.21195602417
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2141.047954559326
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1271.3099718093872
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1269.4720029830933
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2142.2901153564453
+        }
+      ]
+    },
+    {
+      "tokens": "4-formats",
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 1287.5149846076965,
+        "p95": 1413.0454659461975,
+        "p99": 1413.202679157257
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1272.6669907569885,
+        "p95": 1378.6620199680328,
+        "p99": 1379.1756451129913
+      },
+      "groups": [
+        0.9757426199057605,
+        0.9899775536982035,
+        0.9899032789526959,
+        0.9861074749190525
+      ],
+      "nv_speedup": 0.9880053769358742,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1412.9799604415894
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1377.8140544891357
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1379.304051399231
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1413.241982460022
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1378.4480094909668
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1411.803960800171
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1289.7919416427612
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1272.752046585083
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1272.8780508041382
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1285.0639820098877
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1284.9700450897217
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1271.4660167694092
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1285.2879762649536
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1272.8099822998047
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1271.2819576263428
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1284.690022468567
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1272.1079587936401
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1285.2120399475098
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1284.9119901657104
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1271.5100049972534
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1285.0359678268433
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1271.8919515609741
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1272.621989250183
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1284.8440408706665
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1289.7419929504395
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1271.8219757080078
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1272.711992263794
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1289.8379564285278
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1269.78600025177
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1290.544033050537
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1290.544033050537
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1273.1560468673706
+        }
+      ]
+    },
+    {
+      "tokens": "5-nv",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1267.1709656715393,
+        "p95": 1378.9510428905487,
+        "p99": 1379.3326318264008
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2255.7120323181152,
+        "p95": 2355.1380038261414,
+        "p99": 2355.8388113975525
+      },
+      "groups": [
+        1.708613250091996,
+        1.7795803107302304,
+        1.7800146860705428,
+        1.786835651453862
+      ],
+      "nv_speedup": 1.7797974984003866,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1377.3939609527588
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2354.40993309021
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2354.8460006713867
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1378.7920475006104
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2356.0140132904053
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1379.4280290603638
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1262.1320486068726
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2256.014108657837
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2255.244016647339
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1266.8060064315796
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1266.9999599456787
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2254.889965057373
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1267.6639556884766
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2256.0739517211914
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2255.3939819335938
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1267.7040100097656
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2255.4900646209717
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1266.4140462875366
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1267.2699689865112
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2256.066083908081
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1267.4059867858887
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2255.6159496307373
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2255.549907684326
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1267.0719623565674
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1262.2820138931274
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2255.768060684204
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2255.3820610046387
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1262.0220184326172
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2255.6560039520264
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1262.529969215393
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1267.4399614334106
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2256.9639682769775
+        }
+      ]
+    },
+    {
+      "tokens": "5-mx",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1315.0919675827026,
+        "p95": 1427.7319610118866,
+        "p99": 1428.6199510097504
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2286.958932876587,
+        "p95": 2497.2445368766785,
+        "p99": 2497.4521040916443
+      },
+      "groups": [
+        1.7502689768550797,
+        1.7395976252684928,
+        1.7404446723031448,
+        1.7388506288738266
+      ],
+      "nv_speedup": 1.7400211487858188,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1425.7080554962158
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2497.5039958953857
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2496.4818954467773
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1427.3619651794434
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2497.1580505371094
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1428.8419485092163
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1313.2719993591309
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2288.533926010132
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2286.6640090942383
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1316.9900178909302
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1312.2860193252563
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2286.0820293426514
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1315.2079582214355
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2286.8759632110596
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2286.2579822540283
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1313.5160207748413
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2286.600112915039
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1314.9759769439697
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1312.2620582580566
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2286.0560417175293
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1313.2799863815308
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2287.0419025421143
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2286.393880844116
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1314.2060041427612
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1315.276026725769
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2286.0000133514404
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2287.3940467834473
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1315.8719539642334
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2288.019895553589
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1315.816044807434
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1313.9740228652954
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2287.682056427002
+        }
+      ]
+    },
+    {
+      "tokens": "5-formats",
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 1264.622986316681,
+        "p95": 1392.295479774475,
+        "p99": 1392.5727128982544
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1315.712034702301,
+        "p95": 1430.3550124168396,
+        "p99": 1430.5062174797058
+      },
+      "groups": [
+        1.0272580988833344,
+        1.0420706614892998,
+        1.042244932590189,
+        1.0380194007524208
+      ],
+      "nv_speedup": 1.0400450311208602,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1391.726016998291
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1430.292010307312
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1429.4979572296143
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1392.6420211791992
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1430.5440187454224
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1392.1799659729004
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1266.9459581375122
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1316.8660402297974
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1315.0479793548584
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1262.0340585708618
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1262.537956237793
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1315.2199983596802
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1262.1760368347168
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1315.551996231079
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1315.6260251998901
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1262.3859643936157
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1315.7260417938232
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1262.354016304016
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1261.7440223693848
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1315.7340288162231
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1262.4460458755493
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1315.2960538864136
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1315.7780170440674
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1262.4859809875488
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1266.9399976730347
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1315.060019493103
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1315.6980276107788
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1268.0959701538086
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1316.9699907302856
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1266.7080163955688
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1267.9779529571533
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1315.5959844589233
+        }
+      ]
+    },
+    {
+      "tokens": "6-nv",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1221.9460010528564,
+        "p95": 1327.498972415924,
+        "p99": 1327.8038144111633
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2111.804962158203,
+        "p95": 2212.4260663986206,
+        "p99": 2213.6932134628296
+      },
+      "groups": [
+        1.6664615779793936,
+        1.7279295452264005,
+        1.7280880812313446,
+        1.734137567743175
+      ],
+      "nv_speedup": 1.7280088132288727,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1327.8800249099731
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2211.8940353393555
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2211.8980884552
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1327.3719549179077
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2214.010000228882
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1327.2299766540527
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1217.5300121307373
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2111.301898956299
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2111.4299297332764
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1221.8120098114014
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1221.9799757003784
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2110.990047454834
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1222.491979598999
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2111.959934234619
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2111.5400791168213
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1221.9680547714233
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2111.7520332336426
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1221.9239473342896
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1222.16796875
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2111.854076385498
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1221.6980457305908
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2111.720085144043
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2112.175941467285
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1222.3119735717773
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1217.311978340149
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2111.815929412842
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2111.7939949035645
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1217.419981956482
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2111.707925796509
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1218.1559801101685
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1218.1479930877686
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2112.2798919677734
+        }
+      ]
+    },
+    {
+      "tokens": "6-mx",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1315.0330185890198,
+        "p95": 1419.153481721878,
+        "p99": 1420.0690805912018
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2288.1089448928833,
+        "p95": 2498.059034347534,
+        "p99": 2498.579740524292
+      },
+      "groups": [
+        1.7608450055058553,
+        1.7403813452793622,
+        1.7413324119176357,
+        1.7400526430956562
+      ],
+      "nv_speedup": 1.7408568785984988,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1417.98996925354
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2498.7099170684814
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2497.8420734405518
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1418.7719821929932
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2497.25604057312
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1420.2979803085327
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1311.7220401763916
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2289.6180152893066
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2288.0899906158447
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1315.5280351638794
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1311.918020248413
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2288.0160808563232
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1315.5920505523682
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2287.9059314727783
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2287.071943283081
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1313.7359619140625
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2287.9021167755127
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1315.3560161590576
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1312.790036201477
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2287.6219749450684
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1313.9480352401733
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2288.127899169922
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2288.233995437622
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1313.9419555664062
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1314.710021018982
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2287.545919418335
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2287.41192817688
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1315.5299425125122
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2289.210081100464
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1315.7659769058228
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1313.7359619140625
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2289.5240783691406
+        }
+      ]
+    },
+    {
+      "tokens": "6-formats",
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 1219.9759483337402,
+        "p95": 1341.040551662445,
+        "p99": 1341.3585543632507
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1315.3110146522522,
+        "p95": 1427.2574484348297,
+        "p99": 1427.5490581989288
+      },
+      "groups": [
+        1.0639118702217714,
+        1.0800293012474034,
+        1.0797371351963112,
+        1.0759468003665187
+      ],
+      "nv_speedup": 1.0778419677814148,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1340.9080505371094
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1425.9799718856812
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1427.135944366455
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1341.4380550384521
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1427.6219606399536
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1340.8139944076538
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1221.9380140304565
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1316.6160583496094
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1314.8059844970703
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1217.4839973449707
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1217.318058013916
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1314.4659996032715
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1218.153953552246
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1315.101981163025
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1314.911961555481
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1217.3739671707153
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1315.1880502700806
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1217.9239988327026
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1217.7540063858032
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1315.3380155563354
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1217.2540426254272
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1314.7039413452148
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1314.4639730453491
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1218.1119918823242
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1222.790002822876
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1315.4120445251465
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1315.284013748169
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1222.2900390625
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1315.3640031814575
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1221.7979431152344
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1223.1279611587524
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1316.3139820098877
+        }
+      ]
+    },
+    {
+      "tokens": "7-nv",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1242.5999641418457,
+        "p95": 1352.1374464035034,
+        "p99": 1352.2610425949097
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2170.906901359558,
+        "p95": 2275.4014134407043,
+        "p99": 2275.601828098297
+      },
+      "groups": [
+        1.6826165947207277,
+        1.7461195265020668,
+        1.7472888033131029,
+        1.7536997247542883
+      ],
+      "nv_speedup": 1.7467041649075847,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1352.0859479904175
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2275.317907333374
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2274.6119499206543
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1352.2919416427612
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2275.6519317626953
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1351.9940376281738
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1238.0180358886719
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2170.0758934020996
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2170.867919921875
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1243.056058883667
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1242.4999475479126
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2169.5339679718018
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1243.31796169281
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2170.2558994293213
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2169.8219776153564
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1242.4520254135132
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2171.015977859497
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1242.7059412002563
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1243.0959939956665
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2170.6860065460205
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1242.6999807357788
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2171.705961227417
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2173.027992248535
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1242.4960136413574
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1237.7899885177612
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2170.677900314331
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2170.945882797241
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1237.9039525985718
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2170.232057571411
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1237.4099493026733
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1238.1099462509155
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2171.7019081115723
+        }
+      ]
+    },
+    {
+      "tokens": "7-mx",
+      "other": "direct",
+      "nv_us": {
+        "n": 16,
+        "p50": 1361.1809611320496,
+        "p95": 1472.2760021686554,
+        "p99": 1472.7223932743073
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 2429.1850328445435,
+        "p95": 2641.366958618164,
+        "p99": 2641.686248779297
+      },
+      "groups": [
+        1.7948366516939884,
+        1.7830815748569513,
+        1.786810342302992,
+        1.7877171403345997
+      ],
+      "nv_speedup": 1.787263741318796,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1472.8339910507202
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2641.200065612793
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2641.2339210510254
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1472.0900058746338
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2641.76607131958
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1471.0379838943481
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1355.7180166244507
+        },
+        {
+          "group": 0,
+          "arm": "direct",
+          "us": 2429.1579723358154
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2429.2120933532715
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1362.1339797973633
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1355.437994003296
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2429.0900230407715
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1362.339973449707
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2428.8480281829834
+        },
+        {
+          "group": 1,
+          "arm": "direct",
+          "us": 2428.4920692443848
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1362.328052520752
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2429.2960166931152
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1363.577961921692
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1355.396032333374
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2429.4819831848145
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1360.2279424667358
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2428.786039352417
+        },
+        {
+          "group": 2,
+          "arm": "direct",
+          "us": 2429.352045059204
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1358.9459657669067
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1357.2880029678345
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2428.2801151275635
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2428.499937057495
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1358.5419654846191
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2429.042100906372
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1362.6619577407837
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1358.6339950561523
+        },
+        {
+          "group": 3,
+          "arm": "direct",
+          "us": 2430.727958679199
+        }
+      ]
+    },
+    {
+      "tokens": "7-formats",
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 1240.7940030097961,
+        "p95": 1365.020990371704,
+        "p99": 1365.570592880249
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1362.4809980392456,
+        "p95": 1476.2869775295258,
+        "p99": 1477.2925555706024
+      },
+      "groups": [
+        1.081354592969359,
+        1.0999134106527233,
+        1.0999560592926123,
+        1.0961722181804234
+      ],
+      "nv_speedup": 1.0980428144165733,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1364.740014076233
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1475.8679866790771
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1475.7239818572998
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1365.7079935073853
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1477.5439500808716
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1364.791989326477
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1242.7359819412231
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1362.5140190124512
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1361.4200353622437
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1238.4459972381592
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1237.9059791564941
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1361.9740009307861
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1237.9980087280273
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1361.899971961975
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1362.44797706604
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1238.5900020599365
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1362.2779846191406
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1238.0260229110718
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1237.8020286560059
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1362.6739978790283
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1238.3619546890259
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1361.6399765014648
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1361.415982246399
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1238.8520240783691
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1242.777943611145
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1362.6799583435059
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1361.8719577789307
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1243.3639764785767
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1362.9720211029053
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1243.1540489196777
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1245.0120449066162
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1363.029956817627
+        }
+      ]
+    }
+  ],
+  "orders": [
+    "ABBABAAB",
+    "BAABABBA",
+    "BAABABBA",
+    "ABBABAAB"
+  ],
+  "replays": 16,
+  "source": "32f07c85e1e9e522e22c3097d91aaf4c8cb3f977515bc989e51b4ae874fedb61",
+  "prefill": "17c3b2c7816f7f1d925002aa4a6b32effca1a59b11e14e32d056f3d48dabc06d"
+}

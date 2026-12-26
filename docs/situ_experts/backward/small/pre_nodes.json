@@ -1,0 +1,2863 @@
+[
+ {
+  "shape": [
+   32,
+   512,
+   4,
+   512,
+   128
+  ],
+  "index": 0,
+  "arm": "eden",
+  "count": 12,
+  "rotation_size": 16,
+  "backward_span_us": 104.71950000000001,
+  "gaps_us": 3.4879999999999924,
+  "nodes": [
+   {
+    "op": "RNG",
+    "kernel": "distribution_elementwise_grid_stride_kernel",
+    "grid": [
+     1,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 62,
+    "us": 1.376,
+    "samples_us": [
+     1.472,
+     1.376,
+     1.344,
+     1.376,
+     1.376,
+     1.376,
+     1.376,
+     1.376,
+     1.376,
+     1.376,
+     1.376,
+     1.344
+    ]
+   },
+   {
+    "op": "scales and reductions",
+    "kernel": "triton_poi_fused_mul_situ_product_split_with_sizes_unbind_view_0",
+    "grid": [
+     64,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.528,
+    "samples_us": [
+     0.544,
+     0.576,
+     0.576,
+     0.512,
+     0.512,
+     0.672,
+     0.576,
+     0.512,
+     0.512,
+     0.512,
+     0.512,
+     0.544
+    ]
+   },
+   {
+    "op": "RNG",
+    "kernel": "triton_poi_fused_rand_1",
+    "grid": [
+     1153,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 39,
+    "us": 2.8955,
+    "samples_us": [
+     3.2,
+     2.944,
+     2.88,
+     2.88,
+     2.944,
+     2.912,
+     2.944,
+     2.88,
+     2.88,
+     2.88,
+     2.88,
+     2.911
+    ]
+   },
+   {
+    "op": "G cast + row pack",
+    "kernel": "kernel_cutlass_kernel_CastRowrotation_size16_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptri8_g",
+    "grid": [
+     4096,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 25,
+    "us": 6.8,
+    "samples_us": [
+     6.816,
+     6.784,
+     6.752,
+     6.976,
+     6.656,
+     6.56,
+     6.848,
+     7.04,
+     6.752,
+     6.88,
+     6.912,
+     6.592
+    ]
+   },
+   {
+    "op": "G gather + transpose",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     2048,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 16892,
+    "registers": 39,
+    "us": 10.32,
+    "samples_us": [
+     10.24,
+     10.272,
+     10.624,
+     10.528,
+     10.528,
+     10.176,
+     10.464,
+     10.496,
+     10.272,
+     10.176,
+     10.048,
+     10.368
+    ]
+   },
+   {
+    "op": "down scaling maxima",
+    "kernel": "kernel_cutlass_scan_DownPeakscodes131072_slots16384_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptri8_gmem_o_1_tensor",
+    "grid": [
+     928,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.864,
+    "samples_us": [
+     0.928,
+     0.832,
+     0.832,
+     0.864,
+     0.864,
+     0.864,
+     0.864,
+     0.864,
+     0.832,
+     0.864,
+     0.832,
+     0.832
+    ]
+   },
+   {
+    "op": "down scaling maxima",
+    "kernel": "kernel_cutlass_finish_DownPeakscodes131072_slots16384_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1___1",
+    "grid": [
+     3,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 96,
+    "registers": 24,
+    "us": 0.928,
+    "samples_us": [
+     0.928,
+     0.928,
+     1.088,
+     1.152,
+     1.088,
+     0.928,
+     1.152,
+     1.184,
+     0.928,
+     0.928,
+     0.928,
+     0.928
+    ]
+   },
+   {
+    "op": "down partner + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     1280,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 8700,
+    "registers": 39,
+    "us": 3.584,
+    "samples_us": [
+     3.68,
+     3.616,
+     3.616,
+     3.584,
+     3.551,
+     3.584,
+     3.616,
+     3.52,
+     3.584,
+     3.648,
+     3.552,
+     3.552
+    ]
+   },
+   {
+    "op": "weighted Z + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     2048,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 8700,
+    "registers": 39,
+    "us": 4.912,
+    "samples_us": [
+     4.96,
+     4.8,
+     5.024,
+     4.896,
+     4.928,
+     4.832,
+     4.96,
+     4.96,
+     4.896,
+     4.896,
+     5.088,
+     4.864
+    ]
+   },
+   {
+    "op": "down dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     128,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 91168,
+    "registers": 168,
+    "us": 4.416,
+    "samples_us": [
+     5.664,
+     4.416,
+     4.416,
+     4.448,
+     4.448,
+     4.416,
+     4.416,
+     4.416,
+     4.448,
+     4.352,
+     4.448,
+     4.416
+    ]
+   },
+   {
+    "op": "packed G gather",
+    "kernel": "kernel_cutlass_kernel_GatherGradienttokens4096_nativeFalse_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptri32_gmem_o_1_te",
+    "grid": [
+     4096,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 28,
+    "us": 2.384,
+    "samples_us": [
+     2.432,
+     2.4,
+     2.336,
+     2.368,
+     2.336,
+     2.4,
+     2.432,
+     2.336,
+     2.336,
+     2.304,
+     2.56,
+     2.4
+    ]
+   },
+   {
+    "op": "fused adjoint + route dot",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+    "grid": [
+     4,
+     1,
+     32
+    ],
+    "block": [
+     544,
+     1,
+     1
+    ],
+    "shared": 86016,
+    "registers": 96,
+    "us": 23.887999999999998,
+    "samples_us": [
+     23.872,
+     23.904,
+     23.84,
+     24.256,
+     23.776,
+     23.52,
+     24.128,
+     24.736,
+     23.616,
+     23.968,
+     23.584,
+     23.936
+    ]
+   },
+   {
+    "op": "gradient peaks",
+    "kernel": "kernel_cutlass_scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1__0",
+    "grid": [
+     512,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.704,
+    "samples_us": [
+     0.704,
+     0.672,
+     0.704,
+     0.704,
+     0.704,
+     0.704,
+     0.704,
+     0.704,
+     0.704,
+     0.704,
+     0.704,
+     0.704
+    ]
+   },
+   {
+    "op": "gradient peaks",
+    "kernel": "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+    "grid": [
+     2,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 32,
+    "registers": 20,
+    "us": 0.592,
+    "samples_us": [
+     0.608,
+     0.608,
+     0.576,
+     0.576,
+     0.608,
+     0.576,
+     0.608,
+     0.608,
+     0.576,
+     0.64,
+     0.576,
+     0.576
+    ]
+   },
+   {
+    "op": "gate/up partner + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     2560,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 8700,
+    "registers": 39,
+    "us": 7.152,
+    "samples_us": [
+     7.232,
+     7.168,
+     7.264,
+     7.136,
+     7.168,
+     7.36,
+     6.752,
+     6.976,
+     6.976,
+     7.008,
+     7.232,
+     7.04
+    ]
+   },
+   {
+    "op": "X partner + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     2560,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 16892,
+    "registers": 56,
+    "us": 10.464,
+    "samples_us": [
+     10.528,
+     10.464,
+     10.432,
+     10.464,
+     10.368,
+     10.336,
+     10.495,
+     10.464,
+     10.56,
+     10.336,
+     10.592,
+     10.368
+    ]
+   },
+   {
+    "op": "scales and reductions",
+    "kernel": "triton_poi_fused_div_mul_select_situ_product_2",
+    "grid": [
+     128,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.544,
+    "samples_us": [
+     0.544,
+     0.544,
+     0.544,
+     0.512,
+     0.544,
+     0.512,
+     0.512,
+     0.544,
+     0.544,
+     0.544,
+     0.544,
+     0.512
+    ]
+   },
+   {
+    "op": "gate/up dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 91168,
+    "registers": 168,
+    "us": 6.4,
+    "samples_us": [
+     6.24,
+     6.336,
+     6.4,
+     6.4,
+     6.4,
+     6.336,
+     6.4,
+     6.432,
+     6.496,
+     6.336,
+     6.4,
+     6.432
+    ]
+   },
+   {
+    "op": "dX",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 91168,
+    "registers": 168,
+    "us": 8.32,
+    "samples_us": [
+     8.384,
+     8.32,
+     8.288,
+     8.352,
+     8.32,
+     8.384,
+     8.32,
+     8.32,
+     8.352,
+     8.288,
+     8.288,
+     8.288
+    ]
+   },
+   {
+    "op": "dX combine",
+    "kernel": "kernel_cutlass_kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    "grid": [
+     4096,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 20,
+    "us": 4.208,
+    "samples_us": [
+     4.192,
+     4.256,
+     4.224,
+     4.256,
+     4.192,
+     4.256,
+     4.288,
+     4.192,
+     4.48,
+     4.128,
+     4.16,
+     4.16
+    ]
+   }
+  ]
+ },
+ {
+  "shape": [
+   32,
+   512,
+   4,
+   512,
+   128
+  ],
+  "index": 0,
+  "arm": "fused_mx",
+  "count": 12,
+  "rotation_size": null,
+  "backward_span_us": 84.944,
+  "gaps_us": 1.4719999999999942,
+  "nodes": [
+   {
+    "op": "MX weights",
+    "kernel": "kernel_cutlass_kernel_rtxkernelsmxfp8_moe_preparedExpertQuantPortfolio",
+    "grid": [
+     96,
+     1,
+     32
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 8448,
+    "registers": 26,
+    "us": 6.336,
+    "samples_us": [
+     6.848,
+     6.304,
+     6.336,
+     6.304,
+     6.368,
+     6.336,
+     6.336,
+     6.336,
+     6.272,
+     6.336,
+     6.304,
+     6.304
+    ]
+   },
+   {
+    "op": "MX gradient prep",
+    "kernel": "kernel_cutlass_kernel_Preparetokens4096_experts32_slots512_top_k4_indexedFalse_groups2_token_firstFalse_route_dotFalse_reuse_",
+    "grid": [
+     16,
+     8,
+     32
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 16384,
+    "registers": 38,
+    "us": 21.6,
+    "samples_us": [
+     21.472,
+     21.856,
+     21.6,
+     21.6,
+     21.92,
+     21.472,
+     21.312,
+     21.6,
+     21.6,
+     21.472,
+     21.952,
+     21.504
+    ]
+   },
+   {
+    "op": "hidden GEMM",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     128,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 6.272,
+    "samples_us": [
+     6.336,
+     6.24,
+     6.336,
+     6.4,
+     6.272,
+     6.272,
+     6.4,
+     6.272,
+     6.272,
+     6.272,
+     6.304,
+     6.272
+    ]
+   },
+   {
+    "op": "MX derivative",
+    "kernel": "kernel_cutlass_kernel_Derivativeexperts32_packedFalse_groups2_dense_productTrue_situTrue_prepared_productFalse_recompute_prod",
+    "grid": [
+     4,
+     8,
+     32
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 24576,
+    "registers": 45,
+    "us": 8.592,
+    "samples_us": [
+     8.928,
+     8.48,
+     8.64,
+     8.48,
+     8.608,
+     8.512,
+     8.576,
+     8.512,
+     8.736,
+     8.544,
+     8.896,
+     8.704
+    ]
+   },
+   {
+    "op": "MX route gradient",
+    "kernel": "kernel_cutlass_kernel_RouteFromIndexwidth512_slots512_capacity512_warps4_tokens0_top_k0_experts32_panel0_tensorptrf32_gmem_o_",
+    "grid": [
+     4096,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 38,
+    "us": 8.3675,
+    "samples_us": [
+     8.448,
+     8.416,
+     8.384,
+     8.288,
+     8.352,
+     8.352,
+     8.383,
+     8.32,
+     8.384,
+     8.32,
+     8.32,
+     8.479
+    ]
+   },
+   {
+    "op": "down dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     128,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 6.112,
+    "samples_us": [
+     6.24,
+     6.111,
+     6.112,
+     6.08,
+     6.112,
+     6.112,
+     6.112,
+     6.08,
+     6.112,
+     6.112,
+     6.112,
+     6.144
+    ]
+   },
+   {
+    "op": "dX",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 10.832,
+    "samples_us": [
+     10.784,
+     11.168,
+     10.496,
+     11.2,
+     10.496,
+     10.912,
+     10.784,
+     11.072,
+     10.88,
+     10.496,
+     10.72,
+     10.912
+    ]
+   },
+   {
+    "op": "gate/up dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 11.488,
+    "samples_us": [
+     11.296,
+     11.552,
+     11.264,
+     11.616,
+     11.552,
+     11.424,
+     11.264,
+     11.648,
+     11.424,
+     11.36,
+     11.584,
+     11.712
+    ]
+   },
+   {
+    "op": "dX combine",
+    "kernel": "kernel_cutlass_kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    "grid": [
+     4096,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 20,
+    "us": 3.776,
+    "samples_us": [
+     3.84,
+     3.776,
+     3.776,
+     3.84,
+     3.712,
+     3.776,
+     3.776,
+     3.712,
+     3.744,
+     3.904,
+     3.776,
+     3.84
+    ]
+   }
+  ]
+ },
+ {
+  "shape": [
+   36,
+   512,
+   6,
+   768,
+   128
+  ],
+  "index": 1,
+  "arm": "eden",
+  "count": 12,
+  "rotation_size": 16,
+  "backward_span_us": 141.152,
+  "gaps_us": 3.5039999999999907,
+  "nodes": [
+   {
+    "op": "RNG",
+    "kernel": "distribution_elementwise_grid_stride_kernel",
+    "grid": [
+     1,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 62,
+    "us": 1.376,
+    "samples_us": [
+     1.376,
+     1.376,
+     1.536,
+     1.376,
+     1.376,
+     1.376,
+     1.376,
+     1.376,
+     1.376,
+     1.376,
+     1.376,
+     1.344
+    ]
+   },
+   {
+    "op": "scales and reductions",
+    "kernel": "triton_poi_fused_mul_situ_product_split_with_sizes_unbind_view_0",
+    "grid": [
+     72,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.544,
+    "samples_us": [
+     0.608,
+     0.544,
+     0.512,
+     0.608,
+     0.544,
+     0.576,
+     0.544,
+     0.544,
+     0.512,
+     0.576,
+     0.608,
+     0.544
+    ]
+   },
+   {
+    "op": "RNG",
+    "kernel": "triton_poi_fused_rand_1",
+    "grid": [
+     1585,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 39,
+    "us": 3.632,
+    "samples_us": [
+     3.776,
+     3.616,
+     3.616,
+     3.68,
+     3.84,
+     3.616,
+     3.616,
+     3.584,
+     3.68,
+     3.744,
+     3.584,
+     3.648
+    ]
+   },
+   {
+    "op": "G cast + row pack",
+    "kernel": "kernel_cutlass_kernel_CastRowrotation_size16_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptri8_g",
+    "grid": [
+     4608,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 25,
+    "us": 8.736,
+    "samples_us": [
+     8.448,
+     8.928,
+     8.64,
+     8.736,
+     8.64,
+     8.8,
+     8.864,
+     8.736,
+     8.64,
+     8.8,
+     8.736,
+     8.832
+    ]
+   },
+   {
+    "op": "G gather + transpose",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     3456,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 16892,
+    "registers": 39,
+    "us": 15.36,
+    "samples_us": [
+     15.264,
+     15.487,
+     15.392,
+     15.36,
+     15.168,
+     15.168,
+     15.36,
+     15.424,
+     15.36,
+     15.328,
+     15.2,
+     15.36
+    ]
+   },
+   {
+    "op": "down scaling maxima",
+    "kernel": "kernel_cutlass_scan_DownPeakscodes147456_slots18432_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptri8_gmem_o_1_tensor",
+    "grid": [
+     1332,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.992,
+    "samples_us": [
+     0.992,
+     0.992,
+     0.96,
+     0.992,
+     0.992,
+     0.992,
+     0.992,
+     0.992,
+     0.992,
+     0.992,
+     0.992,
+     0.992
+    ]
+   },
+   {
+    "op": "down scaling maxima",
+    "kernel": "kernel_cutlass_finish_DownPeakscodes147456_slots18432_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1___1",
+    "grid": [
+     3,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 96,
+    "registers": 24,
+    "us": 1.12,
+    "samples_us": [
+     1.12,
+     1.152,
+     1.12,
+     1.12,
+     1.152,
+     1.152,
+     1.152,
+     1.12,
+     1.12,
+     1.248,
+     1.12,
+     1.12
+    ]
+   },
+   {
+    "op": "down partner + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     2016,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 8700,
+    "registers": 39,
+    "us": 4.768,
+    "samples_us": [
+     4.832,
+     4.928,
+     4.832,
+     4.768,
+     4.768,
+     4.736,
+     4.767,
+     4.864,
+     4.896,
+     4.736,
+     4.672,
+     4.64
+    ]
+   },
+   {
+    "op": "weighted Z + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     2176,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 8700,
+    "registers": 38,
+    "us": 5.168,
+    "samples_us": [
+     5.376,
+     5.12,
+     5.472,
+     5.12,
+     5.12,
+     5.184,
+     5.12,
+     5.152,
+     5.184,
+     5.184,
+     5.088,
+     5.184
+    ]
+   },
+   {
+    "op": "down dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 91168,
+    "registers": 168,
+    "us": 6.24,
+    "samples_us": [
+     6.24,
+     6.24,
+     6.24,
+     6.176,
+     6.304,
+     6.208,
+     6.304,
+     6.304,
+     6.304,
+     6.272,
+     6.176,
+     6.175
+    ]
+   },
+   {
+    "op": "packed G gather",
+    "kernel": "kernel_cutlass_kernel_GatherGradienttokens3072_nativeFalse_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptri32_gmem_o_1_te",
+    "grid": [
+     4608,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 28,
+    "us": 4.192,
+    "samples_us": [
+     4.224,
+     4.192,
+     4.224,
+     4.16,
+     4.256,
+     4.256,
+     4.192,
+     4.192,
+     4.16,
+     4.192,
+     4.192,
+     4.192
+    ]
+   },
+   {
+    "op": "fused adjoint + route dot",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenFused",
+    "grid": [
+     4,
+     1,
+     36
+    ],
+    "block": [
+     544,
+     1,
+     1
+    ],
+    "shared": 86016,
+    "registers": 96,
+    "us": 25.168,
+    "samples_us": [
+     25.056,
+     24.928,
+     25.248,
+     25.28,
+     25.344,
+     25.184,
+     24.608,
+     25.504,
+     25.056,
+     25.28,
+     25.152,
+     25.12
+    ]
+   },
+   {
+    "op": "gradient peaks",
+    "kernel": "kernel_cutlass_scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1__0",
+    "grid": [
+     576,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.768,
+    "samples_us": [
+     0.864,
+     0.768,
+     0.768,
+     0.768,
+     0.768,
+     0.768,
+     0.768,
+     0.832,
+     0.864,
+     0.768,
+     0.8,
+     0.832
+    ]
+   },
+   {
+    "op": "gradient peaks",
+    "kernel": "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+    "grid": [
+     2,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 32,
+    "registers": 20,
+    "us": 0.704,
+    "samples_us": [
+     0.704,
+     0.704,
+     0.704,
+     0.864,
+     0.8,
+     0.736,
+     0.704,
+     0.704,
+     0.704,
+     0.736,
+     0.704,
+     0.704
+    ]
+   },
+   {
+    "op": "gate/up partner + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     4032,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 8700,
+    "registers": 39,
+    "us": 10.4,
+    "samples_us": [
+     10.368,
+     10.464,
+     10.304,
+     10.368,
+     10.4,
+     10.432,
+     10.4,
+     10.56,
+     10.304,
+     10.56,
+     10.688,
+     10.4
+    ]
+   },
+   {
+    "op": "X partner + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     4032,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 16892,
+    "registers": 56,
+    "us": 17.712000000000003,
+    "samples_us": [
+     17.536,
+     17.568,
+     17.696,
+     17.44,
+     17.983,
+     17.696,
+     17.728,
+     17.728,
+     17.76,
+     17.888,
+     17.568,
+     18.048
+    ]
+   },
+   {
+    "op": "scales and reductions",
+    "kernel": "triton_poi_fused_div_mul_select_situ_product_2",
+    "grid": [
+     72,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.544,
+    "samples_us": [
+     0.544,
+     0.576,
+     0.576,
+     0.544,
+     0.544,
+     0.576,
+     0.544,
+     0.544,
+     0.544,
+     0.544,
+     0.544,
+     0.544
+    ]
+   },
+   {
+    "op": "gate/up dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 91168,
+    "registers": 168,
+    "us": 10.351500000000001,
+    "samples_us": [
+     10.336,
+     10.368,
+     10.304,
+     10.24,
+     10.464,
+     10.368,
+     10.272,
+     10.464,
+     10.272,
+     10.367,
+     10.368,
+     10.272
+    ]
+   },
+   {
+    "op": "dX",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 91168,
+    "registers": 168,
+    "us": 13.984,
+    "samples_us": [
+     13.984,
+     13.888,
+     14.208,
+     13.92,
+     14.08,
+     13.984,
+     13.984,
+     14.144,
+     13.664,
+     13.888,
+     14.144,
+     13.824
+    ]
+   },
+   {
+    "op": "dX combine",
+    "kernel": "kernel_cutlass_kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    "grid": [
+     4608,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 23,
+    "us": 5.92,
+    "samples_us": [
+     5.92,
+     5.856,
+     5.888,
+     5.888,
+     5.888,
+     5.888,
+     5.952,
+     5.92,
+     6.24,
+     5.92,
+     5.92,
+     5.984
+    ]
+   }
+  ]
+ },
+ {
+  "shape": [
+   36,
+   512,
+   6,
+   768,
+   128
+  ],
+  "index": 1,
+  "arm": "fused_mx",
+  "count": 12,
+  "rotation_size": null,
+  "backward_span_us": 149.648,
+  "gaps_us": 1.456000000000003,
+  "nodes": [
+   {
+    "op": "MX weights",
+    "kernel": "kernel_cutlass_kernel_rtxkernelsmxfp8_moe_preparedExpertQuantPortfolio",
+    "grid": [
+     144,
+     1,
+     36
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 8448,
+    "registers": 28,
+    "us": 10.912,
+    "samples_us": [
+     11.52,
+     10.848,
+     10.976,
+     11.2,
+     10.72,
+     10.912,
+     10.944,
+     10.944,
+     10.784,
+     10.912,
+     10.912,
+     10.784
+    ]
+   },
+   {
+    "op": "MX gradient prep",
+    "kernel": "kernel_cutlass_kernel_Preparetokens3072_experts36_slots512_top_k6_indexedFalse_groups2_token_firstFalse_route_dotFalse_reuse_",
+    "grid": [
+     24,
+     8,
+     36
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 16384,
+    "registers": 40,
+    "us": 42.784,
+    "samples_us": [
+     42.944,
+     42.784,
+     42.528,
+     42.336,
+     43.136,
+     42.656,
+     42.336,
+     43.135,
+     42.88,
+     42.784,
+     42.528,
+     42.912
+    ]
+   },
+   {
+    "op": "hidden GEMM",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     144,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 8.016,
+    "samples_us": [
+     8.16,
+     7.968,
+     8.032,
+     8.064,
+     8.192,
+     7.968,
+     7.968,
+     8.0,
+     8.032,
+     8.032,
+     7.968,
+     7.968
+    ]
+   },
+   {
+    "op": "MX derivative",
+    "kernel": "kernel_cutlass_kernel_Derivativeexperts36_packedFalse_groups2_dense_productTrue_situTrue_prepared_productFalse_recompute_prod",
+    "grid": [
+     4,
+     8,
+     36
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 24576,
+    "registers": 45,
+    "us": 13.696,
+    "samples_us": [
+     13.088,
+     13.952,
+     13.568,
+     13.76,
+     13.536,
+     14.176,
+     13.568,
+     13.696,
+     13.76,
+     13.824,
+     13.695,
+     13.696
+    ]
+   },
+   {
+    "op": "MX route gradient",
+    "kernel": "kernel_cutlass_kernel_RouteFromIndexwidth768_slots512_capacity512_warps4_tokens0_top_k0_experts36_panel0_tensorptrf32_gmem_o_",
+    "grid": [
+     4608,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 39,
+    "us": 18.752,
+    "samples_us": [
+     18.88,
+     18.912,
+     18.656,
+     18.752,
+     18.688,
+     18.72,
+     18.752,
+     18.848,
+     18.848,
+     19.072,
+     18.432,
+     18.688
+    ]
+   },
+   {
+    "op": "down dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 11.488,
+    "samples_us": [
+     11.776,
+     11.392,
+     11.455,
+     11.552,
+     11.2,
+     11.616,
+     11.552,
+     11.52,
+     11.456,
+     10.944,
+     11.744,
+     11.232
+    ]
+   },
+   {
+    "op": "dX",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 16.816000000000003,
+    "samples_us": [
+     16.576,
+     16.832,
+     16.992,
+     17.216,
+     16.704,
+     16.544,
+     16.8,
+     16.64,
+     16.672,
+     17.376,
+     17.024,
+     16.928
+    ]
+   },
+   {
+    "op": "gate/up dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 19.472,
+    "samples_us": [
+     19.2,
+     19.648,
+     19.68,
+     19.296,
+     19.072,
+     19.967,
+     19.648,
+     19.552,
+     19.744,
+     19.392,
+     19.072,
+     19.264
+    ]
+   },
+   {
+    "op": "dX combine",
+    "kernel": "kernel_cutlass_kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    "grid": [
+     4608,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 23,
+    "us": 6.048,
+    "samples_us": [
+     6.112,
+     6.016,
+     6.144,
+     6.048,
+     5.92,
+     6.208,
+     6.016,
+     6.048,
+     6.08,
+     6.08,
+     6.016,
+     5.92
+    ]
+   }
+  ]
+ },
+ {
+  "shape": [
+   32,
+   1024,
+   4,
+   512,
+   128
+  ],
+  "index": 2,
+  "arm": "eden",
+  "count": 12,
+  "rotation_size": 16,
+  "backward_span_us": 178.31900000000002,
+  "gaps_us": 3.8559999999999945,
+  "nodes": [
+   {
+    "op": "RNG",
+    "kernel": "distribution_elementwise_grid_stride_kernel",
+    "grid": [
+     1,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 62,
+    "us": 1.376,
+    "samples_us": [
+     1.344,
+     1.376,
+     1.344,
+     1.376,
+     1.408,
+     1.376,
+     1.344,
+     1.344,
+     1.408,
+     1.376,
+     1.44,
+     1.376
+    ]
+   },
+   {
+    "op": "scales and reductions",
+    "kernel": "triton_poi_fused_mul_situ_product_split_with_sizes_unbind_view_0",
+    "grid": [
+     256,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.608,
+    "samples_us": [
+     0.64,
+     0.608,
+     0.608,
+     0.672,
+     0.608,
+     0.576,
+     0.608,
+     0.608,
+     0.608,
+     0.608,
+     0.608,
+     0.608
+    ]
+   },
+   {
+    "op": "RNG",
+    "kernel": "triton_poi_fused_rand_1",
+    "grid": [
+     2305,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 39,
+    "us": 4.96,
+    "samples_us": [
+     4.928,
+     4.928,
+     4.96,
+     4.928,
+     4.96,
+     4.96,
+     5.024,
+     4.863,
+     4.96,
+     5.024,
+     5.088,
+     5.024
+    ]
+   },
+   {
+    "op": "G cast + row pack",
+    "kernel": "kernel_cutlass_kernel_CastRowrotation_size16_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptri8_g",
+    "grid": [
+     8192,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 25,
+    "us": 16.112000000000002,
+    "samples_us": [
+     17.152,
+     16.096,
+     16.448,
+     16.0,
+     15.904,
+     15.84,
+     16.32,
+     16.128,
+     16.544,
+     16.032,
+     15.968,
+     16.224
+    ]
+   },
+   {
+    "op": "G gather + transpose",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     4096,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 16892,
+    "registers": 39,
+    "us": 20.832,
+    "samples_us": [
+     20.992,
+     21.088,
+     20.608,
+     20.704,
+     20.959,
+     20.864,
+     20.896,
+     20.768,
+     20.448,
+     20.64,
+     20.8,
+     20.96
+    ]
+   },
+   {
+    "op": "down scaling maxima",
+    "kernel": "kernel_cutlass_scan_DownPeakscodes262144_slots32768_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptri8_gmem_o_1_tensor",
+    "grid": [
+     1856,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 1.216,
+    "samples_us": [
+     1.28,
+     1.216,
+     1.312,
+     1.216,
+     1.216,
+     1.44,
+     1.216,
+     1.184,
+     1.504,
+     1.216,
+     1.184,
+     1.184
+    ]
+   },
+   {
+    "op": "down scaling maxima",
+    "kernel": "kernel_cutlass_finish_DownPeakscodes262144_slots32768_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1___1",
+    "grid": [
+     3,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 96,
+    "registers": 24,
+    "us": 1.12,
+    "samples_us": [
+     1.184,
+     1.12,
+     1.056,
+     1.12,
+     1.088,
+     1.088,
+     1.12,
+     1.12,
+     1.088,
+     1.12,
+     1.056,
+     1.152
+    ]
+   },
+   {
+    "op": "down partner + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     1536,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 8700,
+    "registers": 39,
+    "us": 3.808,
+    "samples_us": [
+     3.808,
+     3.776,
+     3.808,
+     3.808,
+     3.84,
+     3.84,
+     3.744,
+     3.872,
+     3.904,
+     3.808,
+     4.064,
+     3.808
+    ]
+   },
+   {
+    "op": "weighted Z + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     3072,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 8700,
+    "registers": 38,
+    "us": 7.2,
+    "samples_us": [
+     7.104,
+     7.264,
+     7.264,
+     7.136,
+     7.2,
+     7.104,
+     7.2,
+     7.328,
+     7.2,
+     7.136,
+     7.136,
+     7.2
+    ]
+   },
+   {
+    "op": "down dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     128,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 91168,
+    "registers": 168,
+    "us": 5.92,
+    "samples_us": [
+     5.92,
+     5.952,
+     5.888,
+     5.92,
+     5.888,
+     5.92,
+     5.92,
+     5.92,
+     5.952,
+     6.08,
+     5.952,
+     5.952
+    ]
+   },
+   {
+    "op": "packed G gather",
+    "kernel": "kernel_cutlass_kernel_PackedGathertokens8192_width512_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptri32_gmem_o_1_tensorp",
+    "grid": [
+     4096,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 6.224,
+    "samples_us": [
+     6.208,
+     6.208,
+     6.112,
+     6.272,
+     6.272,
+     6.24,
+     6.208,
+     6.272,
+     6.176,
+     6.272,
+     6.208,
+     6.4
+    ]
+   },
+   {
+    "op": "hidden GEMM",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_eden_adjointHidden",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 78864,
+    "registers": 168,
+    "us": 8.736,
+    "samples_us": [
+     8.8,
+     8.704,
+     8.736,
+     8.864,
+     8.736,
+     8.768,
+     8.672,
+     8.736,
+     8.704,
+     8.64,
+     8.672,
+     8.863
+    ]
+   },
+   {
+    "op": "dX derivative + route dot",
+    "kernel": "kernel_cutlass_kernel_Derivativedirectionx_width16_threads128_vpl16_capacity1024_route_dotTrue_refineTrue_rotation_size16_ten",
+    "grid": [
+     2048,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 72,
+    "us": 16.288,
+    "samples_us": [
+     16.0,
+     16.703,
+     16.288,
+     16.16,
+     16.64,
+     16.288,
+     16.128,
+     15.968,
+     16.736,
+     16.288,
+     16.32,
+     16.032
+    ]
+   },
+   {
+    "op": "dW derivative",
+    "kernel": "kernel_cutlass_kernel_Derivativedirectionw_width8_threads128_vpl8_capacity1024_route_dotFalse_refineFalse_rotation_size16_ten",
+    "grid": [
+     4096,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 9212,
+    "registers": 48,
+    "us": 15.248,
+    "samples_us": [
+     15.232,
+     15.264,
+     15.264,
+     15.136,
+     15.296,
+     15.392,
+     15.264,
+     15.2,
+     15.424,
+     15.232,
+     15.232,
+     15.2
+    ]
+   },
+   {
+    "op": "gradient peaks",
+    "kernel": "kernel_cutlass_scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1__0",
+    "grid": [
+     1024,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.864,
+    "samples_us": [
+     0.864,
+     0.864,
+     0.864,
+     0.896,
+     0.896,
+     0.864,
+     0.896,
+     0.864,
+     0.864,
+     0.896,
+     0.864,
+     1.088
+    ]
+   },
+   {
+    "op": "gradient peaks",
+    "kernel": "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+    "grid": [
+     2,
+     1,
+     1
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 32,
+    "registers": 20,
+    "us": 0.8,
+    "samples_us": [
+     0.8,
+     0.8,
+     0.8,
+     0.896,
+     0.992,
+     0.928,
+     0.832,
+     0.768,
+     0.8,
+     0.8,
+     0.8,
+     0.832
+    ]
+   },
+   {
+    "op": "gate/up partner + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     3072,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 8700,
+    "registers": 39,
+    "us": 7.936,
+    "samples_us": [
+     7.936,
+     7.936,
+     7.84,
+     8.576,
+     7.936,
+     7.968,
+     8.16,
+     7.904,
+     8.031,
+     7.936,
+     7.776,
+     7.936
+    ]
+   },
+   {
+    "op": "X partner + scales",
+    "kernel": "kernel_cutlass_kernel_rtxkernelssitu_edenPrepare",
+    "grid": [
+     5120,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 16892,
+    "registers": 56,
+    "us": 20.784,
+    "samples_us": [
+     20.704,
+     21.056,
+     20.512,
+     21.024,
+     20.704,
+     20.576,
+     21.312,
+     20.864,
+     21.056,
+     20.48,
+     21.088,
+     20.576
+    ]
+   },
+   {
+    "op": "scales and reductions",
+    "kernel": "triton_poi_fused_div_mul_select_situ_product_2",
+    "grid": [
+     128,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 16,
+    "us": 0.768,
+    "samples_us": [
+     0.768,
+     0.736,
+     0.832,
+     0.736,
+     0.928,
+     0.832,
+     0.736,
+     0.768,
+     0.8,
+     0.736,
+     0.864,
+     0.736
+    ]
+   },
+   {
+    "op": "gate/up dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 91168,
+    "registers": 168,
+    "us": 9.632,
+    "samples_us": [
+     9.632,
+     9.536,
+     9.568,
+     9.632,
+     9.632,
+     9.728,
+     9.632,
+     9.664,
+     9.632,
+     9.536,
+     9.6,
+     9.664
+    ]
+   },
+   {
+    "op": "dX",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 91168,
+    "registers": 168,
+    "us": 16.384,
+    "samples_us": [
+     16.928,
+     16.32,
+     16.416,
+     16.448,
+     16.384,
+     15.903,
+     16.384,
+     16.576,
+     16.288,
+     16.32,
+     16.256,
+     16.448
+    ]
+   },
+   {
+    "op": "dX combine",
+    "kernel": "kernel_cutlass_kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    "grid": [
+     8192,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 20,
+    "us": 7.168,
+    "samples_us": [
+     7.296,
+     7.136,
+     6.976,
+     7.488,
+     7.04,
+     7.008,
+     7.328,
+     7.168,
+     7.2,
+     7.2,
+     7.04,
+     7.168
+    ]
+   }
+  ]
+ },
+ {
+  "shape": [
+   32,
+   1024,
+   4,
+   512,
+   128
+  ],
+  "index": 2,
+  "arm": "fused_mx",
+  "count": 12,
+  "rotation_size": null,
+  "backward_span_us": 181.8235,
+  "gaps_us": 1.456000000000003,
+  "nodes": [
+   {
+    "op": "MX weights",
+    "kernel": "kernel_cutlass_kernel_rtxkernelsmxfp8_moe_preparedExpertQuantPortfolio",
+    "grid": [
+     96,
+     1,
+     32
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 8448,
+    "registers": 26,
+    "us": 7.328,
+    "samples_us": [
+     7.36,
+     7.328,
+     7.616,
+     7.232,
+     7.328,
+     7.36,
+     7.296,
+     7.296,
+     7.52,
+     7.2,
+     8.512,
+     7.232
+    ]
+   },
+   {
+    "op": "MX gradient prep",
+    "kernel": "kernel_cutlass_kernel_Preparetokens8192_experts32_slots1024_top_k4_indexedFalse_groups2_token_firstFalse_route_dotFalse_reuse",
+    "grid": [
+     16,
+     16,
+     32
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 16384,
+    "registers": 38,
+    "us": 53.296,
+    "samples_us": [
+     52.544,
+     53.984,
+     52.991,
+     53.216,
+     54.368,
+     53.376,
+     54.015,
+     54.176,
+     52.704,
+     53.184,
+     52.8,
+     53.792
+    ]
+   },
+   {
+    "op": "hidden GEMM",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 10.288,
+    "samples_us": [
+     10.24,
+     10.304,
+     10.144,
+     10.4,
+     10.272,
+     10.56,
+     10.368,
+     10.272,
+     10.432,
+     9.952,
+     9.952,
+     10.304
+    ]
+   },
+   {
+    "op": "MX derivative",
+    "kernel": "kernel_cutlass_kernel_Derivativeexperts32_packedFalse_groups2_dense_productTrue_situTrue_prepared_productFalse_recompute_prod",
+    "grid": [
+     4,
+     16,
+     32
+    ],
+    "block": [
+     256,
+     1,
+     1
+    ],
+    "shared": 24576,
+    "registers": 45,
+    "us": 21.808,
+    "samples_us": [
+     21.984,
+     21.536,
+     22.208,
+     21.92,
+     21.472,
+     21.408,
+     21.728,
+     21.568,
+     21.888,
+     21.952,
+     22.112,
+     21.376
+    ]
+   },
+   {
+    "op": "MX route gradient",
+    "kernel": "kernel_cutlass_kernel_RouteFromIndexwidth512_slots1024_capacity1024_warps4_tokens0_top_k0_experts32_panel0_tensorptrf32_gmem_",
+    "grid": [
+     8192,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 38,
+    "us": 23.792,
+    "samples_us": [
+     24.032,
+     24.16,
+     23.584,
+     23.775,
+     23.84,
+     23.648,
+     23.808,
+     23.776,
+     23.648,
+     24.0,
+     23.391,
+     24.096
+    ]
+   },
+   {
+    "op": "down dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     128,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 14.208,
+    "samples_us": [
+     14.304,
+     14.144,
+     14.4,
+     14.272,
+     13.888,
+     14.208,
+     14.144,
+     14.048,
+     14.336,
+     14.208,
+     14.336,
+     14.176
+    ]
+   },
+   {
+    "op": "dX",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 19.36,
+    "samples_us": [
+     19.36,
+     19.808,
+     19.36,
+     19.456,
+     19.232,
+     19.584,
+     19.328,
+     19.872,
+     19.168,
+     19.552,
+     18.816,
+     19.104
+    ]
+   },
+   {
+    "op": "gate/up dW",
+    "kernel": "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm",
+    "grid": [
+     170,
+     1,
+     1
+    ],
+    "block": [
+     384,
+     1,
+     1
+    ],
+    "shared": 85024,
+    "registers": 168,
+    "us": 23.904,
+    "samples_us": [
+     23.936,
+     24.064,
+     24.384,
+     24.384,
+     23.168,
+     23.84,
+     23.488,
+     23.999,
+     23.616,
+     23.584,
+     23.872,
+     24.192
+    ]
+   },
+   {
+    "op": "dX combine",
+    "kernel": "kernel_cutlass_kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    "grid": [
+     8192,
+     1,
+     1
+    ],
+    "block": [
+     128,
+     1,
+     1
+    ],
+    "shared": 0,
+    "registers": 20,
+    "us": 6.352,
+    "samples_us": [
+     6.271,
+     6.592,
+     6.304,
+     6.368,
+     6.4,
+     6.272,
+     6.336,
+     6.272,
+     6.336,
+     6.432,
+     6.368,
+     6.4
+    ]
+   }
+  ]
+ }
+]

@@ -1,0 +1,662 @@
+{
+ "situ_0_mx_refresh": {
+  "samples": 12,
+  "span_us": 19.68,
+  "kernels_us": [
+   [
+    "kernel_rtxkernelsmxfp8_moe_preparedExpertQuantPortfolio",
+    19.68
+   ]
+  ]
+ },
+ "situ_0_mx_f": {
+  "samples": 12,
+  "span_us": 83.3755,
+  "kernels_us": [
+   [
+    "kernel_rtxkernelsmxfp8_moe_preparedExpertQuantPortfolio",
+    8.848
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_inputPackedInputGather",
+    9.664
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_glu_prequantMXFP8PrequantGLUKernel",
+    41.968
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    14.048
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    8.176
+   ]
+  ]
+ },
+ "situ_0_mx_b": {
+  "samples": 12,
+  "span_us": 162.9595,
+  "kernels_us": [
+   [
+    "kernel_Preparetokens8192_experts32_slots1024_top_k4_indexedFalse_groups2_token_firstFalse_route_dotTrue_reuse_indexFalse_stripe0_panel_rows0",
+    64.976
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    11.808
+   ],
+   [
+    "kernel_Derivativeexperts32_packedFalse_groups2_dense_productFalse_situTrue_prepared_productFalse_recompute_productFalse",
+    22.8
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_route_epilogueRouteGradientReduce",
+    1.696
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    11.04
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    18.672
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    23.376
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    7.344
+   ]
+  ]
+ },
+ "situ_0_nv_refresh": {
+  "samples": 12,
+  "span_us": 20.448,
+  "kernels_us": [
+   [
+    "rows_Peaksk512_h128_o16384_alpha05_compiledTrue_alignedTrue_experts32_fixed_weight_scaleFalse_frozenFalse",
+    9.152
+   ],
+   [
+    "finish_Peaksk512_h128_o16384_alpha05_compiledTrue_alignedTrue_experts32_fixed_weight_scaleFalse_frozenFalse",
+    0.832
+   ],
+   [
+    "CatArrayBatchedCopy_contig",
+    0.8
+   ],
+   [
+    "kernel_SquareWeightsrows256_width512_gateTrue_nativeTrue_panel0",
+    5.568
+   ],
+   [
+    "kernel_SquareWeightsrows512_width128_gateFalse_nativeTrue_panel0",
+    3.296
+   ]
+  ]
+ },
+ "situ_0_nv_f": {
+  "samples": 12,
+  "span_us": 61.504,
+  "kernels_us": [
+   [
+    "rows_Peaksk512_h128_o512_alpha05_compiledTrue_alignedTrue_experts1_fixed_weight_scaleTrue_frozenTrue",
+    5.888
+   ],
+   [
+    "finish_Peaksk512_h128_o512_alpha05_compiledTrue_alignedTrue_experts1_fixed_weight_scaleTrue_frozenTrue",
+    1.792
+   ],
+   [
+    "kernel_Scatterwidth512_routes4",
+    8.816
+   ],
+   [
+    "kernel_rtxkernelssitu_edenFused",
+    22.032
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    13.328
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    8.576
+   ]
+  ]
+ },
+ "situ_0_nv_b": {
+  "samples": 12,
+  "span_us": 160.912,
+  "kernels_us": [
+   [
+    "vectorized_elementwise_kernel",
+    0.816
+   ],
+   [
+    "vectorized_elementwise_kernel",
+    0.752
+   ],
+   [
+    "distribution_elementwise_grid_stride_kernel",
+    1.408
+   ],
+   [
+    "triton_poi_fused_rand_0",
+    4.96
+   ],
+   [
+    "kernel_CastRowrotation_size0",
+    18.16
+   ],
+   [
+    "kernel_rtxkernelssitu_edenPrepare",
+    17.552
+   ],
+   [
+    "scan_DownPeakscodes262144_slots32768",
+    1.408
+   ],
+   [
+    "finish_DownPeakscodes262144_slots32768",
+    1.248
+   ],
+   [
+    "kernel_ReusePackpartnerrtxkernelssitu_edenPrepare",
+    8.096
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    6.016
+   ],
+   [
+    "kernel_PackedGathertokens8192_width512",
+    6.336
+   ],
+   [
+    "triton_poi_fused_mul_situ_product_split_with_sizes_unbind_view_1",
+    0.8
+   ],
+   [
+    "kernel_rtxkernelssitu_eden_adjointHidden",
+    8.896
+   ],
+   [
+    "kernel_Derivativedirectionpaired_width32_threads256_vpl16_capacity1024_route_dotTrue_refineTrue_rotation_size16_reuse_gateTrue_wide_loadsFalse",
+    22.976
+   ],
+   [
+    "scan_GradientPeaks",
+    0.896
+   ],
+   [
+    "finish_GradientPeaks",
+    0.8
+   ],
+   [
+    "kernel_ReusePackpartnerrtxkernelssitu_edenPrepare",
+    19.44
+   ],
+   [
+    "triton_poi_fused_div_mul_select_situ_product_2",
+    0.544
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    15.52
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    10.096
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    7.072
+   ]
+  ]
+ },
+ "situ_5_mx_refresh": {
+  "samples": 12,
+  "span_us": 18.912,
+  "kernels_us": [
+   [
+    "kernel_rtxkernelsmxfp8_moe_preparedExpertQuantPortfolio",
+    18.912
+   ]
+  ]
+ },
+ "situ_5_mx_f": {
+  "samples": 12,
+  "span_us": 45.4715,
+  "kernels_us": [
+   [
+    "kernel_rtxkernelsmxfp8_moe_preparedExpertQuantPortfolio",
+    4.7515
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_inputPackedInputGather",
+    5.408
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_glu_prequantMXFP8PrequantGLUKernel",
+    22.16
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    7.648
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    4.768
+   ]
+  ]
+ },
+ "situ_5_mx_b": {
+  "samples": 12,
+  "span_us": 73.84,
+  "kernels_us": [
+   [
+    "kernel_Preparetokens4096_experts32_slots512_top_k4_indexedFalse_groups2_token_firstFalse_route_dotTrue_reuse_indexFalse_stripe0_panel_rows0",
+    25.456
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    6.496
+   ],
+   [
+    "kernel_Derivativeexperts32_packedFalse_groups2_dense_productFalse_situTrue_prepared_productFalse_recompute_productFalse",
+    8.032
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_route_epilogueRouteGradientReduce",
+    0.704
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    6.224
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    11.088
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    10.816
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    3.552
+   ]
+  ]
+ },
+ "situ_5_nv_refresh": {
+  "samples": 12,
+  "span_us": 20.288,
+  "kernels_us": [
+   [
+    "rows_Peaksk512_h128_o16384_alpha05_compiledTrue_alignedTrue_experts32_fixed_weight_scaleFalse_frozenFalse",
+    9.296
+   ],
+   [
+    "finish_Peaksk512_h128_o16384_alpha05_compiledTrue_alignedTrue_experts32_fixed_weight_scaleFalse_frozenFalse",
+    0.8
+   ],
+   [
+    "CatArrayBatchedCopy_contig",
+    0.768
+   ],
+   [
+    "kernel_SquareWeightsrows256_width512_gateTrue_nativeTrue_panel0",
+    5.472
+   ],
+   [
+    "kernel_SquareWeightsrows512_width128_gateFalse_nativeFalse_panel0",
+    3.184
+   ]
+  ]
+ },
+ "situ_5_nv_f": {
+  "samples": 12,
+  "span_us": 37.488,
+  "kernels_us": [
+   [
+    "rows_Peaksk512_h128_o512_alpha05_compiledTrue_alignedTrue_experts1_fixed_weight_scaleTrue_frozenTrue",
+    3.344
+   ],
+   [
+    "finish_Peaksk512_h128_o512_alpha05_compiledTrue_alignedTrue_experts1_fixed_weight_scaleTrue_frozenTrue",
+    1.2
+   ],
+   [
+    "kernel_Scatterwidth512_routes4",
+    5.056
+   ],
+   [
+    "kernel_rtxkernelssitu_eden_gateGate",
+    15.216
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    6.976
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    4.72
+   ]
+  ]
+ },
+ "situ_5_nv_b": {
+  "samples": 12,
+  "span_us": 94.784,
+  "kernels_us": [
+   [
+    "vectorized_elementwise_kernel",
+    0.864
+   ],
+   [
+    "vectorized_elementwise_kernel",
+    0.752
+   ],
+   [
+    "distribution_elementwise_grid_stride_kernel",
+    1.344
+   ],
+   [
+    "triton_poi_fused_mul_situ_product_split_with_sizes_unbind_view_0",
+    0.512
+   ],
+   [
+    "triton_poi_fused_rand_1",
+    2.944
+   ],
+   [
+    "kernel_CastRowrotation_size0",
+    6.56
+   ],
+   [
+    "kernel_rtxkernelssitu_edenPrepare",
+    8.928
+   ],
+   [
+    "scan_DownPeakscodes131072_slots16384",
+    1.056
+   ],
+   [
+    "finish_DownPeakscodes131072_slots16384",
+    0.928
+   ],
+   [
+    "kernel_ReusePackpartnerrtxkernelssitu_edenPrepare",
+    5.408
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    4.544
+   ],
+   [
+    "kernel_GatherGradienttokens4096_nativeFalse",
+    2.352
+   ],
+   [
+    "kernel_rtxkernelssitu_edenFused",
+    20.72
+   ],
+   [
+    "scan_GradientPeaks",
+    0.704
+   ],
+   [
+    "finish_GradientPeaks",
+    0.592
+   ],
+   [
+    "kernel_ReusePackpartnerrtxkernelssitu_edenPrepare",
+    10.016
+   ],
+   [
+    "triton_poi_fused_div_mul_select_situ_product_2",
+    0.544
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    6.272
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    8.496
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    4.176
+   ]
+  ]
+ },
+ "situ_3_mx_refresh": {
+  "samples": 12,
+  "span_us": 109.872,
+  "kernels_us": [
+   [
+    "kernel_rtxkernelsmxfp8_moe_preparedExpertQuantPortfolio",
+    109.872
+   ]
+  ]
+ },
+ "situ_3_mx_f": {
+  "samples": 12,
+  "span_us": 120.272,
+  "kernels_us": [
+   [
+    "kernel_rtxkernelsmxfp8_moe_preparedExpertQuantPortfolio",
+    11.888
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_inputPackedInputGather",
+    12.576
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_glu_prequantMXFP8PrequantGLUKernel",
+    53.152
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    26.368
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    15.36
+   ]
+  ]
+ },
+ "situ_3_mx_b": {
+  "samples": 12,
+  "span_us": 354.399,
+  "kernels_us": [
+   [
+    "kernel_Preparetokens8192_experts128_slots256_top_k4_indexedFalse_groups2_token_firstFalse_route_dotTrue_reuse_indexFalse_stripe0_panel_rows0",
+    139.04
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    24.912
+   ],
+   [
+    "kernel_Derivativeexperts128_packedFalse_groups2_dense_productFalse_situTrue_prepared_productFalse_recompute_productFalse",
+    22.16
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_route_epilogueRouteGradientReduce",
+    2.944
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    22.112
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    49.056
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    55.856
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    36.528
+   ]
+  ]
+ },
+ "situ_3_nv_refresh": {
+  "samples": 12,
+  "span_us": 103.504,
+  "kernels_us": [
+   [
+    "rows_Peaksk768_h128_o98304_alpha05_compiledTrue_alignedTrue_experts128_fixed_weight_scaleFalse_frozenFalse",
+    53.263
+   ],
+   [
+    "finish_Peaksk768_h128_o98304_alpha05_compiledTrue_alignedTrue_experts128_fixed_weight_scaleFalse_frozenFalse",
+    2.416
+   ],
+   [
+    "CatArrayBatchedCopy_contig",
+    0.784
+   ],
+   [
+    "kernel_SquareWeightsrows256_width768_gateTrue_nativeTrue_panel0",
+    26.608
+   ],
+   [
+    "kernel_SquareWeightsrows768_width128_gateFalse_nativeFalse_panel384",
+    19.712
+   ]
+  ]
+ },
+ "situ_3_nv_f": {
+  "samples": 12,
+  "span_us": 89.472,
+  "kernels_us": [
+   [
+    "rows_Peaksk768_h128_o768_alpha05_compiledTrue_alignedTrue_experts1_fixed_weight_scaleTrue_frozenTrue",
+    8.752
+   ],
+   [
+    "finish_Peaksk768_h128_o768_alpha05_compiledTrue_alignedTrue_experts1_fixed_weight_scaleTrue_frozenTrue",
+    2.24
+   ],
+   [
+    "kernel_Scatterwidth768_routes4",
+    12.496
+   ],
+   [
+    "kernel_rtxkernelssitu_edenFused",
+    29.248
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    10.608
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    7.04
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    11.296
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    6.288
+   ]
+  ]
+ },
+ "situ_3_nv_b": {
+  "samples": 12,
+  "span_us": 248.959,
+  "kernels_us": [
+   [
+    "vectorized_elementwise_kernel",
+    0.576
+   ],
+   [
+    "vectorized_elementwise_kernel",
+    0.544
+   ],
+   [
+    "distribution_elementwise_grid_stride_kernel",
+    1.376
+   ],
+   [
+    "triton_poi_fused_mul_situ_product_split_with_sizes_unbind_view_0",
+    0.544
+   ],
+   [
+    "triton_poi_fused_rand_1",
+    6.144
+   ],
+   [
+    "kernel_CastRowrotation_size0",
+    19.216
+   ],
+   [
+    "kernel_rtxkernelssitu_edenPrepare",
+    24.64
+   ],
+   [
+    "scan_DownPeakscodes262144_slots32768",
+    1.568
+   ],
+   [
+    "finish_DownPeakscodes262144_slots32768",
+    1.344
+   ],
+   [
+    "kernel_ReusePackpartnerrtxkernelssitu_edenPrepare",
+    8.816
+   ],
+   [
+    "kernel_GatherGradienttokens8192_nativeFalse",
+    6.72
+   ],
+   [
+    "kernel_rtxkernelssitu_edenFused",
+    46.672
+   ],
+   [
+    "scan_GradientPeaks",
+    0.928
+   ],
+   [
+    "finish_GradientPeaks",
+    0.8
+   ],
+   [
+    "kernel_ReusePackpartnerrtxkernelssitu_edenPrepare",
+    28.672
+   ],
+   [
+    "triton_poi_fused_div_mul_select_situ_product_2",
+    0.816
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    12.496
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    25.92
+   ],
+   [
+    "kernel_rtxkernelspingpongPingPongGemm",
+    44.784
+   ],
+   [
+    "kernel_rtxkernelsmxfp8_moe_token_reduceTokenReduce",
+    9.712
+   ]
+  ]
+ }
+}

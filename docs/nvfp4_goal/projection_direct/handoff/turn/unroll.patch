@@ -1,0 +1,171 @@
+--- a/rtx/kernels/pingpong.py
++++ b/rtx/kernels/pingpong.py
+@@ -1051,10 +1051,16 @@
+     defer_store_tail = True
+     order_depth = 1
+ 
+-    def __init__(self, problem, config, stages):
++    def __init__(self, problem, config, stages, *, unroll=False):
+         super().__init__(problem, config, outer_factor_mode="pair")
+         if self.count != self.blocks or self.k != 512 or config.tile_k != 128 or stages not in (3, 4):
+             raise ValueError("Expected a single wave of K512 projection tiles")
++        # HandoffPack fixes X at 2^-7 and W at 2^-10. K512 has four
++        # producer iterations, with the last consumer stage drained separately.
++        if unroll:
++            self.fixed_projection_scale = True
++            self.launch_unroll = 4
++            self.math_unroll = 3
+         self.ab_stage = stages
+         self.epi_tile = (64, 64)
+         self.epi_stage = 2
+--- a/rtx/kernels/nvfp4_gemm.py
++++ b/rtx/kernels/nvfp4_gemm.py
+@@ -535,20 +535,20 @@
+ 
+ @cache
+ def compile_handoff_projection(
+-    problem: NVFP4Problem, stages: int, device: int, *, wait_for_pack: bool = True
++    problem: NVFP4Problem, stages: int, device: int, *, wait_for_pack: bool = True, unroll=False
+ ):
+     """Cache dependent and already-packed waves separately for each device."""
+     from ..configs.pingpong import pingpong_config
+ 
+     return _compile_nvfp4_gemm(
+         problem, pingpong_config(fp4=True), "pair", 1, None, False,
+-        handoff_stages=stages, wait_for_pack=wait_for_pack,
++        handoff_stages=stages, wait_for_pack=wait_for_pack, handoff_unroll=unroll,
+     )
+ 
+ 
+ def _compile_nvfp4_gemm(
+     problem, config, outer_factor_mode, experts, gate_activation, pack_product, *,
+-    wide_store=False, wide_panel=False, handoff_stages=None, wait_for_pack=True,
++    wide_store=False, wide_panel=False, handoff_stages=None, wait_for_pack=True, handoff_unroll=False,
+ ):
+     if wide_panel and (gate_activation is not None or wide_store):
+         raise ValueError("Wide panel stores require a plain projection")
+@@ -564,7 +564,7 @@
+     elif handoff_stages is not None:
+         from .pingpong import HandoffProjectionGemm
+ 
+-        kernel = HandoffProjectionGemm(problem, config, handoff_stages)
++        kernel = HandoffProjectionGemm(problem, config, handoff_stages, unroll=handoff_unroll)
+         kernel.wait_for_pack = wait_for_pack
+     elif wide_panel:
+         from .pingpong import WidePanelGemm
+--- a/rtx/experimental_direct_projection.py
++++ b/rtx/experimental_direct_projection.py
+@@ -320,7 +320,12 @@
+     return x.new_empty((x.shape[0], w.shape[0]))
+ 
+ 
+-_HANDOFF = {"handoff_3": 3, "handoff_4": 4}
++_HANDOFF = {
++    "unrolled_3": (3, True),
++    "unrolled_4": (4, True),
++    "handoff_3": (3, False),
++    "handoff_4": (4, False),
++}
+ 
+ 
+ def _handoff_eligible(m, d, n, sms):
+@@ -330,7 +335,9 @@
+ @torch.library.custom_op(
+     "rtx_experimental::direct_handoff", mutates_args=(), device_types="cuda"
+ )
+-def _handoff_projection(x: torch.Tensor, w: torch.Tensor, stages: int) -> torch.Tensor:
++def _handoff_projection(
++    x: torch.Tensor, w: torch.Tensor, stages: int, unroll: bool = False
++) -> torch.Tensor:
+     """Keep the producer and its dependent GEMM adjacent on one stream."""
+     from .configs.nvfp4 import NVFP4Problem
+     from .experimental_eden_projection import _pack_pair_fake
+@@ -354,7 +361,9 @@
+     ):
+         raise ValueError("Expected one SM120 wave with K512 and three or four stages")
+     with torch.cuda.device(x.device):
+-        fn = compile_handoff_projection(NVFP4Problem(m, n, d), stages, x.device.index)
++        fn = compile_handoff_projection(
++            NVFP4Problem(m, n, d), stages, x.device.index, unroll=unroll
++        )
+         x, w = (t if t.data_ptr() % 16 == 0 else t.clone() for t in (x, w))
+         qx, sx, qw, sw, f = _pack_pair_fake(
+             x, w, x.new_empty(0, dtype=torch.float32), True
+@@ -374,7 +383,7 @@
+ 
+ 
+ @_handoff_projection.register_fake
+-def _handoff_fake(x, w, stages):
++def _handoff_fake(x, w, stages, unroll=False):
+     return x.new_empty((x.shape[0], w.shape[0]))
+ 
+ 
+@@ -414,7 +423,7 @@
+     if tile.startswith(PREFIX):
+         return _pipeline(x, w, tile)
+     if tile in _HANDOFF:
+-        return _handoff_projection(x, w, _HANDOFF[tile])
++        return _handoff_projection(x, w, *_HANDOFF[tile])
+     if tile == "k256_split":
+         return _split_projection(x, w)
+     qx, ax, qw, aw, f = _pack_pair(x, w, x.new_empty(0, dtype=torch.float32), True)
+--- a/benchmarks/compare_projection_wave.py
++++ b/benchmarks/compare_projection_wave.py
+@@ -83,7 +83,7 @@
+     return Wave.apply(x, w, stages, dw)
+ 
+ 
+-def run(reverse):
++def run(reverse, *, handoff_control=False):
+     torch.manual_seed(732)
+     x, w, y = [
+         torch.randn(*s, device="cuda").mul_(a).bfloat16()
+@@ -102,7 +102,11 @@
+                 "base",
+                 direct_projection,
+                 {
+-                    "fwd": "plain" if i < 2 else "projection_wide",
++                    "fwd": (
++                        f"handoff_{3 + i // 2}"
++                        if handoff_control
++                        else ("plain" if i < 2 else "projection_wide")
++                    ),
+                     "parallel": "dw_first",
+                     "dw": dw,
+                 },
+--- a/benchmarks/compare_projection_handoff.py
++++ b/benchmarks/compare_projection_handoff.py
+@@ -23,8 +23,20 @@
+     )
+ 
+ 
+-def run(reverse, runtime=False):
+-    if runtime:
++def unrolled(x, w, *, stages, dw):
++    return wave.direct_projection(
++        x, w, fwd=f"unrolled_{stages}", dw=dw, parallel="dw_first"
++    )
++
++
++def run(reverse, runtime=False, unroll=False):
++    if unroll:
++        if not runtime:
++            raise ValueError("Use --runtime for the unrolled comparison")
++        with patch.object(wave, "wave", unrolled):
++            doc = wave.run(reverse, handoff_control=True)
++        doc["unroll"] = True
++    elif runtime:
+         with patch.object(wave, "wave", registered):
+             doc = wave.run(reverse)
+     else:
+@@ -45,6 +57,9 @@
+     p.add_argument("dest", type=Path)
+     p.add_argument("--reverse", action="store_true")
+     p.add_argument("--runtime", action="store_true")
++    p.add_argument("--unroll", action="store_true")
+     a = p.parse_args()
+     with torch.cuda.stream(torch.cuda.Stream()):
+-        a.dest.write_text(json.dumps(run(a.reverse, a.runtime), allow_nan=False) + "\n")
++        a.dest.write_text(
++            json.dumps(run(a.reverse, a.runtime, a.unroll), allow_nan=False) + "\n"
++        )

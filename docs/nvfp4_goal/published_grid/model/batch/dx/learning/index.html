@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTX · H128 training at 32K</title>
+<style>
+:root{color-scheme:light;--ink:#122e34;--sub:#4b6265;--mx:#2654b0;--nv:#007b64;--rule:#d7e2e1}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#f5f8f8;color:var(--ink);font-variant-numeric:tabular-nums}
+main{max-width:1080px;margin:auto;padding:30px 24px 66px}h1,h2,h3,p{margin:0 0 9px}h1{font-size:clamp(28px,4.2vw,42px);letter-spacing:-.04em;line-height:1.15;margin:14px 0}h2{font-size:18px;letter-spacing:-.02em}
+nav,.legend,.controls{display:flex;gap:16px;align-items:center;flex-wrap:wrap}nav{font-size:13px}nav b{margin-right:auto;color:#04705e;letter-spacing:.09em}
+a{color:#245299}small,p,.legend{color:var(--sub)}label{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px;flex:auto}
+.controls{margin:24px 0 16px;gap:12px}select{background:white;color:var(--ink);font:inherit;border:1px solid #b1c5c4;border-radius:6px;padding:10px 14px}
+.cards{display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}article,section{background:white;padding:18px;border:1px solid var(--rule);border-radius:10px}
+article b{display:block;font-size:28px;font-weight:650;letter-spacing:-.03em}article>span{font-size:13px;color:var(--sub)}
+section{margin-top:14px}svg{width:100%;display:block;overflow:visible}svg text{font:12px system-ui;fill:var(--sub)}
+.legend{font-size:13px;margin:8px 0}.mx{color:var(--mx)}.nv{color:var(--nv)}.legend b:before{display:inline-block;content:"";width:21px;border-top:3px solid;vertical-align:middle;margin-right:5px}.legend .mx:before{border-top-style:dashed}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:right;font-size:14px}td,th{border-bottom:1px solid var(--rule);white-space:nowrap;padding:9px 7px}th{font-weight:550;color:var(--sub)}td:first-child,th:first-child{text-align:left}
+tr:last-child td{border:0}tr.mean{font-weight:650;background:#eff6f4}.good{color:#00745f}.bad{color:#a64227}footer{margin:17px 0;color:var(--sub);font-size:13px}summary{cursor:pointer}
+@media(max-width:610px){main{padding:18px 12px}article,section{padding:12px}.cards{grid-template-columns:1fr 1fr}.cards article:first-child{grid-column:1/-1}article b{font-size:22px}.controls{display:grid;grid-template-columns:1fr 1fr}select{max-width:100%;padding:8px 4px}label{min-width:0}nav{gap:10px}}
+</style>
+<main>
+<nav><b>RTX / H128 · 32K</b><a href="README.md">Results</a><a href="protocol.md">Protocol</a><a href="../README.md">Speed study</a></nav>
+<h1>Does faster training close the precision gap?</h1>
+<p>NVFP4 and MXFP8 training on RTX 5090. Compare the same number of byte targets or the same GPU time across three paired seeds.</p>
+<div id="live"></div><div class="controls">
+<label>Model<select id="model"><option value="128">166M · E128 · 32K</option><option value="64">124M · E64 · 32K</option></select></label>
+<label>Optimizer<select id="opt"><option value="muon">Muon</option><option value="adamw">AdamW</option></select></label>
+<label>Evaluation<select id="view"><option value="native">Native</option><option value="bf16">Common BF16</option></select></label>
+<label>Metric<select id="metric"><option value="loss">Loss</option><option value="accuracy">Accuracy</option></select></label>
+<label>Seed<select id="seed"><option value="all">Available pairs</option><option>711</option><option>712</option><option>713</option></select></label>
+</div>
+<div id="display" aria-live="polite"></div>
+<footer>Three thousand matched updates and five additional measured time budgets. Training time starts after step 100 and excludes validation. Peak allocation includes the BF16 evaluation model and resident batches. These balanced routers pool tokens across each batch. Results apply to this training setup.</footer>
+</main>
+<script src="curves.js"></script>
+<script>
+const el=id=>document.getElementById(id), get=id=>el(id).value
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length
+const f=(x,n=3)=>x.toFixed(n), signed=(x,n)=> (x>0?'+':'')+f(x,n)
+const svg=(x,y,t,a='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+a+'">'+t+'</text>'
+function chart(rows,metric,view,basis){
+ const w=Math.max(270,el('display').clientWidth-42),h=w<500?218:246,L=52,R=w-23,T=14,B=h-32
+ const steps=Array.from(new Set(rows.map(r=>r.mx_step))).sort((a,b)=>a-b)
+ const vals=k=>steps.map(t=>avg(rows.filter(r=>r.mx_step==t).map(r=>r[view+'_'+metric+'_'+k])))
+ const mx=vals('mx'),nv=vals('nv'),all=mx.concat(nv)
+ const mn=Math.min(...all),mxv=Math.max(...all),pad=(mxv-mn)*.08||.01,lo=mn-pad,hi=mxv+pad
+ const x=i=>L+(R-L)*i/Math.max(1,steps.length-1),y=v=>B-(v-lo)/(hi-lo)*(B-T)
+ let s='<svg role="img" aria-label="'+basis+' comparison of '+metric+'" viewBox="0 0 '+w+' '+h+'">'
+ for(let i=0;i<=4;i++){
+   let v=lo+(hi-lo)*i/4
+   s+='<path stroke="#e1e9e8" d="M'+L+' '+y(v)+'H'+R+'"/>'+svg(L-7,y(v)+4,f(v,metric=='loss'?3:1),'end')
+ }
+ steps.forEach((t,i)=>{
+   if(steps.length===5||i===0||t%(w<520?1000:500)===0)s+=svg(x(i),B+22,t)
+ })
+ for(const [series,key] of [[mx,'mx'],[nv,'nv']]){
+   const color='var(--'+key+')'
+   s+='<polyline fill="none" stroke="'+color+'" stroke-width="2.6" '+(key==='mx'?'stroke-dasharray="6 3"':'')+' points="'+series.map((v,i)=>x(i)+','+y(v)).join(' ')+'"/>'
+   series.forEach((v,i)=>{s+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="'+(series.length==5?4:2.8)+'" fill="'+color+'"><title>'+key.toUpperCase()+' · '+steps[i]+' · '+f(v,5)+'</title></circle>'})
+ }
+ return s+'</svg>'
+}
+function statusPanel(){
+ const live=study.live||[]
+ const progress=study.progress.length
+ if(!live.length && progress===24){
+   el('live').innerHTML='<p><strong>24 runs audited</strong> · 12 paired seeds · 98,304,000 matched targets per run</p>'
+   return
+ }
+ const fmt=r=>'<article><span>E'+r.experts+' · '+r.opt+' · '+(r.arm==='mx'?'MXFP8':'NVFP4')+' · '+r.seed+'</span><b>'+ (r.step?'Step '+r.step:'Warmup')+'</b><small>'+ (r.step?'Loss '+f(r.loss,5)+' · '+f(r.accuracy*100,2)+'% · ':'')+r.state+'</small></article>'
+ el('live').innerHTML='<div class="cards" style="margin-top:18px"><article><span>Audited training arms</span><b>'+progress+' / 24</b><small>'+study.runtime.length/2+' complete pairs</small></article>'+live.map(fmt).join('')+'</div>'+
+ (live.length?'<small>Last validation in each log · snapshot '+live[0].snapshot+' · the table below uses completed pairs only</small>':'')
+}
+function pending(){
+ const observations=(study.readings||[]).filter(r=>r.experts===Number(get('model'))&&r.opt===get('opt')&&(get('seed')==='all'||r.seed===Number(get('seed'))))
+ if(!observations.length)return '<section>No validation readings for this selection yet.</section>'
+ const r=observations.at(-1), loss=get('metric')==='loss'
+ if(!loss && get('view')==='bf16')return '<section>Common BF16 accuracy is available when both runs finish.</section>'
+ const field=loss?(get('view')==='bf16'?'bf16_loss':'loss'):'accuracy'
+ const rows=observations.filter(p=>p.arm===r.arm&&p.seed===r.seed)
+ const vals=rows.map(p=>loss?p[field]:100*p[field])
+ const mn=Math.min(...vals), mx=Math.max(...vals), pad=(mx-mn)*0.05||0.1
+ const x=i=>55+620*i/Math.max(1,vals.length-1), y=v=>190-156*(v-mn+pad)/(mx-mn+2*pad)
+ let line=''
+ for(let i=0;i<4;i++){
+   let v=mn+(mx-mn)*i/3
+   line+='<path stroke="#e1e9e8" d="M55 '+y(v)+'H675"/>'+svg(48,y(v)+4,f(v,loss?3:1),'end')
+ }
+ line+='<polyline fill="none" stroke="var(--'+(r.arm==='mx'?'mx':'nv')+')" stroke-width="2.6" points="'+vals.map((v,i)=>x(i)+','+y(v)).join(' ')+'"/>'
+ vals.forEach((v,i)=>{
+   line+='<circle fill="#007b64" r="3" cx="'+x(i)+'" cy="'+y(v)+'"><title>Step '+rows[i].step+' · '+f(v,5)+'</title></circle>'
+   if(i%5===0)line+=svg(x(i),210,rows[i].step)
+ })
+ return '<section><h2>Preliminary validation · '+(r.arm==='mx'?'MXFP8':'NVFP4')+' · seed '+r.seed+'</h2><p>'+get('metric')+' at step '+r.step+' · '+f(vals.at(-1),loss?5:2)+(loss?'':'%')+'. The comparison will appear once a pair passes the audit.</p><svg viewBox="0 0 720 230">'+line+'</svg></section>'
+}
+function sustained(filter,view){
+ const times=(study.sustained||[]).filter(filter)
+ const crossings=(study.crossings||[]).filter(r=>filter(r)&&r.view===view)
+ if(!times.length || crossings.length!==times.length)return ''
+ const row=r=>{
+   const c=crossings.find(x=>x.seed===r.seed)
+   const latency=arm=>['50','95','99'].map(p=>f(r[arm+'_p'+p+'_ms'],2)).join(' / ')
+   return '<tr><td>'+r.seed+'</td><td>'+f(r.speed,3)+'×</td><td>'+r.above_130+' / '+r.windows+'</td><td>'+latency('mx')+'</td><td>'+latency('nv')+'</td><td>'+(c.nv_step===null?'No match':c.nv_step)+'</td><td>'+(c.saved_pct===null?'—':f(c.saved_pct,2)+'%')+'</td></tr>'
+ }
+ return '<section><h2>Sustained speed and time to quality</h2>'+
+ '<p>Steps 101–3,000 in 29 windows. The p50, p95 and p99 times are milliseconds per update averaged over 100 steps. GPU runs were sequential.</p>'+
+ '<div class="scroll"><table><thead><tr><th>Seed</th><th>Speed</th><th>≥1.30×</th><th>MX p50 / 95 / 99</th><th>NV p50 / 95 / 99</th><th>NV match step</th><th>Time saved</th></tr></thead><tbody>'+times.map(row).join('')+'</tbody></table></div>'+
+ '<small>First NVFP4 checkpoint matching both final MXFP8 loss and accuracy through all later observations, using '+(view==='native'?'native':'common BF16')+' validation. The true crossing can fall between samples.</small></section>'
+}
+function render(){
+ statusPanel()
+ const metric=get('metric'),view=get('view'),loss=metric==='loss',places=loss?5:2,unit=loss?'':' pp'
+ const filter=r=>r.experts===Number(get('model'))&&r.opt===get('opt')&&(get('seed')==='all'||r.seed===Number(get('seed')))
+ const points=study.points.filter(filter),runs=study.runtime.filter(filter)
+ const data=points.filter(r=>r.basis==='data'),time=points.filter(r=>r.basis==='time')
+ if(!time.length){el('display').innerHTML=pending();return}
+ const late=data.filter(r=>r.mx_step>=2600)
+ const read=(rows,k)=>avg(rows.map(r=>r[view+'_'+metric+'_'+k]))
+ const delta=rows=>read(rows,'nv')-read(rows,'mx')
+ const color=x=>x===0?'':((loss?x:-x)<0?'good':'bad')
+ const change=rows=>'<span class="'+color(delta(rows))+'">'+signed(delta(rows),places)+unit+'</span>'
+ const rate=k=>avg(runs.filter(r=>r.arm===k).map(r=>r.targets_s))
+ const card=(label,value,sub)=>'<article><span>'+label+'</span><b>'+value+'</b><small>'+sub+'</small></article>'
+ const quality=(title,rows)=>card(title,change(rows),f(read(rows,'mx'),places)+' → '+f(read(rows,'nv'),places)+(loss?'':'%'))
+ const legend='<div class="legend"><b class="mx">MXFP8</b><b class="nv">NVFP4</b><span>'+(loss?'Loss per byte · lower is better':'Accuracy (%) · higher is better')+'</span></div>'
+ const row=(t,rs)=>'<tr'+(t==='Mean'?' class="mean"':'')+'><td>'+t+'</td><td>'+f(avg(rs.map(r=>r.mx_ms))/1e3,2)+'</td><td>'+f(avg(rs.map(r=>r.nv_step)),0)+'</td><td>'+f(read(rs,'mx'),places)+'</td><td>'+f(read(rs,'nv'),places)+'</td><td>'+change(rs)+'</td></tr>'
+ el('display').innerHTML='<div class="cards">'+card('Training throughput',f(rate('publish')/rate('mx'),3)+'×',f(rate('mx')/1000,1)+'k → '+f(rate('publish')/1000,1)+'k targets/s')+quality('Late Δ at equal data',late)+quality('Late Δ at equal time',time)+'</div>'+
+ sustained(filter,view)+
+ '<section><h2>Equal data</h2><p>Each pair used the same batches. Seed 711 preserves corpus order. Seeds 712 and 713 shuffle training windows. The horizontal axis shows optimizer steps.</p>'+legend+chart(data,metric,view,'Fixed step')+'</section>'+
+ '<section><h2>Equal GPU time</h2><p>Each point uses the time spent reaching the indicated MXFP8 step. NVFP4 trains for as many whole steps as fit in that budget.</p>'+legend+chart(time,metric,view,'Matched time')+
+ '<div class="scroll"><table><thead><tr><th>MX step</th><th>Seconds</th><th>NV step</th><th>MXFP8</th><th>NVFP4</th><th>Δ NV − MX</th></tr></thead><tbody>'+[2600,2700,2800,2900,3000].map(t=>row(t,time.filter(r=>r.mx_step===t))).join('')+row('Mean',time)+'</tbody></table></div></section>'+
+ '<section><h2>Late results by seed</h2><p>Average of five readouts from reference steps 2,600 through 3,000. Green favors NVFP4. Deltas measure NVFP4 minus MXFP8.</p><div class="scroll"><table><thead><tr><th>Seed</th><th>Equal data Δ</th><th>Equal time Δ</th><th>MX peak MiB</th><th>NV peak MiB</th></tr></thead><tbody>'+
+ runs.filter(r=>r.arm==='mx').map(r=>'<tr><td>'+r.seed+'</td><td>'+change(late.filter(x=>x.seed===r.seed))+'</td><td>'+change(time.filter(x=>x.seed===r.seed))+'</td><td>'+f(r.peak_mib,0)+'</td><td>'+f(runs.find(x=>x.seed===r.seed&&x.arm==='publish').peak_mib,0)+'</td></tr>').join('')+'</tbody></table></div></section>'
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=render)
+window.addEventListener('resize',render)
+render()
+if((study.live||[]).some(r=>r.state==='last observed')){
+ const key='h128pool32'
+ const fields=['model','opt','seed','view','metric']
+ try{
+  const sel=JSON.parse(sessionStorage.getItem(key)||'{}')
+  for(const id of fields)if(sel[id])el(id).value=sel[id]
+  render()
+ }catch{}
+ setTimeout(()=>{
+  try{sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(fields.map(id=>[id,get(id)]))))}catch{}
+  location.reload()
+ },30000)
+}
+</script>
+</html>

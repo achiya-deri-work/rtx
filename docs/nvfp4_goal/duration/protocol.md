@@ -1,0 +1,14 @@
+# Longer paired training protocol
+
+The [600-step matrix](../matrix/README.md) showed an NVFP4 loss deficit under Muon for every tested architecture. Check whether it persists through five times as much data in one dense and one sparse model. Use new MXFP8 controls and new NVFP4 candidates. This follow-up compares these two training policies. BF16 is a common evaluation precision.
+
+## Before scoring
+
+- Use the experimental checkout on HOME. Retain the matrix training schedules, initialization, optimizer ownership, weight decay, gradient clipping, stochastic quantization and fixed 0.0003 learning rate. Do not change the layouts during the comparison. The two policies differ in the QKV and O projections and the SiTU feed-forward layers together. Attention itself stays the same.
+- Use dense32 and moe82. Both have six D768 layers, 12 heads, causal attention, RoPE, RMS prenorm, QK norm and no sink. The MoE routes each token to four of 32 H128 experts with a shared H768 expert. Each update consumes 16 × 512 byte targets.
+- Run all 3,000 updates for seeds 711, 712 and 713. Validate every 100 updates on 16 fixed disjoint batches. All 24 runs start from scratch. The interim 600-step comparison comes from the same runs as the final endpoints.
+- GPU 0 runs dense Muon then sparse AdamW. GPU 1 runs dense AdamW then sparse Muon. Each model and optimizer pair runs its three MXFP8 controls before the NVFP4 candidates. Verify initial parameters and common predictions by seed, ordered token hashes, architecture, optimizer and schedule before scoring.
+- Freeze the sample standard deviations of final MXFP8 native loss and accuracy in each cohort before any candidate starts. At update 3,000 compute paired NVFP4 minus MXFP8 differences. For three independent seeds use the one-sided 95% Student t limits with multiplier 2.919986. Check the upper loss limit against the positive control standard deviation and the lower accuracy limit against the negative control standard deviation. Require both limits strictly inside their margins. These empirical margins are noisy. Failure to clear this test cannot by itself establish harm.
+- Describe the common BF16 endpoint, changes between steps 600 and 3,000 and mean of the last five held-out checkpoints separately. Use one late-window average per seed. Do not count windows as independent samples.
+- Compare speed over steps 101–3,000, with optimizer included and evaluation excluded. For each seed, linearly interpolate native quality at the shorter measured training duration after step 100. Never extrapolate. Report these estimates separately from measured fixed-token quality. These sequential whole-model runs are not phase speed qualifications.
+- Use actual peak allocated bytes in the measured training intervals, finite training and validation metrics, clipping frequency and gradient norm maxima. Preserve any failed trials.

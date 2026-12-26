@@ -1,0 +1,5 @@
+# Transfer to the smaller pool of experts
+
+Use the existing 81.92M, six-block E32 checkpoints with D768, H128 top four and one shared H768 branch. Each of Muon and AdamW contributes three seeds from the earlier 600-update experiment. Freeze the same six packing choices, including the square control, before scoring. Compare the mean losses and accuracy per optimizer on all sixteen original validation pools of 8,192 tokens. Report every seed. Keep quantitative comparisons within this eager study. It has different depths, seeds, training durations and evaluation conditions from the E128 study.
+
+Recover the square-control metrics exactly including each validation batch, reproduce the training-state weight digest and require identical routed expert membership. Record how modifying only weight bytes affects membership in later layers. Confirm the unchanged baseline again after restoring the bytes. Only consider promotion if the primary minimum-error arm improves both means per optimizer here too. Require independent checks before changing any default.

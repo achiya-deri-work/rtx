@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 from statistics import median
 
+from benchmarks.archive_sources import same_sources
+
 from . import compare_situ_adjoint_peaks as trial
 from . import report_situ_floor as prior
 from .report_nvfp4_tail import write
@@ -15,7 +17,12 @@ ROOT = trial.ROOT
 
 def audit(d, idx):
     assert d["adjoint_plan"] == trial.PLAN and d["case"] == idx
-    assert d["adjoint_sources"] == trial.sources(idx)
+    assert same_sources(
+        d["adjoint_sources"],
+        trial.sources(idx),
+        "df7323dc8f625c18d5c80bf16a2d42e2d633ace8c5bc53b95a6678b6ac5c10be",
+        "ea54d9e322810809c46ca97279064b98f901e815dbd0695ca2e908bafef3d830",
+    )
 
 
 def intervals(arm, w, direct):
@@ -61,7 +68,12 @@ def intervals(arm, w, direct):
 
 def traces(d, idx, card, device):
     audit(d, idx)
-    assert d["device"] == device and d["sources"] == trial.old.sources(idx)
+    assert d["device"] == device and same_sources(
+        d["sources"],
+        trial.old.sources(idx),
+        "388012f9c8d7b0e70c7a7d77db98b953e363528248ad9fd560a164447adf1638",
+        "e1fcd4b390f30a7a75023bba9762baf937048a93ef3727904be31c2b94b7980d",
+    )
     assert d["arms"].keys() == {"current", trial.PLAN}
     for name in ("current", trial.PLAN):
         a = d["arms"][name]
@@ -85,7 +97,14 @@ def screens(root, card, device):
         )
         assert d["torch"] == "2.15.0+cu132" and d["reverse"] == bool(card)
         driver = trial.screen if label == "amax2" else trial.screen.prior
-        assert d["sources"] == driver.sources(idx)
+        assert same_sources(
+            d["sources"],
+            driver.sources(idx),
+            "0af9367df4cf882425b340e68108c484c889c7b1a148615afdb625d725790b33",
+            "15068c69cc1d9727b4a66397270cc264b01e3bfed07eb5bcdca68110279e644c",
+            "281e53cbf2de86586774ba1d4b36d0dcffd0ae204b5a820387aac2367e5c8a35",
+            "46ca5dc282d0ea133cbbd30cc940e166e012fad55e6c460274dfb694961dc382",
+        )
         assert d["ms"].keys() == d["setup"].keys() == d["checks"].keys()
         assert len(d["ms"]) == count and "current" in d["ms"]
         if label == "amax2":

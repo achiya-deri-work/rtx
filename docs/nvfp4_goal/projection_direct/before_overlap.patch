@@ -1,0 +1,246 @@
+--- a/rtx/experimental_direct_projection.py
++++ b/rtx/experimental_direct_projection.py
+@@ -119,93 +119,9 @@
+     )[0]
+ 
+ 
+-def _prepared(a, b, sa, sb, f, tile, out):
+-    from .configs.nvfp4 import NVFP4Problem
+-    from .configs.pingpong import pingpong_config
+-    from .experimental_situ_eden import _DW_TILES
+-    from .fp4 import _packed_fp4_view
+-    from .kernels.nvfp4_gemm import compile_nvfp4_gemm, compile_wide_projection
+-    from .kernels.situ_eden_adjoint import compile_small_dw
+-
+-    m, n = out.shape
+-    k = a.shape[1] * 2
+-    _aligned(m, n, k)
+-    _check_buffers(
+-        out.device,
+-        [a, b, sa, sb, f],
+-        [
+-            ((m, k // 2), torch.uint8),
+-            ((n, k // 2), torch.uint8),
+-            ((m, k // 16), torch.float8_e4m3fn),
+-            ((n, k // 16), torch.float8_e4m3fn),
+-            ((2,), torch.float32),
+-        ],
+-    )
+-    if any(t.data_ptr() % 16 for t in (a, b, sa, sb)):
+-        raise ValueError("Expected aligned NVFP4 projection operands")
+-    if tile in _DW_TILES:
+-        fn = compile_small_dw(m, n, k, _DW_TILES[tile])
+-    else:
+-        if tile not in ("plain", "k256", "projection_wide") or (
+-            tile != "plain" and k % 256
+-        ):
+-            raise ValueError("Invalid paired projection tile")
+-        cfg = pingpong_config(fp4=True, tile_k=128 if tile == "plain" else 256)
+-        prob = NVFP4Problem(m, n, k)
+-        fn = (
+-            compile_wide_projection(prob, cfg)
+-            if tile == "projection_wide"
+-            else compile_nvfp4_gemm(prob, cfg, outer_factor_mode="pair")
+-        )
+-    args = (
+-        _packed_fp4_view(a),
+-        _packed_fp4_view(b),
+-        sa.view(m // 128, k // 128, 1024),
+-        sb.view(n // 128, k // 128, 1024),
+-        out,
+-        f,
+-    )
+-    return lambda: fn(*args)
+-
+-
+-@torch.library.custom_op(
+-    "rtx_experimental::direct_products", mutates_args=(), device_types="cuda"
+-)
+-def _direct_products(
+-    x: list[torch.Tensor],
+-    w: list[torch.Tensor],
+-    dx_tile: str,
+-    dw_tile: str,
+-    dx_first: bool,
+-) -> tuple[torch.Tensor, torch.Tensor]:
+-    """Fork after all operands are ready. Both outputs belong to the caller stream."""
+-    from .experimental_ms_eden import _launch_paired
+-    from .fp4 import _check_sm12x
+-
+-    if len(x) != 5 or len(w) != 5 or w[0].device != x[0].device:
+-        raise ValueError("Two packed projection products required")
+-    device = x[0].device
+-    _check_sm12x(device)
+-    with torch.cuda.device(device):
+-        dx, dw = _products_fake(x, w, dx_tile, dw_tile, dx_first)
+-        run_x = _prepared(*x, dx_tile, dx)
+-        run_w = _prepared(*w, dw_tile, dw)
+-        _launch_paired(run_x, run_w, (*w, dw), device, caller_first=dx_first)
+-    return dx, dw
+-
+-
+-@_direct_products.register_fake
+-def _products_fake(x, w, dx_tile, dw_tile, dx_first):
+-    return tuple(
+-        p[0].new_empty((p[0].shape[0], p[1].shape[0]), dtype=torch.bfloat16)
+-        for p in (x, w)
+-    )
+-
+-
+ class _Direct(torch.autograd.Function):
+     @staticmethod
+-    def forward(ctx, x, w, prepack, fwd, dx, dw, parallel):
+-        ctx.parallel = parallel
++    def forward(ctx, x, w, prepack, fwd, dx, dw):
+         ctx.dx, ctx.dw, ctx.prepack = dx, dw, prepack
+         if prepack:
+             qx, ax, qw, aw, *saved, f = _direct_pack(x, w)
+@@ -227,22 +143,13 @@
+             y.contiguous(), draws[256:], [] if ctx.prepack else list(saved)
+         )
+         xt, xa, wt, wa = saved if ctx.prepack else extra
+-        if ctx.parallel != "serial" and all(ctx.needs_input_grad[:2]):
+-            dx, dw = _direct_products(
+-                [qx, wt, ax, wa, fx],
+-                [qw, xt, aw, xa, fw],
+-                ctx.dx,
+-                ctx.dw,
+-                ctx.parallel == "dx_first",
+-            )
+-        else:
+-            dx = _gemm(qx, wt, ax, wa, fx, ctx.dx) if ctx.needs_input_grad[0] else None
+-            dw = _gemm(qw, xt, aw, xa, fw, ctx.dw) if ctx.needs_input_grad[1] else None
+-        return dx, dw, None, None, None, None, None
++        dx = _gemm(qx, wt, ax, wa, fx, ctx.dx) if ctx.needs_input_grad[0] else None
++        dw = _gemm(qw, xt, aw, xa, fw, ctx.dw) if ctx.needs_input_grad[1] else None
++        return dx, dw, None, None, None, None
+ 
+ 
+ def direct_projection(
+-    x, weight, *, prepack=False, fwd="plain", dx="plain", dw="64x128", parallel="serial"
++    x, weight, *, prepack=False, fwd="plain", dx="plain", dw="64x128"
+ ):
+     """Aligned experimental NVFP4 training with BF16 X and W and fixed outer scales.
+ 
+@@ -251,7 +158,6 @@
+     stochastic MS-EDEN without rotation. Prepacking retains two FP4 column
+     layouts. Otherwise backward reads the saved BF16 originals and packs
+     columns during scale rounding. Plain uses K128, wide stores require K256.
+-    Parallel schedules fork the independent gradient GEMMs after packing.
+     """
+     if (
+         x.ndim < 2
+@@ -278,8 +184,4 @@
+             raise ValueError("Expected plain or a compatible K256 schedule")
+     if dw == "k256" and m % 256:
+         raise ValueError("Expected K256 alignment")
+-    if parallel not in ("serial", "dx_first", "dw_first"):
+-        raise ValueError("Invalid projection stream order")
+-    return _Direct.apply(a, weight, prepack, fwd, dx, dw, parallel).view(
+-        *x.shape[:-1], n
+-    )
++    return _Direct.apply(a, weight, prepack, fwd, dx, dw).view(*x.shape[:-1], n)
+--- a/rtx/autotune/eden_projection.py
++++ b/rtx/autotune/eden_projection.py
+@@ -80,7 +80,6 @@
+     fwd: str = "plain"
+     dx: str = "plain"
+     dw: str = "64x128"
+-    parallel: str = "serial"
+ 
+ 
+ def _direct_plans(m, d, n, sms, prepack):
+@@ -95,30 +94,10 @@
+         "fwd": stores(d),
+         "dx": stores(n),
+         "dw": tiles + (("k256",) if m % 256 == 0 else ()),
+-        "parallel": ("serial", "dw_first", "dx_first"),
+     }
+     # Compare both retention strategies before touching unrelated GEMM tiles.
+     # The wider store has independent eligibility in forward and dX.
+     seed = []
+-    # A short dW grid can occupy SMs while the main dX grid runs.
+-    # Try both dispatch orders against the same forward pack and tiles.
+-    opening = DirectSchedule(prepack=saves[0], dw=first)
+-    if n * d // 8192 < sms:
+-        seed.extend([opening, replace(opening, parallel="dw_first")])
+-        if len(saves) > 1:
+-            seed.extend(
+-                [
+-                    replace(opening, prepack=True),
+-                    replace(opening, prepack=True, parallel="dw_first"),
+-                ]
+-            )
+-        if d % 256 == 0:
+-            wide = replace(opening, fwd="projection_wide")
+-            seed.extend([wide, replace(wide, parallel="dw_first")])
+-            if n % 256 == 0 and m * n // 16384 > sms:
+-                seed.append(replace(wide, dx="projection_wide", parallel="dw_first"))
+-        seed.append(replace(opening, parallel="dx_first"))
+-        seed.append(replace(opening, dw=tiles[1], parallel="dw_first"))
+     for fwd, dx, dw in (
+         ("plain", "plain", first),
+         ("projection_wide", "plain", first),
+@@ -245,7 +224,7 @@
+             raise RuntimeError("Tune before capture")
+         ctx = KernelContext(
+             "direct_projection" if direct else "eden_projection",
+-            2,
++            1 if direct else 2,
+             {
+                 "shape": [m, d, n],
+                 "packing": packing,
+--- a/benchmarks/compare_direct_projection.py
++++ b/benchmarks/compare_direct_projection.py
+@@ -18,7 +18,7 @@
+ from .tune_eden_projection import plan
+ 
+ 
+-def run(idx, reverse, parallel=False):
++def run(idx, reverse):
+     shape = SHAPES[idx]
+     m, d, n = shape
+     torch.manual_seed(732)
+@@ -41,10 +41,6 @@
+             "dx": tile if n == d == 768 else "plain",
+             "dw": ("64x64", "64x128")[j % 2],
+         }
+-        if parallel:
+-            arms[f"base{j}"] = partial(direct_projection, **c)
+-            cfg[f"base{j}"] = c
+-            c = {**c, "parallel": "dw_first"}
+         arms[f"nv{j}"] = partial(direct_projection, **c)
+         cfg[f"nv{j}"] = c
+     arms["ref"] = project
+@@ -53,7 +49,7 @@
+         torch.compiler.reset()
+         graphs[key] = capture(arms[key], args, y)
+     for key, graph in graphs.items():
+-        if key.startswith("nv") or (parallel and key.startswith("base")):
++        if key.startswith("nv"):
+             validate(graphs["ref"], graph, x, w, y)
+     ref = (x.float() @ w.float().T, y.float() @ w.float(), y.float().T @ x.float())
+     trials = {k: {"config": cfg.get(k), "ms": []} for k in graphs}
+@@ -78,8 +74,6 @@
+         "trials": trials,
+         "checks": 3,
+     }
+-    if parallel:
+-        out["baseline"] = "serial_direct"
+     for ctrl in ("base", "mx") if reverse else ("mx", "base"):
+         data = paired(graphs[selected[ctrl]], graphs[selected["nv"]])
+         print(
+@@ -102,12 +96,11 @@
+     p.add_argument("path", type=Path)
+     p.add_argument("indices", nargs="+", type=int)
+     p.add_argument("--reverse", action="store_true")
+-    p.add_argument("--parallel", action="store_true")
+     a = p.parse_args()
+     if a.path.exists():
+         raise FileExistsError(a.path)
+     doc = {"gpu": torch.cuda.get_device_name(), "torch": torch.__version__, "rows": []}
+     with torch.cuda.stream(torch.cuda.Stream()):
+         for i in a.indices:
+-            doc["rows"].append(run(i, a.reverse, a.parallel))
++            doc["rows"].append(run(i, a.reverse))
+             a.path.write_text(json.dumps(doc, allow_nan=False, indent=2) + "\n")

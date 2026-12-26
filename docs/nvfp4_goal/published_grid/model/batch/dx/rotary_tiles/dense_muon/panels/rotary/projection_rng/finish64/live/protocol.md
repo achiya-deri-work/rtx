@@ -1,0 +1,7 @@
+# MXFP8 validation against live E128 weights
+
+Use the [same optimizer, schedule, training data and validation batches](../protocol.md). Repeat seed 711 on each original board. Train 3,000 updates in NVFP4 without any precision transitions, with one set of parameters and optimizer state. Create a second module structure using the MXFP8 schedules that reads the very same parameters, including the tied embedding. Preserve FP32 RoPE, the router precision, the balanced pool, causal BF16 attention and the validation arithmetic of the original training graphs.
+
+Require every training triplet through step 3,000 and all native NVFP4 validation pairs to match the archived control. Require exact equality of all five late MXFP8 evaluation pairs against the separate transferred model at the same steps. Check that the readout leaves parameters, state and RNG unchanged. No warmup on held-out targets may update the model.
+
+After the first 100 steps, measure the 29 consecutive 100-step blocks. Score all 524,288 held-out targets in each format at every stop. Reverse the two evaluation calls on alternate stops and between GPUs. Report training-only GPU events, wall time including host metrics, each evaluation's wall time, the actual loop with both evaluations and printing, and the sum of measured training and just one evaluation. Keep setup and first calls separate. No disk loads or checkpoints in the measured intervals. Same training trajectories provide no new independent convergence evidence.

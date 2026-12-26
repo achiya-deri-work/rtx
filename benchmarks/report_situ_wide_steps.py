@@ -7,6 +7,8 @@ import math
 from pathlib import Path
 from statistics import mean
 
+from benchmarks.archive_sources import same_sources
+
 from . import probe_situ_wide_rms as probe
 from .report_nvfp4_tail import write
 from .score_nvfp4_goal import quantile
@@ -17,7 +19,11 @@ task = probe.task
 
 def check(d, ref, rule, k):
     assert d["script"] == task.control.signature(Path(probe.__file__))
-    assert d["sources"] == probe.study.signatures()
+    assert same_sources(
+        d["sources"],
+        probe.study.signatures(),
+        "0083010e051dad0d0db7707f324b325f9071925538b60fd05b7d342f68b9c593",
+    )
     assert (
         d["seed"] == ref["seed"] == probe.SEED and d["rule"] == rule and d["arm"] == k
     )

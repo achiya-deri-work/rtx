@@ -1,0 +1,486 @@
+--- a/rtx/kernels/pingpong.py
++++ b/rtx/kernels/pingpong.py
+@@ -80,6 +80,7 @@
+     tma_load_warp_id = 8
+     threads_per_cta = 384
+     order_depth = order_length = 2
++    defer_store_tail = False
+     buffer_align_bytes = 1024
+     acc_dtype = cutlass.Float32
+ 
+@@ -130,10 +131,10 @@
+             or experts != 1
+             or outer_factor_mode != "pair"
+             or config.native_operand_bits != 4
+-            or config.tile_k != 128
++            or config.tile_k not in (128,256)
+             or config.grid_swizzle != 1
+         ):
+-            raise ValueError("Small output tiles require dense NVFP4 K128 dW")
++            raise ValueError("Small output tiles require dense NVFP4 dW")
+         self.tiles_m, self.tiles_n = self.m // dw_tile[0], self.n // dw_tile[1]
+         self.count = self.tiles_m * self.tiles_n * experts
+         self.blocks = min(self.count, sm_count)
+@@ -900,10 +901,11 @@
+                                     )
+                                 tma_store_pipe_wg1.release_advance()
+ 
+-                    if warp_group_idx == 0:
+-                        tma_store_pipe_wg0.tail()
+-                    else:
+-                        tma_store_pipe_wg1.tail()
++                    if cutlass.const_expr(not self.defer_store_tail):
++                        if warp_group_idx == 0:
++                            tma_store_pipe_wg0.tail()
++                        else:
++                            tma_store_pipe_wg1.tail()
+ 
+                 if cutlass.const_expr(self.order_depth == 2):
+                     math_wg_order_state = math_wg_order_barrier.arrive(math_wg_order_state)
+--- /dev/null
++++ b/benchmarks/inspect_eden_store.py
+@@ -0,0 +1,58 @@
++"""Compile one persistent output schedule at a time without occupying a GPU."""
++
++import argparse
++import json
++import os
++import re
++import subprocess
++from collections import Counter
++from pathlib import Path
++from unittest.mock import patch
++
++from .probe_eden_store import CASES, MODES, NVFP4Problem, build
++
++
++def inspect(root, tool, key, mode):
++    m, d, n, *_ = CASES[key]
++    dst = root / key / mode
++    dst.mkdir(parents=True, exist_ok=False)
++    prev = Path.cwd()
++    try:
++        os.chdir(dst)
++        with patch(
++            "rtx.kernels._expert_cache.device_info", return_value=(12, 0, 0, 170)
++        ):
++            build(NVFP4Problem(m, n, d), 256 if key == "o16" else 128, mode)
++        (cubin,) = Path(os.environ["CUTE_DSL_DUMP_DIR"]).glob("*.cubin")
++        cubin = cubin.rename(dst / cubin.name)
++        usage = subprocess.check_output(
++            [tool, "--dump-resource-usage", cubin], text=True
++        )
++        sass = subprocess.check_output([tool, "--dump-sass", cubin], text=True)
++        opcodes = Counter(
++            re.findall(r"/\*[0-9a-f]+\*/\s+(?:@!?\w+\s+)?([A-Z0-9_.]+)", sass)
++        )
++        if not opcodes:
++            raise RuntimeError("No SASS instructions")
++        return {
++            "case": key,
++            "mode": mode,
++            "resources": {k: int(v) for k, v in re.findall(r"([A-Z]+):(\d+)", usage)},
++            "opcodes": opcodes,
++        }
++    finally:
++        os.chdir(prev)
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("root", type=Path)
++    p.add_argument("cuobjdump", type=Path)
++    args = p.parse_args()
++    rows = []
++    for case in ("o16", "qkv"):
++        for mode in MODES:
++            row = inspect(args.root.resolve(), args.cuobjdump.resolve(), case, mode)
++            rows.append(row)
++            print(case, mode, row["resources"], flush=True)
++            (args.root / "code.json").write_text(json.dumps(rows, indent=1) + "\n")
+--- /dev/null
++++ b/benchmarks/probe_eden_store.py
+@@ -0,0 +1,234 @@
++"""Screen dense NVFP4 projections with independent store pipelines."""
++
++import argparse
++import json
++import random
++from dataclasses import asdict, dataclass
++from pathlib import Path
++from statistics import median
++from unittest.mock import patch
++
++import torch
++
++from rtx.configs.nvfp4 import NVFP4Problem
++from rtx.configs.pingpong import pingpong_config
++from rtx.experimental_eden_projection import _pack_pair
++from rtx.experimental_situ_eden import _product
++from rtx.fp8 import MXFP8Problem
++from rtx.kernels import nvfp4_gemm, pingpong
++
++from .compare_eden_pack import paired, validate
++from .compare_situ_mx import capture, screen
++from .tune_eden_projection import plan
++
++CASES = {
++    "o16": (16384, 768, 768, "wide", 3),
++    "o": (4096, 512, 512, "compact", 2),
++    "qkv": (4096, 512, 1536, "compact", 1),
++    "gqa": (4096, 512, 768, "peaks", 3),
++}
++
++
++@dataclass(frozen=True)
++class Turns:
++    deferred: bool = False
++    independent: bool = False
++    wide: bool = False
++    stripe: int = 1
++
++
++MODES = {
++    "base": Turns(),
++    "tail": Turns(True),
++    "ind": Turns(False, True),
++    "both": Turns(True, True),
++    "wide": Turns(False, False, True),
++    "wide_ind": Turns(True, True, True),
++    "stripe": Turns(False, False, False, 2),
++    "striped_both": Turns(True, True, False, 2),
++    "striped_wide": Turns(True, True, True, 2),
++}
++
++
++def build(problem, tile, mode):
++    layout = MODES[mode]
++    cfg = pingpong_config(fp4=True, tile_k=tile, swizzle=layout.stripe)
++    if mode == "base":
++        return nvfp4_gemm.compile_nvfp4_gemm(problem, cfg, outer_factor_mode="pair")
++
++    class Trial(pingpong.PingPongGemm):
++        def __init__(self, *a, **kw):
++            super().__init__(*a, **kw)
++            self.defer_store_tail = layout.deferred
++            self.order_depth = 1 if layout.independent else 2
++            if layout.wide:
++                self.epi_stage = 2
++                self.epi_tile = (64, 64)
++
++    with patch.object(pingpong, "PingPongGemm", Trial):
++        return nvfp4_gemm._compile_nvfp4_gemm(problem, cfg, "pair", 1, None, False)
++
++
++def instrument(fn, problem, launches):
++    orig = nvfp4_gemm.compile_nvfp4_gemm
++
++    def hook(key, config, *, outer_factor_mode):
++        if key == problem and outer_factor_mode == "pair":
++            launches.append((key.m, key.n, key.k))
++            return fn
++        return orig(key, config, outer_factor_mode=outer_factor_mode)
++
++    return patch.object(nvfp4_gemm, "compile_nvfp4_gemm", hook)
++
++
++def prepared(shape):
++    m, d, n = shape
++    x = torch.randn(m, d, device="cuda").bfloat16()
++    w = torch.randn(n, d, device="cuda").mul_(0.02).bfloat16()
++    q, s, b, t, f = _pack_pair(x, w, x.new_empty(0, dtype=torch.float32), True)
++    problem = NVFP4Problem(m, n, d)
++    return problem, (q, b, s, t, f), (x, w)
++
++
++def screen_stores(key):
++    m, d, n, _, _ = CASES[key]
++    shape = (m, d, n)
++    tile = 256 if key == "o16" else 128
++    torch.manual_seed(487)
++    prob, tensors, inputs = prepared(shape)
++    graphs = {}
++    buffers = {}
++    keep = {}
++    for mode in MODES:
++        fn = keep[mode] = build(prob, tile, mode)
++        calls = []
++
++        def op():
++            q, b, s, t, f = tensors
++            return _product(q, b, s, t, f, [], "plain", 16, tile == 128)[0]
++
++        with instrument(fn, prob, calls):
++            op()
++            graph = torch.cuda.CUDAGraph()
++            with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
++                for _ in range(8):
++                    buffers[mode] = op()
++        if len(calls) < 2:
++            raise RuntimeError("No changed GEMM")
++        graphs[mode] = graph
++        print(key, mode, "captured", flush=True)
++    x, w = inputs
++    for std in (0, 1e-6, 1.0, 8.0, 0.35):
++        x.normal_(std=std)
++        w.normal_(std=std * 0.02)
++        q, s, b, t, f = _pack_pair(x, w, x.new_empty(0, dtype=torch.float32), True)
++        for a, c in zip(tensors, (q, b, s, t, f), strict=True):
++            a.copy_(c)
++        for name, graph in graphs.items():
++            buffers[name].fill_(float("nan"))
++            graph.replay()
++            torch.testing.assert_close(buffers[name], buffers["base"], rtol=0, atol=0)
++    rng = random.Random(2091)
++    samples = {k: [] for k in graphs}
++    for i in range(18):
++        for name in rng.sample(list(graphs), len(graphs)):
++            start, end = (torch.cuda.Event(enable_timing=True) for _ in range(2))
++            start.record()
++            for _ in range(6):
++                graphs[name].replay()
++            end.record()
++            end.synchronize()
++            if i >= 2:
++                samples[name].append(start.elapsed_time(end) * 1000 / 48)
++    us = {k: median(ts) for k, ts in samples.items()}
++    print(key, us, flush=True)
++    return {
++        "shape": shape,
++        "samples": samples,
++        "kernels_per_graph": 8,
++        "median_us": us,
++        "best": min(us, key=us.get),
++    }
++
++
++def full(key, mode, partner=False):
++    m, d, n, style, idx = CASES[key]
++    shape = (m, d, n)
++    tile = 256 if key == "o16" else 128
++    problem = NVFP4Problem(m, n, d)
++    torch.manual_seed(730)
++    x = torch.randn((m, d), device="cuda").bfloat16().requires_grad_()
++    w = torch.randn((n, d), device="cuda").mul_(0.02).bfloat16().requires_grad_()
++    dy = torch.randn((m, n), device="cuda").mul_(0.01).bfloat16()
++    ref = (x.float() @ w.float().T, dy.float() @ w.float(), dy.float().T @ x.float())
++    mx, mxcfg = plan("mx", 1, MXFP8Problem(m, n, d))
++    nv, nvcfg = plan("nv", idx, MXFP8Problem(m, n, d), **{style: True})
++    if (tile == 128) != nvcfg["k128"]:
++        raise ValueError("Unexpected projection tile")
++    mxg = capture(mx, (x, w), dy)
++    original = capture(nv, (x, w), dy)
++    fn = build(problem, tile, mode)
++    calls = []
++    dw_calls = []
++    transpose = depth = "base"
++    if partner:
++        from .probe_eden_dw_depth import compile_plan, override
++        from .situ_dense_tile import tile as partner_tile
++
++        if key == "o16":
++            raise ValueError("Partner transfer is D512 only")
++        width = 128 if key == "qkv" else 64
++        transpose = "64x256" if key == "qkv" else "32x128"
++        depth = {"o": "s6", "gqa": "k4", "qkv": "base"}[key]
++        dw = compile_plan(n, d, m, width, depth)
++        with (
++            instrument(fn, problem, calls),
++            partner_tile(transpose),
++            override(dw, n, d, m, width, dw_calls),
++        ):
++            trial = capture(nv, (x, w), dy)
++        if not dw_calls:
++            raise RuntimeError("No dW trial")
++    else:
++        with instrument(fn, problem, calls):
++            trial = capture(nv, (x, w), dy)
++    if not calls:
++        raise RuntimeError("Schedule not used")
++    checks = [screen(g, ref)[1] for g in (mxg, original, trial)]
++    validate(original, trial, x, w, dy)
++    within = paired(original, trial)
++    vs_mx = paired(mxg, trial)
++    print(key, mode, within["speedup"], vs_mx["speedup"], flush=True)
++    return dict(
++        shape=shape,
++        mx=mxcfg,
++        nv=nvcfg,
++        store=asdict(MODES[mode]),
++        mode=mode,
++        calls=calls,
++        dw_calls=dw_calls,
++        transpose=transpose,
++        depth=depth,
++        checks=checks,
++        incumbent=within,
++        **vs_mx,
++    )
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("out", type=Path)
++    p.add_argument("cases", choices=CASES, nargs="+")
++    p.add_argument("--mode", choices=MODES)
++    p.add_argument("--partner", action="store_true")
++    a = p.parse_args()
++    if a.out.exists():
++        p.error("Use fresh output")
++    doc = {"gpu": torch.cuda.get_device_name(), "torch": torch.__version__, "rows": []}
++    with torch.cuda.stream(torch.cuda.Stream()):
++        for key in a.cases:
++            torch.compiler.reset()
++            doc["rows"].append(
++                full(key, a.mode, a.partner) if a.mode else screen_stores(key)
++            )
++            a.out.write_text(json.dumps(doc, indent=1, allow_nan=False) + "\n")
+--- /dev/null
++++ b/benchmarks/probe_eden_dw_depth.py
+@@ -0,0 +1,146 @@
++"""Underfilled dW. Couple K depth with AB and output storage per group."""
++
++import argparse
++import json
++import random
++from pathlib import Path
++from statistics import median
++from unittest.mock import patch
++
++import torch
++
++from rtx.experimental_situ_eden import _product
++from rtx.kernels import situ_eden_adjoint as adj
++from rtx.kernels.pingpong import PingPongGemm
++
++from .probe_eden_store import CASES, prepared
++
++# Kernel K size, AB stages, output stages. C stages split evenly across two groups.
++PLANS = {
++    64: {
++        "base": (128, 4, 4),
++        "s6": (128, 6, 4),
++        "s8": (128, 8, 2),
++        "k2": (256, 2, 4),
++        "k3": (256, 3, 4),
++        "k4": (256, 4, 2),
++    },
++    128: {
++        "base": (128, 4, 4),
++        "s5": (128, 5, 4),
++        "s6": (128, 6, 2),
++        "k2": (256, 2, 4),
++        "k3": (256, 3, 2),
++    },
++}
++
++
++def compile_plan(m, n, k, width, mode):
++    tile = 64, width
++    if mode == "base":
++        return adj.compile_small_dw(m, n, k, tile)
++    depth, stages, out = PLANS[width][mode]
++    cfg = adj.pingpong_config(fp4=True, tile_k=depth)
++
++    class Trial(PingPongGemm):
++        def __init__(self, *a, **kw):
++            super().__init__(*a, **kw)
++            self.ab_stage = stages
++            self.epi_stage = out
++
++    with (
++        patch.object(adj, "PingPongGemm", Trial),
++        patch.object(adj, "pingpong_config", return_value=cfg),
++    ):
++        return adj.compile_small_dw.__wrapped__(m, n, k, tile)
++
++
++def override(plan, m, n, k, width, calls):
++    def hook(rows, cols, depth, tile):
++        if (rows, cols, depth, tile) != (m, n, k, (64, width)):
++            raise ValueError((rows, cols, depth, tile))
++        calls.append(tile)
++        return plan
++
++    return patch.object(adj, "compile_small_dw", hook)
++
++
++def sweep(key):
++    k, n, m, *_ = CASES[key]
++    width = 128 if key == "qkv" else 64
++    torch.manual_seed(4096)
++    _, tensors, _inputs = prepared((m, k, n))
++    q, b, s, t, f = tensors
++    graphs = {}
++    outputs = {}
++    fns = {}
++    for mode in PLANS[width]:
++        fn = fns[mode] = compile_plan(m, n, k, width, mode)
++        calls = []
++
++        def op():
++            return _product(q, b, s, t, f, [], f"64x{width}", 16, True)[0]
++
++        with override(fn, m, n, k, width, calls):
++            op()
++            g = torch.cuda.CUDAGraph()
++            with torch.cuda.graph(g, stream=torch.cuda.current_stream()):
++                for _ in range(8):
++                    outputs[mode] = op()
++        if len(calls) < 2:
++            raise RuntimeError("Missed dW override")
++        graphs[mode] = g
++    for _ in range(4):
++        q.random_(256)
++        b.random_(256)
++        s.view(torch.uint8).random_(8, 100)
++        t.view(torch.uint8).random_(8, 100)
++        for name, g in graphs.items():
++            outputs[name].fill_(float("nan"))
++            g.replay()
++            torch.testing.assert_close(outputs[name], outputs["base"], rtol=0, atol=0)
++    rng = random.Random(940)
++    samples = {name: [] for name in graphs}
++    for i in range(18):
++        for name in rng.sample(list(graphs), len(graphs)):
++            start, end = (torch.cuda.Event(enable_timing=True) for _ in range(2))
++            start.record()
++            for _ in range(8):
++                graphs[name].replay()
++            end.record()
++            end.synchronize()
++            if i >= 2:
++                samples[name].append(start.elapsed_time(end) * 1000 / 64)
++    us = {k: median(ts) for k, ts in samples.items()}
++    print(key, us, flush=True)
++    return {
++        "case": key,
++        "width": width,
++        "samples": samples,
++        "kernels_per_graph": 8,
++        "us": us,
++        "best": min(us, key=us.get),
++    }
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("out", type=Path)
++    p.add_argument("--offline", action="store_true")
++    a = p.parse_args()
++    if a.out.exists():
++        raise FileExistsError(a.out)
++    if a.offline:
++        with patch(
++            "rtx.kernels._expert_cache.device_info", return_value=(12, 0, 0, 170)
++        ):
++            for width, m in ((64, 512), (128, 1536)):
++                for mode in PLANS[width]:
++                    print(width, mode, flush=True)
++                    compile_plan(m, 512, 4096, width, mode)
++    else:
++        rows = []
++        with torch.cuda.stream(torch.cuda.Stream()):
++            for case in ("o", "qkv", "gqa"):
++                rows.append(sweep(case))
++                a.out.write_text(json.dumps(rows, indent=1) + "\n")

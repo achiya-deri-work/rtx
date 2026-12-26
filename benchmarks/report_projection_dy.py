@@ -9,6 +9,8 @@ from statistics import mean, median, stdev
 
 import numpy as np
 
+from benchmarks.archive_sources import same_revision
+
 from . import report_e32_projection_fit as e32
 from . import report_masked_e128 as e128
 from . import report_rounding_width as wide
@@ -52,7 +54,7 @@ def verify_source(sources):
             "situ_eden_adjoint.py",
         ):
             base = Path("rtx/kernels")
-        assert digest(base / name) == h, name
+        assert same_revision(name, h, digest(base / name)), name
 
 
 def verify_control(d, model, opt, seed, ref):

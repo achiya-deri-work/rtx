@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 from statistics import median
 
+from benchmarks.archive_sources import same_sources
+
 from . import compare_situ_muon_rms as bench
 from . import report_situ_muon_exact as prior
 from .report_nvfp4_tail import write
@@ -24,7 +26,12 @@ def training(root, t, verify_data):
     original = load(base / "setup.json")
     list(prior.cross.parent.validate(load(base / "cold.json"), original, t))
     prior.setup(old, original, load(base / "731.json"), t)
-    assert meta["sources"] == bench.study.sources(5 if t == 4096 else 0)
+    assert same_sources(
+        meta["sources"],
+        bench.study.sources(5 if t == 4096 else 0),
+        "8778e64e93e6b235d7305ec5abba8713ce9aa3f75f104ff17b8538ea84dff9e9",
+        "cea92981bd81f958ab68175218c55bf2540759e3254a4ac7383681446ec9324a",
+    )
     for field in ("tokens", "device", "torch", "plans"):
         assert meta[field] == old[field]
     for seed in bench.adam.SEEDS:

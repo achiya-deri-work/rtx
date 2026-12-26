@@ -1,0 +1,117 @@
+--- projection_resident.py
++++ bulk.py
+@@ -36,7 +36,8 @@
+ from cutlass.cute.experimental.math import dot_block_scaled
+ from cutlass.experimental.primitives import nvvm_wrapper as nvvm
+ 
+-from .eden_projection import HandoffPack
++from rtx.kernels.eden_projection import HandoffPack
++from rtx._fa4.copy_utils import cpasync_bulk_g2s
+ 
+ 
+ class ResidentStages:
+@@ -183,55 +184,28 @@
+ 
+         tile_coord_mnl = self.coord(cute.arch.block_idx()[0])
+         if cutlass.const_expr(self.load == "parallel"):
+-            # Warp k owns all four descriptors for K tile k. No buffer wraps.
+             bars = cute_ext.allocate(
+-                cutlass.Int64,
+-                cutlass.AddressSpace.smem,
+-                cute.make_layout(4),
+-                alignment=8,
+-            )
+-            if tidx < 4:
++                cutlass.Int64, cutlass.AddressSpace.smem,
++                cute.make_layout(4 // self.span), alignment=8,
++            )
++            if tidx < 4 // self.span:
+                 cute.arch.mbarrier_init(bars.iterator + tidx, 1)
+             cute.arch.mbarrier_init_fence()
+-            if cutlass.const_expr(self.wait_for_pack):
++            if cutlass.const_expr(self.late == 0):
+                 nvvm.griddepcontrol("wait")
+             cute.arch.sync_threads()
+-            if warp_idx < 4:
+-                k = warp_idx
+-                bar = bars.iterator + k
++            if warp_idx < 4 // self.span:
++                if cutlass.const_expr(self.late == 1):
++                    nvvm.griddepcontrol("wait")
++                k = warp_idx * self.span
++                bar = bars.iterator + warp_idx
++                row,col,_ = tile_coord_mnl
+                 with cute.arch.elect_one():
+-                    cute.arch.mbarrier_arrive_and_expect_tx(bar, 2 * (8192 + 1024))
+-                a = cute.zipped_divide(mA, (128, 128))
+-                b = cute.zipped_divide(mB, (128, 128))
+-                sa = cute.zipped_divide(mSFA, (128, 128))
+-                sb = cute.zipped_divide(mSFB, (128, 128))
+-                row, col, expert = tile_coord_mnl
+-                cute_ext.tma_load(
+-                    a[(None, None), (row, k, expert)],
+-                    sA[None, None, k],
+-                    bar.value,
+-                    update_expect_tx=False,
+-                )
+-                cute_ext.tma_load(
+-                    b[(None, None), (col, k, expert)],
+-                    sB[None, None, k],
+-                    bar.value,
+-                    update_expect_tx=False,
+-                )
+-                cute_ext.tma_load(
+-                    sa[(None, None), (row, k, expert)],
+-                    sSFA[None, None, k],
+-                    bar.value,
+-                    internal_type=cutlass.Int16,
+-                    update_expect_tx=False,
+-                )
+-                cute_ext.tma_load(
+-                    sb[(None, None), (col, k, expert)],
+-                    sSFB[None, None, k],
+-                    bar.value,
+-                    internal_type=cutlass.Int16,
+-                    update_expect_tx=False,
+-                )
++                    cute.arch.mbarrier_arrive_and_expect_tx(bar, 18432 * self.span)
++                    cpasync_bulk_g2s(cute.recast_ptr(mA.iterator, dtype=cutlass.Uint8) + (row*4+k)*8192, cute.recast_ptr(sA.iterator,dtype=cutlass.Uint8) + k*8192, bar, 8192*self.span)
++                    cpasync_bulk_g2s(cute.recast_ptr(mB.iterator, dtype=cutlass.Uint8) + (col*4+k)*8192, cute.recast_ptr(sB.iterator,dtype=cutlass.Uint8) + k*8192, bar, 8192*self.span)
++                    cpasync_bulk_g2s(mSFA.iterator + (row*4+k)*1024, sSFA.iterator + k*1024, bar, 1024*self.span)
++                    cpasync_bulk_g2s(mSFB.iterator + (col*4+k)*1024, sSFB.iterator + k*1024, bar, 1024*self.span)
+         else:
+             if cutlass.const_expr(self.wait_for_pack):
+                 nvvm.griddepcontrol("wait")
+@@ -368,7 +342,8 @@
+         accumulators.fill(0.0)
+         for stage_idx in cutlass.range_constexpr(4):
+             if cutlass.const_expr(self.load == "parallel"):
+-                cute.arch.mbarrier_wait(bars.iterator + stage_idx, 0)
++                if cutlass.const_expr(stage_idx % self.span == 0):
++                    cute.arch.mbarrier_wait(bars.iterator + stage_idx // self.span, 0)
+             else:
+                 cute.arch.cp_async_wait_group(3 - stage_idx)
+                 cute.arch.sync_threads()
+--- eden_projection.py
++++ bulkpack.py
+@@ -6,7 +6,7 @@
+ from cutlass import BFloat16, Float32, Int32, Uint8, Uint16, Uint32, cute
+ from cutlass.experimental.primitives import nvvm_wrapper as nvvm
+ 
+-from .situ_eden import Codec
++from rtx.kernels.situ_eden import Codec
+ 
+ 
+ @dataclass(frozen=True)
+@@ -41,9 +41,10 @@
+             values[2 * j] = Uint16(words[j]).bitcast(BFloat16).to(Float32)
+             values[2 * j + 1] = Uint16(words[j] >> 16).bitcast(BFloat16).to(Float32)
+         word, scale = self.encode46(values, outer, False)
++        raw = row % 128 * 64 + col % 128 // 2
+         nvvm.inline_ptx_hl(
+             "st.global.u32 [{$r0}], {$r1};",
+-            read_only_args=[q.iterator + (row * k + col) // 2, word],
++            read_only_args=[q.iterator + tile * 8192 + (raw ^ ((raw >> 3) & 48)), word],
+         )
+         if lane < 16:
+             s[tile * 1024 + warp % 2 * 512 + warp // 2 % 32 * 16 + lane] = scale

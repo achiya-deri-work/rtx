@@ -1,0 +1,5 @@
+# QKV versus O in E36
+
+Complete the two-by-two projection design with MXFP8 SiTU held fixed. Use the original MXFP8 runs and the QKV + O arm from the crossed study. Add QKV alone and O alone on seeds 711–713 with the original schedules, keeping GPU 0 for Muon and GPU 1 for AdamW. Alternate order by seed. Evaluate native and common BF16 at step 600 and averaged over 400, 500 and 600. Divide the joint difference by averaging each factor's two marginal effects. Report the interaction, per-seed differences, paired bounds against the original MXFP8 sample standard deviations and steady performance. The primary question is whether O contributes more to the Muon loss gap than QKV given its high pre-clip gradient energy. Keep clipping at 1.
+
+Independently measure the selected QKV and O schedules on the complete model with fixed NVFP4 SiTU. Compare original and selected plans in interleaved updates with identical inputs per arm and optimizer. Check the full update against the original plan before timing. Separate these speed tests from the learning comparison.

@@ -1,0 +1,313 @@
+--- a/rtx/autotune/situ_experts.py
++++ b/rtx/autotune/situ_experts.py
+@@ -286,7 +286,6 @@
+                 else:
+                     seeds.append(block)
+                 axes["joint_scatter"] = (False, True)
+-                axes["adjoint"] += ("paired_fma",)
+                 target = stream if weight_bytes >= 48 * 2**20 else block
+                 joined = replace(target, joint_scatter=True)
+                 if panel:
+@@ -311,18 +310,10 @@
+                         short_pool.append(replace(joined, gate="register"))
+                     if panel and 0 in down_panels:
+                         short_pool.append(replace(joined, down_panel=0))
+-                    # Match the existing unpanelled grid, including its gate.
+-                    # Keep both schedules in the first eight small-pool trials.
+-                    corrected = replace(short_pool[-1], adjoint="paired_fma")
+-                    if weight_bytes < 48 * 2**20:
+-                        short_pool.append(corrected)
+-                    else:
+-                        seeds.append(corrected)
+                     start = min(early_index + 2, 8 - len(short_pool))
+                     seeds[start:start] = short_pool
+                 else:
+                     seeds.append(joined)
+-                    seeds.append(replace(joined, adjoint="paired_fma"))
+                 seeds.append(replace(block, overlap_scan=second + "_cta"))
+                 seeds.extend((stream, replace(stream, overlap_scan=second + "_stream")))
+         for tile in (short, wide):
+@@ -440,7 +431,7 @@
+             raise RuntimeError("Tune before graph capture")
+         ctx = KernelContext(
+             "situ_eden_experts",
+-            25
++            24
+             if "joint_scatter" in axes
+             else 22
+             if square_weights and not fixed_weight_scale
+--- a/rtx/experimental_situ_eden.py
++++ b/rtx/experimental_situ_eden.py
+@@ -439,12 +439,6 @@
+     _aligned(m, n, k)
+     if m % (128 * experts) or b.numel() * 2 >= 2**31:
+         raise ValueError("Invalid grouped SiTU extent")
+-    corrected = mode == "adjoint_paired_fma"
+-    if corrected:
+-        if not reuse_gate or len(aux) != 6:
+-            raise ValueError("Expected square weights and hidden route gradients")
+-        # Same buffers and alignment fallback as the wide paired derivative.
+-        mode = "adjoint_paired_wide"
+     if experts != 1 and mode not in (
+         "plain",
+         "row_restore",
+@@ -568,11 +562,7 @@
+             "adjoint_paired_wide",
+         ):
+             from .kernels.mxfp8_saved import launch
+-            from .kernels.situ_eden_adjoint import (
+-                CorrectedDerivative,
+-                Derivative,
+-                compile_hidden,
+-            )
++            from .kernels.situ_eden_adjoint import Derivative, compile_hidden
+ 
+             dz = a.new_empty((m, n), dtype=torch.float32)
+             compile_hidden(m // experts, n, k, experts=experts)(
+@@ -589,13 +579,12 @@
+             )
+             # Vectorize the aligned hidden and saved-pair reads. Unaligned
+             # saved storage can still use the scalar version of the kernel.
+-            derivative = CorrectedDerivative if corrected and paired else Derivative
+             sides = ("paired",) if paired else ("x", "w")
+             for side in sides:
+                 vector = wide and side != "w" and aux[1].data_ptr() % 16 == 0
+                 width = 16 if vector else 8 if wide and side == "w" else 4
+                 launch(
+-                    derivative(
++                    Derivative(
+                         side,
+                         32 if paired else width,
+                         threads=256 if paired else 128,
+--- a/rtx/experimental_situ_moe.py
++++ b/rtx/experimental_situ_moe.py
+@@ -10,8 +10,6 @@
+ # Rows x columns x threads. The 64-slot kernels keep one complete
+ # RHT16 group in a lane and reuse the 128-slot fallback for partial grads.
+ _REUSE_TILES = {"64x32x128": (32, 128), "64x64x256": (64, 256)}
+-
+-_PAIRED = ("paired", "paired_wide", "paired_fma")
+ 
+ 
+ @dataclass(frozen=True)
+@@ -20,7 +18,8 @@
+     token_tile: bool = False
+     reuse_x: str = ""
+     reuse_z: str = ""
+-    paired_mode: str = ""
++    paired: bool = False
++    wide_loads: bool = False
+     wide_route: bool = False
+     down_peaks: bool = False
+     packed_gather: bool = False
+@@ -52,9 +51,7 @@
+     it shares the projected values with the SiTU derivative in registers.
+     paired computes both H128 derivatives in a single 32-row tile for
+     hidden routing with 16-point rotations. paired_wide also uses
+-    256-bit loads when both sources are sufficiently aligned. paired_fma
+-    uses that layout with corrected FP32 divisions and a signed-zero-safe
+-    MS-EDEN reciprocal path for square H128 weights.
++    256-bit loads when both sources are sufficiently aligned.
+     down_peaks batches independent maxima. packed_gather uses vectorized
+     scale loads on the native split path. Both apply only to hidden routing.
+     partner_fusion groups the two operand packs at the down projection,
+@@ -148,7 +145,8 @@
+                     not self.weights_first
+                     or not square_weights
+                     or rotation_size != 16
+-                    or self.adjoint not in ("strips", "strips_wide", *_PAIRED)
++                    or self.adjoint
++                    not in ("strips", "strips_wide", "paired", "paired_wide")
+                 )
+             )
+         ):
+@@ -180,15 +178,14 @@
+         if self.adjoint not in (
+             "strips",
+             "strips_wide",
+-            *_PAIRED,
++            "paired",
++            "paired_wide",
+             "wide_route",
+             "alternating",
+             "wide_refine",
+             "wide_bank",
+         ):
+             raise ValueError("Unsupported SiTU expert adjoint")
+-        if self.adjoint == "paired_fma" and (not square_weights or rotation_size != 16):
+-            raise ValueError("paired_fma requires square weights and RHT16")
+         if type(self.wide_down) is not bool or (
+             self.wide_down and (not square_weights or not self.down_panel)
+         ):
+@@ -208,7 +205,8 @@
+             and (
+                 not self.scatter_input
+                 or not reuse_z
+-                or self.adjoint not in ("strips", "strips_wide", *_PAIRED)
++                or self.adjoint
++                not in ("strips", "strips_wide", "paired", "paired_wide")
+             )
+         ):
+             raise ValueError(
+@@ -236,7 +234,8 @@
+             packed_gather=self.packed_gather,
+             partner_fusion=self.partner_fusion,
+             square_weights=square_weights,
+-            paired_mode=self.adjoint if self.adjoint in _PAIRED else "",
++            paired=self.adjoint in ("paired", "paired_wide"),
++            wide_loads=self.adjoint == "paired_wide",
+             wide_route=self.adjoint == "wide_route",
+             joint_round=True,
+             joint_peaks=True,
+@@ -248,7 +247,7 @@
+             adjoint_path="wide_refine"
+             if self.adjoint == "wide_route"
+             else "strips_wide"
+-            if self.adjoint in _PAIRED
++            if self.adjoint in ("paired", "paired_wide")
+             else self.adjoint,
+             z_tile="32x16" if reuse_z else self.z_tile,
+             down_tile=self.down_tile,
+@@ -522,12 +521,13 @@
+     if route_gradient == "hidden" and schedule.adjoint not in (
+         "strips",
+         "strips_wide",
+-        *_PAIRED,
++        "paired",
++        "paired_wide",
+         "wide_route",
+         "wide_refine",
+     ):
+         raise ValueError(
+-            "Hidden routing supports strips, strips_wide, paired, paired_wide, paired_fma, wide_route or wide_refine"
++            "Hidden routing supports strips, strips_wide, paired, paired_wide, wide_route or wide_refine"
+         )
+     if schedule.adjoint == "wide_route" and route_gradient != "hidden":
+         raise ValueError("wide_route requires hidden route gradients")
+@@ -554,7 +554,9 @@
+         )
+     if square_weights and not schedule.pack_scales:
+         raise ValueError("Square weights require packed scales")
+-    if schedule.adjoint in _PAIRED and (rotation_size != 16 or h != 128):
++    if schedule.adjoint in ("paired", "paired_wide") and (
++        rotation_size != 16 or h != 128
++    ):
+         raise ValueError("paired requires H128 and rotation_size=16")
+     if schedule.partner_fusion != "none" and h != 128:
+         raise ValueError("Partner fusion requires H128")
+@@ -936,8 +938,8 @@
+         mode = (
+             "adjoint_" + plan.adjoint_path if native else "adjoint_keep_v16_bank_refine"
+         )
+-        if nr and plan.paired_mode:
+-            mode = "adjoint_" + plan.paired_mode
++        if nr and plan.paired:
++            mode = "adjoint_paired_wide" if plan.wide_loads else "adjoint_paired"
+         if nr and plan.wide_route:
+             mode = "adjoint_route16"
+         aux = [r * weight, pre, sgx, sgw]
+--- a/rtx/kernels/situ_eden.py
++++ b/rtx/kernels/situ_eden.py
+@@ -37,7 +37,6 @@
+     rotation_size = 128
+     refine = False
+     vector_signs = False
+-    zero_safe = False
+     pair_butterfly = PairedFP32PreparationKernel.pair_butterfly
+ 
+     @cute.jit
+@@ -126,47 +125,22 @@
+             # divisors keep nonexact quotients away from rounding midpoints.
+             # Guard the exponent range for normal estimates and residuals.
+             if cutlass.const_expr(self.refine):
+-                if cutlass.const_expr(self.zero_safe):
+-                    # Unsigned decrement sends both signed zeros to UINT_MAX.
+-                    # Nonzero subnormals still force the division fallback.
+-                    low = Uint32(0x7FFFFFFF)
+-                    for l in cutlass.range_constexpr(size):
+-                        bits = values[base + l].bitcast(Int32) & 0x7FFFFFFF
+-                        low = cutlass.min(low, Uint32(bits) - Uint32(1))
+-                    safe = low >= Uint32((47 << 23) - 1)
+-                    divisor = denom
+-                else:
+-                    low = Int32(0x7FFFFFFF)
+-                    for l in cutlass.range_constexpr(size):
+-                        low = cutlass.min(
+-                            low, values[base + l].bitcast(Int32) & 0x7FFFFFFF
+-                        )
+-                    safe = low >= Int32(47 << 23)
+-                    divisor = scale
++                low = Int32(0x7FFFFFFF)
++                for l in cutlass.range_constexpr(size):
++                    low = cutlass.min(low, values[base + l].bitcast(Int32) & 0x7FFFFFFF)
+                 if (
+-                    safe
+-                    & (divisor >= Float32(2.0**-64))
+-                    & (divisor <= Float32(2.0**32))
++                    (low >= Int32(47 << 23))
++                    & (scale >= Float32(2.0**-64))
++                    & (scale <= Float32(2.0**32))
+                 ):
+-                    inv = Float32(1) / divisor
++                    inv = Float32(1) / scale
+                     for l in cutlass.range_constexpr(size):
+                         x = values[base + l]
+-                        if cutlass.const_expr(self.zero_safe):
+-                            # Subtract q*d-x from q in the correction. Reversing
+-                            # both signs preserves the original sign of -0 / d.
+-                            values[base + l] = nvvm.inline_ptx_hl(
+-                                "{.reg .f32 q,r; mul.rn.f32 q, {$r0}, {$r1}; "
+-                                "neg.f32 r, {$r0}; fma.rn.f32 r, q, {$r2}, r; "
+-                                "neg.f32 r, r; fma.rn.f32 {$w0}, r, {$r1}, q;}",
+-                                write_only_types=[Float32],
+-                                read_only_args=[x, inv, divisor],
+-                            )
+-                        else:
+-                            values[base + l] = nvvm.inline_ptx_hl(
+-                                "{.reg .f32 a,b; mul.rn.f32 a, {$r0}, {$r1}; fma.rn.f32 b, a, {$r2}, {$r0}; fma.rn.f32 {$w0}, b, {$r1}, a;}",
+-                                write_only_types=[Float32],
+-                                read_only_args=[x, inv, -divisor],
+-                            )
++                        values[base + l] = nvvm.inline_ptx_hl(
++                            "{.reg .f32 a,b; mul.rn.f32 a, {$r0}, {$r1}; fma.rn.f32 b, a, {$r2}, {$r0}; fma.rn.f32 {$w0}, b, {$r1}, a;}",
++                            write_only_types=[Float32],
++                            read_only_args=[x, inv, -scale],
++                        )
+                 else:
+                     for l in cutlass.range_constexpr(size):
+                         values[base + l] /= denom
+--- a/rtx/kernels/situ_eden_adjoint.py
++++ b/rtx/kernels/situ_eden_adjoint.py
+@@ -12,7 +12,7 @@
+ from .nvfp4_gemm import _fake_nvfp4_scales
+ from .nvfp4_mlp import NVFP4SiTUKernel
+ from .pingpong import PingPongGemm
+-from .situ_eden import Codec, Fused, divide25, sigmoid_reciprocal
++from .situ_eden import Codec, Fused
+ 
+ 
+ @cute.jit
+@@ -355,23 +355,6 @@
+                         )
+ 
+ 
+-class CorrectedDerivative(Derivative):
+-    """Paired SiTU using the same corrected divisions as FmaGate."""
+-
+-    zero_safe = True
+-
+-    @cute.jit
+-    def _values(self, gate, up):
+-        t = self._tanh(gate * Float32(0.25))
+-        sigmoid = sigmoid_reciprocal(Float32(1) + cute.exp(-gate))
+-        v = self._tanh(divide25(up))
+-        a = Float32(4) * t * sigmoid
+-        b = Float32(25) * v
+-        dg = ((Float32(1) - t * t) * sigmoid + a * (Float32(1) - sigmoid)) * b
+-        du = a * (Float32(1) - v * v)
+-        return (t * sigmoid) * (Float32(100) * v), dg, du
+-
+-
+ class Alternating(Hidden, Codec):
+     """One warp group consumes the previous tile while its peer does MMA."""
+ 

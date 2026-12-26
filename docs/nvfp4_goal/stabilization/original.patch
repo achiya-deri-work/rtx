@@ -1,0 +1,564 @@
+--- a/rtx/experimental_situ_moe.py
++++ b/rtx/experimental_situ_moe.py
+@@ -23,7 +23,6 @@
+     scatter_input: bool = False
+     down_panel: int = 0
+     weights_first: bool = False
+-    grouped_scales: bool = False
+ 
+ 
+ @dataclass(frozen=True)
+@@ -50,7 +49,6 @@
+     Zero uses a single GEMM. Positive values require square weights.
+     scatter_input writes packed inputs directly into the expert slots of
+     a full, balanced permutation. Requires square weights and D divisible by 256.
+-    grouped_scales assigns four lanes per route for one warp-wide store.
+     weights_first packs both square weights before the input scatter so
+     that they can reuse cache lines from the dynamic peak scan.
+     """
+@@ -74,7 +72,6 @@
+     scatter_input: bool = False
+     down_panel: int = 0
+     weights_first: bool = False
+-    grouped_scales: bool = False
+ 
+     def plan(
+         self,
+@@ -86,10 +83,6 @@
+     ):
+         if type(self.scatter_input) is not bool:
+             raise ValueError("Expected a boolean scatter_input")
+-        if type(self.grouped_scales) is not bool or (
+-            self.grouped_scales and not self.scatter_input
+-        ):
+-            raise ValueError("grouped_scales requires scatter_input")
+         if type(self.weights_first) is not bool or (
+             self.weights_first and not self.scatter_input
+         ):
+@@ -124,7 +117,6 @@
+             scatter_input=self.scatter_input,
+             down_panel=self.down_panel,
+             weights_first=self.weights_first,
+-            grouped_scales=self.grouped_scales,
+             fixed_weight_scale=fixed_weight_scale,
+             rotation_size=rotation_size,
+             down_peaks=self.down_peaks,
+@@ -1069,7 +1061,7 @@
+     "rtx_experimental::situ_scatter", mutates_args=(), device_types="cuda"
+ )
+ def _scatter(
+-    x: Tensor, outer: Tensor, r: Tensor, inverse: Tensor, grouped_scales: bool = False
++    x: Tensor, outer: Tensor, r: Tensor, inverse: Tensor
+ ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+     """One destination per inverse slot. Only valid for balanced permutations."""
+     from .kernels.mxfp8_saved import launch
+@@ -1092,18 +1084,12 @@
+     if x.data_ptr() % 16:
+         x = x.clone()
+     out = _scatter_fake(x, outer, r, inverse)
+-    if grouped_scales:
+-        from .kernels.situ_grouped_scatter import WarpScatter
+-
+-        op = WarpScatter(d, k)
+-    else:
+-        op = Scatter(d, k)
+-    launch(op, n, d, x, outer, r, inverse, *out)
++    launch(Scatter(d, k), n, d, x, outer, r, inverse, *out)
+     return out
+ 
+ 
+ @_scatter.register_fake
+-def _scatter_fake(x, outer, r, inverse, grouped_scales=False):
++def _scatter_fake(x, outer, r, inverse):
+     rows = inverse.numel()
+     return (
+         *_alloc(x, rows, x.shape[1]),
+--- a/rtx/experimental_situ_eden.py
++++ b/rtx/experimental_situ_eden.py
+@@ -1331,7 +1331,7 @@
+                 from .experimental_situ_moe import _scatter
+ 
+                 if not plan.weights_first:
+-                    aq, sa, r, index = _scatter(x, fx, r, inverse, plan.grouped_scales)
++                    aq, sa, r, index = _scatter(x, fx, r, inverse)
+             else:
+                 a = (*_prepare(x, [fx, r], x_mode), fx)
+             if not weight_pack:
+@@ -1342,7 +1342,7 @@
+                 )
+             if plan.scatter_input:
+                 if plan.weights_first:
+-                    aq, sa, r, index = _scatter(x, fx, r, inverse, plan.grouped_scales)
++                    aq, sa, r, index = _scatter(x, fx, r, inverse)
+                 a = (aq, sa, fx)
+             b, w = (gq, gs, fg), (wq, ws, fd)
+         elif factors is not None:
+@@ -1679,21 +1679,7 @@
+                 dg = dg.view(experts, -1, dg.shape[1])
+             if dd is not None:
+                 dd = dd.view(experts, -1, dd.shape[1])
+-            result = (
+-                dx,
+-                dg,
+-                dd,
+-                None,
+-                None,
+-                None,
+-                None,
+-                None,
+-                dr,
+-                None,
+-                None,
+-                None,
+-                None,
+-            )
++            result = dx, dg, dd, None, None, None, None, None, dr, None, None, None, None
+             return result + (None,) * (len(ctx.needs_input_grad) - len(result))
+         return dx, dg, dd, None, None, None, None
+ 
+--- a/rtx/_frozen_situ.py
++++ b/rtx/_frozen_situ.py
+@@ -12,6 +12,7 @@
+     _panel_project,
+     _reduce,
+     _scatter,
++    _scatter_fake,
+     _square_weights,
+ )
+ from .fp4 import _check_sm12x
+@@ -51,6 +52,41 @@
+     return outer.new_empty(x.shape[0]), outer.new_empty(4)
+ 
+ 
++@torch.library.custom_op(
++    "rtx_experimental::frozen_warp_scatter", mutates_args=(), device_types="cuda"
++)
++def _warp_scatter(
++    x: Tensor, outer: Tensor, r: Tensor, inverse: Tensor
++) -> tuple[Tensor, Tensor, Tensor, Tensor]:
++    """Full balanced slots only. Preserve both packed outputs and row metadata."""
++    from .kernels.mxfp8_saved import launch
++    from .kernels.situ_grouped_scatter import WarpScatter
++
++    n, d = x.shape
++    k = inverse.shape[1]
++    if n < 1 or n % 128 or n * d * k >= 2**31:
++        raise ValueError("Invalid warp scatter geometry")
++    op = WarpScatter(d, k)
++    _check_buffers(
++        x.device,
++        [x, outer, r, inverse],
++        [
++            ((n, d), torch.bfloat16),
++            ((1,), torch.float32),
++            ((n,), torch.float32),
++            ((n, k), torch.int64),
++        ],
++    )
++    if x.data_ptr() % 16:
++        x = x.clone()
++    out = _scatter_fake(x, outer, r, inverse)
++    launch(op, n, d, x, outer, r, inverse, *out)
++    return out
++
++
++_warp_scatter.register_fake(_scatter_fake)
++
++
+ def _validate_weights(gu, w):
+     if gu.ndim != 3 or w.ndim != 3:
+         raise ValueError("Expected expert matrices")
+@@ -135,7 +171,8 @@
+         if plan.scatter:
+             if ids.numel() != inv.numel() or ids.shape[1] % 128 or n % 128:
+                 raise ValueError("Scatter requires full balanced slots")
+-            aq, sa, r, _ = _scatter(x, f[:1], r, inv, plan.grouped_scales)
++            pack = _warp_scatter if plan.grouped_scales else _scatter
++            aq, sa, r, _ = pack(x, f[:1], r, inv)
+         else:
+             q, s = _prepare(x, [f[:1], r], "linear_input_row")
+             aq, sa, r, _ = _gather(q[:n], s[:n], r[:n], ids, inv)
+--- a/rtx/autotune/situ_experts.py
++++ b/rtx/autotune/situ_experts.py
+@@ -181,15 +181,6 @@
+             early = [replace(p, weights_first=True) for p in seeds if p.scatter_input]
+             seeds.insert(1 + len(down_panels), early[0])
+             seeds.extend(early[1:])
+-            # Try grouped scales alongside gather early. Keep the original
+-            # scatter for a direct comparison and never offer it to padded pools.
+-            axes["grouped_scales"] = (False, True)
+-            matched = [
+-                replace(p, grouped_scales=True) for p in seeds if p.scatter_input
+-            ]
+-            seeds.insert(2 + len(down_panels), seeds[1])
+-            seeds[1] = matched[0]
+-            seeds.extend(matched[1:])
+     return axes, tuple(dict.fromkeys(seeds))
+ 
+ 
+@@ -245,9 +236,7 @@
+             raise RuntimeError("Tune before graph capture")
+         ctx = KernelContext(
+             "situ_eden_experts",
+-            15
+-            if scatter_eligible
+-            else 14
++            14
+             if route_gradient == "hidden"
+             and rotation_size == 16
+             and down.size(2) == 128
+--- a/tests/test_frozen_situ.py
++++ b/tests/test_frozen_situ.py
+@@ -159,6 +159,7 @@
+ @torch.inference_mode()
+ @pytest.mark.parametrize("d,k", [(256, 1), (512, 3), (768, 4), (768, 6), (1024, 8)])
+ def test_grouped_scale_scatter(d, k):
++    from rtx._frozen_situ import _warp_scatter
+     from rtx.experimental_situ_moe import _scatter
+ 
+     n = 256
+@@ -170,6 +171,6 @@
+         outer = (eq.amax() / 1536).reshape(1)
+         inv = torch.randperm(n * k, device=a.device).view(n, k)
+         ref = _scatter(a, outer, eq, inv)
+-        got = _scatter(a, outer, eq, inv, True)
++        got = _warp_scatter(a, outer, eq, inv)
+         for u, v in zip(ref, got, strict=True):
+             assert torch.equal(u.view(torch.uint8), v.view(torch.uint8))
+--- a/tests/test_mxfp8_situ.py
++++ b/tests/test_mxfp8_situ.py
+@@ -135,7 +135,7 @@
+ 
+     args, ids, inv, dy = inputs((8, 128, 4, 512, 128))
+ 
+-    def fn(x, g, w, v, scatter, weights_first, grouped):
++    def fn(x, g, w, v, scatter, weights_first):
+         return situ_eden_routed_experts(
+             x,
+             g,
+@@ -143,9 +143,7 @@
+             (ids, v, inv),
+             route_gradient="hidden",
+             schedule=SiTUExpertSchedule(
+-                scatter_input=scatter,
+-                weights_first=weights_first,
+-                grouped_scales=grouped,
++                scatter_input=scatter, weights_first=weights_first
+             ),
+             rotation_size=16,
+             square_weights=True,
+@@ -158,20 +156,12 @@
+         with torch.no_grad():
+             args[0].normal_(std=1 + i)
+         results = []
+-        for flag, first, grouped in (
+-            (False, False, False),
+-            (True, False, False),
+-            (True, True, False),
+-            (True, False, True),
+-            (True, True, True),
+-        ):
++        for flag, first in ((False, False), (True, False), (True, True)):
+             torch.manual_seed(31 + i)
+-            y = compiled(*args, flag, first, grouped)
++            y = compiled(*args, flag, first)
+             results.append((y, *torch.autograd.grad(y, args, dy)))
+-        for expected, *others in zip(*results, strict=True):
+-            assert all(torch.equal(expected, t) for t in others)
+-    with pytest.raises(ValueError, match="grouped_scales"):
+-        SiTUExpertSchedule(grouped_scales=True).plan()
++        for a, b, c in zip(*results, strict=True):
++            assert torch.equal(a, b) and torch.equal(a, c)
+     with pytest.raises(ValueError, match="weights_first"):
+         SiTUExpertSchedule(weights_first=True).plan()
+     with pytest.raises(ValueError, match="full balanced"):
+@@ -275,8 +265,6 @@
+             == {0, 128, 256, 512}
+         )
+         assert {p.scatter_input for p in plans} == {False, scatter}
+-        assert {p.grouped_scales for p in plans} == {False, scatter}
+-        assert all(not p.grouped_scales or p.scatter_input for p in plans)
+         assert {p.weights_first for p in plans} == {False, scatter}
+         assert all(not p.weights_first or p.scatter_input for p in plans)
+         if scatter:
+--- a/benchmarks/compare_situ_scatter.py
++++ b/benchmarks/compare_situ_scatter.py
+@@ -3,10 +3,14 @@
+ import argparse
+ import json
+ from pathlib import Path
++from unittest.mock import patch
+ 
+ import torch
+ 
+ from rtx._frozen_situ import ForwardPlan, FrozenNV
++from rtx.kernels import situ_scatter
++from rtx.kernels.situ_grouped_scatter import WarpScatter
++from rtx.kernels.situ_scatter import Scatter
+ 
+ from .compare_situ_experts import H128_TRAINING, sample
+ from .compare_situ_inference import capture, measure
+@@ -63,7 +67,7 @@
+ 
+ 
+ def training(idx, against_mx):
+-    from dataclasses import asdict, replace
++    from dataclasses import asdict
+ 
+     from .compare_situ_joined import replay
+     from .compare_situ_mx import capture as capture_train
+@@ -78,14 +82,16 @@
+     checks = {}
+     for key in ("original", "grouped", "mx") if against_mx else ("original", "grouped"):
+         arm = "mx" if key == "mx" else "nv"
+-        plan = (
+-            replace(plans[arm], grouped_scales=True) if key == "grouped" else plans[arm]
+-        )
++        plan = plans[arm]
+ 
+         def fn(x, g, w, v, arm=arm, plan=plan):
+             return dynamic(arm, plan, x, g, w, (ids, v, inv))
+ 
+-        graphs[key] = capture_train(fn, args, dy)
++        factory = (lambda w, r: WarpScatter(w, r)) if key == "grouped" else Scatter
++        with patch.object(situ_scatter, "Scatter", side_effect=factory) as route:
++            graphs[key] = capture_train(fn, args, dy)
++            if arm == "nv":
++                assert route.call_count >= 4
+         checks[key] = screen(graphs[key], ref)[1]
+ 
+     for seed in (711, 712, 713):
+@@ -114,7 +120,7 @@
+         group[:] = [(reference if k == "mx" else "grouped", *t) for k, *t in group]
+     return {
+         "shape": shape,
+-        "config": asdict(replace(plans["nv"], grouped_scales=True)),
++        "config": asdict(plans["nv"]),
+         "mx_config": plans["mx"].to_dict() if against_mx else None,
+         "cosine_rel_l2": checks,
+         "ratios": ratios,
+--- a/benchmarks/train_dense_situ.py
++++ b/benchmarks/train_dense_situ.py
+@@ -84,10 +84,10 @@
+     cfg = DecoderConfig(
+         vocab_size=257,
+         max_seq_len=args.seq,
+-        num_layers=getattr(args, "depth", 6),
++        num_layers=6,
+         hidden_size=args.expert_width,
+-        intermediate_size=getattr(args, "intermediate", 1280),
+-        num_attention_heads=args.expert_width // getattr(args, "head_dim", 64),
++        intermediate_size=1280,
++        num_attention_heads=args.expert_width // 64,
+         mlp_activation="silu" if args.mode in SWIGLU_MODES else "situ",
+     )
+     schedule = None
+--- a/benchmarks/train_eden_projection.py
++++ b/benchmarks/train_eden_projection.py
+@@ -108,7 +108,7 @@
+ 
+ 
+ class Projection(nn.Module):
+-    def __init__(self, layer, mode, stack=False, compact_o=False, tokens=8192):
++    def __init__(self, layer, mode, stack=False, compact_o=False):
+ 
+         super().__init__()
+         self.weight = layer.weight
+@@ -119,7 +119,7 @@
+ 
+             from .tune_eden_projection import schedules
+ 
+-            self.f, self.b = schedules(1, MXFP8Problem(tokens, *layer.weight.shape))
++            self.f, self.b = schedules(1, MXFP8Problem(8192, *layer.weight.shape))
+         self.mode = mode
+ 
+     def forward(self, x):
+@@ -211,12 +211,7 @@
+             if args.sparse:
+                 from .eden_sparse import SparseSiTU
+ 
+-                layer.mlp = SparseSiTU(
+-                    layer.mlp.source,
+-                    mlp_mode,
+-                    tokens=args.batch * args.seq,
+-                    **getattr(args, "bank", {}),
+-                )
++                layer.mlp = SparseSiTU(layer.mlp.source, mlp_mode)
+                 mlps.append(layer.mlp)
+             elif args.stack:
+                 layer.mlp = StackSiTU(layer.mlp.source, mlp_mode)
+@@ -237,7 +232,6 @@
+                     args.projections,
+                     args.stack,
+                     compact_o=args.compact_o and key == "out_proj",
+-                    tokens=args.batch * args.seq,
+                 )
+                 setattr(attn, key, op)
+                 projections.append(op)
+@@ -263,27 +257,6 @@
+         sink=args.sink,
+     )
+ 
+-    if hasattr(args, "architecture"):
+-        from dataclasses import asdict
+-
+-        meta["architecture"] = args.architecture
+-        meta["model_spec"] = args.model_spec
+-        meta["recipe_id"] = args.recipe_id
+-        meta["mlp"] = {"bf16": "bf16_situ", "fixed": "eden_situ", "mx": "mx_situ"}[
+-            mlp_mode
+-        ]
+-        meta["active_params"] = (
+-            meta["params"]
+-            - args.depth
+-            * 3
+-            * args.expert_width
+-            * (args.bank["count"] - 4)
+-            * args.bank["hidden"]
+-            if args.sparse
+-            else meta["params"]
+-        )
+-        if not args.sparse:
+-            meta["nv_dense_schedule"] = asdict(mlps[0].schedule)
+     if args.sparse:
+         meta["experts"] = mlps[0].metadata()
+         meta["mlp"] = {
+@@ -291,17 +264,12 @@
+             "fixed": "eden_sparse_situ",
+             "bf16": "bf16_sparse_situ",
+         }[mlp_mode]
+-    if args.sparse or hasattr(args, "architecture"):
+         meta["optim_recipe"] = {
+             "lr": 3e-4,
+             "weight_decay": 0.1,
+             "betas": [0.9, 0.95],
+             "clip": args.grad_clip,
+-            "muon": (
+-                "logical_qkv_o_shared_routed_ns5_nesterov_0.95_match_rms_adamw"
+-                if args.sparse
+-                else "logical_qkv_o_gate_up_down_ns5_nesterov_0.95_match_rms_adamw"
+-            )
++            "muon": "logical_qkv_o_shared_routed_ns5_nesterov_0.95_match_rms_adamw"
+             if args.muon
+             else None,
+         }
+@@ -405,14 +373,6 @@
+         tmp.write_text(json.dumps(meta, allow_nan=False, indent=2) + "\n")
+         tmp.replace(path)
+ 
+-    if hasattr(args, "architecture"):
+-        print(
+-            "SUITE",
+-            args.architecture,
+-            meta["params"],
+-            meta["active_params"],
+-            flush=True,
+-        )
+     evaluate(0, [], [], None)
+     for first in range(0, args.steps, 100):
+         torch.cuda.synchronize()
+--- a/benchmarks/eden_sparse.py
++++ b/benchmarks/eden_sparse.py
+@@ -1,4 +1,4 @@
+-"""Matched sparse replacement for the SiTU training studies."""
++"""Matched sparse replacement for the six-layer SiTU training screen."""
+ 
+ import math
+ from dataclasses import asdict
+@@ -20,22 +20,15 @@
+ 
+ 
+ class SparseSiTU(nn.Module):
+-    """One flat, exactly balanced pool with no padding."""
++    """One flat balancing pool. All 32 x 1024 slots are real."""
+ 
+-    def __init__(self, source, mode, *, count=32, hidden=128, shared=768, tokens=8192):
++    def __init__(self, source, mode):
+         super().__init__()
+         self.mode = mode
+         device = source.down_proj.weight.device
+-        width = source.down_proj.weight.shape[0]
+-        if hidden not in (128, 256) or tokens * 4 % (count * 128):
+-            raise ValueError("Expected H128 or H256 with complete 128-row expert tiles")
+-        self.pool = tokens
+-        self.capacity = tokens * 4 // count
+-        self.square = hidden == 128
+-        self.mx_variant = 1 if self.square else 2
+         self.router = BalancedRouter(
+-            width,
+-            count,
++            768,
++            32,
+             top_k=4,
+             device=device,
+             autotune="off",
+@@ -56,12 +49,12 @@
+             nn.init.trunc_normal_(p, std=std, a=-2 * std, b=2 * std)
+             return nn.Parameter(p.bfloat16())
+ 
+-        self.router.projection_weight = weight((64, width), source.initializer_range)
+-        self.gate_up = weight((count, 2 * hidden, width), source.initializer_range)
+-        self.down = weight((count, width, hidden), source.residual_initializer_range)
+-        self.shared_gate_up = weight((2 * shared, width), source.initializer_range)
+-        self.shared_down = weight((width, shared), source.residual_initializer_range)
+-        self.cfg = mx_experts(self.mx_variant, self.capacity)
++        self.router.projection_weight = weight((64, 768), source.initializer_range)
++        self.gate_up = weight((32, 256, 768), source.initializer_range)
++        self.down = weight((32, 768, 128), source.residual_initializer_range)
++        self.shared_gate_up = weight((1536, 768), source.initializer_range)
++        self.shared_down = weight((768, 768), source.residual_initializer_range)
++        self.cfg = mx_experts(1, 1024)
+         self.plan = SiTUExpertSchedule(
+             adjoint="paired",
+             down_peaks=True,
+@@ -70,33 +63,28 @@
+             scatter_input=True,
+             dx_k128=True,
+             dw_k128=True,
+-            down_panel=width // 2,
++            down_panel=384,
+         )
+ 
+-        if not self.square:
+-            self.plan = SiTUExpertSchedule(adjoint="wide_route", dx_panel=width // 2)
+-
+     def metadata(self):
+         return {
+-            "count": self.gate_up.shape[0],
++            "count": 32,
+             "top_k": 4,
+-            "hidden": self.down.shape[2],
+-            "shared": self.shared_down.shape[1],
+-            "pool": self.pool,
+-            "capacity": self.capacity,
++            "hidden": 128,
++            "shared": 768,
++            "pool": 8192,
++            "capacity": 1024,
+             "router": asdict(self.router.config),
+-            "mx_variant": self.mx_variant,
++            "mx_variant": 1,
+             "nv_schedule": asdict(self.plan),
+             "nv_shared": asdict(SHARED_SCHEDULE),
+             "nv_rotation": 16,
+             "nv_route_gradient": "hidden",
+-            "nv_square_weights": self.square,
++            "nv_square_weights": True,
+         }
+ 
+     def forward(self, x):
+         z = x.flatten(0, 1)
+-        if z.shape[0] != self.pool:
+-            raise ValueError("Token count differs from the balanced capacity")
+         route = self.router(z)
+         gu, w = self.gate_up, self.down
+         sg, sd = self.shared_gate_up, self.shared_down
+@@ -119,7 +107,7 @@
+                 schedule=self.plan,
+                 route_gradient="hidden",
+                 rotation_size=16,
+-                square_weights=self.square,
++                square_weights=True,
+             )
+             shared = situ_eden(z, sg, sd, schedule=SHARED_SCHEDULE, rotation_size=16)
+         else:

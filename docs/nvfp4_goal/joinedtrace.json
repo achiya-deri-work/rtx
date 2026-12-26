@@ -1,0 +1,186 @@
+[
+ {
+  "shape": [
+   4096,
+   512,
+   1280
+  ],
+  "idx": 1,
+  "kind": "dense",
+  "mx": {
+   "ms": [
+    0.07788799982517958,
+    0.1374680008739233,
+    0.2153559997677803
+   ],
+   "cosine_rel_l2": [
+    [
+     0.997852087020874,
+     0.06552180647850037
+    ],
+    [
+     0.9978065490722656,
+     0.06621111184358597
+    ],
+    [
+     0.9978047609329224,
+     0.06623814254999161
+    ],
+    [
+     0.9978629946708679,
+     0.06535576283931732
+    ]
+   ],
+   "config": {
+    "gate_tile": "64x64"
+   }
+  },
+  "nv": {
+   "ms": [
+    0.04705600021407008,
+    0.10866399947553873,
+    0.15556400269269943
+   ],
+   "cosine_rel_l2": [
+    [
+     0.9772361516952515,
+     0.2137989103794098
+    ],
+    [
+     0.9676002264022827,
+     0.25649842619895935
+    ],
+    [
+     0.9675708413124084,
+     0.2566071152687073
+    ],
+    [
+     0.9725329875946045,
+     0.23553378880023956
+    ]
+   ],
+   "config": {
+    "gate_warps": 16,
+    "adjoint_warps": 16,
+    "keep_derivative": true,
+    "row_restore": true,
+    "xor_exchange": false,
+    "wide_round": false,
+    "batch_draws": true,
+    "joint_round": true,
+    "transpose_cols": 8,
+    "dy_cols": 8,
+    "adjoint_path": "paired_join",
+    "z_tile": "32x16",
+    "down_tile": "16x16",
+    "gu_tile": "32x16",
+    "x_tile": "32x16",
+    "dy_tile": "16x16",
+    "pack_scales": true,
+    "dw_k128": true,
+    "dx_k128": true,
+    "gate_stripe": true,
+    "down_dw_tile": "64x128",
+    "gu_dw_tile": "64x128",
+    "linear_pack": true,
+    "down_k128": true,
+    "gate_staged": true,
+    "gate_path": "tma",
+    "joint_peaks": true,
+    "joint_dy": true
+   }
+  }
+ },
+ {
+  "shape": [
+   2048,
+   768,
+   256
+  ],
+  "idx": 0,
+  "kind": "dense",
+  "mx": {
+   "ms": [
+    0.01972399977967143,
+    0.049215998500585556,
+    0.06895999889820814
+   ],
+   "cosine_rel_l2": [
+    [
+     0.9978443384170532,
+     0.06565515697002411
+    ],
+    [
+     0.9977849721908569,
+     0.06654246896505356
+    ],
+    [
+     0.9977790117263794,
+     0.06662673503160477
+    ],
+    [
+     0.9978419542312622,
+     0.06568854302167892
+    ]
+   ],
+   "config": {
+    "gate_tile": "128x64"
+   }
+  },
+  "nv": {
+   "ms": [
+    0.022635999834164977,
+    0.04736400116235018,
+    0.07003200054168701
+   ],
+   "cosine_rel_l2": [
+    [
+     0.9772803783416748,
+     0.2136061191558838
+    ],
+    [
+     0.9672113656997681,
+     0.25815820693969727
+    ],
+    [
+     0.9671847224235535,
+     0.25826361775398254
+    ],
+    [
+     0.9728603959083557,
+     0.23420123755931854
+    ]
+   ],
+   "config": {
+    "gate_warps": 16,
+    "adjoint_warps": 16,
+    "keep_derivative": true,
+    "row_restore": true,
+    "xor_exchange": false,
+    "wide_round": false,
+    "batch_draws": true,
+    "joint_round": true,
+    "transpose_cols": 8,
+    "dy_cols": 8,
+    "adjoint_path": "paired_join",
+    "z_tile": "32x16",
+    "down_tile": "16x16",
+    "gu_tile": "32x16",
+    "x_tile": "32x16",
+    "dy_tile": "32x16",
+    "pack_scales": true,
+    "dw_k128": true,
+    "dx_k128": true,
+    "gate_stripe": true,
+    "down_dw_tile": "64x64",
+    "gu_dw_tile": "64x64",
+    "linear_pack": true,
+    "down_k128": false,
+    "gate_staged": true,
+    "gate_path": "tma",
+    "joint_peaks": true,
+    "joint_dy": true
+   }
+  }
+ }
+]

@@ -6,6 +6,8 @@ import math
 from pathlib import Path
 from statistics import mean, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import report_situ_bound_muon as parent
 from . import train_situ_bound_directions as study
 from .report_nvfp4_tail import write
@@ -33,8 +35,11 @@ def source_keys(manifest):
 def check_setup(meta, prior, controls, tokens):
     assert meta["tokens"] == prior["tokens"] == tokens
     assert all(meta[k] == prior[k] for k in ("device", "torch"))
-    assert source_keys(meta["sources"]) == source_keys(
-        study.sources(5 if tokens == 4096 else 0)
+    assert same_sources(
+        source_keys(meta["sources"]),
+        source_keys(study.sources(5 if tokens == 4096 else 0)),
+        "2ccaa0aba166c22dd639f40295ed8c6b27a909d82e99293d3a75fd4d796ae05d",
+        "d6b9cfe1062cf8a3f36a51b046afc21362fa934ea49fca00ca8805969250240c",
     )
     assert meta["plans"] == [r["winner"] for r in prior["setup"]]
     for k in ("mx_mx", "nv_nv"):

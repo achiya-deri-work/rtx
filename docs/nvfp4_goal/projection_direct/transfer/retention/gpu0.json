@@ -1,0 +1,2189 @@
+{
+  "device": "09db6472-cc08-c4cb-90db-560de232e5aa",
+  "torch": "2.15.0+cu132",
+  "reverse": false,
+  "shape": [
+    4096,
+    512,
+    512
+  ],
+  "tuning": [
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "plain",
+        "parallel": "serial",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 745.5956330522895,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.007171705803450416,
+        "metadata": {
+          "actual_calls_per_sample": 544,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.014023172225804839,
+                "range_limit": 0.1,
+                "relative_mad": 5.328871096379328e-05,
+                "relative_range": 0.001402317222580484,
+                "relative_split_drift": 6.769342477261557e-06,
+                "relative_stdev": 0.0003278517847227853,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.007170352865667904,
+          0.007171705803450416,
+          0.0071718236979316265,
+          0.007172058610355153,
+          0.007175235187306124,
+          0.007171705803450416,
+          0.007171294268439798,
+          0.007172342709132603,
+          0.007168457337788173,
+          0.007178514344351632,
+          0.007171771356037685,
+          0.007171543155397688,
+          0.007170399597712925,
+          0.007171657255717686
+        ]
+      },
+      "context_id": "58e63cab095559ed8ff9ed31"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "handoff_3",
+        "parallel": "serial",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 495.1762321870774,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.0066584736893051544,
+        "metadata": {
+          "actual_calls_per_sample": 304,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.015651337021471024,
+                "range_limit": 0.1,
+                "relative_mad": 0.00015806813879299257,
+                "relative_range": 0.0015651337021471024,
+                "relative_split_drift": 7.903406939643115e-05,
+                "relative_stdev": 0.0004631691468859338,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.0066630526592856955,
+          0.006657263166026065,
+          0.006659263058712608,
+          0.006652631257709704,
+          0.0066582105661693375,
+          0.006652631257709704,
+          0.006659263058712608,
+          0.006658736812440972,
+          0.006655999704411155,
+          0.006659684212584244,
+          0.00665905287391261,
+          0.006652631257709704,
+          0.0066582105661693375,
+          0.0066593681511126065
+        ]
+      },
+      "context_id": "58e63cab095559ed8ff9ed31"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "handoff_4",
+        "parallel": "serial",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 364.0651360619813,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.006657210619826066,
+        "metadata": {
+          "actual_calls_per_sample": 304,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.03320217785866726,
+                "range_limit": 0.1,
+                "relative_mad": 0.0003240893836399606,
+                "relative_range": 0.0012016400265821348,
+                "relative_split_drift": 0.0009960653357600179,
+                "relative_stdev": 0.0004910794586955538,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.0066569471045544275,
+          0.006657158073626067,
+          0.006652631257709704,
+          0.006652737134381344,
+          0.006651368580366436,
+          0.0066593681511126065,
+          0.006652526165309705,
+          0.006657684319897702,
+          0.006657263166026065,
+          0.0066593681511126065,
+          0.0066593681511126065,
+          0.006651473672766434,
+          0.0066593681511126065,
+          0.0066593681511126065
+        ]
+      },
+      "context_id": "58e63cab095559ed8ff9ed31"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "k256_full_n",
+        "parallel": "serial",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 657.1780900703743,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.008664276065497563,
+        "metadata": {
+          "actual_calls_per_sample": 232,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 7,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.06909127613369735,
+                "range_limit": 0.1,
+                "relative_mad": 0.0010188564350627988,
+                "relative_range": 0.006909127613369735,
+                "relative_split_drift": 0.0019103261633436253,
+                "relative_stdev": 0.0022771252868872293,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.008672000005327422,
+          0.008677517545634303,
+          0.008666758907252345,
+          0.008617654956620315,
+          0.008664276065497563,
+          0.00865544841207307,
+          0.00865544841207307
+        ]
+      },
+      "context_id": "58e63cab095559ed8ff9ed31"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "projection_wide",
+        "parallel": "serial",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 575.130408979021,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.007171529619132771,
+        "metadata": {
+          "actual_calls_per_sample": 544,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 7,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.0056596201411580225,
+                "range_limit": 0.1,
+                "relative_mad": 4.1006426030861915e-05,
+                "relative_range": 0.0005659620141158023,
+                "relative_split_drift": 2.4567188173442266e-05,
+                "relative_stdev": 0.0002517304451289568,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.007168058963382945,
+          0.007171999882249271,
+          0.007171529619132771,
+          0.007167941068901736,
+          0.0071718236979316265,
+          0.007171705803450416,
+          0.007171294268439798
+        ]
+      },
+      "context_id": "58e63cab095559ed8ff9ed31"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "k256",
+        "parallel": "serial",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 653.209988027811,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.008677517545634303,
+        "metadata": {
+          "actual_calls_per_sample": 232,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 7,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.042440074534225526,
+                "range_limit": 0.1,
+                "relative_mad": 0.0006834514737610769,
+                "relative_range": 0.004244007453422553,
+                "relative_split_drift": 0.0004926629926956226,
+                "relative_stdev": 0.0017112531790175437,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.008669379456289884,
+          0.008677517545634303,
+          0.008683448207789454,
+          0.008653930548963875,
+          0.00868193137234655,
+          0.008646620758648577,
+          0.008681792637397504
+        ]
+      },
+      "context_id": "58e63cab095559ed8ff9ed31"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "plain",
+        "parallel": "serial",
+        "prepack": true
+      },
+      "outcome": {
+        "compile_ms": 4.49742004275322,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.009213091026652943,
+        "metadata": {
+          "actual_calls_per_sample": 220,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.030628073114496775,
+                "range_limit": 0.1,
+                "relative_mad": 0.0002841313104234879,
+                "relative_range": 0.0030628073114496775,
+                "relative_split_drift": 0.00015785726292205554,
+                "relative_stdev": 0.0008684568955580327,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.009220799532803622,
+          0.009216144951907071,
+          0.009227199987931685,
+          0.009213818203319202,
+          0.00921149037101052,
+          0.009211199933832343,
+          0.009210182319987903,
+          0.009218618002804843,
+          0.00921541777524081,
+          0.009238400242545387,
+          0.009212363849986683,
+          0.009211054715243253,
+          0.009211199933832343,
+          0.009210182319987903
+        ]
+      },
+      "context_id": "61fc4145dad6d16e442fba0a"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "k256_full_n",
+        "parallel": "serial",
+        "prepack": true
+      },
+      "outcome": {
+        "compile_ms": 2.1896040998399258,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.010310723426494193,
+        "metadata": {
+          "actual_calls_per_sample": 376,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 7,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.11528266381773537,
+                "range_limit": 0.1,
+                "relative_mad": 0.00073459719720266,
+                "relative_range": 0.004242644741784727,
+                "relative_split_drift": 0.003458479914532061,
+                "relative_stdev": 0.0017166441192554152,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.010340936006383692,
+          0.010310723426494193,
+          0.010343574463052953,
+          0.010305446513155674,
+          0.010299829726523541,
+          0.010305276576508867,
+          0.010318297655024428
+        ]
+      },
+      "context_id": "61fc4145dad6d16e442fba0a"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "k256",
+        "parallel": "serial",
+        "prepack": true
+      },
+      "outcome": {
+        "compile_ms": 1.9787909695878625,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.010324340551457506,
+        "metadata": {
+          "actual_calls_per_sample": 376,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 7,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.047151203650981494,
+                "range_limit": 0.1,
+                "relative_mad": 0.0007666093419104445,
+                "relative_range": 0.004715120365098149,
+                "relative_split_drift": 0.0013436238241449632,
+                "relative_stdev": 0.0017760870457442432,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.010324340551457506,
+          0.010316425815541694,
+          0.010348765773976103,
+          0.010316425815541694,
+          0.01036510632393208,
+          0.01033821258139103,
+          0.010323489600039542
+        ]
+      },
+      "context_id": "61fc4145dad6d16e442fba0a"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "projection_wide",
+        "parallel": "serial",
+        "prepack": true
+      },
+      "outcome": {
+        "compile_ms": 4.7086040722206235,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.009212945266203447,
+        "metadata": {
+          "actual_calls_per_sample": 220,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.02747136248088808,
+                "range_limit": 0.1,
+                "relative_mad": 0.0003078382958485966,
+                "relative_range": 0.002747136248088808,
+                "relative_split_drift": 0.00031583715107122716,
+                "relative_stdev": 0.000899842910321511,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.009235200014981357,
+          0.009215854514728892,
+          0.009230108694596725,
+          0.009211199933832343,
+          0.00921149037101052,
+          0.00921149037101052,
+          0.009209890799088911,
+          0.009219345179471103,
+          0.009215854514728892,
+          0.009227636727419766,
+          0.009214400161396373,
+          0.00921076319434426,
+          0.009211199933832343,
+          0.009210182319987903
+        ]
+      },
+      "context_id": "61fc4145dad6d16e442fba0a"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "coop_3",
+        "parallel": "serial",
+        "prepack": true
+      },
+      "outcome": {
+        "compile_ms": 367.9202089551836,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.008910036357966337,
+        "metadata": {
+          "actual_calls_per_sample": 440,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 1.32421385786828,
+                "range_limit": 0.1,
+                "relative_mad": 0.02075703063289798,
+                "relative_range": 0.04679501975760313,
+                "relative_split_drift": 0.0397264157360484,
+                "relative_stdev": 0.021518311361958406,
+                "stationary": false
+              },
+              "stationary": false
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.00871076367118142,
+          0.008713672919706865,
+          0.00875010923905806,
+          0.008746109225533226,
+          0.008745672486045145,
+          0.0087484365159815,
+          0.008726472746242176,
+          0.009127708998593416,
+          0.009095273234627464,
+          0.009113454818725586,
+          0.009094691276550293,
+          0.009099636294625022,
+          0.009118836576288397,
+          0.009069963476874611
+        ]
+      },
+      "context_id": "61fc4145dad6d16e442fba0a"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "coop_4",
+        "parallel": "serial",
+        "prepack": true
+      },
+      "outcome": {
+        "compile_ms": 365.14097498729825,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.009132906351808433,
+        "metadata": {
+          "actual_calls_per_sample": 1640,
+          "captured_steps_per_replay": 4,
+          "min_batch_ms": 8.0,
+          "queued": true,
+          "rejected_batches": [
+            {
+              "actual_calls_per_sample": 440,
+              "captured_steps_per_replay": 4,
+              "min_batch_ms": 2.0,
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 1.4005607378921778,
+                "range_limit": 0.1,
+                "relative_mad": 0.016281514756590284,
+                "relative_range": 0.048573744125351835,
+                "relative_split_drift": 0.04201682213676533,
+                "relative_stdev": 0.020531247170855988,
+                "stationary": false
+              },
+              "queued": true,
+              "requested_calls_per_sample": 4,
+              "timing_batch_revision": 2,
+              "timings_ms": [
+                0.00871505466374484,
+                0.008717963370409879,
+                0.008727345683357932,
+                0.008862254294482145,
+                0.00897396369413896,
+                0.00909032713283192,
+                0.009145527536218816
+              ]
+            }
+          ],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.6628837996498658,
+                "range_limit": 0.1,
+                "relative_mad": 0.009299966170440724,
+                "relative_range": 0.041169261176663634,
+                "relative_split_drift": 0.019886513989495973,
+                "relative_stdev": 0.01368437233209655,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.008848878232444206,
+          0.008940624609226134,
+          0.008990614588667708,
+          0.009029287826724169,
+          0.009046185307386444,
+          0.009048019385919339,
+          0.009059122132091988,
+          0.009217890826138582,
+          0.00920741774819114,
+          0.009224873239343817,
+          0.00920669057152488,
+          0.009210909496654164,
+          0.009212072329087691,
+          0.00920945405960083
+        ]
+      },
+      "context_id": "61fc4145dad6d16e442fba0a"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "handoff_4",
+        "parallel": "serial",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 4.035798949189484,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.03073575313274677,
+        "metadata": {
+          "actual_calls_per_sample": 65,
+          "captured_steps_per_replay": 1,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.019461229162044326,
+                "range_limit": 0.1,
+                "relative_mad": 0.00010815108954842085,
+                "relative_range": 0.0019461229162044329,
+                "relative_split_drift": 0.00042442962756282835,
+                "relative_stdev": 0.0005049584328125809,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.030776122900155873,
+          0.030751507098858172,
+          0.03073575313274677,
+          0.03073575313274677,
+          0.03073575313274677,
+          0.03073575313274677,
+          0.03073575313274677,
+          0.030733046164879433,
+          0.03073870768913856,
+          0.03071729219876803,
+          0.030722707968491775,
+          0.03071729219876803,
+          0.030739446786733775,
+          0.030716307346637432
+        ]
+      },
+      "context_id": "0411a23a2f3ccf41493ece1e"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "handoff_4",
+        "parallel": "dw_first",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 3.956891130656004,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.028686629022870745,
+        "metadata": {
+          "actual_calls_per_sample": 70,
+          "captured_steps_per_replay": 1,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.03362449630041423,
+                "range_limit": 0.1,
+                "relative_mad": 0.00012751662791890499,
+                "relative_range": 0.0033624496300414235,
+                "relative_split_drift": 0.0,
+                "relative_stdev": 0.001017049753629192,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.02877897194453648,
+          0.028698972293308804,
+          0.02871725559234619,
+          0.02868525641305106,
+          0.028686629022870745,
+          0.028685712814331056,
+          0.028683427401951383,
+          0.02873051507132394,
+          0.02870262690952846,
+          0.02868525641305106,
+          0.028685712814331056,
+          0.02874514375414167,
+          0.028686629022870745,
+          0.028682514599391393
+        ]
+      },
+      "context_id": "0411a23a2f3ccf41493ece1e"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "coop_3",
+        "fwd": "handoff_4",
+        "parallel": "dw_first",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 3.9844230050221086,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.027884893803204892,
+        "metadata": {
+          "actual_calls_per_sample": 144,
+          "captured_steps_per_replay": 1,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.4109252383220684,
+                "range_limit": 0.1,
+                "relative_mad": 0.006163878574831026,
+                "relative_range": 0.028532436524414586,
+                "relative_split_drift": 0.012327757149662052,
+                "relative_stdev": 0.00813844600564254,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.02779622210396661,
+          0.027688889039887324,
+          0.02771977749135759,
+          0.02776111165682475,
+          0.027520666519800823,
+          0.027690000004238553,
+          0.02775977717505561,
+          0.028023187664971836,
+          0.02816904282224351,
+          0.027973565502443176,
+          0.028063535690307617,
+          0.028003709903661755,
+          0.02831629048223081,
+          0.028127535529758618
+        ]
+      },
+      "context_id": "0411a23a2f3ccf41493ece1e"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "coop_4",
+        "fwd": "handoff_4",
+        "parallel": "dw_first",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 4.277599975466728,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.02827111217710707,
+        "metadata": {
+          "actual_calls_per_sample": 140,
+          "captured_steps_per_replay": 1,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 14,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.11711970239845106,
+                "range_limit": 0.1,
+                "relative_mad": 0.0028491128225713713,
+                "relative_range": 0.011711970239845106,
+                "relative_split_drift": 0.0019489675323230405,
+                "relative_stdev": 0.003583571436169325,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.028292570795331682,
+          0.028349028314862933,
+          0.028187200001307897,
+          0.028192685331617083,
+          0.028232456956590924,
+          0.028393828868865968,
+          0.028230627945491246,
+          0.028100444210900202,
+          0.028188443846172757,
+          0.028424888849258423,
+          0.028377334276835125,
+          0.028431554635365803,
+          0.02828755643632677,
+          0.02825466791788737
+        ]
+      },
+      "context_id": "0411a23a2f3ccf41493ece1e"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "plain",
+        "fwd": "handoff_4",
+        "parallel": "dx_first",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 4.214512067846954,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.03073575313274677,
+        "metadata": {
+          "actual_calls_per_sample": 65,
+          "captured_steps_per_replay": 1,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 7,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.017620423030974254,
+                "range_limit": 0.1,
+                "relative_mad": 9.606800230224714e-05,
+                "relative_range": 0.001729940076240997,
+                "relative_split_drift": 0.0005286126909292276,
+                "relative_stdev": 0.0006169375095883459,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.03078449322627141,
+          0.030752000441918007,
+          0.030738216180067796,
+          0.03073280041034405,
+          0.03073575313274677,
+          0.03073575313274677,
+          0.030731322215153623
+        ]
+      },
+      "context_id": "0411a23a2f3ccf41493ece1e"
+    },
+    {
+      "config": {
+        "dw": "64x128",
+        "dx": "plain",
+        "fwd": "handoff_4",
+        "parallel": "dw_first",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 3.361991955898702,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.03275303302272674,
+        "metadata": {
+          "actual_calls_per_sample": 62,
+          "captured_steps_per_replay": 1,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 7,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.02048765791786972,
+                "range_limit": 0.1,
+                "relative_mad": 0.00018914393642238661,
+                "relative_range": 0.0007879236234202302,
+                "relative_split_drift": 0.0006146297375360916,
+                "relative_stdev": 0.00030803625994663077,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.032766968973221317,
+          0.032772644873588316,
+          0.03275303302272674,
+          0.03274993358119842,
+          0.03274683798513105,
+          0.0327561286187941,
+          0.03274683798513105
+        ]
+      },
+      "context_id": "0411a23a2f3ccf41493ece1e"
+    },
+    {
+      "config": {
+        "dw": "64x64",
+        "dx": "projection_wide",
+        "fwd": "handoff_4",
+        "parallel": "serial",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 2.775787957943976,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.032778320773955316,
+        "metadata": {
+          "actual_calls_per_sample": 62,
+          "captured_steps_per_replay": 1,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 7,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.02897265676188727,
+                "range_limit": 0.1,
+                "relative_mad": 0.0006454792577904156,
+                "relative_range": 0.0028972656761887274,
+                "relative_split_drift": 0.0,
+                "relative_stdev": 0.0011661742531730572,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.03285213055149201,
+          0.03277367930258474,
+          0.032778320773955316,
+          0.03282425865050285,
+          0.032778320773955316,
+          0.03275716304779053,
+          0.03284490493036086
+        ]
+      },
+      "context_id": "0411a23a2f3ccf41493ece1e"
+    },
+    {
+      "config": {
+        "dw": "64x128",
+        "dx": "plain",
+        "fwd": "handoff_4",
+        "parallel": "serial",
+        "prepack": false
+      },
+      "outcome": {
+        "compile_ms": 3.4073360729962587,
+        "error": null,
+        "max_abs_error": null,
+        "median_ms": 0.036789525638927116,
+        "metadata": {
+          "actual_calls_per_sample": 55,
+          "captured_steps_per_replay": 1,
+          "min_batch_ms": 2.0,
+          "queued": true,
+          "rejected_batches": [],
+          "requested_calls_per_sample": 4,
+          "runtime_timing_quality_revision": 1,
+          "sampling": {
+            "actual_samples": 7,
+            "collection": {
+              "quality": {
+                "drift_limit": 0.03,
+                "quality_score": 0.05060767504570474,
+                "range_limit": 0.1,
+                "relative_mad": 0.0009171831025745724,
+                "relative_range": 0.005060767504570286,
+                "relative_split_drift": 0.0015182302513711422,
+                "relative_stdev": 0.0017539617253913666,
+                "stationary": true
+              },
+              "stationary": true
+            }
+          },
+          "timing_batch_revision": 2
+        },
+        "status": "ok",
+        "timings_ms": [
+          0.03675578290765936,
+          0.036789525638927116,
+          0.036808143962513314,
+          0.036808143962513314,
+          0.0367336706681685,
+          0.0367336706681685,
+          0.03691985390403054
+        ]
+      },
+      "context_id": "0411a23a2f3ccf41493ece1e"
+    }
+  ],
+  "plans": {
+    "plain0": {
+      "prepack": false,
+      "fwd": "handoff_4",
+      "dx": "plain",
+      "dw": "64x64",
+      "parallel": "dw_first"
+    },
+    "plain1": {
+      "prepack": true,
+      "fwd": "coop_4",
+      "dx": "plain",
+      "dw": "64x64",
+      "parallel": "dw_first"
+    },
+    "coop0": {
+      "prepack": false,
+      "fwd": "handoff_4",
+      "dx": "coop_3",
+      "dw": "64x64",
+      "parallel": "dw_first"
+    },
+    "coop1": {
+      "prepack": true,
+      "fwd": "coop_4",
+      "dx": "coop_3",
+      "dw": "64x64",
+      "parallel": "dw_first"
+    }
+  },
+  "pinned": {
+    "prepack": false,
+    "fwd": "handoff_4",
+    "dx": "coop_3",
+    "dw": "64x64",
+    "parallel": "dw_first"
+  },
+  "checked_seeds": {
+    "coop0": [
+      711,
+      712,
+      713
+    ],
+    "coop1": [
+      711,
+      712,
+      713
+    ],
+    "plain1": [
+      711,
+      712,
+      713
+    ]
+  },
+  "pairs": {
+    "plain0_plain1": {
+      "ms": {
+        "control": [
+          0.008213333358677724,
+          0.02476533316075802,
+          0.032934666611254215
+        ],
+        "candidate": [
+          0.010885333370727796,
+          0.022876000264659524,
+          0.03385066691165169
+        ]
+      },
+      "groups": [
+        [
+          [
+            "control",
+            0.008210666749315957,
+            0.02467999995375673,
+            0.03289066689709822
+          ],
+          [
+            "candidate",
+            0.011445333172256747,
+            0.024402667302638292,
+            0.03584800101816654
+          ],
+          [
+            "candidate",
+            0.011090666676561037,
+            0.02498933377986153,
+            0.03607999999076128
+          ],
+          [
+            "control",
+            0.00840799999423325,
+            0.024911999702453613,
+            0.033320000395178795
+          ],
+          [
+            "candidate",
+            0.011013333297645053,
+            0.024381333806862433,
+            0.035394667026897274
+          ],
+          [
+            "control",
+            0.008282666599067548,
+            0.02530399989336729,
+            0.03358666691929102
+          ],
+          [
+            "control",
+            0.007936000009067357,
+            0.024965332976231974,
+            0.03290133364498615
+          ],
+          [
+            "candidate",
+            0.01134933321736753,
+            0.024818667055418093,
+            0.03616800003995498
+          ]
+        ],
+        [
+          [
+            "candidate",
+            0.010442666709423065,
+            0.023943999937425058,
+            0.03438666711250941
+          ],
+          [
+            "control",
+            0.008506666752509773,
+            0.02504799949626128,
+            0.033554667296508946
+          ],
+          [
+            "control",
+            0.008392000027621785,
+            0.024669333050648373,
+            0.0330613333111008
+          ],
+          [
+            "candidate",
+            0.010808000108227134,
+            0.022762666922062635,
+            0.033570667107899986
+          ],
+          [
+            "control",
+            0.007992000047427913,
+            0.024586666375398636,
+            0.03257866731534401
+          ],
+          [
+            "candidate",
+            0.010871999974672994,
+            0.023008000416060288,
+            0.03388000031312307
+          ],
+          [
+            "candidate",
+            0.01084266680603226,
+            0.022744000268479187,
+            0.03358666722973188
+          ],
+          [
+            "control",
+            0.007986666673483947,
+            0.025167999789118767,
+            0.03315466673423847
+          ]
+        ],
+        [
+          [
+            "candidate",
+            0.012626666653280457,
+            0.027384000054250162,
+            0.04001066709558169
+          ],
+          [
+            "control",
+            0.00884266667223225,
+            0.024850666367759306,
+            0.033693333777288594
+          ],
+          [
+            "control",
+            0.007965333332928518,
+            0.024567999721815188,
+            0.032533333326379456
+          ],
+          [
+            "candidate",
+            0.011437333421781659,
+            0.022384000321229298,
+            0.03382133351018032
+          ],
+          [
+            "control",
+            0.008445333262595037,
+            0.024519999821980793,
+            0.032965333200991154
+          ],
+          [
+            "candidate",
+            0.010882666722560922,
+            0.02290133371328314,
+            0.03378400051345428
+          ],
+          [
+            "candidate",
+            0.010888000018894672,
+            0.022589333665867645,
+            0.03347733368476232
+          ],
+          [
+            "control",
+            0.007863999965290228,
+            0.02467733295634389,
+            0.03254133369773626
+          ]
+        ],
+        [
+          [
+            "control",
+            0.008215999968039492,
+            0.024562666347871225,
+            0.032778666354715824
+          ],
+          [
+            "candidate",
+            0.011597333398337165,
+            0.02281333366408944,
+            0.034410666984816395
+          ],
+          [
+            "candidate",
+            0.010679999987284342,
+            0.02252800048639377,
+            0.03320800078411897
+          ],
+          [
+            "control",
+            0.007834666680234173,
+            0.025069333147257566,
+            0.03290400002151728
+          ],
+          [
+            "candidate",
+            0.010517333478977283,
+            0.022850666816035908,
+            0.033368000450233616
+          ],
+          [
+            "control",
+            0.00794133338301132,
+            0.025031999684870243,
+            0.032973333882788815
+          ],
+          [
+            "control",
+            0.008450666714149216,
+            0.024445333362867434,
+            0.03289600027104219
+          ],
+          [
+            "candidate",
+            0.01041866660428544,
+            0.02282400041197737,
+            0.033242667404313885
+          ]
+        ]
+      ],
+      "replays_per_sample": 12,
+      "ratios": [
+        [
+          0.7349970332596121,
+          1.0133275200517158,
+          0.9206613990557787
+        ],
+        [
+          0.7567434361229304,
+          1.086226953599593,
+          0.9814624385186766
+        ],
+        [
+          0.7350692718265803,
+          1.0825370458453445,
+          0.9689570777925083
+        ],
+        [
+          0.7622342393569153,
+          1.0867126013556951,
+          0.9878297637886139
+        ]
+      ],
+      "speed": [
+        0.7457489047871187,
+        1.0843788607411784,
+        0.9751696683068231
+      ]
+    },
+    "coop0_coop1": {
+      "ms": {
+        "control": [
+          0.007945333316456527,
+          0.024651999662940703,
+          0.03275333360458414
+        ],
+        "candidate": [
+          0.010829333332367241,
+          0.022776000356922545,
+          0.03351466714714964
+        ]
+      },
+      "groups": [
+        [
+          [
+            "control",
+            0.00820266668840001,
+            0.02470399982606371,
+            0.032906667018930115
+          ],
+          [
+            "candidate",
+            0.011048000073060393,
+            0.0226800002468129,
+            0.03372800008704265
+          ],
+          [
+            "candidate",
+            0.010493333296229443,
+            0.022818667038033407,
+            0.033311999713381134
+          ],
+          [
+            "control",
+            0.007765333245818813,
+            0.024589333217591047,
+            0.03235466747234265
+          ],
+          [
+            "candidate",
+            0.010367999939868847,
+            0.022890666965395212,
+            0.033258666594823204
+          ],
+          [
+            "control",
+            0.007864000004095336,
+            0.024917333231618006,
+            0.03278133366256952
+          ],
+          [
+            "control",
+            0.007778666719483833,
+            0.024847999836007755,
+            0.03262666674951712
+          ],
+          [
+            "candidate",
+            0.010816000013922652,
+            0.02272533377011617,
+            0.03354133324076732
+          ]
+        ],
+        [
+          [
+            "candidate",
+            0.010560000082477927,
+            0.022850666816035908,
+            0.033410667441785336
+          ],
+          [
+            "control",
+            0.008789333359648785,
+            0.024927999824285507,
+            0.03371733364959558
+          ],
+          [
+            "control",
+            0.007933333322095374,
+            0.024661332989732426,
+            0.03259466681629419
+          ],
+          [
+            "candidate",
+            0.01133066687422494,
+            0.022365333667645853,
+            0.03369600015381972
+          ],
+          [
+            "control",
+            0.007893333366761604,
+            0.024615999621649582,
+            0.032509333764513336
+          ],
+          [
+            "candidate",
+            0.011138666809226075,
+            0.022770666982978582,
+            0.03390933355937401
+          ],
+          [
+            "candidate",
+            0.010856000008061528,
+            0.02254933367172877,
+            0.03340533375740051
+          ],
+          [
+            "control",
+            0.00819733339206626,
+            0.024527999572455883,
+            0.032725333546598755
+          ]
+        ],
+        [
+          [
+            "candidate",
+            0.012738666652391354,
+            0.02685066731646657,
+            0.03958933334797621
+          ],
+          [
+            "control",
+            0.008263999945484102,
+            0.02508266658211748,
+            0.0333466666440169
+          ],
+          [
+            "control",
+            0.007951999975678822,
+            0.024642666336148977,
+            0.032594667126735054
+          ],
+          [
+            "candidate",
+            0.010554666786144177,
+            0.022944000239173572,
+            0.03349866687009732
+          ],
+          [
+            "control",
+            0.008383999927900732,
+            0.02455733297392726,
+            0.03294133363912503
+          ],
+          [
+            "candidate",
+            0.01084266665081183,
+            0.022896000494559605,
+            0.0337386674558123
+          ],
+          [
+            "candidate",
+            0.010485333235313496,
+            0.022784000417838495,
+            0.03326933365315199
+          ],
+          [
+            "control",
+            0.00800799997523427,
+            0.024474666298677523,
+            0.03248266689479351
+          ]
+        ],
+        [
+          [
+            "control",
+            0.007597333363567789,
+            0.027058666416754324,
+            0.034656000323593616
+          ],
+          [
+            "candidate",
+            0.011002666782587767,
+            0.02278133373086651,
+            0.03378399989257256
+          ],
+          [
+            "candidate",
+            0.010536000054950515,
+            0.0226906668394804,
+            0.03322666666160027
+          ],
+          [
+            "control",
+            0.008421333429093162,
+            0.024506666387120884,
+            0.032928000359485544
+          ],
+          [
+            "candidate",
+            0.010538666741922498,
+            0.022565333638340235,
+            0.03310399999221166
+          ],
+          [
+            "control",
+            0.007938666657234231,
+            0.02522666643684109,
+            0.03316533348212639
+          ],
+          [
+            "control",
+            0.007874666674373051,
+            0.024549333068231743,
+            0.03242400040229162
+          ],
+          [
+            "candidate",
+            0.01088533333192269,
+            0.022645333626617987,
+            0.033530667424201965
+          ]
+        ]
+      ],
+      "replays_per_sample": 12,
+      "ratios": [
+        [
+          0.7340758387840675,
+          1.0880027837432478,
+          0.9783805462166995
+        ],
+        [
+          0.7333899098431935,
+          1.0873197683033045,
+          0.973375712179916
+        ],
+        [
+          0.7604685868293518,
+          1.07329839708904,
+          0.9746965941302356
+        ],
+        [
+          0.7381130170416911,
+          1.0979353933590728,
+          0.990053523657238
+        ]
+      ],
+      "speed": [
+        0.7360888923430985,
+        1.087661168795479,
+        0.9765350957835688
+      ]
+    },
+    "plain0_coop0": {
+      "ms": {
+        "control": [
+          0.007886666707539309,
+          0.02488266637859245,
+          0.032853333589931324
+        ],
+        "candidate": [
+          0.007889333355706185,
+          0.02489333328170081,
+          0.03277200010294716
+        ]
+      },
+      "groups": [
+        [
+          [
+            "control",
+            0.00769066670909524,
+            0.0246133329346776,
+            0.03230400010943413
+          ],
+          [
+            "candidate",
+            0.00780533339517812,
+            0.024874666550507147,
+            0.03268000017851591
+          ],
+          [
+            "candidate",
+            0.00801333327156802,
+            0.02458933290715019,
+            0.03260266687721014
+          ],
+          [
+            "control",
+            0.00914933334570378,
+            0.025346666264037292,
+            0.03449600003659725
+          ],
+          [
+            "candidate",
+            0.00791733335548391,
+            0.02494399979089697,
+            0.03286133365084728
+          ],
+          [
+            "control",
+            0.009679999862176677,
+            0.02873066657533248,
+            0.038410667019585766
+          ],
+          [
+            "control",
+            0.007602666621096432,
+            0.024642666491369408,
+            0.03224533408259352
+          ],
+          [
+            "candidate",
+            0.008130666761038205,
+            0.024663999831924837,
+            0.03279466709742943
+          ]
+        ],
+        [
+          [
+            "candidate",
+            0.009541333187371492,
+            0.029706666090836126,
+            0.0392480002095302
+          ],
+          [
+            "control",
+            0.00813599997976174,
+            0.024754666568090517,
+            0.03289066720753908
+          ],
+          [
+            "control",
+            0.007885333383455873,
+            0.024949333009620506,
+            0.03283466647068659
+          ],
+          [
+            "candidate",
+            0.00784000001537303,
+            0.02462399968256553,
+            0.03246400070687135
+          ],
+          [
+            "control",
+            0.007669333329734703,
+            0.02536799991503358,
+            0.033037333749234676
+          ],
+          [
+            "candidate",
+            0.008303999978428086,
+            0.0249973329094549,
+            0.033301333586374916
+          ],
+          [
+            "candidate",
+            0.00786133335592846,
+            0.02491200001289447,
+            0.032773333601653576
+          ],
+          [
+            "control",
+            0.007789333312151332,
+            0.024949333164840937,
+            0.0327386666710178
+          ]
+        ],
+        [
+          [
+            "candidate",
+            0.007714666581402223,
+            0.026141332928091288,
+            0.03385600013037523
+          ],
+          [
+            "control",
+            0.008229333364094297,
+            0.024815999747564394,
+            0.03304533349970976
+          ],
+          [
+            "control",
+            0.007792000037928422,
+            0.02469866645211975,
+            0.0324906666452686
+          ],
+          [
+            "candidate",
+            0.007805333356373012,
+            0.02456799941137433,
+            0.03237333334982395
+          ],
+          [
+            "control",
+            0.007888000031622747,
+            0.024674666424592335,
+            0.032562666883071266
+          ],
+          [
+            "candidate",
+            0.007813333300873637,
+            0.024647999710092943,
+            0.032461333399017654
+          ],
+          [
+            "candidate",
+            0.007799999982429047,
+            0.024650666086624067,
+            0.03245066696157058
+          ],
+          [
+            "control",
+            0.008256000000983477,
+            0.0246133329346776,
+            0.03286933402220408
+          ]
+        ],
+        [
+          [
+            "control",
+            0.009775999972286323,
+            0.029658666501442593,
+            0.039434666745364666
+          ],
+          [
+            "candidate",
+            0.008181333425454795,
+            0.02546399940426151,
+            0.03364533403267463
+          ],
+          [
+            "candidate",
+            0.007717333307179312,
+            0.025053333025425673,
+            0.03277066660424074
+          ],
+          [
+            "control",
+            0.00820266668840001,
+            0.02465599977100889,
+            0.032858666963875294
+          ],
+          [
+            "candidate",
+            0.008261333258512119,
+            0.02504266643275817,
+            0.0333040002733469
+          ],
+          [
+            "control",
+            0.00783733332840105,
+            0.025010666499535244,
+            0.03284800021598736
+          ],
+          [
+            "control",
+            0.007791999999123315,
+            0.024967999507983524,
+            0.03276000047723452
+          ],
+          [
+            "candidate",
+            0.008002666601290306,
+            0.024621332995593548,
+            0.032624000372985996
+          ]
+        ]
+      ],
+      "replays_per_sample": 12,
+      "ratios": [
+        [
+          1.057080689027975,
+          1.0090972649424115,
+          1.0202419183666926
+        ],
+        [
+          0.9696469829232338,
+          0.9997862774903338,
+          0.9947130492718379
+        ],
+        [
+          1.0328092996028426,
+          1.0015145862223322,
+          1.008010853798966
+        ],
+        [
+          0.9911023226825213,
+          0.9976578279316892,
+          0.994430547816355
+        ]
+      ],
+      "speed": [
+        1.0115260809349302,
+        1.0006496855789673,
+        1.0013178037612203
+      ]
+    },
+    "plain1_coop1": {
+      "ms": {
+        "control": [
+          0.010818666662089527,
+          0.022696000368644796,
+          0.03355733367304008
+        ],
+        "candidate": [
+          0.01064000007075568,
+          0.022724000349019967,
+          0.0334026669152081
+        ]
+      },
+      "groups": [
+        [
+          [
+            "control",
+            0.010482666625951728,
+            0.023013333479563396,
+            0.03349600049356619
+          ],
+          [
+            "candidate",
+            0.010634666696811715,
+            0.022888000433643658,
+            0.03352266736328602
+          ],
+          [
+            "candidate",
+            0.010479999938979745,
+            0.022952000455309946,
+            0.03343200031667948
+          ],
+          [
+            "control",
+            0.011210666736587882,
+            0.022506666990617912,
+            0.033717333960036434
+          ],
+          [
+            "candidate",
+            0.011266666852558652,
+            0.02271200033525626,
+            0.033978666799763836
+          ],
+          [
+            "control",
+            0.010805333343644937,
+            0.022730667144060135,
+            0.033536000487705074
+          ],
+          [
+            "control",
+            0.01059466654745241,
+            0.02282400041197737,
+            0.03341866688181957
+          ],
+          [
+            "candidate",
+            0.010496000060811639,
+            0.02292533389603098,
+            0.03342133325835069
+          ]
+        ],
+        [
+          [
+            "candidate",
+            0.010920000107338032,
+            0.02729066725199421,
+            0.03821066642800967
+          ],
+          [
+            "control",
+            0.011125333296755949,
+            0.022661333593229454,
+            0.033786666579544544
+          ],
+          [
+            "control",
+            0.010776000019783774,
+            0.022597333571563166,
+            0.033373333203295864
+          ],
+          [
+            "candidate",
+            0.010720000059033433,
+            0.022570667167504627,
+            0.03329066652804613
+          ],
+          [
+            "control",
+            0.010831999980534116,
+            0.02297866701458891,
+            0.033810666451851525
+          ],
+          [
+            "candidate",
+            0.010922666794310013,
+            0.0223733337285618,
+            0.033296000212430954
+          ],
+          [
+            "candidate",
+            0.011101333346838752,
+            0.02232266714175542,
+            0.03342400025576353
+          ],
+          [
+            "control",
+            0.010792000064005455,
+            0.0225600004196167,
+            0.03335200001796087
+          ]
+        ],
+        [
+          [
+            "candidate",
+            0.012090666762863597,
+            0.025616000406444073,
+            0.03770666693647703
+          ],
+          [
+            "control",
+            0.010973333458726605,
+            0.02280000022922953,
+            0.03377333345512549
+          ],
+          [
+            "control",
+            0.01087466673925519,
+            0.02282400041197737,
+            0.03369866715123256
+          ],
+          [
+            "candidate",
+            0.01057333336211741,
+            0.02259200035283963,
+            0.03316533348212639
+          ],
+          [
+            "control",
+            0.01092533340367178,
+            0.022797333542257547,
+            0.03372266702353954
+          ],
+          [
+            "candidate",
+            0.010645333444699645,
+            0.022738666894535225,
+            0.03338400057206551
+          ],
+          [
+            "candidate",
+            0.010634666696811715,
+            0.02273600036278367,
+            0.0333706671372056
+          ],
+          [
+            "control",
+            0.010714666685089469,
+            0.02261333369339506,
+            0.03332800014565388
+          ]
+        ],
+        [
+          [
+            "control",
+            0.010613333278646072,
+            0.02465866707886259,
+            0.0352720000470678
+          ],
+          [
+            "candidate",
+            0.011170666664838791,
+            0.022984000233312447,
+            0.03415466658771038
+          ],
+          [
+            "candidate",
+            0.01054133342889448,
+            0.02252000042547782,
+            0.0330613333111008
+          ],
+          [
+            "control",
+            0.010837333276867867,
+            0.02260533378769954,
+            0.03344266644368569
+          ],
+          [
+            "candidate",
+            0.010570666675145427,
+            0.022706666806091864,
+            0.033277333714067936
+          ],
+          [
+            "control",
+            0.01046933326870203,
+            0.02253600039208929,
+            0.03300533350557089
+          ],
+          [
+            "control",
+            0.011074666632339358,
+            0.022504000303645928,
+            0.03357866685837507
+          ],
+          [
+            "candidate",
+            0.010226666694507003,
+            0.02253600039208929,
+            0.03276266654332479
+          ]
+        ]
+      ],
+      "replays_per_sample": 12,
+      "ratios": [
+        [
+          1.0127460783213018,
+          0.9943538976714561,
+          1.0011550098594382
+        ],
+        [
+          0.9899890037195057,
+          1.0070012963343842,
+          1.0065947139022529
+        ],
+        [
+          1.0244360901295877,
+          1.0026974691969501,
+          1.0099868142315451
+        ],
+        [
+          1.016041419562575,
+          0.9977602333224864,
+          1.0102906239679643
+        ]
+      ],
+      "speed": [
+        1.0143910726454048,
+        1.0002227585795158,
+        1.0082879111337337
+      ]
+    }
+  }
+}

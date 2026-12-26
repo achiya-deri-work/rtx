@@ -1,0 +1,106 @@
+--- pingpong.py
++++ panel.py
+@@ -72,6 +72,7 @@
+ 
+ 
+ class PingPongGemm:
++    late_wait = 0
+     wait_for_pack = False
+     fixed_projection_scale = False
+     split_k = 1
+@@ -106,7 +107,7 @@
+         regions=None,
+         dw_tile=(128, 128),
+     ):
+-        from ._expert_cache import device_info
++        from rtx.kernels._expert_cache import device_info
+ 
+         reason = config.rejection(problem)
+         if reason or config.mma_schedule != "pingpong":
+@@ -270,6 +271,8 @@
+             b.shape, self.sf_vec_size
+         )
+         sfb_tensor = cute.make_tensor(sfb.iterator, self.sfb_layout)
++        a = cute.make_tensor(a.iterator,cute.make_layout((self.m * 4, 128, 1), stride=(128,1,self.m * 512)))
++        b = cute.make_tensor(b.iterator,cute.make_layout((self.n * 4, 128, 1), stride=(128,1,self.n * 512)))
+         self.kernel(
+             a,
+             b,
+@@ -404,7 +407,7 @@
+         gSFA = cute.zipped_divide(mSFA, (128, self.tile_shape_mnk[2]))
+         gSFB = cute.zipped_divide(mSFB, (128, self.tile_shape_mnk[2]))
+ 
+-        k_tile_cnt = gA.shape[1][1] // self.split_k
++        k_tile_cnt = 4
+ 
+         tiler_mn = (self.tile_shape_mnk[0], self.tile_shape_mnk[1])
+         if cutlass.const_expr(not self.glu):
+@@ -452,9 +455,11 @@
+         tile = cute.arch.block_idx()[0]
+ 
+         # Only setup may overlap the pack. No input or factor loads before this wait.
+-        if cutlass.const_expr(self.wait_for_pack):
++        if cutlass.const_expr(self.wait_for_pack and self.late_wait == 0):
+             nvvm.griddepcontrol("wait")
+         cute.arch.sync_threads()
++        if cutlass.const_expr(self.wait_for_pack and self.late_wait == 1):
++            nvvm.griddepcontrol("wait")
+ 
+         if cutlass.const_expr(self.side_warps):
+             factor, side_args = factor
+@@ -463,7 +468,9 @@
+             cute.arch.setmaxregister_decrease(self.load_register_requirement)
+ 
+             if warp_idx == self.tma_load_warp_id:
+-                while tile < self.count:
++                if cutlass.const_expr(self.wait_for_pack and self.late_wait == 2):
++                    nvvm.griddepcontrol("wait")
++                if tile < self.count:
+                     tile_coord_mnl = self.coord(tile)
+                     cta_m, cta_n, cta_l = (
+                         tile_coord_mnl[0],
+@@ -511,13 +518,13 @@
+                             cute.arch.sync_warp()
+ 
+                         cute_ext.tma_load(
+-                            gA_tile[(None, None, k_tile)],
++                            gA[(None, None), (cta_m * 4 + k_tile, 0, 0)],
+                             sA[(None, None, stage_idx)],
+                             mbar,
+                             update_expect_tx=True,
+                         )
+                         cute_ext.tma_load(
+-                            gB_tile[(None, None, k_tile)],
++                            gB[(None, None), (cta_n * 4 + k_tile, 0, 0)],
+                             sB[(None, None, stage_idx)],
+                             mbar,
+                             update_expect_tx=True,
+@@ -656,7 +663,7 @@
+                 for _i in cutlass.range(k_tile_cnt, unroll=1):
+                     consumer_state = pipeline_advance_iterator(raw_pipe, consumer_state)
+ 
+-            while tile < self.count:
++            if tile < self.count:
+                 tile_coord_mnl = self.coord(tile)
+                 if cutlass.const_expr(not self.glu):
+                     gC_cta_tile = gC_mn_tiled[(None, None), tile_coord_mnl]
+--- eden_projection.py
++++ panelpack.py
+@@ -6,7 +6,7 @@
+ from cutlass import BFloat16, Float32, Int32, Uint8, Uint16, Uint32, cute
+ from cutlass.experimental.primitives import nvvm_wrapper as nvvm
+ 
+-from .situ_eden import Codec
++from rtx.kernels.situ_eden import Codec
+ 
+ 
+ @dataclass(frozen=True)
+@@ -43,7 +43,7 @@
+         word, scale = self.encode46(values, outer, False)
+         nvvm.inline_ptx_hl(
+             "st.global.u32 [{$r0}], {$r1};",
+-            read_only_args=[q.iterator + (row * k + col) // 2, word],
++            read_only_args=[q.iterator + tile * 8192 + row % 128 * 64 + col % 128 // 2, word],
+         )
+         if lane < 16:
+             s[tile * 1024 + warp % 2 * 512 + warp // 2 % 32 * 16 + lane] = scale

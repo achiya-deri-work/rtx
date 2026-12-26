@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 from statistics import mean, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import report_situ_bound_muon as original
 from . import train_situ_bound_clip as study
 from .report_nvfp4_tail import write
@@ -17,7 +19,12 @@ ROOT = study.ROOT
 def check_setup(meta, prior, tokens):
     assert meta["tokens"] == prior["tokens"] == tokens
     assert all(meta[k] == prior[k] for k in ("device", "torch"))
-    assert meta["sources"] == study.sources(5 if tokens == 4096 else 0)
+    assert same_sources(
+        meta["sources"],
+        study.sources(5 if tokens == 4096 else 0),
+        "50b65c3793c2627041ce639631a3627cd7db49c2b0e7c759fda7e31704a84df8",
+        "a80500154577192dbeef2e029f82bb62743b78e91532490e90eeec20d0d8e916",
+    )
     assert meta["limit"] == study.LIMIT and meta["warm"] == study.WARM
     assert meta["plans"] == [r["winner"] for r in prior["setup"]]
 

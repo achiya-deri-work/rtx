@@ -1,0 +1,9 @@
+# Isolate post-warmup clipping on AdamW parameters
+
+The [parent expert Muon study](../README.md) showed frequent clipping outside the routed experts, mostly in steps 101–400. The [older sparse study](../../../../../../clipping/README.md) changed the global threshold from step one. Here the routed pairs each keep their separate unit clip throughout.
+
+Keep the same six-block E32 model and optimizer groups. Keep the original non-expert limit of 1 through step 100, then use 1.5 for steps 101–1,000. The higher threshold was chosen from existing control norms to remove most moderate clipping while retaining protection on spikes. Use the same threshold in NVFP4 and MXFP8. Test both pool sizes with the same seeds 731–733 and the same physical GPUs, training windows and validation targets as before. Reuse the exact selected configurations and archived unit-limit controls. Check equality of initialization, training history through the first changed clip, step 100 parameter and gradient hashes, routes, RNG and scores. Require RNG agreement and finite quantities throughout. Verify the partition of the pre-clip squared norm before interpreting the diagnostics.
+
+Compare the 1,000-step native NVFP4 loss change and the change in the NVFP4 minus MXFP8 loss gap, per matched seed. Report both accuracies, late means over steps 800, 900 and 1,000, the common BF16 readout and across-seed variability. A smaller gap alone is insufficient if the NVFP4 arm gets worse. Seek consistently lower NVFP4 loss and a smaller gap on both pools before recommending a change. This exploratory test does not set a quality margin or measure throughput.
+
+Report pre-clip gradient norm shares by parameter family on the intervened trajectory. Distinguish the amount by which clipping rescales gradients before AdamW from any change in the eventual parameter update.

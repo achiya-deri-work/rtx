@@ -127,9 +127,13 @@ def verify(root, opt, seed, plans):
             or row["train_hash"] == row["validation_hash"]
         ):
             raise ValueError("Changed training recipe or data split")
-        if experts.pop("nv_shared") != asdict(shared) or experts.pop(
-            "nv_schedule"
-        ) != asdict(SiTUExpertSchedule(**args.bank["plan"])):
+        # E36 predates the three optional parallel packing schedules.
+        saved_shared = experts.pop("nv_shared")
+        for opt_name in ("gu_parallel", "joint_pack", "down_parallel"):
+            saved_shared.setdefault(opt_name, "")
+        if saved_shared != asdict(shared) or experts.pop("nv_schedule") != asdict(
+            SiTUExpertSchedule(**args.bank["plan"])
+        ):
             raise ValueError("Wrong training plans")
         if [r["step"] for r in row["records"]] != list(range(0, 601, 100)):
             raise ValueError("Missing checkpoints")

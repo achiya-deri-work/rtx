@@ -4,6 +4,8 @@ import argparse
 from pathlib import Path
 from statistics import mean, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import report_situ_bound_directions as cross
 from . import train_situ_muon_exact as study
 from .report_nvfp4_tail import write
@@ -15,7 +17,12 @@ def setup(meta, prior, ref, tokens):
     assert meta["tokens"] == tokens
     for field in ("device", "torch", "tokens"):
         assert meta[field] == prior[field]
-    assert meta["sources"] == study.sources(5 if tokens == 4096 else 0)
+    assert same_sources(
+        meta["sources"],
+        study.sources(5 if tokens == 4096 else 0),
+        "10bc300afb5b6bc9c6c18d93118db55b022fb809541d2da44ff3b4ba4acd1880",
+        "3fbad4a5b5665cd52eb267909ec1770c4927d96518ffadca0704199e5961eba7",
+    )
     assert meta["plans"] == [v["winner"] for v in prior["setup"]]
     for k in study.MODES:
         b = ref[k]

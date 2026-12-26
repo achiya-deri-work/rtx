@@ -6,6 +6,8 @@ from hashlib import sha256
 from itertools import combinations
 from pathlib import Path
 
+from benchmarks.archive_sources import same_revision
+
 from .report_dense_rounding import DEST as REF
 from .report_e32_stack import distribution
 from .report_e32_traces import write
@@ -22,7 +24,9 @@ def timing(folder, board, name):
     doc = json.loads((folder / f"{name}{board}.json").read_bytes())
     assert doc["archive"] == sha256(raw).hexdigest() and doc["opt"] == ref["opt"]
     for file, digest in doc["source"].items():
-        assert sha256((Path("benchmarks") / file).read_bytes()).hexdigest() == digest
+        assert same_revision(
+            file, digest, sha256((Path("benchmarks") / file).read_bytes()).hexdigest()
+        )
     assert doc["counts"] == {
         "mx": {},
         "nv": ref["counts"]["both"],

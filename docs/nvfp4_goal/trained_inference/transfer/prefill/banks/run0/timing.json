@@ -1,0 +1,3533 @@
+{
+  "source": "a79724fe5a26a1db41c02bd81afa8f2a7f9c9a513e3a69df5666bad88eb21a18",
+  "shard": 0,
+  "meta": {
+    "key": "moe82-muon-712",
+    "board": "e49400af2589b51122b72676e3b53739fc6f20117f5dd80952731549b0d7a127",
+    "source": "83487208a07966c12d4f743204a1f10fcfd92c54f75b484d8156fe851f593a18",
+    "hash": "4f634f316c39fbfe1f124c4e430ef73a85fac506344d529a7c61341a1e0e7b14",
+    "log": "721a9afbeec9a0897e83c6913bbf73b27c6fa9aee12b32e31719d0fc993bcd31",
+    "matched_validation": 1
+  },
+  "router": {
+    "config": {
+      "forward": {
+        "threads": 128,
+        "row_groups": 1,
+        "column_groups": 4
+      },
+      "backward": {
+        "threads": 128,
+        "row_groups": 1,
+        "column_groups": 4
+      },
+      "segmented_quotas": true,
+      "quota_threshold": 512,
+      "qb_backend": "native_warp",
+      "qb_threads": 128,
+      "metadata_backend": "cute",
+      "metadata_threads": 128,
+      "quota_cache_items": 4,
+      "quota_threads": 256,
+      "quota_early_exit": true,
+      "packed_column_cache_items": 0,
+      "packed_row_backend": "cta",
+      "packed_column_shards_forward": 0,
+      "packed_column_shards_backward": 0,
+      "packed_qb_column_backend": "row_major",
+      "packed_sinkhorn_backend": "staged",
+      "packed_persistent_threads": 0,
+      "flat_column_shards_forward": 8,
+      "flat_column_shards_backward": 8,
+      "flat_row_backend": "warp",
+      "packed_repair_backend": "mixed"
+    },
+    "autotune": "off"
+  },
+  "modes": {
+    "separate": {
+      "prepare_s": 1.0331654220353812,
+      "calls": [
+        {
+          "shape": [
+            16,
+            512
+          ],
+          "first_s": 10.12614772701636,
+          "warm_s": 0.011539191007614136,
+          "hash": "bbc69c76e3f0605a7944727fab44cb8c6d0630cb5d42e9346706ed18d982c83d"
+        },
+        {
+          "shape": [
+            1,
+            512
+          ],
+          "first_s": 7.71683807997033,
+          "warm_s": 0.008347323979251087,
+          "hash": "fe0f8a7e652c32f60038716d53ad5810caf5ce741f22fa72645e74ea1e09d7cf"
+        },
+        {
+          "shape": [
+            1,
+            128
+          ],
+          "first_s": 6.7398181420285255,
+          "warm_s": 0.00834851700346917,
+          "hash": "2652e9292c71ab7713a52fa24b2990d0641371e7cc8cd95dec5acc19baf286a1"
+        }
+      ],
+      "bytes": 47620752,
+      "plans": [
+        {
+          "routed": {
+            "8192": {
+              "gate": "register",
+              "scatter": true,
+              "panel": 0,
+              "grouped_scales": true
+            },
+            "512": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            },
+            "128": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            }
+          },
+          "shared": {
+            "8192": {
+              "gate": "tma",
+              "tile": "plain",
+              "k128": false
+            },
+            "512": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            },
+            "128": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            }
+          }
+        },
+        {
+          "routed": {
+            "8192": {
+              "gate": "register",
+              "scatter": true,
+              "panel": 0,
+              "grouped_scales": true
+            },
+            "512": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            },
+            "128": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            }
+          },
+          "shared": {
+            "8192": {
+              "gate": "tma",
+              "tile": "plain",
+              "k128": false
+            },
+            "512": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            },
+            "128": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            }
+          }
+        },
+        {
+          "routed": {
+            "8192": {
+              "gate": "register",
+              "scatter": true,
+              "panel": 0,
+              "grouped_scales": true
+            },
+            "512": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            },
+            "128": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            }
+          },
+          "shared": {
+            "8192": {
+              "gate": "tma",
+              "tile": "plain",
+              "k128": false
+            },
+            "512": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            },
+            "128": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            }
+          }
+        },
+        {
+          "routed": {
+            "8192": {
+              "gate": "register",
+              "scatter": true,
+              "panel": 0,
+              "grouped_scales": true
+            },
+            "512": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            },
+            "128": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            }
+          },
+          "shared": {
+            "8192": {
+              "gate": "tma",
+              "tile": "plain",
+              "k128": false
+            },
+            "512": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            },
+            "128": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            }
+          }
+        },
+        {
+          "routed": {
+            "8192": {
+              "gate": "register",
+              "scatter": true,
+              "panel": 0,
+              "grouped_scales": true
+            },
+            "512": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            },
+            "128": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            }
+          },
+          "shared": {
+            "8192": {
+              "gate": "tma",
+              "tile": "plain",
+              "k128": false
+            },
+            "512": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            },
+            "128": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            }
+          }
+        },
+        {
+          "routed": {
+            "8192": {
+              "gate": "register",
+              "scatter": true,
+              "panel": 0,
+              "grouped_scales": true
+            },
+            "512": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            },
+            "128": {
+              "gate": "tma",
+              "scatter": false,
+              "panel": 0,
+              "grouped_scales": false
+            }
+          },
+          "shared": {
+            "8192": {
+              "gate": "tma",
+              "tile": "plain",
+              "k128": false
+            },
+            "512": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            },
+            "128": {
+              "gate": "tma",
+              "tile": "64x64",
+              "k128": false
+            }
+          }
+        }
+      ]
+    },
+    "nv": {
+      "prepare_s": 0.13808449206408113,
+      "calls": [
+        {
+          "shape": [
+            16,
+            512
+          ],
+          "first_s": 3.721819894039072,
+          "warm_s": 0.010886830976232886,
+          "hash": "bbc69c76e3f0605a7944727fab44cb8c6d0630cb5d42e9346706ed18d982c83d"
+        },
+        {
+          "shape": [
+            1,
+            512
+          ],
+          "first_s": 3.77267438697163,
+          "warm_s": 0.00788852700497955,
+          "hash": "fe0f8a7e652c32f60038716d53ad5810caf5ce741f22fa72645e74ea1e09d7cf"
+        },
+        {
+          "shape": [
+            1,
+            128
+          ],
+          "first_s": 3.7541864530649036,
+          "warm_s": 0.007907742983661592,
+          "hash": "2652e9292c71ab7713a52fa24b2990d0641371e7cc8cd95dec5acc19baf286a1"
+        }
+      ],
+      "bytes": 47620752
+    },
+    "fixed": {
+      "prepare_s": 0.14233072008937597,
+      "calls": [
+        {
+          "shape": [
+            16,
+            512
+          ],
+          "first_s": 3.334475800045766,
+          "warm_s": 0.01091488404199481,
+          "hash": "bbc69c76e3f0605a7944727fab44cb8c6d0630cb5d42e9346706ed18d982c83d"
+        },
+        {
+          "shape": [
+            1,
+            512
+          ],
+          "first_s": 4.430436067050323,
+          "warm_s": 0.008264389005489647,
+          "hash": "fe0f8a7e652c32f60038716d53ad5810caf5ce741f22fa72645e74ea1e09d7cf"
+        },
+        {
+          "shape": [
+            1,
+            128
+          ],
+          "first_s": 4.442636723979376,
+          "warm_s": 0.008227460086345673,
+          "hash": "2652e9292c71ab7713a52fa24b2990d0641371e7cc8cd95dec5acc19baf286a1"
+        }
+      ],
+      "bytes": 47620752
+    },
+    "mx": {
+      "prepare_s": 0.4653709690319374,
+      "calls": [
+        {
+          "shape": [
+            16,
+            512
+          ],
+          "first_s": 5.997486394946463,
+          "warm_s": 0.011986057041212916,
+          "hash": "91c887034bb1b08fef810e9ed201cd41711cde7a5be2d477b350e8285ea88b10"
+        },
+        {
+          "shape": [
+            1,
+            512
+          ],
+          "first_s": 5.106992366956547,
+          "warm_s": 0.010056880069896579,
+          "hash": "4ce99fb68156a0eaa03d8c9405f4224c7d90ce596e26bb05bb8f1a23ffc330e7"
+        },
+        {
+          "shape": [
+            1,
+            128
+          ],
+          "first_s": 5.548166117980145,
+          "warm_s": 0.00999659695662558,
+          "hash": "94ab29c8217942073f8a9bcf7efa9f81274b8d2ce4358ce970b195a595bada6f"
+        }
+      ],
+      "bytes": 85775280,
+      "plans": [
+        {
+          "8192": {
+            "vector": 1,
+            "gate": "128x128"
+          },
+          "512": {
+            "vector": 1,
+            "gate": "128x64"
+          },
+          "128": {
+            "vector": 1,
+            "gate": "64x64"
+          }
+        },
+        {
+          "8192": {
+            "vector": 1,
+            "gate": "128x128"
+          },
+          "512": {
+            "vector": 1,
+            "gate": "128x64"
+          },
+          "128": {
+            "vector": 1,
+            "gate": "64x64"
+          }
+        },
+        {
+          "8192": {
+            "vector": 1,
+            "gate": "128x128"
+          },
+          "512": {
+            "vector": 1,
+            "gate": "128x64"
+          },
+          "128": {
+            "vector": 1,
+            "gate": "64x64"
+          }
+        },
+        {
+          "8192": {
+            "vector": 1,
+            "gate": "128x128"
+          },
+          "512": {
+            "vector": 1,
+            "gate": "128x64"
+          },
+          "128": {
+            "vector": 1,
+            "gate": "64x64"
+          }
+        },
+        {
+          "8192": {
+            "vector": 1,
+            "gate": "128x128"
+          },
+          "512": {
+            "vector": 1,
+            "gate": "128x64"
+          },
+          "128": {
+            "vector": 1,
+            "gate": "64x64"
+          }
+        },
+        {
+          "8192": {
+            "vector": 1,
+            "gate": "128x128"
+          },
+          "512": {
+            "vector": 1,
+            "gate": "128x64"
+          },
+          "128": {
+            "vector": 1,
+            "gate": "64x64"
+          }
+        }
+      ]
+    },
+    "bf16": {
+      "prepare_s": 0.005196525016799569,
+      "calls": [
+        {
+          "shape": [
+            16,
+            512
+          ],
+          "first_s": 3.732350271078758,
+          "warm_s": 0.016530100954696536,
+          "hash": "9820bee4ff598a87b05194705e46cbff125af6a0fd77a62da2ebc1ea0b56823b"
+        },
+        {
+          "shape": [
+            1,
+            512
+          ],
+          "first_s": 3.2475744779221714,
+          "warm_s": 0.006111484952270985,
+          "hash": "d2fae9a9c00ac4fec6d6cf4a7e5555133aa94520559be42b89b2356a30dc7047"
+        },
+        {
+          "shape": [
+            1,
+            128
+          ],
+          "first_s": 3.7291385480202734,
+          "warm_s": 0.006004814989864826,
+          "hash": "f8ab4e9553433827bac2c633d2b6b37d54a5de62e22d2ff4d48848acb9efbcbf"
+        }
+      ],
+      "bytes": 164626992
+    }
+  },
+  "observations": {
+    "frozen_situ/observations.jsonl": "b16113024a74e28f62fe2df57670255587ca85c0a042d467aac46727783ada4c",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m128_n1024_k1024_w-row_major/observations.jsonl": "0066e2b31d6d1403798f775c8e5fb400ebdaf247125bdbad2660c8c084c629f4",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m128_n2304_k768_w-row_major/observations.jsonl": "0ff28702603c4b8e575d2757790ec56b471d0427aa18ea1bda62e8d9099005e7",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m128_n3072_k1024_w-row_major/observations.jsonl": "a9a012f8a2d776bf92a28f6bb757fd36bc5bda419fadf033add2b8f9904f44b6",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m128_n768_k768_w-row_major/observations.jsonl": "6bbaff8604bd7178d3efb42e706a66071db66f0aa611c2b2db931aee72402dc2",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m512_n1024_k1024_w-row_major/observations.jsonl": "34e67bba96115aabbf39bc856afc31a3e86a82a226bb0de64be23a8f9fb6a88a",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m512_n2304_k768_w-row_major/observations.jsonl": "2f618927381376faf32d491b2057d64b7daa77ca06712f8898cd5a3ceaf9e362",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m512_n3072_k1024_w-row_major/observations.jsonl": "57dd747d5833be1f4780241e7c449b7882e672740d1ffd734e657bfd1b48745a",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m512_n768_k768_w-row_major/observations.jsonl": "0f7a9701b693500f0a93fb6a39135d4e741ecdcddda52e2f3918dd6de158bf80",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m8192_n1024_k1024_w-row_major/observations.jsonl": "644598d91c896fdf4c45b5c603b9474d79605cdd860fbfee4024bfc526e08b3d",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m8192_n2304_k768_w-row_major/observations.jsonl": "7490c734ba1b600fb299f673af7d54a73176f63ae2afed2bfd69fd8e69c1987c",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m8192_n3072_k1024_w-row_major/observations.jsonl": "e128641609a6f6d742853be55507961782534a5c632d7914391ebf201c30cac1",
+    "runtime_sessions/mxfp8_weight_prequant_fwd/52273acae49f86e24e04/m8192_n768_k768_w-row_major/observations.jsonl": "122fba1beefe1ed57d6e3035f6e57600431011d6fb9070a9c41a4eaeec4d5c53"
+  },
+  "policy": {
+    "max_trials": 64,
+    "search_schedule": "progressive",
+    "cache_behavior": "reuse",
+    "max_seconds": 180.0,
+    "pool_size": 128,
+    "candidate_mix": "mixed",
+    "structural_proposals": 512,
+    "retrieval_trials": null,
+    "ranked_opening_trials": 0,
+    "exploration_trials": 1,
+    "baseline_trials": 0,
+    "initial_neighborhood_trials": 0,
+    "local_anchor_tolerance": 0.0,
+    "prior_artifact": null,
+    "prior_search": "hybrid",
+    "region_coverage": true,
+    "predictor_artifact": null,
+    "predictor_heads": [
+      "residual",
+      "mlp"
+    ],
+    "allow_research_prior": false,
+    "exploration": 0.15,
+    "confirmation_repeats": 1,
+    "finalist_rounds": 0,
+    "finalist_margin": 0.005,
+    "finalist_reserve_fraction": 0.2,
+    "seed": 20260914,
+    "warmup": 3,
+    "samples": 5,
+    "calls_per_sample": 3,
+    "backward_measurement_mode": "host",
+    "forward_trials": null,
+    "backward_trials": null,
+    "allow_bf16_dw": true,
+    "preparation_selection": false,
+    "allow_saved_moe": false,
+    "forward_measurement_mode": "host",
+    "max_extra_saved_bytes": 0,
+    "allow_saved_mxfp8": false,
+    "allow_residual_fusion": false,
+    "grouped_mutations": true,
+    "hierarchical_search": false
+  },
+  "torch": "2.15.0+cu132",
+  "captures": {
+    "8192": {
+      "nv": {
+        "shape": [
+          16,
+          512
+        ],
+        "compile_s": 8.27144771895837,
+        "hash": "42efc531436bae7118dad9825d8704733a902507b39230eae1e137505e68858b",
+        "eager_equal": false,
+        "eager_relative_l2": 0.029303329065442085,
+        "compiled_quality": {
+          "loss": 0.9182133674621582,
+          "accuracy": 0.7177734375,
+          "batches": [
+            [
+              0.9262908101081848,
+              0.716796875
+            ],
+            [
+              0.9822286367416382,
+              0.705078125
+            ],
+            [
+              0.9223848581314087,
+              0.712890625
+            ],
+            [
+              0.8950918316841125,
+              0.7257080078125
+            ],
+            [
+              0.9112758636474609,
+              0.7220458984375
+            ],
+            [
+              0.8910564184188843,
+              0.729248046875
+            ],
+            [
+              0.9274677038192749,
+              0.71337890625
+            ],
+            [
+              0.907036304473877,
+              0.718017578125
+            ],
+            [
+              0.9559621810913086,
+              0.7037353515625
+            ],
+            [
+              0.8905823230743408,
+              0.7220458984375
+            ],
+            [
+              0.8464214205741882,
+              0.7354736328125
+            ],
+            [
+              0.9356462955474854,
+              0.714111328125
+            ],
+            [
+              0.8969526886940002,
+              0.7247314453125
+            ],
+            [
+              0.9138163328170776,
+              0.7132568359375
+            ],
+            [
+              0.9440947771072388,
+              0.716796875
+            ],
+            [
+              0.9451066255569458,
+              0.7110595703125
+            ]
+          ]
+        }
+      },
+      "separate": {
+        "shape": [
+          16,
+          512
+        ],
+        "compile_s": 8.197686039027758,
+        "hash": "42efc531436bae7118dad9825d8704733a902507b39230eae1e137505e68858b",
+        "eager_equal": false,
+        "eager_relative_l2": 0.029303329065442085,
+        "compiled_quality": {
+          "loss": 0.9182133674621582,
+          "accuracy": 0.7177734375,
+          "batches": [
+            [
+              0.9262908101081848,
+              0.716796875
+            ],
+            [
+              0.9822286367416382,
+              0.705078125
+            ],
+            [
+              0.9223848581314087,
+              0.712890625
+            ],
+            [
+              0.8950918316841125,
+              0.7257080078125
+            ],
+            [
+              0.9112758636474609,
+              0.7220458984375
+            ],
+            [
+              0.8910564184188843,
+              0.729248046875
+            ],
+            [
+              0.9274677038192749,
+              0.71337890625
+            ],
+            [
+              0.907036304473877,
+              0.718017578125
+            ],
+            [
+              0.9559621810913086,
+              0.7037353515625
+            ],
+            [
+              0.8905823230743408,
+              0.7220458984375
+            ],
+            [
+              0.8464214205741882,
+              0.7354736328125
+            ],
+            [
+              0.9356462955474854,
+              0.714111328125
+            ],
+            [
+              0.8969526886940002,
+              0.7247314453125
+            ],
+            [
+              0.9138163328170776,
+              0.7132568359375
+            ],
+            [
+              0.9440947771072388,
+              0.716796875
+            ],
+            [
+              0.9451066255569458,
+              0.7110595703125
+            ]
+          ]
+        }
+      },
+      "fixed": {
+        "shape": [
+          16,
+          512
+        ],
+        "compile_s": 8.178399833966978,
+        "hash": "42efc531436bae7118dad9825d8704733a902507b39230eae1e137505e68858b",
+        "eager_equal": false,
+        "eager_relative_l2": 0.029303329065442085,
+        "compiled_quality": {
+          "loss": 0.9182133674621582,
+          "accuracy": 0.7177734375,
+          "batches": [
+            [
+              0.9262908101081848,
+              0.716796875
+            ],
+            [
+              0.9822286367416382,
+              0.705078125
+            ],
+            [
+              0.9223848581314087,
+              0.712890625
+            ],
+            [
+              0.8950918316841125,
+              0.7257080078125
+            ],
+            [
+              0.9112758636474609,
+              0.7220458984375
+            ],
+            [
+              0.8910564184188843,
+              0.729248046875
+            ],
+            [
+              0.9274677038192749,
+              0.71337890625
+            ],
+            [
+              0.907036304473877,
+              0.718017578125
+            ],
+            [
+              0.9559621810913086,
+              0.7037353515625
+            ],
+            [
+              0.8905823230743408,
+              0.7220458984375
+            ],
+            [
+              0.8464214205741882,
+              0.7354736328125
+            ],
+            [
+              0.9356462955474854,
+              0.714111328125
+            ],
+            [
+              0.8969526886940002,
+              0.7247314453125
+            ],
+            [
+              0.9138163328170776,
+              0.7132568359375
+            ],
+            [
+              0.9440947771072388,
+              0.716796875
+            ],
+            [
+              0.9451066255569458,
+              0.7110595703125
+            ]
+          ]
+        }
+      },
+      "mx": {
+        "shape": [
+          16,
+          512
+        ],
+        "compile_s": 8.411560276988894,
+        "hash": "e213929f74db37f8d6fc273b7416ede50268655fadce8f372faa88633d0c962c",
+        "eager_equal": false,
+        "eager_relative_l2": 0.010767703875899315,
+        "compiled_quality": {
+          "loss": 0.9128923416137695,
+          "accuracy": 0.719818115234375,
+          "batches": [
+            [
+              0.9219867587089539,
+              0.718017578125
+            ],
+            [
+              0.9791010022163391,
+              0.7061767578125
+            ],
+            [
+              0.9138174653053284,
+              0.7161865234375
+            ],
+            [
+              0.8922091126441956,
+              0.7252197265625
+            ],
+            [
+              0.9046184420585632,
+              0.72509765625
+            ],
+            [
+              0.8848358392715454,
+              0.7318115234375
+            ],
+            [
+              0.922762393951416,
+              0.717041015625
+            ],
+            [
+              0.9027272462844849,
+              0.7200927734375
+            ],
+            [
+              0.9518849849700928,
+              0.70703125
+            ],
+            [
+              0.8841036558151245,
+              0.72509765625
+            ],
+            [
+              0.841054379940033,
+              0.73779296875
+            ],
+            [
+              0.9287734031677246,
+              0.714111328125
+            ],
+            [
+              0.8904982805252075,
+              0.7279052734375
+            ],
+            [
+              0.9099593162536621,
+              0.717041015625
+            ],
+            [
+              0.9385153651237488,
+              0.7181396484375
+            ],
+            [
+              0.939429759979248,
+              0.7103271484375
+            ]
+          ]
+        }
+      },
+      "bf16": {
+        "shape": [
+          16,
+          512
+        ],
+        "compile_s": 8.085124223027378,
+        "hash": "4ddb837b1a845c0c856e1be6cd4199e657152c091aabf189299829eeb38e262b",
+        "eager_equal": false,
+        "eager_relative_l2": 0.004855562467128038,
+        "compiled_quality": {
+          "loss": 0.9127448797225952,
+          "accuracy": 0.72015380859375,
+          "batches": [
+            [
+              0.9219629764556885,
+              0.7181396484375
+            ],
+            [
+              0.9777095913887024,
+              0.707275390625
+            ],
+            [
+              0.9140971899032593,
+              0.71728515625
+            ],
+            [
+              0.8922929763793945,
+              0.7252197265625
+            ],
+            [
+              0.9054278135299683,
+              0.725341796875
+            ],
+            [
+              0.8848379850387573,
+              0.732177734375
+            ],
+            [
+              0.9230917692184448,
+              0.71923828125
+            ],
+            [
+              0.9014143943786621,
+              0.7198486328125
+            ],
+            [
+              0.9510961771011353,
+              0.7054443359375
+            ],
+            [
+              0.8835623264312744,
+              0.7269287109375
+            ],
+            [
+              0.8408206701278687,
+              0.7392578125
+            ],
+            [
+              0.9278666377067566,
+              0.7152099609375
+            ],
+            [
+              0.8909898996353149,
+              0.7279052734375
+            ],
+            [
+              0.9099211096763611,
+              0.716552734375
+            ],
+            [
+              0.9383572936058044,
+              0.71728515625
+            ],
+            [
+              0.940468430519104,
+              0.7093505859375
+            ]
+          ]
+        }
+      }
+    },
+    "512": {
+      "nv": {
+        "shape": [
+          1,
+          512
+        ],
+        "compile_s": 7.893900742987171,
+        "hash": "b722b520326c72db93ec21f60b8f84d5c2adf4fe97ee2471cec291183c4a622c",
+        "eager_equal": false,
+        "eager_relative_l2": 0.02833602949976921
+      },
+      "separate": {
+        "shape": [
+          1,
+          512
+        ],
+        "compile_s": 7.997223766054958,
+        "hash": "b722b520326c72db93ec21f60b8f84d5c2adf4fe97ee2471cec291183c4a622c",
+        "eager_equal": false,
+        "eager_relative_l2": 0.02833602949976921
+      },
+      "fixed": {
+        "shape": [
+          1,
+          512
+        ],
+        "compile_s": 8.150228606071323,
+        "hash": "b722b520326c72db93ec21f60b8f84d5c2adf4fe97ee2471cec291183c4a622c",
+        "eager_equal": false,
+        "eager_relative_l2": 0.02833602949976921
+      },
+      "mx": {
+        "shape": [
+          1,
+          512
+        ],
+        "compile_s": 8.221085257013328,
+        "hash": "aaa1b11c783059a96831d5adf88bfebc8909af940fd86aca5602b9cb1ec473b9",
+        "eager_equal": false,
+        "eager_relative_l2": 0.01161031611263752
+      },
+      "bf16": {
+        "shape": [
+          1,
+          512
+        ],
+        "compile_s": 8.431340638082474,
+        "hash": "d9173968565a0130f487d6cb670d3d4fbc92296c1e452b5d3b818b90b4a87bbc",
+        "eager_equal": false,
+        "eager_relative_l2": 0.007109308149665594
+      }
+    },
+    "128": {
+      "nv": {
+        "shape": [
+          1,
+          128
+        ],
+        "compile_s": 8.244671119027771,
+        "hash": "cfc7d104a034f395b602c2b0259e6e1ee5af3e321cc1f38228efb9c98bec679f",
+        "eager_equal": false,
+        "eager_relative_l2": 0.027671419084072113
+      },
+      "separate": {
+        "shape": [
+          1,
+          128
+        ],
+        "compile_s": 8.156868173973635,
+        "hash": "cfc7d104a034f395b602c2b0259e6e1ee5af3e321cc1f38228efb9c98bec679f",
+        "eager_equal": false,
+        "eager_relative_l2": 0.027671419084072113
+      },
+      "fixed": {
+        "shape": [
+          1,
+          128
+        ],
+        "compile_s": 8.191106669954024,
+        "hash": "cfc7d104a034f395b602c2b0259e6e1ee5af3e321cc1f38228efb9c98bec679f",
+        "eager_equal": false,
+        "eager_relative_l2": 0.027671419084072113
+      },
+      "mx": {
+        "shape": [
+          1,
+          128
+        ],
+        "compile_s": 8.337118422030471,
+        "hash": "ef33451432213f03a269c91bcad2947524f9876a1e6ab9f36403f8089aa47887",
+        "eager_equal": false,
+        "eager_relative_l2": 0.011982616037130356
+      },
+      "bf16": {
+        "shape": [
+          1,
+          128
+        ],
+        "compile_s": 8.148744489066303,
+        "hash": "b92bc5a9b39e972dbfda858d100e22f596425b004e661fa8a96e283e4bff796c",
+        "eager_equal": false,
+        "eager_relative_l2": 0.006332664750516415
+      }
+    }
+  },
+  "before": {
+    "clocks.sm": "2542",
+    "clocks.mem": "13801",
+    "temperature.gpu": "49",
+    "power.draw": "66.31",
+    "utilization.gpu": "0",
+    "memory.used": "3609"
+  },
+  "after": {
+    "clocks.sm": "2857",
+    "clocks.mem": "13801",
+    "temperature.gpu": "56",
+    "power.draw": "279.50",
+    "utilization.gpu": "99",
+    "memory.used": "3609"
+  },
+  "timings": [
+    {
+      "tokens": 8192,
+      "other": "separate",
+      "nv_us": {
+        "n": 16,
+        "p50": 6295.608997344971,
+        "p95": 6366.711378097534,
+        "p99": 6502.761602401733
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 6317.162036895752,
+        "p95": 6568.252325057983,
+        "p99": 6569.227933883667
+      },
+      "groups": [
+        1.0231123445658297,
+        1.0032495888023818,
+        1.0035766546766896,
+        1.003463083293506
+      ],
+      "nv_speedup": 1.003519868985098,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6536.774158477783
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 6567.845821380615
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 6569.471836090088
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6294.3620681762695
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 6316.314220428467
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6295.998096466064
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6297.10578918457
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 6316.051959991455
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 6316.495895385742
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6296.755790710449
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6295.884132385254
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 6315.3839111328125
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6294.069766998291
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 6315.393924713135
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 6318.111896514893
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6295.090198516846
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 6316.0600662231445
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6295.569896697998
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6293.735980987549
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 6316.105842590332
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6294.439792633057
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 6318.933963775635
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 6328.93180847168
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6296.894073486328
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6295.551776885986
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 6317.071914672852
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 6317.773818969727
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6310.023784637451
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 6317.552089691162
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6294.933795928955
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6295.648097991943
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 6317.252159118652
+        }
+      ]
+    },
+    {
+      "tokens": 8192,
+      "other": "fixed",
+      "nv_us": {
+        "n": 16,
+        "p50": 6294.652938842773,
+        "p95": 6357.500910758972,
+        "p99": 6503.692030906677
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 6327.926874160767,
+        "p95": 6538.1834506988525,
+        "p99": 6572.57924079895
+      },
+      "groups": [
+        1.020660086978519,
+        1.005412645514543,
+        1.0051725039752875,
+        1.0052163329047874
+      ],
+      "nv_speedup": 1.005314489209665,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6540.2398109436035
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 6581.178188323975
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 6523.8518714904785
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6296.27799987793
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 6326.858043670654
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6295.331954956055
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6294.7797775268555
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 6327.901840209961
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 6327.978134155273
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6294.496059417725
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6294.464111328125
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 6328.053951263428
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6293.434143066406
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 6328.149795532227
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 6327.559947967529
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6293.320178985596
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 6325.4899978637695
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6296.587944030762
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6294.487953186035
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 6327.951908111572
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6293.7421798706055
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 6329.070091247559
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 6326.858043670654
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6295.201778411865
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6295.3338623046875
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 6326.513767242432
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 6327.670097351074
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6295.1459884643555
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 6328.939914703369
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6294.526100158691
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6294.432163238525
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 6327.67391204834
+        }
+      ]
+    },
+    {
+      "tokens": 8192,
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 6295.111894607544,
+        "p95": 6357.33437538147,
+        "p99": 6504.158067703247
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 7145.845890045166,
+        "p95": 7388.172030448914,
+        "p99": 7388.267874717712
+      },
+      "groups": [
+        1.1542566216003025,
+        1.1351490365424421,
+        1.1349874857808457,
+        1.1352213041472292
+      ],
+      "nv_speedup": 1.1351851703448357,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6540.863990783691
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 7388.291835784912
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 7388.132095336914
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6296.1578369140625
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 7145.989894866943
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6293.434143066406
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6295.601844787598
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 7144.038200378418
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 7144.340038299561
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6295.149803161621
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6295.460224151611
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 7146.647930145264
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6294.06213760376
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 7147.458076477051
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 7144.073963165283
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6294.375896453857
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 7144.040107727051
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6295.722007751465
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6294.745922088623
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 7145.634174346924
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6294.271945953369
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 7143.3820724487305
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 7145.247936248779
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6295.073986053467
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6294.581890106201
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 7145.701885223389
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 7149.310111999512
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6295.730113983154
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 7146.210193634033
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6296.110153198242
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6293.9958572387695
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 7146.580219268799
+        }
+      ]
+    },
+    {
+      "tokens": 8192,
+      "other": "bf16",
+      "nv_us": {
+        "n": 16,
+        "p50": 6294.846057891846,
+        "p95": 6358.3948612213135,
+        "p99": 6503.491640090942
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 8557.430267333984,
+        "p95": 8792.751789093018,
+        "p99": 8793.29309463501
+      },
+      "groups": [
+        1.3782604555226499,
+        1.3594834141227827,
+        1.3590931663542498,
+        1.359439296363887
+      ],
+      "nv_speedup": 1.3594613552433348,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6539.76583480835
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 8792.526245117188
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 8793.428421020508
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6293.982028961182
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 8555.279731750488
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6293.57385635376
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 6294.186115264893
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 8557.24811553955
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 8555.310249328613
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6294.064044952393
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6294.730186462402
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 8559.231758117676
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6296.021938323975
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 8560.420036315918
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 8557.10220336914
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 6295.591831207275
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 8558.028221130371
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6294.554233551025
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6295.792102813721
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 8557.20043182373
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6297.937870025635
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 8555.669784545898
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 8558.212280273438
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 6297.331809997559
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6294.682025909424
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 8557.756423950195
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 8554.770469665527
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6294.961929321289
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 8557.244300842285
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6293.80989074707
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 6295.825958251953
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 8557.612419128418
+        }
+      ]
+    },
+    {
+      "tokens": 512,
+      "other": "separate",
+      "nv_us": {
+        "n": 16,
+        "p50": 1493.5240149497986,
+        "p95": 1542.2275066375732,
+        "p99": 1650.8551120758057
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1503.9389729499817,
+        "p95": 1630.3909420967102,
+        "p99": 1632.3949456214905
+      },
+      "groups": [
+        1.047125534632827,
+        1.009846326347636,
+        1.008847005492766,
+        1.0059505103880093
+      ],
+      "nv_speedup": 1.009346665920201,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1678.0120134353638
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 1632.8959465026855
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 1629.5559406280518
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1496.824026107788
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 1505.31804561615
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1495.4719543457031
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1496.966004371643
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 1503.6920309066772
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 1503.9219856262207
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1491.454005241394
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1492.061972618103
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 1505.2160024642944
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1483.4500551223755
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 1503.5619735717773
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 1503.1119585037231
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1486.706018447876
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 1504.3220520019531
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1484.2840433120728
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1491.569995880127
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 1503.3279657363892
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1488.8759851455688
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 1503.4860372543335
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 1502.6520490646362
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1492.0819997787476
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1495.3199625015259
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 1502.8959512710571
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 1503.9559602737427
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1495.013952255249
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 1504.1719675064087
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1495.758056640625
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1494.9660301208496
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 1504.2999982833862
+        }
+      ]
+    },
+    {
+      "tokens": 512,
+      "other": "fixed",
+      "nv_us": {
+        "n": 16,
+        "p50": 1490.8140301704407,
+        "p95": 1538.7835204601288,
+        "p99": 1642.7407205104828
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1522.0379829406738,
+        "p95": 1654.0765464305878,
+        "p99": 1654.6249330043793
+      },
+      "groups": [
+        1.0636084220565725,
+        1.0222192411887343,
+        1.021867727224756,
+        1.02091718620762
+      ],
+      "nv_speedup": 1.0220434842067452,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1668.7300205230713
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 1653.8480520248413
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 1654.7620296478271
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1492.3139810562134
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 1523.982048034668
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1495.468020439148
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1492.184042930603
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 1522.089958190918
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 1521.1000442504883
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1492.0979738235474
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1490.686058998108
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 1523.3440399169922
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1483.731985092163
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 1522.7320194244385
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 1521.299958229065
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1487.1799945831299
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 1522.3679542541504
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1484.2079877853394
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1492.7740097045898
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 1521.9860076904297
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1487.7079725265503
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 1521.049976348877
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 1521.783947944641
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1490.9260272979736
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1491.9079542160034
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 1521.8939781188965
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 1521.8420028686523
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1490.4160499572754
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 1521.83198928833
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1490.671992301941
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1490.7020330429077
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 1522.5859880447388
+        }
+      ]
+    },
+    {
+      "tokens": 512,
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 1491.3229942321777,
+        "p95": 1536.0809862613678,
+        "p99": 1641.5538132190704
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1650.7859826087952,
+        "p95": 1903.2114744186401,
+        "p99": 1903.4214735031128
+      },
+      "groups": [
+        1.1921330622970183,
+        1.1062072307568502,
+        1.105842460963971,
+        1.1075982973035472
+      ],
+      "nv_speedup": 1.1069027640301987,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1667.922019958496
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1903.473973274231
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1903.1239748001099
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1492.1339750289917
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1654.2320251464844
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1491.3339614868164
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1491.8919801712036
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1652.1960496902466
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1648.7900018692017
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1491.3100004196167
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1491.2819862365723
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1648.2540369033813
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1489.2120361328125
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1649.317979812622
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1648.136019706726
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1486.4380359649658
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1647.1120119094849
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1488.834023475647
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1491.7199611663818
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1648.460030555725
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1488.6879920959473
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1649.9979496002197
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1645.8699703216553
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1491.312026977539
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1492.1159744262695
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1653.6500453948975
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1651.5740156173706
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1491.0320043563843
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1651.877999305725
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1491.8080568313599
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1491.9379949569702
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1652.914047241211
+        }
+      ]
+    },
+    {
+      "tokens": 512,
+      "other": "bf16",
+      "nv_us": {
+        "n": 16,
+        "p50": 1491.9140338897705,
+        "p95": 1539.1874611377716,
+        "p99": 1642.357450723648
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1686.6329908370972,
+        "p95": 1925.2630174160004,
+        "p99": 1925.34219622612
+      },
+      "groups": [
+        1.2106535617779495,
+        1.1279389697041216,
+        1.1295390928522633,
+        1.1304803789025608
+      ],
+      "nv_speedup": 1.1300097358774122,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1668.1499481201172
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 1925.36199092865
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 1925.2300262451172
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1492.1280145645142
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 1684.507966041565
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1491.6620254516602
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1491.096019744873
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 1687.1060132980347
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 1686.1640214920044
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1494.953989982605
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1496.1999654769897
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 1686.553955078125
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1495.2059984207153
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 1686.7120265960693
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 1685.9999895095825
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1490.6580448150635
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 1686.8280172348022
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1494.968056678772
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1491.6720390319824
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 1688.562035560608
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1492.2219514846802
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 1687.127947807312
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 1687.019944190979
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1495.203971862793
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1491.529941558838
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 1685.5299472808838
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 1685.968041419983
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1491.7000532150269
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 1685.9699487686157
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1491.2179708480835
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1490.8339977264404
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 1686.54203414917
+        }
+      ]
+    },
+    {
+      "tokens": 128,
+      "other": "separate",
+      "nv_us": {
+        "n": 16,
+        "p50": 1311.5730285644531,
+        "p95": 1346.166968345642,
+        "p99": 1422.6238012313843
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1336.467981338501,
+        "p95": 1463.2419645786285,
+        "p99": 1463.4723484516144
+      },
+      "groups": [
+        1.0655583029524462,
+        1.020746097249115,
+        1.0207851329742628,
+        1.0166706391722995
+      ],
+      "nv_speedup": 1.0207656151116888,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1441.7380094528198
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 1463.1459712982178
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 1463.5299444198608
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1314.3099546432495
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 1337.1219635009766
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1313.547968864441
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1313.6719465255737
+        },
+        {
+          "group": 0,
+          "arm": "separate",
+          "us": 1336.616039276123
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 1337.8980159759521
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1308.6819648742676
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1309.5680475234985
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 1336.4839553833008
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1309.9080324172974
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 1336.4520072937012
+        },
+        {
+          "group": 1,
+          "arm": "separate",
+          "us": 1329.6799659729004
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1309.041976928711
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 1336.210012435913
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.0460300445557
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.0800046920776
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 1336.7199897766113
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.4240427017212
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 1336.8279933929443
+        },
+        {
+          "group": 2,
+          "arm": "separate",
+          "us": 1335.5120420455933
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.6580505371094
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1314.0439987182617
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 1336.1999988555908
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 1335.4179859161377
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1313.6719465255737
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 1335.6319665908813
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1313.238024711609
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1313.58003616333
+        },
+        {
+          "group": 3,
+          "arm": "separate",
+          "us": 1334.797978401184
+        }
+      ]
+    },
+    {
+      "tokens": 128,
+      "other": "fixed",
+      "nv_us": {
+        "n": 16,
+        "p50": 1309.6920251846313,
+        "p95": 1342.6174819469452,
+        "p99": 1409.2595040798187
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1352.4229526519775,
+        "p95": 1482.3034703731537,
+        "p99": 1483.5310637950897
+      },
+      "groups": [
+        1.0823878781316578,
+        1.0318529530998022,
+        1.0327753082288638,
+        1.0328585317570687
+      ],
+      "nv_speedup": 1.0328169199929662,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1425.920009613037
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 1483.8379621505737
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 1481.7919731140137
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1310.096025466919
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 1354.390025138855
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1310.215950012207
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1309.4500303268433
+        },
+        {
+          "group": 0,
+          "arm": "fixed",
+          "us": 1354.40194606781
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 1352.2859811782837
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1308.8699579238892
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1309.7599744796753
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 1351.4599800109863
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1309.7120523452759
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 1351.1379957199097
+        },
+        {
+          "group": 1,
+          "arm": "fixed",
+          "us": 1351.449966430664
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1314.8499727249146
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 1353.369951248169
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.6719980239868
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.4120025634766
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 1351.3799905776978
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1314.4099712371826
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 1353.0000448226929
+        },
+        {
+          "group": 2,
+          "arm": "fixed",
+          "us": 1352.012038230896
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.4960451126099
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1314.6940469741821
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 1352.2919416427612
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 1352.8460264205933
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.2939853668213
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 1351.5199422836304
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.3620538711548
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.4340562820435
+        },
+        {
+          "group": 3,
+          "arm": "fixed",
+          "us": 1352.5539636611938
+        }
+      ]
+    },
+    {
+      "tokens": 128,
+      "other": "mx",
+      "nv_us": {
+        "n": 16,
+        "p50": 1309.6150159835815,
+        "p95": 1339.229017496109,
+        "p99": 1408.0730259418488
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1334.6740007400513,
+        "p95": 1542.6589846611023,
+        "p99": 1542.8774237632751
+      },
+      "groups": [
+        1.0970644857714742,
+        1.0200149611470402,
+        1.0181745094261536,
+        1.0136025752988327
+      ],
+      "nv_speedup": 1.0190947352865969,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1425.2840280532837
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1542.5679683685303
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1542.9320335388184
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1308.8239431381226
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1327.9019594192505
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1310.5440139770508
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1309.6719980239868
+        },
+        {
+          "group": 0,
+          "arm": "mx",
+          "us": 1331.9779634475708
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1335.82603931427
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1308.8239431381226
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1310.0899457931519
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1335.7059955596924
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1309.1800212860107
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1334.689974784851
+        },
+        {
+          "group": 1,
+          "arm": "mx",
+          "us": 1335.4460000991821
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1309.5580339431763
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1334.6580266952515
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.4760179519653
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.689998626709
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1332.110047340393
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.8779916763306
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1337.8180265426636
+        },
+        {
+          "group": 2,
+          "arm": "mx",
+          "us": 1328.5160064697266
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1309.3500137329102
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.5380067825317
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1339.4160270690918
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1325.6479501724243
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1310.204029083252
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1326.6780376434326
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.8180294036865
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.0399503707886
+        },
+        {
+          "group": 3,
+          "arm": "mx",
+          "us": 1328.3079862594604
+        }
+      ]
+    },
+    {
+      "tokens": 128,
+      "other": "bf16",
+      "nv_us": {
+        "n": 16,
+        "p50": 1314.1950368881226,
+        "p95": 1342.9589867591858,
+        "p99": 1408.4573864936829
+      },
+      "other_us": {
+        "n": 16,
+        "p50": 1338.2350206375122,
+        "p95": 1574.7994780540466,
+        "p99": 1575.4559397697449
+      },
+      "groups": [
+        1.1121020974111708,
+        1.0178749546680586,
+        1.0179986082017067,
+        1.0217015555370466
+      ],
+      "nv_speedup": 1.0198500818693765,
+      "samples": [
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1424.8319864273071
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 1574.5259523391724
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 1575.6200551986694
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1308.6459636688232
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 1336.6179466247559
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1309.3940019607544
+        },
+        {
+          "group": 0,
+          "arm": "nv",
+          "us": 1309.7180128097534
+        },
+        {
+          "group": 0,
+          "arm": "bf16",
+          "us": 1338.1940126419067
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 1337.1260166168213
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1314.386010169983
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1315.667986869812
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 1338.7060165405273
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1314.6079778671265
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 1337.5719785690308
+        },
+        {
+          "group": 1,
+          "arm": "bf16",
+          "us": 1338.461995124817
+        },
+        {
+          "group": 1,
+          "arm": "nv",
+          "us": 1314.4320249557495
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 1338.3640050888062
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1315.1379823684692
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1314.635992050171
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 1338.886022567749
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1314.046025276184
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 1337.9340171813965
+        },
+        {
+          "group": 2,
+          "arm": "bf16",
+          "us": 1336.7160558700562
+        },
+        {
+          "group": 2,
+          "arm": "nv",
+          "us": 1314.344048500061
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.6519708633423
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 1337.7339839935303
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 1338.2760286331177
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.272050857544
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 1338.6579751968384
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.8900318145752
+        },
+        {
+          "group": 3,
+          "arm": "nv",
+          "us": 1309.5179796218872
+        },
+        {
+          "group": 3,
+          "arm": "bf16",
+          "us": 1336.6400003433228
+        }
+      ]
+    }
+  ],
+  "paired": [
+    {
+      "other": "separate",
+      "tokens": 8192,
+      "speed": 1.003519868985098,
+      "min": 1.0032495888023818,
+      "max": 1.0231123445658297,
+      "nv_n": 16,
+      "nv_p50": 6295.608997344971,
+      "nv_p95": 6366.711378097534,
+      "nv_p99": 6502.761602401733,
+      "other_n": 16,
+      "other_p50": 6317.162036895752,
+      "other_p95": 6568.252325057983,
+      "other_p99": 6569.227933883667
+    },
+    {
+      "other": "fixed",
+      "tokens": 8192,
+      "speed": 1.005314489209665,
+      "min": 1.0051725039752875,
+      "max": 1.020660086978519,
+      "nv_n": 16,
+      "nv_p50": 6294.652938842773,
+      "nv_p95": 6357.500910758972,
+      "nv_p99": 6503.692030906677,
+      "other_n": 16,
+      "other_p50": 6327.926874160767,
+      "other_p95": 6538.1834506988525,
+      "other_p99": 6572.57924079895
+    },
+    {
+      "other": "mx",
+      "tokens": 8192,
+      "speed": 1.1351851703448357,
+      "min": 1.1349874857808457,
+      "max": 1.1542566216003025,
+      "nv_n": 16,
+      "nv_p50": 6295.111894607544,
+      "nv_p95": 6357.33437538147,
+      "nv_p99": 6504.158067703247,
+      "other_n": 16,
+      "other_p50": 7145.845890045166,
+      "other_p95": 7388.172030448914,
+      "other_p99": 7388.267874717712
+    },
+    {
+      "other": "bf16",
+      "tokens": 8192,
+      "speed": 1.3594613552433348,
+      "min": 1.3590931663542498,
+      "max": 1.3782604555226499,
+      "nv_n": 16,
+      "nv_p50": 6294.846057891846,
+      "nv_p95": 6358.3948612213135,
+      "nv_p99": 6503.491640090942,
+      "other_n": 16,
+      "other_p50": 8557.430267333984,
+      "other_p95": 8792.751789093018,
+      "other_p99": 8793.29309463501
+    },
+    {
+      "other": "separate",
+      "tokens": 512,
+      "speed": 1.009346665920201,
+      "min": 1.0059505103880093,
+      "max": 1.047125534632827,
+      "nv_n": 16,
+      "nv_p50": 1493.5240149497986,
+      "nv_p95": 1542.2275066375732,
+      "nv_p99": 1650.8551120758057,
+      "other_n": 16,
+      "other_p50": 1503.9389729499817,
+      "other_p95": 1630.3909420967102,
+      "other_p99": 1632.3949456214905
+    },
+    {
+      "other": "fixed",
+      "tokens": 512,
+      "speed": 1.0220434842067452,
+      "min": 1.02091718620762,
+      "max": 1.0636084220565725,
+      "nv_n": 16,
+      "nv_p50": 1490.8140301704407,
+      "nv_p95": 1538.7835204601288,
+      "nv_p99": 1642.7407205104828,
+      "other_n": 16,
+      "other_p50": 1522.0379829406738,
+      "other_p95": 1654.0765464305878,
+      "other_p99": 1654.6249330043793
+    },
+    {
+      "other": "mx",
+      "tokens": 512,
+      "speed": 1.1069027640301987,
+      "min": 1.105842460963971,
+      "max": 1.1921330622970183,
+      "nv_n": 16,
+      "nv_p50": 1491.3229942321777,
+      "nv_p95": 1536.0809862613678,
+      "nv_p99": 1641.5538132190704,
+      "other_n": 16,
+      "other_p50": 1650.7859826087952,
+      "other_p95": 1903.2114744186401,
+      "other_p99": 1903.4214735031128
+    },
+    {
+      "other": "bf16",
+      "tokens": 512,
+      "speed": 1.1300097358774122,
+      "min": 1.1279389697041216,
+      "max": 1.2106535617779495,
+      "nv_n": 16,
+      "nv_p50": 1491.9140338897705,
+      "nv_p95": 1539.1874611377716,
+      "nv_p99": 1642.357450723648,
+      "other_n": 16,
+      "other_p50": 1686.6329908370972,
+      "other_p95": 1925.2630174160004,
+      "other_p99": 1925.34219622612
+    },
+    {
+      "other": "separate",
+      "tokens": 128,
+      "speed": 1.0207656151116888,
+      "min": 1.0166706391722995,
+      "max": 1.0655583029524462,
+      "nv_n": 16,
+      "nv_p50": 1311.5730285644531,
+      "nv_p95": 1346.166968345642,
+      "nv_p99": 1422.6238012313843,
+      "other_n": 16,
+      "other_p50": 1336.467981338501,
+      "other_p95": 1463.2419645786285,
+      "other_p99": 1463.4723484516144
+    },
+    {
+      "other": "fixed",
+      "tokens": 128,
+      "speed": 1.0328169199929662,
+      "min": 1.0318529530998022,
+      "max": 1.0823878781316578,
+      "nv_n": 16,
+      "nv_p50": 1309.6920251846313,
+      "nv_p95": 1342.6174819469452,
+      "nv_p99": 1409.2595040798187,
+      "other_n": 16,
+      "other_p50": 1352.4229526519775,
+      "other_p95": 1482.3034703731537,
+      "other_p99": 1483.5310637950897
+    },
+    {
+      "other": "mx",
+      "tokens": 128,
+      "speed": 1.0190947352865969,
+      "min": 1.0136025752988327,
+      "max": 1.0970644857714742,
+      "nv_n": 16,
+      "nv_p50": 1309.6150159835815,
+      "nv_p95": 1339.229017496109,
+      "nv_p99": 1408.0730259418488,
+      "other_n": 16,
+      "other_p50": 1334.6740007400513,
+      "other_p95": 1542.6589846611023,
+      "other_p99": 1542.8774237632751
+    },
+    {
+      "other": "bf16",
+      "tokens": 128,
+      "speed": 1.0198500818693765,
+      "min": 1.0178749546680586,
+      "max": 1.1121020974111708,
+      "nv_n": 16,
+      "nv_p50": 1314.1950368881226,
+      "nv_p95": 1342.9589867591858,
+      "nv_p99": 1408.4573864936829,
+      "other_n": 16,
+      "other_p50": 1338.2350206375122,
+      "other_p95": 1574.7994780540466,
+      "other_p99": 1575.4559397697449
+    }
+  ],
+  "orders": [
+    "ABBABAAB",
+    "BAABABBA",
+    "BAABABBA",
+    "ABBABAAB"
+  ],
+  "replays": 16,
+  "reload_of": "24dcd6f4d9a1945377a6f265172205e7b4236bf12e72e222e81e0009272bec1d"
+}

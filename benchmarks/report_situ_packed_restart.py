@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 from statistics import mean, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import train_situ_packed_restart as task
 from .report_nvfp4_tail import write
 from .report_situ_h128_learning import LATE, T95, load, valid
@@ -38,7 +40,11 @@ def audit_pair(d, mx):
 
 def audit(d, opt, seed):
     assert (d["opt"], d["seed"]) == (opt, seed)
-    assert d["sources"] == task.signatures()
+    assert same_sources(
+        d["sources"],
+        task.signatures(),
+        "dc66deab0f6a17fb8bb866bd41ee963660ef240d341b2e1e30dc725f08bddbcc",
+    )
     files = task.packed.paths(opt, seed)
     assert d["controls"] == {k: control.signature(p) for k, p in files.items()}
     mx = load(files["mx"])

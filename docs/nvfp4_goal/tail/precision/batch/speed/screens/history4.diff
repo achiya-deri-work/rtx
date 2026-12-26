@@ -1,0 +1,149 @@
+--- a/benchmarks/profile_tail_fast.py
++++ b/benchmarks/profile_tail_fast.py
+@@ -15,7 +15,6 @@
+ 
+ from . import profile_tail_updates as devices
+ from . import tail_fast_layers as layers
+-from . import tail_fast_muon as fast
+ from .compare_situ_backward import ORDERS
+ 
+ batch = layers.batch
+@@ -30,8 +29,6 @@
+     return sha256(
+         Path(__file__).read_bytes()
+         + Path(layers.__file__).read_bytes()
+-        + Path(fast.__file__).read_bytes()
+-        + Path(layers.__file__).with_name("tail_fast_rope.py").read_bytes()
+         + batch.source().encode()
+     ).hexdigest()
+ 
+@@ -120,18 +117,11 @@
+             v.detach().float().clone().requires_grad_() for v in self.params
+         ]
+         self.opt = optimizer(self.model, self.masters, args.layout, args.optimizer)
+-        self.fast_heads = (
+-            getattr(args, "fast_heads", False) and args.optimizer == "muon"
+-        )
+         self.adam = self.opt if args.optimizer == "adamw" else self.opt.adam
+         self.buf = ids[0].clone()
+         self.metrics = job.metrics
+         if args.compile != "eager":
+             self.compiler_check(args)
+-        self.setup["audit_peak_mib"] = (
+-            torch.cuda.max_memory_allocated() - baseline
+-        ) / 2**20
+-        torch.cuda.reset_peak_memory_stats()
+         for _ in range(WARM):
+             self.buf.copy_(ids[self.n])
+             self.rows.append(torch.stack(self.update()))
+@@ -155,7 +145,15 @@
+         final = torch.cuda.get_rng_state()
+         torch.cuda.set_rng_state(rng)
+         opts = {"triton.cudagraphs": False, "fallback_random": True}
+-        layers.compile_common(self.model, opts, fused=args.compile == "fused")
++        if args.compile == "common":
++            layers.compile_common(self.model, opts)
++        elif args.compile == "block":
++            for block in self.model.layers:
++                block.compile(fullgraph=True, dynamic=False, options=opts)
++        else:
++            self.metrics = torch.compile(
++                job.metrics, fullgraph=True, dynamic=False, options=opts
++            )
+         loss, accuracy, grad = gradients()
+         cos = torch.nn.functional.cosine_similarity(
+             base.float(), grad.float(), dim=0
+@@ -172,8 +170,8 @@
+         }
+         print("COMPILED", self.mode, self.setup["compiler"], flush=True)
+         if not (
+-            cos > 0.995
+-            and relative < 0.10
++            cos > 0.9
++            and relative < 0.5
+             and abs((loss - ref).item()) < 0.01
+             and self.setup["compiler"]["same_rng"]
+         ):
+@@ -192,10 +190,7 @@
+         mark("cast")
+         norm = torch.nn.utils.clip_grad_norm_(self.masters, 1.0, foreach=True)
+         mark("clip")
+-        if self.fast_heads:
+-            fast.step(self.opt, fast_norm=True)
+-        else:
+-            self.opt.step()
++        self.opt.step()
+         mark("optimizer")
+         with torch.no_grad():
+             torch._foreach_copy_(self.params, self.masters)
+@@ -227,7 +222,7 @@
+             ],
+         ]
+ 
+-    def phases(self, *, release=False):
++    def phases(self):
+         # Verify that adding instrumentation reproduces both uninstrumented
+         # updates and the CUDA draws across distinct inputs.
+         state = self.tensors()
+@@ -240,12 +235,6 @@
+             expected.append(torch.stack(self.val))
+         ref = job.digest(state)
+         rng = torch.cuda.get_rng_state()
+-        if release:
+-            # The measured graph is finished. Reclaim its private activation
+-            # pool before capturing the instrumented graph at 32K tokens.
+-            del self.graph, self.val
+-            gc.collect()
+-            torch.cuda.empty_cache()
+         with torch.no_grad():
+             torch._foreach_copy_(state, before)
+         del before
+@@ -286,7 +275,7 @@
+             rng=job.digest([self.rng]),
+         )
+         if profile:
+-            self.setup["phases"] = self.phases(release=True)
++            self.setup["phases"] = self.phases()
+             print("PHASES", self.mode, self.setup["phases"]["median"], flush=True)
+         return self.setup
+ 
+@@ -356,18 +345,13 @@
+     p.add_argument("--shape", nargs=4, type=int, default=(512, 1280, 16, 64))
+     p.add_argument("--optimizer", choices=("muon", "adamw"), default="muon")
+     p.add_argument(
+-        "--compile",
+-        choices=("eager", "common", "fused"),
+-        default="common",
++        "--compile", choices=("eager", "block", "model", "common"), default="block"
+     )
+     p.add_argument("--seed", type=int, choices=(713, 714), default=713)
+     p.add_argument("--tune", action="store_true")
+-    p.add_argument("--fast-heads", action="store_true")
+     p.add_argument("--profile", action="store_true")
+     p.add_argument("--reverse", action="store_true")
+     args = p.parse_args()
+-    if args.batch < 1 or (args.fast_heads and args.optimizer != "muon"):
+-        p.error("Expected positive batch size and Muon with --fast-heads")
+     args.layout = layers.Layout(*args.shape)
+     batch.study.tail_grid.setup()
+     with torch.cuda.stream(torch.cuda.Stream()), batch.mixed.experiment():
+--- a/benchmarks/tail_fast_layers.py
++++ b/benchmarks/tail_fast_layers.py
+@@ -293,15 +293,7 @@
+         return x + l.post_feedforward_layernorm(l.mlp(self.norm(x, n.weight, n.eps)))
+ 
+ 
+-def compile_common(model, opts, *, fused=False):
++def compile_common(model, opts):
+     norm = torch.compile(normalized, fullgraph=True, dynamic=False, options=opts)
+-    if fused:
+-        from .tail_fast_rope import core
+-
+-        if model.config.head_dim != 64:
+-            raise ValueError("Fused trial requires D64 heads")
+-    else:
+-        core = torch.compile(
+-            attention_core, fullgraph=True, dynamic=False, options=opts
+-        )
++    core = torch.compile(attention_core, fullgraph=True, dynamic=False, options=opts)
+     model.layers = nn.ModuleList(CommonBlock(l, norm, core) for l in model.layers)

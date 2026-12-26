@@ -1,0 +1,709 @@
+[
+  {
+    "idx": 1,
+    "shape": [
+      4096,
+      512,
+      1536
+    ],
+    "arm": "direct",
+    "ms": [
+      0.017100000055506825,
+      0.03941599931567907,
+      0.05625199992209673
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_SaveBothrotatedFalse_extra_gridFalse_cheapFalse_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1",
+        5.168000000000006,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o4096512151212097152_te",
+        10.144000000000062,
+        5.360000000000014
+      ]
+    ],
+    "bwd": [
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.7359999999999332,
+        0.0
+      ],
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.7359999999999332,
+        0.9919999999999618
+      ],
+      [
+        "void at::native::(anonymous namespace)::distribution_elementwise_grid_stride_kernel<unsigned long, 2, at::native::t",
+        1.47199999999998,
+        5.087999999999965
+      ],
+      [
+        "triton_poi_fused_rand_0",
+        2.3040000000000873,
+        6.624000000000024
+      ],
+      [
+        "kernel_cutlass_kernel_DualGradientpartialsTrue_rotatedFalse_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf",
+        7.504000000000019,
+        8.991999999999962
+      ],
+      [
+        "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        0.9279999999998836,
+        16.560500000000047
+      ],
+      [
+        "kernel_cutlass_kernel_RoundBothoprtxkernelssitu_edenPrepare_object_at_secondrtxkernelssitu_edenPrepare_object_at__t",
+        2.880000000000109,
+        17.55200000000002
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o153640961409616291456_",
+        9.919999999999902,
+        20.496500000000083
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o409615361153616291456_",
+        7.776000000000067,
+        30.52800000000002
+      ]
+    ]
+  },
+  {
+    "idx": 1,
+    "shape": [
+      4096,
+      512,
+      1536
+    ],
+    "arm": "nv",
+    "ms": [
+      0.01604399981442839,
+      0.04710400104522705,
+      0.06314799981191754
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_PairPackwidth512_fixedTrue_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_",
+        2.5914999999999964,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o4096512151212097152_te",
+        10.048000000000002,
+        2.783999999999992
+      ]
+    ],
+    "bwd": [
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.7359999999999332,
+        0.0
+      ],
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.7359999999998763,
+        0.9919999999999618
+      ],
+      [
+        "void at::native::(anonymous namespace)::distribution_elementwise_grid_stride_kernel<unsigned long, 2, at::native::t",
+        1.4399999999998272,
+        4.991999999999962
+      ],
+      [
+        "triton_poi_fused_rand_0",
+        2.240000000000009,
+        6.52800000000002
+      ],
+      [
+        "kernel_cutlass_kernel_DualGradientpartialsFalse_rotatedTrue_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf",
+        11.183499999999867,
+        8.863999999999919
+      ],
+      [
+        "kernel_cutlass_scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1__0",
+        0.9600000000000364,
+        20.08000000000004
+      ],
+      [
+        "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        0.9275000000000091,
+        21.135999999999967
+      ],
+      [
+        "kernel_cutlass_kernel_JointPartnersfirstrtxkernelssitu_edenPrepare_object_at_secondrtxkernelssitu_edenPrepare_objec",
+        7.1200000000000045,
+        22.160000000000082
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o409615361153616291456_",
+        7.680000000000064,
+        29.45550000000003
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o153640961409616291456_",
+        9.40800000000013,
+        37.232000000000085
+      ]
+    ]
+  },
+  {
+    "idx": 1,
+    "shape": [
+      4096,
+      512,
+      1536
+    ],
+    "arm": "mx",
+    "ms": [
+      0.022756000282242894,
+      0.05119999870657921,
+      0.07394800148904324
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_rtxkernelsmxfp8_quantMXFP8DualQuantKernel_object_at__tensorptrbf16gmemalign16o40965125121_ten",
+        2.495999999999981,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelsmxfp8_gemmMXFP8GemmKernel_object_at__tensorptrf8E4M3FNgmemalign16o40965125121_tenso",
+        16.71999999999997,
+        2.687999999999988
+      ]
+    ],
+    "bwd": []
+  },
+  {
+    "idx": 4,
+    "shape": [
+      4096,
+      512,
+      768
+    ],
+    "arm": "direct",
+    "ms": [
+      0.014275999972596765,
+      0.02931200060993433,
+      0.04361600009724498
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_SaveBothrotatedFalse_extra_gridFalse_cheapFalse_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1",
+        4.288000000000011,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o4096512151212097152_te",
+        6.367999999999995,
+        4.480000000000018
+      ]
+    ],
+    "bwd": [
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.73599999999999,
+        0.0
+      ],
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.73599999999999,
+        0.9919999999999618
+      ],
+      [
+        "void at::native::(anonymous namespace)::distribution_elementwise_grid_stride_kernel<unsigned long, 2, at::native::t",
+        1.4399999999999409,
+        5.05600000000004
+      ],
+      [
+        "triton_poi_fused_rand_0",
+        1.5360000000000582,
+        6.560000000000002
+      ],
+      [
+        "kernel_cutlass_kernel_DualGradientpartialsTrue_rotatedFalse_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf",
+        4.368000000000052,
+        8.192000000000007
+      ],
+      [
+        "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        0.7680000000000291,
+        12.608000000000061
+      ],
+      [
+        "kernel_cutlass_kernel_RoundBothoprtxkernelssitu_edenPrepare_object_at_secondrtxkernelssitu_edenPrepare_object_at__t",
+        1.759999999999991,
+        13.47199999999998
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o76840961409613145728_t",
+        7.680000000000064,
+        15.327999999999975
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o4096768176813145728_te",
+        5.471499999999992,
+        23.151999999999987
+      ]
+    ]
+  },
+  {
+    "idx": 4,
+    "shape": [
+      4096,
+      512,
+      768
+    ],
+    "arm": "nv",
+    "ms": [
+      0.011939999996684492,
+      0.03503199992701411,
+      0.04695199988782406
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_PairPackwidth512_fixedTrue_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_",
+        2.3360000000000127,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o4096512151212097152_te",
+        6.4635000000000105,
+        2.5600000000000023
+      ]
+    ],
+    "bwd": [
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.73599999999999,
+        0.0
+      ],
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.73599999999999,
+        0.9919999999999618
+      ],
+      [
+        "void at::native::(anonymous namespace)::distribution_elementwise_grid_stride_kernel<unsigned long, 2, at::native::t",
+        1.4399999999999977,
+        5.1200000000000045
+      ],
+      [
+        "triton_poi_fused_rand_0",
+        1.5360000000000298,
+        6.656000000000006
+      ],
+      [
+        "kernel_cutlass_kernel_DualGradientpartialsTrue_rotatedTrue_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf3",
+        6.559999999999974,
+        8.256
+      ],
+      [
+        "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        0.7680000000000149,
+        14.879999999999995
+      ],
+      [
+        "kernel_cutlass_kernel_JointPartnersfirstrtxkernelssitu_edenPrepare_object_at_secondrtxkernelssitu_edenPrepare_objec",
+        5.792000000000002,
+        15.743999999999971
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o76840961409613145728_t",
+        7.2000000000000455,
+        21.632000000000033
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o4096768176813145728_te",
+        5.439999999999998,
+        28.912499999999994
+      ]
+    ]
+  },
+  {
+    "idx": 4,
+    "shape": [
+      4096,
+      512,
+      768
+    ],
+    "arm": "mx",
+    "ms": [
+      0.016835999907925725,
+      0.03737600054591894,
+      0.05443199956789613
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_rtxkernelsmxfp8_quantMXFP8DualQuantKernel_object_at__tensorptrbf16gmemalign16o40965125121_ten",
+        2.3039999999999736,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelsmxfp8_gemmMXFP8GemmKernel_object_at__tensorptrf8E4M3FNgmemalign16o40965125121_tenso",
+        11.248000000000047,
+        2.5919999999999845
+      ]
+    ],
+    "bwd": []
+  },
+  {
+    "idx": 0,
+    "shape": [
+      4096,
+      512,
+      512
+    ],
+    "arm": "direct",
+    "ms": [
+      0.012552000116556883,
+      0.026363999815657735,
+      0.038871999364346266
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_SaveBothrotatedFalse_extra_gridFalse_cheapFalse_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1",
+        4.2239999999999895,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o4096512151212097152_te",
+        4.639999999999986,
+        4.5434999999999945
+      ]
+    ],
+    "bwd": [
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.73599999999999,
+        0.0
+      ],
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.73599999999999,
+        1.2160000000000082
+      ],
+      [
+        "void at::native::(anonymous namespace)::distribution_elementwise_grid_stride_kernel<unsigned long, 2, at::native::t",
+        1.47199999999998,
+        5.215999999999951
+      ],
+      [
+        "triton_poi_fused_rand_0",
+        1.4244999999999095,
+        6.84800000000007
+      ],
+      [
+        "kernel_cutlass_kernel_DualGradientpartialsTrue_rotatedFalse_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf",
+        3.6000000000000227,
+        8.46449999999993
+      ],
+      [
+        "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        0.7680000000000291,
+        12.240499999999997
+      ],
+      [
+        "kernel_cutlass_kernel_RoundBothoprtxkernelssitu_edenPrepare_object_at_secondrtxkernelssitu_edenPrepare_object_at__t",
+        1.5360000000000582,
+        13.216000000000008
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o51240961409612097152_t",
+        6.272000000000048,
+        14.927999999999997
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o4096512151212097152_te",
+        4.6720000000000255,
+        21.40799999999996
+      ]
+    ]
+  },
+  {
+    "idx": 0,
+    "shape": [
+      4096,
+      512,
+      512
+    ],
+    "arm": "nv",
+    "ms": [
+      0.011031999834813178,
+      0.033920000307261944,
+      0.044716000091284513
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_PairPackwidth512_fixedTrue_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_",
+        2.2719999999999345,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o4096512151212097152_te",
+        4.639999999999986,
+        2.5919999999999845
+      ]
+    ],
+    "bwd": [
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.7360000000000468,
+        0.0
+      ],
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.7360000000000468,
+        1.2160000000000082
+      ],
+      [
+        "void at::native::(anonymous namespace)::distribution_elementwise_grid_stride_kernel<unsigned long, 2, at::native::t",
+        1.47199999999998,
+        5.023999999999944
+      ],
+      [
+        "triton_poi_fused_rand_0",
+        1.47199999999998,
+        6.655999999999949
+      ],
+      [
+        "kernel_cutlass_kernel_DualGradientpartialsFalse_rotatedTrue_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf",
+        4.831999999999994,
+        8.319999999999936
+      ],
+      [
+        "kernel_cutlass_scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1__0",
+        0.8320000000001073,
+        13.312000000000126
+      ],
+      [
+        "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        0.7680000000000291,
+        14.336000000000013
+      ],
+      [
+        "kernel_cutlass_kernel_JointPartnersfirstrtxkernelssitu_edenPrepare_object_at_secondrtxkernelssitu_edenPrepare_objec",
+        5.168000000000006,
+        15.29600000000005
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o51240961409612097152_t",
+        6.2719999999999345,
+        20.70399999999995
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o4096512151212097152_te",
+        4.6720000000000255,
+        27.168000000000006
+      ]
+    ]
+  },
+  {
+    "idx": 0,
+    "shape": [
+      4096,
+      512,
+      512
+    ],
+    "arm": "mx",
+    "ms": [
+      0.012276000110432506,
+      0.036860001273453236,
+      0.04889600025489926
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_rtxkernelsmxfp8_quantMXFP8DualQuantKernel_object_at__tensorptrbf16gmemalign16o40965125121_ten",
+        2.20799999999997,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelsmxfp8_gemmMXFP8GemmKernel_object_at__tensorptrf8E4M3FNgmemalign16o40965125121_tenso",
+        6.209000000000003,
+        2.4960000000000093
+      ]
+    ],
+    "bwd": []
+  },
+  {
+    "idx": 3,
+    "shape": [
+      8192,
+      768,
+      768
+    ],
+    "arm": "direct",
+    "ms": [
+      0.024683999828994274,
+      0.04953200137242675,
+      0.07410400174558163
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_SaveBothrotatedFalse_extra_gridFalse_cheapFalse_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1",
+        9.536000000000001,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o8192768176816291456_te",
+        12.336000000000041,
+        9.759499999999974
+      ]
+    ],
+    "bwd": [
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.73599999999999,
+        0.0
+      ],
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.7359999999999332,
+        0.9920000000000186
+      ],
+      [
+        "void at::native::(anonymous namespace)::distribution_elementwise_grid_stride_kernel<unsigned long, 2, at::native::t",
+        1.4405000000000427,
+        5.055999999999983
+      ],
+      [
+        "triton_poi_fused_rand_0",
+        2.3039999999999736,
+        6.591499999999996
+      ],
+      [
+        "kernel_cutlass_kernel_DualGradientpartialsTrue_rotatedFalse_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf",
+        7.53550000000007,
+        8.959999999999923
+      ],
+      [
+        "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        0.9279999999999973,
+        16.543999999999983
+      ],
+      [
+        "kernel_cutlass_kernel_RoundBothoprtxkernelssitu_edenPrepare_object_at_secondrtxkernelssitu_edenPrepare_object_at__t",
+        2.6240000000000236,
+        17.55200000000002
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o76881921819216291456_t",
+        15.680000000000007,
+        20.272000000000048
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o8192768176816291456_te",
+        12.607999999999947,
+        36.047999999999945
+      ]
+    ]
+  },
+  {
+    "idx": 3,
+    "shape": [
+      8192,
+      768,
+      768
+    ],
+    "arm": "nv",
+    "ms": [
+      0.020552000030875206,
+      0.061947998590767384,
+      0.08250399865210056
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_PairPackwidth768_fixedTrue_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_",
+        5.168000000000006,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o8192768176816291456_te",
+        12.319999999999993,
+        5.376000000000033
+      ]
+    ],
+    "bwd": [
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.7360000000001037,
+        0.0
+      ],
+      [
+        "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int",
+        0.73599999999999,
+        0.9919999999999618
+      ],
+      [
+        "void at::native::(anonymous namespace)::distribution_elementwise_grid_stride_kernel<unsigned long, 2, at::native::t",
+        1.47199999999998,
+        5.087999999999965
+      ],
+      [
+        "triton_poi_fused_rand_0",
+        2.2880000000001246,
+        6.655999999999949
+      ],
+      [
+        "kernel_cutlass_kernel_DualGradientpartialsFalse_rotatedTrue_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf",
+        11.104000000000042,
+        9.024499999999989
+      ],
+      [
+        "kernel_cutlass_scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1__0",
+        1.0080000000000382,
+        20.192000000000007
+      ],
+      [
+        "kernel_cutlass_finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1",
+        0.9280000000000541,
+        21.26400000000001
+      ],
+      [
+        "kernel_cutlass_kernel_JointPartnersfirstrtxkernelssitu_edenPrepare_object_at_secondrtxkernelssitu_edenPrepare_objec",
+        10.270999999999958,
+        22.271999999999935
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o76881921819216291456_t",
+        15.648000000000025,
+        32.56000000000006
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelspingpongPingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o8192768176816291456_te",
+        12.32000000000005,
+        48.303499999999985
+      ]
+    ]
+  },
+  {
+    "idx": 3,
+    "shape": [
+      8192,
+      768,
+      768
+    ],
+    "arm": "mx",
+    "ms": [
+      0.030820000218227506,
+      0.08217999804764986,
+      0.11294400040060282
+    ],
+    "fwd": [
+      [
+        "kernel_cutlass_kernel_rtxkernelsmxfp8_quantMXFP8DualQuantKernel_object_at__tensorptrbf16gmemalign16o81927687681_ten",
+        5.632000000000005,
+        0.0
+      ],
+      [
+        "kernel_cutlass_kernel_rtxkernelsmxfp8_gemmMXFP8GemmKernel_object_at__tensorptrf8E4M3FNgmemalign16o81927687681_tenso",
+        21.72699999999992,
+        5.823999999999955
+      ]
+    ],
+    "bwd": []
+  }
+]

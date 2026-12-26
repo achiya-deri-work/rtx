@@ -1,0 +1,288 @@
+--- a/rtx/autotune/situ_experts.py
++++ b/rtx/autotune/situ_experts.py
+@@ -286,7 +286,7 @@
+                 else:
+                     seeds.append(block)
+                 axes["joint_scatter"] = (False, True)
+-                axes["adjoint"] += ("paired_fma", "paired_stream")
++                axes["adjoint"] += ("paired_fma",)
+                 target = stream if weight_bytes >= 48 * 2**20 else block
+                 joined = replace(target, joint_scatter=True)
+                 if panel:
+@@ -298,17 +298,8 @@
+                     pair = replace(target, gate="fma", wide_down=True)
+                     joint_pair = replace(pair, joint_scatter=True)
+                     if c >= 512 and packed_x_bytes >= 16 * 2**20:
+-                        # Keep the unhinted controls and the last-use variant
+-                        # together. Defer the smallest redundant panel if the
+-                        # opening would otherwise exceed eight trials.
+-                        if early_index >= 5:
+-                            seeds.insert(8, seeds.pop(early_index - 1))
+-                        start = min(early_index + 2, 5)
+-                        seeds[start:start] = [
+-                            pair,
+-                            joint_pair,
+-                            replace(joint_pair, adjoint="paired_stream"),
+-                        ]
++                        start = min(early_index + 2, 6)
++                        seeds[start:start] = [pair, joint_pair]
+                     else:
+                         seeds.extend((pair, joint_pair))
+                     seeds.extend(
+@@ -318,28 +309,15 @@
+                     short_pool = [joined]
+                     if c == 512:
+                         short_pool.append(replace(joined, gate="register"))
+-                        if panel:
+-                            # Keep a matching wide transpose with input-first
+-                            # packing before trying three joint variants.
+-                            for i, old in enumerate(seeds[:early_index]):
+-                                if old.scatter_input and old.down_panel == panel:
+-                                    seeds.append(old)
+-                                    seeds[i] = proposals[0]
+-                                    break
+                     if panel and 0 in down_panels:
+                         short_pool.append(replace(joined, down_panel=0))
+                     # Match the existing unpanelled grid, including its gate.
+                     # Keep both schedules in the first eight small-pool trials.
+                     corrected = replace(short_pool[-1], adjoint="paired_fma")
+-                    hinted = replace(corrected, adjoint="paired_stream")
+                     if weight_bytes < 48 * 2**20:
+                         short_pool.append(corrected)
+-                        if c >= 1024 and packed_x_bytes >= 8 * 2**20:
+-                            short_pool.append(hinted)
+-                        else:
+-                            seeds.append(hinted)
+                     else:
+-                        seeds.extend((corrected, hinted))
++                        seeds.append(corrected)
+                     start = min(early_index + 2, 8 - len(short_pool))
+                     seeds[start:start] = short_pool
+                 else:
+@@ -462,7 +440,7 @@
+             raise RuntimeError("Tune before graph capture")
+         ctx = KernelContext(
+             "situ_eden_experts",
+-            26
++            25
+             if "joint_scatter" in axes
+             else 22
+             if square_weights and not fixed_weight_scale
+--- a/rtx/experimental_situ_eden.py
++++ b/rtx/experimental_situ_eden.py
+@@ -439,8 +439,7 @@
+     _aligned(m, n, k)
+     if m % (128 * experts) or b.numel() * 2 >= 2**31:
+         raise ValueError("Invalid grouped SiTU extent")
+-    stream_reads = mode == "adjoint_paired_stream"
+-    corrected = mode == "adjoint_paired_fma" or stream_reads
++    corrected = mode == "adjoint_paired_fma"
+     if corrected:
+         if not reuse_gate or len(aux) != 6:
+             raise ValueError("Expected square weights and hidden route gradients")
+@@ -599,7 +598,6 @@
+                     derivative(
+                         side,
+                         32 if paired else width,
+-                        stream_reads=stream_reads and paired,
+                         threads=256 if paired else 128,
+                         vpl=width,
+                         rotation_size=rotation_size,
+--- a/rtx/experimental_situ_moe.py
++++ b/rtx/experimental_situ_moe.py
+@@ -11,7 +11,7 @@
+ # RHT16 group in a lane and reuse the 128-slot fallback for partial grads.
+ _REUSE_TILES = {"64x32x128": (32, 128), "64x64x256": (64, 256)}
+ 
+-_PAIRED = ("paired", "paired_wide", "paired_fma", "paired_stream")
++_PAIRED = ("paired", "paired_wide", "paired_fma")
+ 
+ 
+ @dataclass(frozen=True)
+@@ -54,9 +54,7 @@
+     hidden routing with 16-point rotations. paired_wide also uses
+     256-bit loads when both sources are sufficiently aligned. paired_fma
+     uses that layout with corrected FP32 divisions and a signed-zero-safe
+-    MS-EDEN reciprocal path for square H128 weights. paired_stream adds
+-    L2 evict-first hints to that derivative and the FP32 scatter source.
+-    BF16 dY stays reusable for the following token transpose.
++    MS-EDEN reciprocal path for square H128 weights.
+     down_peaks batches independent maxima. packed_gather uses vectorized
+     scale loads on the native split path. Both apply only to hidden routing.
+     partner_fusion groups the two operand packs at the down projection,
+@@ -189,10 +187,8 @@
+             "wide_bank",
+         ):
+             raise ValueError("Unsupported SiTU expert adjoint")
+-        if self.adjoint in ("paired_fma", "paired_stream") and (
+-            not square_weights or rotation_size != 16
+-        ):
+-            raise ValueError(f"{self.adjoint} requires square weights and RHT16")
++        if self.adjoint == "paired_fma" and (not square_weights or rotation_size != 16):
++            raise ValueError("paired_fma requires square weights and RHT16")
+         if type(self.wide_down) is not bool or (
+             self.wide_down and (not square_weights or not self.down_panel)
+         ):
+@@ -531,7 +527,7 @@
+         "wide_refine",
+     ):
+         raise ValueError(
+-            "Hidden routing supports strips, strips_wide, paired, paired_wide, paired_fma, paired_stream, wide_route or wide_refine"
++            "Hidden routing supports strips, strips_wide, paired, paired_wide, paired_fma, wide_route or wide_refine"
+         )
+     if schedule.adjoint == "wide_route" and route_gradient != "hidden":
+         raise ValueError("wide_route requires hidden route gradients")
+@@ -825,11 +821,7 @@
+         if scatter:
+             if plan.graph_cast:
+                 g = g.bfloat16()
+-            q_row, t_row, *copy = _scatter_dy(
+-                g,
+-                inverse,
+-                plan.paired_mode == "paired_stream" and nr and g.dtype == torch.float32,
+-            )
++            q_row, t_row, *copy = _scatter_dy(g, inverse)
+             if copy:
+                 g = copy[0]
+         elif plan.graph_cast:
+@@ -1411,7 +1403,7 @@
+ @torch.library.custom_op(
+     "rtx_experimental::situ_scatter_dy", mutates_args=(), device_types="cuda"
+ )
+-def _scatter_dy(g: Tensor, inverse: Tensor, stream_reads: bool = False) -> list[Tensor]:
++def _scatter_dy(g: Tensor, inverse: Tensor) -> list[Tensor]:
+     """Emit slot payloads and one unrounded BF16 scale per token block."""
+     from .experimental_situ_eden import _aligned
+     from .kernels.mxfp8_saved import launch
+@@ -1432,20 +1424,12 @@
+     if g.data_ptr() % 16:
+         g = g.clone()
+     out = _scatter_dy_fake(g, inverse)
+-    cast = g.dtype == torch.float32
+-    launch(
+-        ScatterRow(d, routes, cast, stream_reads=cast and stream_reads),
+-        n,
+-        d,
+-        g,
+-        inverse,
+-        *out,
+-    )
++    launch(ScatterRow(d, routes, g.dtype == torch.float32), n, d, g, inverse, *out)
+     return out
+ 
+ 
+ @_scatter_dy.register_fake
+-def _scatter_dy_fake(g, inverse, stream_reads=False):
++def _scatter_dy_fake(g, inverse):
+     n, d = g.shape
+     out = [
+         g.new_empty((inverse.numel(), d // 2), dtype=torch.uint8),
+--- a/rtx/kernels/situ_eden.py
++++ b/rtx/kernels/situ_eden.py
+@@ -29,18 +29,6 @@
+ from .nvfp4_posthoc import PosthocScaleConfig, PosthocScaleKernel
+ from .nvfp4_quant import NVFP4QuantKernel
+ from .nvfp4_scale_bits import producer_scale_rtz4
+-
+-
+-def vector_load_ptx(width: int, kind: str, evict_first: bool) -> str:
+-    """Generate a last-use hint only for an explicitly selected schedule."""
+-    dest = ", ".join("{$w%d}" % i for i in range(width))
+-    args = f"v{width}.{kind} {{ {dest} }}, [{{$r0}}]"
+-    if evict_first:
+-        return (
+-            "{.reg .b64 policy; createpolicy.fractional.L2::evict_first.b64 policy, 1.0; "
+-            "ld.global.L2::cache_hint." + args + ", policy;}"
+-        )
+-    return "ld.global." + args + ";"
+ 
+ 
+ class Codec:
+--- a/rtx/kernels/situ_eden_adjoint.py
++++ b/rtx/kernels/situ_eden_adjoint.py
+@@ -12,7 +12,7 @@
+ from .nvfp4_gemm import _fake_nvfp4_scales
+ from .nvfp4_mlp import NVFP4SiTUKernel
+ from .pingpong import PingPongGemm
+-from .situ_eden import Codec, Fused, divide25, sigmoid_reciprocal, vector_load_ptx
++from .situ_eden import Codec, Fused, divide25, sigmoid_reciprocal
+ 
+ 
+ @cute.jit
+@@ -125,7 +125,6 @@
+     rotation_size: int = 128
+     reuse_gate: bool = False
+     wide_loads: bool = False
+-    stream_reads: bool = False
+     ptx_pairs = False
+     emit = Fused.emit
+     wide_exchange = False
+@@ -189,18 +188,28 @@
+             eqval = eq[row]
+             for chunk in cutlass.range_constexpr(self.vpl // load_width):
+                 at = offset(row, col + chunk * load_width, h)
+-                # Both copied fragments feed dX, dW and the route reduction
+-                # here. Only the paired schedule may evict them on this load.
+-                v = nvvm.inline_ptx_hl(
+-                    vector_load_ptx(load_width, "f32", self.stream_reads),
+-                    write_only_types=[Float32] * load_width,
+-                    read_only_args=[dz.iterator + at],
+-                )
+-                words = nvvm.inline_ptx_hl(
+-                    vector_load_ptx(load_width, "b32", self.stream_reads),
+-                    write_only_types=[Uint32] * load_width,
+-                    read_only_args=[pre.iterator + at * 2],
+-                )
++                if cutlass.const_expr(self.wide_loads):
++                    v = nvvm.inline_ptx_hl(
++                        "ld.global.v8.f32 { {$w0}, {$w1}, {$w2}, {$w3}, {$w4}, {$w5}, {$w6}, {$w7} }, [{$r0}];",
++                        write_only_types=[Float32] * 8,
++                        read_only_args=[dz.iterator + at],
++                    )
++                    words = nvvm.inline_ptx_hl(
++                        "ld.global.v8.b32 { {$w0}, {$w1}, {$w2}, {$w3}, {$w4}, {$w5}, {$w6}, {$w7} }, [{$r0}];",
++                        write_only_types=[Uint32] * 8,
++                        read_only_args=[pre.iterator + at * 2],
++                    )
++                else:
++                    v = nvvm.inline_ptx_hl(
++                        "ld.global.v4.f32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
++                        write_only_types=[Float32, Float32, Float32, Float32],
++                        read_only_args=[dz.iterator + at],
++                    )
++                    words = nvvm.inline_ptx_hl(
++                        "ld.global.v4.b32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
++                        write_only_types=[Uint32, Uint32, Uint32, Uint32],
++                        read_only_args=[pre.iterator + at * 2],
++                    )
+                 for j in cutlass.range_constexpr(load_width):
+                     g = Uint16(words[j]).bitcast(BFloat16).to(Float32)
+                     u = Uint16(words[j] >> 16).bitcast(BFloat16).to(Float32)
+--- a/rtx/kernels/situ_scatter_dy.py
++++ b/rtx/kernels/situ_scatter_dy.py
+@@ -7,7 +7,7 @@
+ from cutlass.experimental.primitives import nvvm_wrapper as nvvm
+ 
+ from .mxfp8_saved import load_bf4
+-from .situ_eden import Codec, vector_load_ptx
++from .situ_eden import Codec
+ 
+ 
+ @dataclass(frozen=True)
+@@ -18,7 +18,6 @@
+     routes: int
+     cast: bool
+     threads: int = 128
+-    stream_reads: bool = False
+     rotation_size = 0
+ 
+     def __post_init__(self):
+@@ -47,7 +46,7 @@
+         values = cute.make_rmem_tensor(4, Float32)
+         if cutlass.const_expr(self.cast):
+             loaded = nvvm.inline_ptx_hl(
+-                vector_load_ptx(4, "f32", self.stream_reads),
++                "ld.global.v4.f32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
+                 write_only_types=[Float32] * 4,
+                 read_only_args=[g.iterator + start],
+             )

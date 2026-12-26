@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 import numpy as np
 
+from benchmarks.archive_sources import same_revision
+
 from . import report_situ_draws as prior
 
 base = prior.base
@@ -152,7 +154,9 @@ def timings(root, opt):
         ),
     )
     compiler = Path(__file__).parents[1] / "rtx" / "experimental_dense_inductor.py"
-    assert record["compiler"] == sha256(compiler.read_bytes()).hexdigest()
+    assert same_revision(
+        compiler.name, record["compiler"], sha256(compiler.read_bytes()).hexdigest()
+    )
     mx = base.audit.phase.load_pair(base.audit.phase.DEFAULT, opt, 741)["mm"][1]
     for key in ("device", "torch", "init", "seed", "opt", "data", "validation"):
         assert record[key] == mx[key]

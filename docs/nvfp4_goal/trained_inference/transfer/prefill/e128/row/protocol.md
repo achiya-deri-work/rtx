@@ -1,0 +1,9 @@
+# H128 routed expert deployment grids
+
+Keep both original E128 seed 711 checkpoints, the segmented router, BF16 attention, NVFP4 QKV, O and shared SiTU, and the complete selected NVFP4 schedules at 128, 512, 2048, 4096 and 8192 tokens. Test a change to the static routed expert weights with no activation or kernel change. Train nothing. Use only original BF16 weights to choose scales.
+
+Compare the trained 16×16 square 4/6 grid with row 1×16 4/6, row for gate/up alone or down alone, and two per-group selections. Retain the square bytes unless row reduces that group's squared reconstruction error, or in a more conservative arm unless it at least halves that error. Always use the original bank outer factors. Preserve trained scale and nibble bytes together when keeping a group. Compare decoded weight error against BF16 and verify the native gate/up permutation.
+
+Require the compiled control to reproduce the original scores and logits before and after the buffer changes. Check CUDA Graph replay against direct compiled calls with changed inputs. Score all 1,024 held-out windows, paired at the routing pool level. For each length and optimizer use a paired 95% percentile interval over pools with 10,000 draws. Results are conditional on these checkpoints, with shared windows across lengths and no multiple-testing correction.
+
+The primary candidate takes the lower squared error for each group. Seek lower mean loss and higher mean accuracy across lengths on both checkpoints, with no individual loss or accuracy regression whose paired interval excludes zero. Report exceptions and use the other policies for diagnosis. A successful screen warrants independent checkpoints before adoption. Throughput requires separate interleaved measurement. Same storage and graph alone do not guarantee identical timing when assignments change.

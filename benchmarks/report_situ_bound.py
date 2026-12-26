@@ -7,6 +7,8 @@ import math
 from pathlib import Path
 from statistics import mean, median, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import train_situ_bound as study
 from .report_nvfp4_tail import write
 from .report_situ_prepared import layer_samples
@@ -28,8 +30,18 @@ def validate_setup(meta, tokens, cache=ROOT.parent):
     idx = (5, 0)[i]
     prior = load(cache / f"e32_{tokens}_{i}" / "cold.json")
     assert meta["tokens"] == tokens and meta["device"] == prior["device"]
-    assert meta["sources"] == study.sources(idx)
-    assert prior["sources"] == study.layer.sources(idx)
+    assert same_sources(
+        meta["sources"],
+        study.sources(idx),
+        "1398cd70ebcf1281177ab455dd122b192c5d145b47db95dda6fef4b2eeb1e9fb",
+        "9847ffe3e3fb0fd9b556a6478965971ae43d9bd1a3162ab231b136db18f76826",
+    )
+    assert same_sources(
+        prior["sources"],
+        study.layer.sources(idx),
+        "4c8a6c9a31f4ed4ffb72b5b6c5e5af8faca55f19d39743ec71dfdce6946f63b1",
+        "62a3352c54fc03512d3588bcb7ea7b69336c9ee6c2450973280ae0bd5c9d3a30",
+    )
     assert meta["torch"] == "2.15.0+cu132"
     assert len(meta["setup"]) == study.DEPTH
     workload = study.tune.PreparedWorkload(tokens, 512, 32, "adamw", 1)

@@ -1,0 +1,155 @@
+--- a/rtx/experimental_situ_eden.py
++++ b/rtx/experimental_situ_eden.py
+@@ -1351,11 +1351,6 @@
+             r, factors = weight_pack
+             rg = rd = None
+             weight_pack = ()
+-        elif len(weight_pack) == 14:
+-            # Both bank orientations and the token scatter were prepared
+-            # together using the optimizer's current weight summaries.
+-            r, factors, gq, gs, gt, gst, wq, ws, wt, wst = weight_pack[:10]
+-            rg = rd = None
+         elif weight_pack:
+             from ._frozen_situ import _input_factors
+ 
+--- a/rtx/experimental_situ_step.py
++++ b/rtx/experimental_situ_step.py
+@@ -187,138 +187,6 @@
+     return x.new_empty(m, dtype=torch.float32), x.new_empty(4, dtype=torch.float32)
+ 
+ 
+-@torch.library.custom_op(
+-    "rtx_experimental::situ_published_grid", mutates_args=(), device_types="cuda"
+-)
+-def _published_grid(
+-    x: torch.Tensor,
+-    gu: torch.Tensor,
+-    down: torch.Tensor,
+-    r: torch.Tensor,
+-    factors: torch.Tensor,
+-    inverse: torch.Tensor,
+-    dx_panel: int,
+-    down_panel: int,
+-    reverse: bool,
+-) -> list[torch.Tensor]:
+-    from .experimental_situ_eden import _check_buffers
+-    from .kernels.mxfp8_saved import launch
+-    from .kernels.situ_grouped_scatter import WarpScatter
+-    from .kernels.situ_published import PublishedGrid
+-    from .kernels.situ_square_weights import StreamingSquareWeights
+-
+-    _validate_weights(gu, down)
+-    e, d, h = down.shape
+-    n, k = inverse.shape
+-    if (
+-        h != 128
+-        or d % 256
+-        or n < 1
+-        or n % 128
+-        or not 1 <= k <= min(8, e)
+-        or n * k % (128 * e)
+-        or n * k * d >= 2**31
+-    ):
+-        raise ValueError("Expected full balanced H128 slots")
+-    for width in (dx_panel, down_panel):
+-        if width and (width < 128 or width % 128 or d % width):
+-            raise ValueError("Invalid published expert panel")
+-    _check_buffers(
+-        gu.device,
+-        [x, r, factors, inverse],
+-        [
+-            ((n, d), torch.bfloat16),
+-            ((n,), torch.float32),
+-            ((4,), torch.float32),
+-            ((n, k), torch.int64),
+-        ],
+-    )
+-    x, gu, down = (t if t.data_ptr() % 16 == 0 else t.clone() for t in (x, gu, down))
+-    out = _published_grid_fake(
+-        x, gu, down, r, factors, inverse, dx_panel, down_panel, reverse
+-    )
+-    kernel = PublishedGrid(
+-        StreamingSquareWeights(256, d, True, True, dx_panel),
+-        StreamingSquareWeights(d, 128, False, True, down_panel),
+-        WarpScatter(d, k),
+-        e * d // 32,
+-        reverse,
+-    )
+-    launch(
+-        kernel,
+-        n,
+-        d,
+-        x,
+-        gu,
+-        down,
+-        r,
+-        factors,
+-        factors[1:2],
+-        *out[:4],
+-        factors[3:],
+-        *out[4:8],
+-        inverse,
+-        *out[8:],
+-    )
+-    return out
+-
+-
+-@_published_grid.register_fake
+-def _published_grid_fake(
+-    x, gu, down, r, factors, inverse, dx_panel, down_panel, reverse
+-):
+-    from .experimental_situ_moe import _scatter_fake, _square_weights_fake
+-
+-    e = gu.shape[0]
+-    return [
+-        *_square_weights_fake(gu.flatten(0, 1), factors, e, True, True, dx_panel),
+-        *_square_weights_fake(down.flatten(0, 1), factors, e, False, True, down_panel),
+-        *_scatter_fake(x, factors, r, inverse),
+-    ]
+-
+-
+-def published_situ_experts(x, gu, down, route, peaks, *, schedule, reverse=True):
+-    """Use freshly published BF16 warp maxima for balanced H128 training.
+-
+-    Supply one flat BF16 absmax per 128 contiguous elements of each current
+-    model bank, in (gate_up, down) order. Refresh both summaries on every
+-    weight change, including checkpoint restore. The caller owns freshness.
+-    The two bank factors and input equalizers are recomputed on every call.
+-    This experimental path always uses streaming reads and joint scatter.
+-    """
+-    if len(route) != 3 or len(peaks) != 2 or type(reverse) is not bool:
+-        raise ValueError("Expected balanced routing, two summaries and bool reverse")
+-    _validate(x, gu, down, *route)
+-    if (
+-        not isinstance(schedule, SiTUExpertSchedule)
+-        or not schedule.joint_scatter
+-        or not schedule.scatter_input
+-        or schedule.dx_panel is None
+-        or schedule.adjoint
+-        not in ("paired", "paired_wide", "paired_fma", "paired_stream")
+-    ):
+-        raise ValueError(
+-            "Use a paired joint scatter schedule with an explicit dX panel"
+-        )
+-    e, d, h = down.shape
+-    n, k = route[2].shape
+-    if (
+-        h != 128
+-        or d % 256
+-        or n % 128
+-        or k > 8
+-        or route[0].shape[1] % 128
+-        or n * k != route[0].numel()
+-    ):
+-        raise ValueError("Expected full balanced H128 slots")
+-    with torch.no_grad():
+-        r, f = _published_peaks(x, *peaks, e, torch.compiler.is_compiling())
+-        packed = _published_grid(
+-            x, gu, down, r, f, route[2], schedule.dx_panel, schedule.down_panel, reverse
+-        )
+-    return _apply(x, gu, down, route, schedule, (r, f, *packed))
+-
+-
+ def _weight_factors(gu, down):
+     e, d, _ = down.shape
+     g, w = gu.flatten(0, 1), down.flatten(0, 1)

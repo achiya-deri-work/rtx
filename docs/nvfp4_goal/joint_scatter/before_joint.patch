@@ -1,0 +1,353 @@
+--- a/rtx/autotune/situ_experts.py
++++ b/rtx/autotune/situ_experts.py
+@@ -23,12 +23,10 @@
+ 
+ 
+ def _serialize(plan):
+-    # Preserve stored IDs outside the dynamic square search.
++    # Do not invalidate stored schedules for families without wide panels.
+     data = asdict(plan)
+     if not plan.wide_down:
+         del data["wide_down"]
+-    if not plan.joint_scatter:
+-        del data["joint_scatter"]
+     return data
+ 
+ 
+@@ -285,35 +283,21 @@
+                     seeds.insert(early_index + 1, block)
+                 else:
+                     seeds.append(block)
+-                axes["joint_scatter"] = (False, True)
+-                target = stream if weight_bytes >= 48 * 2**20 else block
+-                joined = replace(target, joint_scatter=True)
+                 if panel:
+                     # The down GEMM consumes a single K tile at H128. Pair
+                     # independent stores with a corrected SiTU epilogue, then
+                     # expose each axis on the identical bank order and panels.
+                     axes["gate"] += ("fma",)
+                     axes["wide_down"] = (False, True)
++                    target = stream if weight_bytes >= 48 * 2**20 else block
+                     pair = replace(target, gate="fma", wide_down=True)
+-                    joint_pair = replace(pair, joint_scatter=True)
+                     if c >= 512 and packed_x_bytes >= 16 * 2**20:
+-                        start = min(early_index + 2, 6)
+-                        seeds[start:start] = [pair, joint_pair]
++                        seeds.insert(min(early_index + 2, 7), pair)
+                     else:
+-                        seeds.extend((pair, joint_pair))
++                        seeds.append(pair)
+                     seeds.extend(
+                         (replace(target, gate="fma"), replace(target, wide_down=True))
+                     )
+-                if c >= 512 and (not panel or packed_x_bytes < 16 * 2**20):
+-                    short_pool = [joined]
+-                    if c == 512:
+-                        short_pool.append(replace(joined, gate="register"))
+-                    if panel and 0 in down_panels:
+-                        short_pool.append(replace(joined, down_panel=0))
+-                    start = min(early_index + 2, 8 - len(short_pool))
+-                    seeds[start:start] = short_pool
+-                else:
+-                    seeds.append(joined)
+                 seeds.append(replace(block, overlap_scan=second + "_cta"))
+                 seeds.extend((stream, replace(stream, overlap_scan=second + "_stream")))
+         for tile in (short, wide):
+@@ -431,8 +415,8 @@
+             raise RuntimeError("Tune before graph capture")
+         ctx = KernelContext(
+             "situ_eden_experts",
+-            24
+-            if "joint_scatter" in axes
++            23
++            if "wide_down" in axes
+             else 22
+             if square_weights and not fixed_weight_scale
+             else 20
+@@ -497,7 +481,6 @@
+                             dx_panel=0,
+                             down_panel=0,
+                             wide_down=False,
+-                            joint_scatter=False,
+                             overlap_scan="",
+                             grouped_scales=False,
+                             scatter_dy=False,
+--- a/rtx/experimental_situ_eden.py
++++ b/rtx/experimental_situ_eden.py
+@@ -1356,9 +1356,8 @@
+                 plan.fixed_weight_scale,
+                 plan.overlap_scan.endswith(("_cta", "_stream")),
+                 plan.overlap_scan.endswith("_stream"),
+-                inverse if plan.joint_scatter else None,
+-            )
+-            r, factors, gq, gs, gt, gst, wq, ws, wt, wst = weight_pack[:10]
++            )
++            r, factors, gq, gs, gt, gst, wq, ws, wt, wst = weight_pack
+             rg = rd = None
+         elif history is None and plan.joint_peaks and alpha in (0, 0.5, 1):
+             fixed_weight_scale = ctx.grouped and getattr(
+@@ -1421,9 +1420,7 @@
+                     down, fd, experts, False, native, plan.down_panel
+                 )
+             if plan.scatter_input:
+-                if len(weight_pack) == 14:
+-                    aq, sa, r, index = weight_pack[10:]
+-                elif plan.weights_first:
++                if plan.weights_first:
+                     aq, sa, r, index = _scatter(x, fx, r, inverse, plan.grouped_scales)
+                 a = (aq, sa, fx)
+             b, w = (gq, gs, fg), (wq, ws, fd)
+--- a/rtx/experimental_situ_moe.py
++++ b/rtx/experimental_situ_moe.py
+@@ -34,7 +34,6 @@
+     scatter_dy: bool = False
+     overlap_scan: str = ""
+     wide_down: bool = False
+-    joint_scatter: bool = False
+ 
+ 
+ @dataclass(frozen=True)
+@@ -80,8 +79,6 @@
+     L2 eviction of each BF16 weight after its last packing load.
+     Dynamic weights mix the second scan with the first pack. Fixed weights
+     pack both banks with the X scan. Empty leaves packing separate.
+-    joint_scatter mixes the last pack with grouped token scatter on
+-    dynamic _cta or _stream schedules after both factors are known.
+     """
+ 
+     adjoint: str = "wide_refine"
+@@ -107,7 +104,6 @@
+     scatter_dy: bool = False
+     overlap_scan: str = ""
+     wide_down: bool = False
+-    joint_scatter: bool = False
+ 
+     def plan(
+         self,
+@@ -152,16 +148,6 @@
+         ):
+             raise ValueError(
+                 "overlap_scan requires square weights, weights_first and native split adjoints"
+-            )
+-        if type(self.joint_scatter) is not bool or (
+-            self.joint_scatter
+-            and (
+-                not self.grouped_scales
+-                or not self.overlap_scan.endswith(("_cta", "_stream"))
+-            )
+-        ):
+-            raise ValueError(
+-                "joint_scatter requires grouped scales and a block maximum schedule"
+             )
+         if self.partner_fusion not in ("none", "down", "gate_up", "both"):
+             raise ValueError("Unknown partner fusion policy")
+@@ -225,7 +211,6 @@
+             overlap_scan=self.overlap_scan,
+             down_panel=self.down_panel,
+             wide_down=self.wide_down,
+-            joint_scatter=self.joint_scatter,
+             weights_first=self.weights_first,
+             grouped_scales=self.grouped_scales,
+             fixed_weight_scale=fixed_weight_scale,
+@@ -1140,7 +1125,6 @@
+     fixed: bool = False,
+     block_max: bool = False,
+     stream_input: bool = False,
+-    inverse: torch.Tensor | None = None,
+ ) -> list[torch.Tensor]:
+     from .experimental_situ_eden import _aligned
+     from .fp4 import _check_sm12x
+@@ -1157,15 +1141,6 @@
+     _check_sm12x(x.device)
+     e, d, h = w.shape
+     n = x.shape[0]
+-    if inverse is not None:
+-        if (
+-            not block_max
+-            or inverse.ndim != 2
+-            or not 1 <= inverse.shape[1] <= 8
+-            or n * d * inverse.shape[1] >= 2**31
+-        ):
+-            raise ValueError("Invalid joint scatter layout")
+-        _check_buffers(x.device, [inverse], [((n, inverse.shape[1]), torch.int64)])
+     if stream_input and not block_max:
+         raise ValueError("Streaming weight reads require block maxima")
+     if block_max and (fixed or not late):
+@@ -1187,10 +1162,7 @@
+         if width and (width < 128 or width % 128 or d % width):
+             raise ValueError("Invalid overlap panel width")
+     x, g, w = (t if t.data_ptr() % 16 == 0 else t.clone() for t in (x, g, w))
+-    out = _overlap_square_fake(
+-        x, g, w, dx, panel, first, late, chunk, compiled, inverse=inverse
+-    )
+-    extra = ()
++    out = _overlap_square_fake(x, g, w, dx, panel, first, late, chunk, compiled)
+     r, f = out[:2]
+     peaks = Peaks(d, h, e * d, 0.5, compiled, True, e, fixed)
+     if fixed:
+@@ -1205,14 +1177,6 @@
+         p = f.new_empty(n)
+     else:
+         kernel = BlockMaxOverlap if block_max else Overlap
+-        scatter = ()
+-        if inverse is not None:
+-            from .kernels.situ_grouped_scatter import WarpScatter
+-            from .kernels.situ_overlap import ScatterOverlap
+-
+-            kernel = ScatterOverlap
+-            scatter = (WarpScatter(d, inverse.shape[1]),)
+-            extra = (inverse, *out[10:])
+         weight_kernel = StreamingSquareWeights if stream_input else SquareWeights
+         op = kernel(
+             weight_kernel(256, d, True, True, dx),
+@@ -1222,10 +1186,9 @@
+             first,
+             late,
+             chunk,
+-            *scatter,
+         )
+         p = f.new_empty(op.first_count if block_max else n + 3 * op.n)
+-    launch(op, n, d, x, g, w, r, f, p, f[1:2], *out[2:6], f[3:], *out[6:10], *extra)
++    launch(op, n, d, x, g, w, r, f, p, f[1:2], *out[2:6], f[3:], *out[6:])
+     return out
+ 
+ 
+@@ -1243,17 +1206,13 @@
+     fixed=False,
+     block_max=False,
+     stream_input=False,
+-    inverse=None,
+ ):
+     f = x.new_empty(4, dtype=torch.float32)
+-    r = f.new_empty(x.shape[0])
+-    scatter = _scatter_fake(x, f, r, inverse) if inverse is not None else ()
+     return [
+-        r,
++        f.new_empty(x.shape[0]),
+         f,
+         *_square_weights_fake(g.flatten(0, 1), f, g.shape[0], True, True, dx),
+         *_square_weights_fake(w.flatten(0, 1), f, g.shape[0], False, True, panel),
+-        *scatter,
+     ]
+ 
+ 
+--- a/rtx/kernels/situ_grouped_scatter.py
++++ b/rtx/kernels/situ_grouped_scatter.py
+@@ -34,13 +34,9 @@
+ 
+     @cute.kernel
+     def scatter(self, x, args, m: Int32):
+-        warp = cute.arch.block_idx()[0] * self.warps + cute.arch.warp_idx()
+-        self.scatter_warp(x, args, m, warp)
+-
+-    @cute.jit
+-    def scatter_warp(self, x, args, m: Int32, warp):
+         outer, equalizer, inverse, q, s, r, index = args
+         lane = cute.arch.lane_idx()
++        warp = cute.arch.block_idx()[0] * self.warps + cute.arch.warp_idx()
+         d = self.width
+         row = warp // (d // 256)
+         start = warp % (d // 256) * 256
+--- a/rtx/kernels/situ_overlap.py
++++ b/rtx/kernels/situ_overlap.py
+@@ -7,7 +7,6 @@
+ from cutlass.experimental.primitives import nvvm_wrapper as nvvm
+ 
+ from .situ_eden_peaks import Peaks, _block_max, _warp_max
+-from .situ_grouped_scatter import WarpScatter
+ from .situ_square_weights import SquareWeights
+ 
+ 
+@@ -21,7 +20,6 @@
+     """
+ 
+     direct = False
+-    joint = False
+ 
+     gate: SquareWeights
+     down: SquareWeights
+@@ -68,18 +66,7 @@
+             self.finish(p, f, False).launch(
+                 grid=(2 if self.late_x else 1, 1, 1), block=(256, 1, 1), stream=stream
+             )
+-        if cutlass.const_expr(self.joint):
+-            self.pack_scatter(x, args, m).launch(
+-                grid=(
+-                    self.second_count * self.chunk // 4096
+-                    + self.tokens * self.peaks.k // 4096,
+-                    1,
+-                    1,
+-                ),
+-                block=(512, 1, 1),
+-                stream=stream,
+-            )
+-        elif cutlass.const_expr(self.first_gate):
++        if cutlass.const_expr(self.first_gate):
+             self.down.kernel(d, args[10:15]).launch(
+                 grid=(self.n * self.chunk // 4096, 1, 1),
+                 block=(512, 1, 1),
+@@ -123,16 +110,6 @@
+         else:
+             self.read(x, d, r, p, i, 0, self.first_count, not self.late_x)
+ 
+-    @cute.jit
+-    def partition(self, block, count: cutlass.Constexpr, total: cutlass.Constexpr):
+-        if cutlass.const_expr(total * count >= 2**31):
+-            a = Int32(Int64(block) * count // total)
+-            b = Int32(Int64(block + 1) * count // total)
+-        else:
+-            a = block * count // total
+-            b = (block + 1) * count // total
+-        return a, b
+-
+     @cute.kernel
+     def overlap(self, x, args):
+         g, d, r, _, p = args[:5]
+@@ -140,7 +117,12 @@
+         # The cumulative number of scan CTAs changes by zero or one.
+         # This partitions the grid without a queue or any cross-CTA barrier.
+         total = self.mixed + self.packs
+-        a, b = self.partition(block, self.mixed, total)
++        if cutlass.const_expr(total * self.mixed >= 2**31):
++            a = Int32(Int64(block) * self.mixed // total)
++            b = Int32(Int64(block + 1) * self.mixed // total)
++        else:
++            a = block * self.mixed // total
++            b = (block + 1) * self.mixed // total
+         if a != b:
+             i = a * 16 + cute.arch.warp_idx()
+             if cutlass.const_expr(self.direct):
+@@ -234,33 +216,6 @@
+                 "red.global.max.u32 [{$r0}], {$r1};",
+                 read_only_args=[f.iterator + dst, factor.bitcast(Int32)],
+             )
+-
+-
+-@dataclass(frozen=True)
+-class ScatterOverlap(BlockMaxOverlap):
+-    """Mix the final weight tiles and balanced token scatter on one grid.
+-
+-    The preceding launch publishes both maxima. Each CTA either packs
+-    one 64x64 weight tile or assigns 16 warps to 256-channel token slices.
+-    The branch is CTA-uniform, including the weight tile shared barrier.
+-    """
+-
+-    joint = True
+-    scatter: WarpScatter
+-
+-    @cute.kernel
+-    def pack_scatter(self, x, args, m: Int32):
+-        block = cute.arch.block_idx()[0]
+-        count = self.tokens * self.peaks.k // 4096
+-        total = self.second_count * self.chunk // 4096 + count
+-        a, b = self.partition(block, count, total)
+-        if a != b:
+-            buf = (args[3], args[2], *args[15:])
+-            self.scatter.scatter_warp(x, buf, m, a * 16 + cute.arch.warp_idx())
+-        elif cutlass.const_expr(self.first_gate):
+-            self.down.pack_block(args[1], args[10:15], block - a)
+-        else:
+-            self.gate.pack_block(args[0], args[5:10], block - a)
+ 
+ 
+ @dataclass(frozen=True)

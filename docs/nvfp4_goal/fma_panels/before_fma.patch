@@ -1,0 +1,341 @@
+--- a/rtx/autotune/situ_experts.py
++++ b/rtx/autotune/situ_experts.py
+@@ -20,14 +20,6 @@
+ from .outcomes import TrialOutcome, raise_if_fatal_device_context_error
+ from .preparation_runtime import _warm_measurement_graph
+ from .store import JsonlTuningStore
+-
+-
+-def _serialize(plan):
+-    # Do not invalidate stored schedules for families without wide panels.
+-    data = asdict(plan)
+-    if not plan.wide_down:
+-        del data["wide_down"]
+-    return data
+ 
+ 
+ def _space(
+@@ -283,21 +275,6 @@
+                     seeds.insert(early_index + 1, block)
+                 else:
+                     seeds.append(block)
+-                if panel:
+-                    # The down GEMM consumes a single K tile at H128. Pair
+-                    # independent stores with a corrected SiTU epilogue, then
+-                    # expose each axis on the identical bank order and panels.
+-                    axes["gate"] += ("fma",)
+-                    axes["wide_down"] = (False, True)
+-                    target = stream if weight_bytes >= 48 * 2**20 else block
+-                    pair = replace(target, gate="fma", wide_down=True)
+-                    if c >= 512 and packed_x_bytes >= 16 * 2**20:
+-                        seeds.insert(min(early_index + 2, 7), pair)
+-                    else:
+-                        seeds.append(pair)
+-                    seeds.extend(
+-                        (replace(target, gate="fma"), replace(target, wide_down=True))
+-                    )
+                 seeds.append(replace(block, overlap_scan=second + "_cta"))
+                 seeds.extend((stream, replace(stream, overlap_scan=second + "_stream")))
+         for tile in (short, wide):
+@@ -415,9 +392,7 @@
+             raise RuntimeError("Tune before graph capture")
+         ctx = KernelContext(
+             "situ_eden_experts",
+-            23
+-            if "wide_down" in axes
+-            else 22
++            22
+             if square_weights and not fixed_weight_scale
+             else 20
+             if square_weights
+@@ -480,7 +455,6 @@
+                             partner_fusion="none",
+                             dx_panel=0,
+                             down_panel=0,
+-                            wide_down=False,
+                             overlap_scan="",
+                             grouped_scales=False,
+                             scatter_dy=False,
+@@ -537,8 +511,8 @@
+                 context=ctx,
+                 initial_config=plans[0],
+                 axes=axes,
+-                config_id_fn=lambda p: stable_id(_serialize(p)),
+-                serialize_fn=_serialize,
++                config_id_fn=lambda p: stable_id(asdict(p)),
++                serialize_fn=asdict,
+                 deserialize_fn=lambda d: SiTUExpertSchedule(**d),
+                 update_fn=lambda p, k, v: replace(p, **{k: v}),
+                 evaluator=evaluate,
+--- a/rtx/experimental_situ_eden.py
++++ b/rtx/experimental_situ_eden.py
+@@ -33,7 +33,7 @@
+ )
+ _FORWARD_PACKS = ("input", "down", *_ROW_PACKS)
+ _JOINT_TILES = {"64x32x128": (32, 128), "64x64x256": (64, 256), "64x64x128": (64, 128)}
+-_NATIVE_GATES = ("gate_tma_row", "gate_pingpong_row", "gate_register_row", "gate_fma_row")
++_NATIVE_GATES = ("gate_tma_row", "gate_pingpong_row", "gate_register_row")
+ _GATES = ("gate", "gate_row", "gate_stripe_row", "gate_staged_row", *_NATIVE_GATES)
+ _PARTNERS = (
+     "partner",
+@@ -149,8 +149,8 @@
+             or type(self.down_k128) is not bool
+             or type(self.gate_staged) is not bool
+             or (self.gate_staged and not self.gate_stripe)
+-            or self.gate_path not in ("standard", "tma", "pingpong", "register", "fma")
+-            or (self.gate_path in ("register", "fma") and self.gate_warps != 16)
++            or self.gate_path not in ("standard", "tma", "pingpong", "register")
++            or (self.gate_path == "register" and self.gate_warps != 16)
+             or (self.gate_path != "standard" and not self.gate_staged)
+         ):
+             raise ValueError("Invalid SiTU schedule")
+@@ -1500,7 +1500,6 @@
+                 plan.down_panel,
+                 plan.down_k128,
+                 True,
+-                plan.wide_down,
+             )
+         else:
+             out = _mm(
+--- a/rtx/experimental_situ_moe.py
++++ b/rtx/experimental_situ_moe.py
+@@ -33,7 +33,6 @@
+     grouped_scales: bool = False
+     scatter_dy: bool = False
+     overlap_scan: str = ""
+-    wide_down: bool = False
+ 
+ 
+ @dataclass(frozen=True)
+@@ -64,8 +63,6 @@
+     For H128 square weights, x_tile and z_tile also accept 64x32x128
+     and 64x64x256 (slots, channels, threads) for joint gradient packs.
+     dy_tile accepts 64x64x256 for the RHT16 token gather with square weights.
+-    The fma gate corrects the FP32 reciprocal and up division explicitly.
+-    wide_down uses two wider TMA store buffers per consumer on H128 panels.
+     The register gate shares a 1x16 activation group within four lanes.
+     grouped_scales assigns four lanes per route for one warp-wide store.
+     scatter_dy directly writes dY and its final scales to balanced slots.
+@@ -103,7 +100,6 @@
+     grouped_scales: bool = False
+     scatter_dy: bool = False
+     overlap_scan: str = ""
+-    wide_down: bool = False
+ 
+     def plan(
+         self,
+@@ -172,11 +168,7 @@
+             "wide_bank",
+         ):
+             raise ValueError("Unsupported SiTU expert adjoint")
+-        if type(self.wide_down) is not bool or (
+-            self.wide_down and (not square_weights or not self.down_panel)
+-        ):
+-            raise ValueError("wide_down requires H128 square weights and down_panel")
+-        if self.gate not in ("pingpong", "tma", "register", "fma"):
++        if self.gate not in ("pingpong", "tma", "register"):
+             raise ValueError("Unsupported SiTU expert gate")
+         reuse_x = self.x_tile if self.x_tile in _REUSE_TILES else ""
+         reuse_z = self.z_tile if self.z_tile in _REUSE_TILES else ""
+@@ -210,7 +202,6 @@
+             scatter_input=self.scatter_input,
+             overlap_scan=self.overlap_scan,
+             down_panel=self.down_panel,
+-            wide_down=self.wide_down,
+             weights_first=self.weights_first,
+             grouped_scales=self.grouped_scales,
+             fixed_weight_scale=fixed_weight_scale,
+@@ -993,7 +984,6 @@
+     panel: int,
+     k128: bool,
+     combine: bool,
+-    wide_down: bool = False,
+ ) -> Tensor:
+     """Alternate expert projection and token reduction on a single reusable BF16 panel."""
+     from .configs.nvfp4 import NVFP4Problem
+@@ -1009,8 +999,6 @@
+     h2 = a.shape[1] * 2
+     _aligned(e * cs, h2)
+     _aligned(e * d, h2)
+-    if wide_down and (not combine or h2 != 128):
+-        raise ValueError("wide_down requires an H128 down projection")
+     if panel <= 0 or panel % 128 or d % panel or k > 32:
+         raise ValueError("Invalid projection panel width")
+     sf = torch.float8_e4m3fn
+@@ -1041,7 +1029,6 @@
+             cfg,
+             experts=e,
+             outer_factor_mode="pair" if combine else "expert_row",
+-            wide_panel=wide_down,
+         )
+         reduce = compile_panel_reduce(n, panel, e, c, k, cs, d, combine)
+         aq = _packed_fp4_view(a)
+@@ -1064,7 +1051,7 @@
+ 
+ @_panel_project.register_fake
+ def _panel_project_fake(
+-    a, b, sa, sb, factors, ids, weights, inverse, panel, k128, combine, wide_down=False
++    a, b, sa, sb, factors, ids, weights, inverse, panel, k128, combine
+ ):
+     return a.new_empty(
+         (inverse.shape[0], b.shape[0] // ids.shape[0]),
+--- a/rtx/kernels/nvfp4_gemm.py
++++ b/rtx/kernels/nvfp4_gemm.py
+@@ -514,7 +514,6 @@
+     outer_factor_mode: str,
+     gate_activation: str | None = None,
+     pack_product: bool = False,
+-    wide_panel: bool = False,
+ ):
+     """Compile equal-capacity experts with optional gate/up fusion."""
+     if type(experts) is not int or experts < 1 or config.mma_schedule != "pingpong":
+@@ -522,8 +521,7 @@
+     if outer_factor_mode not in ("pair", "expert_row"):
+         raise ValueError("Grouped NVFP4 requires paired or per-row factors")
+     return _compile_nvfp4_gemm(
+-        problem, config, outer_factor_mode, experts, gate_activation, pack_product,
+-        wide_panel=wide_panel,
++        problem, config, outer_factor_mode, experts, gate_activation, pack_product
+     )
+ 
+ 
+@@ -534,10 +532,8 @@
+ 
+ 
+ def _compile_nvfp4_gemm(
+-    problem, config, outer_factor_mode, experts, gate_activation, pack_product, *, wide_store=False, wide_panel=False
+-):
+-    if wide_panel and (gate_activation is not None or wide_store):
+-        raise ValueError("Wide panel stores require a plain projection")
++    problem, config, outer_factor_mode, experts, gate_activation, pack_product, *, wide_store=False
++):
+     if pack_product and (gate_activation is None or problem.n % 256):
+         raise ValueError("Packed GLU output needs aligned H128 groups")
+     if gate_activation is not None:
+@@ -547,12 +543,6 @@
+         kernel = GateEpilogue(problem, config, outer_factor_mode="pair", experts=experts)
+         kernel.activation = gate_activation
+         kernel.pack_product = pack_product
+-    elif wide_panel:
+-        from .pingpong import WidePanelGemm
+-
+-        kernel = WidePanelGemm(
+-            problem, config, outer_factor_mode=outer_factor_mode, experts=experts
+-        )
+     elif wide_store:
+         from .pingpong import WideProjectionGemm
+ 
+--- a/rtx/kernels/pingpong.py
++++ b/rtx/kernels/pingpong.py
+@@ -995,29 +995,6 @@
+         )
+ 
+ 
+-class WidePanelGemm(PingPongGemm):
+-    """Grouped H128 down projection with two 64x64 stores per group in flight."""
+-
+-    defer_store_tail = True
+-    order_depth = 1
+-
+-    def __init__(self, problem, config, *, outer_factor_mode, experts):
+-        if (
+-            experts < 1
+-            or outer_factor_mode != "pair"
+-            or config.native_operand_bits != 4
+-            or config.tile_k != 128
+-            or problem.k != 128
+-            or config.epilogue_stages != 4
+-        ):
+-            raise ValueError("Wide panels require paired NVFP4 K128 experts")
+-        super().__init__(problem, config, outer_factor_mode=outer_factor_mode, experts=experts)
+-        # Drop one 18 KiB input stage for the extra 16 KiB output ring.
+-        # Keep separate slots 0,1 and 2,3 and drain both groups at exit.
+-        self.ab_stage = 3
+-        self.epi_tile = (64, 64)
+-
+-
+ class WideProjectionGemm(PingPongGemm):
+     """One 64x64 store stage per math group, with independent issue."""
+ 
+--- a/rtx/kernels/situ_eden.py
++++ b/rtx/kernels/situ_eden.py
+@@ -1471,59 +1471,6 @@
+                     aux[9][index] = pw.bitcast(Float32)
+ 
+ 
+-@cute.jit
+-def divide25(x):
+-    """FP32 SiTU up input divided by 25, including signed zero and infinity.
+-
+-    Round the estimate q, then correct its residual 25q-x with an FMA.
+-    The residual sign keeps -0 on the negative zero input.
+-    """
+-    return nvvm.inline_ptx_hl(
+-        "{.reg .f32 q,r; mul.rn.f32 q, {$r0}, 0f3d23d70a; "
+-        "neg.f32 r, {$r0}; fma.rn.f32 r, q, 0f41c80000, r; "
+-        "fma.rn.f32 r, r, 0fbd23d70a, q; "
+-        ".reg .pred inf; testp.infinite.f32 inf, q; selp.f32 {$w0}, q, r, inf;}",
+-        write_only_types=[Float32],
+-        read_only_args=[x],
+-    )
+-
+-
+-@cute.jit
+-def sigmoid_reciprocal(x):
+-    """Correct a reciprocal estimate on [1, +inf] with one FP32 residual.
+-
+-    Scale by 2^-16 so both the finite input and the estimate are normal
+-    even for the largest FP32 denominator. The rounded base b may be
+-    subnormal. Correct b with the original normal estimate multiplied
+-    by a scaled residual, retaining the precision lost in forming b.
+-    """
+-    return nvvm.inline_ptx_hl(
+-        "{.reg .f32 q,r,b; .reg .pred inf; "
+-        "mul.rn.f32 q, {$r0}, 0f37800000; "
+-        "rcp.approx.ftz.f32 q, q; "
+-        "mul.rn.f32 b, q, 0f37800000; "
+-        "neg.f32 r, b; fma.rn.f32 r, r, {$r0}, 0f3f800000; "
+-        "mul.rn.f32 r, r, 0f37800000; fma.rn.f32 r, r, q, b; "
+-        "testp.infinite.f32 inf, {$r0}; selp.f32 {$w0}, 0f00000000, r, inf;}",
+-        write_only_types=[Float32],
+-        read_only_args=[x],
+-    )
+-
+-
+-class FmaGate(Fused):
+-    """Forward-only SiTU epilogue with corrected FP32 divisions."""
+-
+-    @cute.jit
+-    def _values(self, gate, up):
+-        scaled = divide25(up)
+-        t = self._tanh(gate * Float32(0.25))
+-        sigmoid = sigmoid_reciprocal(Float32(1) + cute.exp(-gate))
+-        v = self._tanh(scaled)
+-        # This path stores the same BF16 preactivations. The separate
+-        # adjoint computes both derivatives with its original arithmetic.
+-        return (t * sigmoid) * (Float32(100) * v), Float32(0), Float32(0)
+-
+-
+ class RegisterGate(Fused):
+     """Each four-lane team owns four complete 1x16 scale groups."""
+ 
+@@ -1629,7 +1576,7 @@
+ def schedule(mode, warps=8):
+     small = mode.startswith("adjoint")
+     wide_route = mode == "adjoint_route16"
+-    native = mode in ("gate_tma_row", "gate_fma_row", "gate_register_row")
++    native = mode in ("gate_tma_row", "gate_register_row")
+     staged = mode == "gate_staged_row"
+     swizzle = "32b" if small else "64b"
+     return NVFP4GemmConfig(
+@@ -1676,10 +1623,6 @@
+     if error:
+         raise ValueError(error)
+     impl = RegisterGate if mode == "gate_register_row" else Fused
+-    if mode == "gate_fma_row":
+-        if warps != 16:
+-            raise ValueError("FMA gate requires 16 MMA warps")
+-        impl, mode = FmaGate, "gate_tma_row"
+     kernel = impl(p, cfg, mode, route_dot)
+     kernel.rotation_size = rotation_size
+     kernel.reuse_gate = reuse_gate

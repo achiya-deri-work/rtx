@@ -1,0 +1,11 @@
+--- a/benchmarks/profile_tail_fullgraph.py
++++ b/benchmarks/profile_tail_fullgraph.py
+@@ -41,7 +41,7 @@
+         print(
+             "DRAWS",
+             len(draws),
+-            {n.meta.get("partitioner_tag") for n in draws},
++            set(n.meta.get("partitioner_tag") for n in draws),
+             flush=True,
+         )
+         if tuple(tuple(n.args[0]) for n in draws) != self.expected:

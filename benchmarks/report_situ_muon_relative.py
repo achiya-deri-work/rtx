@@ -6,6 +6,8 @@ from math import isclose, isfinite
 from pathlib import Path
 from statistics import mean, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import report_situ_muon_exact as reference
 from . import train_situ_muon_relative as study
 from .report_nvfp4_tail import write
@@ -29,7 +31,12 @@ def setup(tokens, meta):
     folder = exact.ROOT / str(tokens)
     control = load(folder / "setup.json")
     reference.setup(control, prior, load(base / "731.json"), tokens)
-    assert meta["sources"] == study.sources(idx)
+    assert same_sources(
+        meta["sources"],
+        study.sources(idx),
+        "2f3da5b8c3ba007e2ca5dd0481b1439a9a322e856ae4ef7580afe12c23296726",
+        "d05d85ae1db42da1c36fcb8552935457f81b26dd311bf5871d3939c7d018093e",
+    )
     assert meta["factors"] == {k: list(v) for k, v in study.FACTORS.items()}
     for k in ("device", "tokens", "plans", "torch"):
         assert meta[k] == control[k]

@@ -8,6 +8,8 @@ from math import isfinite
 from pathlib import Path
 from statistics import median
 
+from benchmarks.archive_sources import same_revision
+
 from .report_projection_compact import ROOT as PREVIOUS
 from .report_projection_compact import summarize_nodes
 from .report_projection_registers import audit, write
@@ -112,7 +114,7 @@ def report(root=ROOT):
                     if file in ("pingpong.py", "eden_projection.py")
                     else "benchmarks"
                 )
-                assert digest(Path(folder) / file) == h
+                assert same_revision(file, h, digest(Path(folder) / file))
         assert "probe_projection_slots.py" in raw["source"]
         assert "probe_projection_live_slots.py" in live["source"]
         assert "compare_projection_slots.py" in pair["source"]

@@ -1,0 +1,162 @@
+[
+  {
+    "shape": [
+      4096,
+      512,
+      512
+    ],
+    "budget": 8,
+    "selected": {
+      "prepack": false,
+      "fwd": "handoff_3",
+      "dx": "coop_3",
+      "dw": "64x64",
+      "parallel": "dw_first"
+    },
+    "trials": 8,
+    "ms": 0.02647670546644612,
+    "evidence": {
+      "bf16": {
+        "plan": {
+          "prepack": false,
+          "fwd": "handoff_3",
+          "dx": "coop_3",
+          "dw": "64x64",
+          "parallel": "dw_first"
+        },
+        "backward": 0.018947822925372004,
+        "joint": 0.02647670546644612,
+        "forward": 0.0066528947729813425
+      },
+      "columns": {
+        "plan": {
+          "prepack": true,
+          "fwd": "coop_4",
+          "dx": "coop_3",
+          "dw": "64x64",
+          "parallel": "dw_first"
+        },
+        "backward": 0.01691358613556829,
+        "joint": 0.02564539909362793,
+        "forward": 0.00921134515242143
+      },
+      "matched": {
+        "plan": {
+          "prepack": false,
+          "fwd": "handoff_3",
+          "dx": "coop_3",
+          "dw": "64x64",
+          "parallel": "dw_first"
+        },
+        "backward": 0.018947822925372004,
+        "joint": 0.02647670546644612
+      },
+      "qualification_trials": 2
+    },
+    "cold_s": 7.922487518051639,
+    "hot_s": 0.007952174986712635
+  },
+  {
+    "shape": [
+      4096,
+      512,
+      1536
+    ],
+    "budget": 8,
+    "selected": {
+      "prepack": false,
+      "fwd": "k256_full_n",
+      "dx": "plain",
+      "dw": "64x128",
+      "parallel": "dw_first"
+    },
+    "trials": 8,
+    "ms": 0.05117440223693848,
+    "evidence": {
+      "bf16": {
+        "plan": {
+          "prepack": false,
+          "fwd": "k256_full_n",
+          "dx": "plain",
+          "dw": "64x128",
+          "parallel": "dw_first"
+        },
+        "backward": 0.03687020174409977,
+        "joint": 0.05117440223693848,
+        "forward": 0.013189881053191937
+      },
+      "columns": {
+        "plan": {
+          "prepack": true,
+          "fwd": "k256_full_n",
+          "dx": "plain",
+          "dw": "64x128",
+          "parallel": "dw_first"
+        },
+        "backward": 0.03492430056022821,
+        "joint": 0.051197201013565063,
+        "forward": 0.01638167075086231
+      },
+      "qualification_trials": 2
+    },
+    "cold_s": 5.640036912052892,
+    "hot_s": 0.0077537939650937915
+  },
+  {
+    "shape": [
+      8192,
+      768,
+      768
+    ],
+    "budget": 8,
+    "selected": {
+      "prepack": true,
+      "fwd": "k256_full_n",
+      "dx": "plain",
+      "dw": "64x128",
+      "parallel": "dw_first"
+    },
+    "trials": 8,
+    "ms": 0.06327999755740166,
+    "evidence": {
+      "bf16": {
+        "plan": {
+          "prepack": false,
+          "fwd": "k256_full_n",
+          "dx": "plain",
+          "dw": "64x128",
+          "parallel": "dw_first"
+        },
+        "backward": 0.0450592731887644,
+        "joint": 0.06355400010943413,
+        "forward": 0.0184227754403879
+      },
+      "columns": {
+        "plan": {
+          "prepack": true,
+          "fwd": "k256_full_n",
+          "dx": "plain",
+          "dw": "64x128",
+          "parallel": "dw_first"
+        },
+        "backward": 0.03895215660917993,
+        "joint": 0.06327999755740166,
+        "forward": 0.02256220716169511
+      },
+      "matched": {
+        "plan": {
+          "prepack": false,
+          "fwd": "k256_full_n",
+          "dx": "plain",
+          "dw": "64x128",
+          "parallel": "dw_first"
+        },
+        "backward": 0.0450592731887644,
+        "joint": 0.06355400010943413
+      },
+      "qualification_trials": 2
+    },
+    "cold_s": 5.575081635033712,
+    "hot_s": 0.008902809000574052
+  }
+]

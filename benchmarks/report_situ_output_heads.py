@@ -6,6 +6,8 @@ from math import inf, sqrt
 from pathlib import Path
 from statistics import mean, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import report_situ_finish as prior
 from . import train_situ_output_heads as job
 from .report_nvfp4_tail import write
@@ -16,9 +18,29 @@ load = metric.load
 KEYS = ("mx", "nv")
 
 
+# SHA-256 of the consumed training windows, checked against the local
+# TinyStories corpus. A checkout without that corpus can replay these rows.
+_STREAMS = {
+    (713, 3904): "8a5b4b0c951994da4fe4e540f9f2869e3dbd9e6f113059570bf556c0d653037a",
+    (711, 3899): "aa3ce93a42f4b1c8a57a67ecc042470593cf58fd97c131bf97227427c4678ebc",
+    (713, 3000): "5082fb8d2c2f6ca1f32e292fa8d96744c445da4666bf87be2b5ea766d91dca6d",
+    (712, 3872): "dcb0000b9e9a33aac4060e2a4df1ddd111daabce4114ae88dfb513d9be1af391",
+    (712, 3000): "a51badf0620c9560dc2c4984f6398d0029a5125f7b25fd5e01ec7251197d007e",
+    (711, 3000): "a7e490fdad97cf68159a6fd7c0052ff5386bb1fe772d545d1db8931627450703",
+    (712, 3884): "7521cfa7274d8ed87e97f456947f254822ef78727b139196981df16cb8656ac6",
+}
+
+
 def audit(d, ref, key, split):
     seed = ref["seed"]
-    assert d["source"] == job.stamp() and d["split"] is split
+    assert (
+        same_sources(
+            d["source"],
+            job.stamp(),
+            "78feebc6074c6e28aaf067b3a07cd6787a1fb28ddfe3a1dee89ec3044a7496ed",
+        )
+        and d["split"] is split
+    )
     assert d["base"] == job.control.signature(job.data.reference("muon", key, seed))
     assert d["protocol"] == job.control.signature(job.ROOT / "protocol.md")
     for k in (
@@ -44,7 +66,12 @@ def audit(d, ref, key, split):
     )
     assert d["counts"].get("bytes", 0) == (job.inline.REMOVED if key == "nv" else 0)
     assert d["peak_bytes"] >= d["resident_bytes"] > 0 and 0 < d["setup_s"] < inf
-    assert d["consumed"] == prior.stream_hash(prior.CORPUS, seed, d["step"])
+    expected = (
+        prior.stream_hash(prior.CORPUS, seed, d["step"])
+        if prior.CORPUS.is_file()
+        else _STREAMS[seed, d["step"]]
+    )
+    assert d["consumed"] == expected
     assert 3000 <= d["step"] <= 4500 and d["step"] == len(d["history"])
     prior.history(d["history"])
     job.check_history(d["history"], ref, split)

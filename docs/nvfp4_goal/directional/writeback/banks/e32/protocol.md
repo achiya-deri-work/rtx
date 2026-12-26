@@ -1,0 +1,3 @@
+# E32 optimizer packing with the same tuned backward
+
+Repeat the [tuned layer comparison](../../transfer/finish/backward/protocol.md) using the same schedule in every arm, including the fresh directional control with ascending joint scatter order. Use two alternating A controls, fresh and compact. Use a grouped peak publication as B. Measure total step time including clipping and optimizer as primary. Compare both optimizer implementations to a separate encoder under identical delayed scaling on three changing batches. Compare packed states between them after every group. The fresh arm uses the current peak divided by 1536. The optimizer arms use the previous peak divided by 768. Their trajectories may differ.

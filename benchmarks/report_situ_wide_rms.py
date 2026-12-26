@@ -6,6 +6,8 @@ import math
 from pathlib import Path
 from statistics import mean, median, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import compare_situ_wide_rms as clock
 from . import report_situ_holdout as base
 from . import train_situ_wide_rms as study
@@ -17,10 +19,14 @@ load = base.load
 
 
 def check(d, old, seed, verify_data=False):
-    base.audit(old, "muon", seed, verify_data)
-    assert d["sources"] == study.signatures()
+    base.audit(old, "muon", seed, verify_data, archived=True)
+    assert same_sources(
+        d["sources"],
+        study.signatures(),
+        "0083010e051dad0d0db7707f324b325f9071925538b60fd05b7d342f68b9c593",
+    )
     subset = {k: d["sources"][k] for k in old["sources"]}
-    base.audit(dict(d, sources=subset), "muon", seed, verify_data)
+    base.audit(dict(d, sources=subset), "muon", seed, verify_data, archived=True)
     for k in ("device", "seed", "hashes", "torch", "init", "opt"):
         assert d[k] == old[k]
     for p in ("nv", "mx"):
@@ -73,7 +79,11 @@ def changes(rows):
 
 
 def validate_clock(data, old, d):
-    assert data["sources"] == study.signatures()
+    assert same_sources(
+        data["sources"],
+        study.signatures(),
+        "0083010e051dad0d0db7707f324b325f9071925538b60fd05b7d342f68b9c593",
+    )
     assert data["script"] == parent.control.signature(Path(clock.__file__))
     assert data["seed"] == clock.SEED and data["device"] != d["device"]
     for k in ("torch", "init", "hashes", "seed"):

@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 from statistics import median
 
+from benchmarks.archive_sources import same_sources
+
 from . import compare_situ_scale_rz as trial
 from . import report_situ_floor as prior
 from .report_nvfp4_tail import write
@@ -18,7 +20,14 @@ def screens(root, card, device):
         assert d["uuid"] == device and d["reverse"] == bool(card)
         assert d["torch"] == "2.15.0+cu132"
         assert d["case"] == idx and d["shape"] == list(CASES[idx])
-        assert d["sources"] == driver.sources(idx)
+        assert same_sources(
+            d["sources"],
+            driver.sources(idx),
+            "0219a302a940c9c1e9657fa93211b2554f7c9770975538daf067167395b63db2",
+            "661652160bd285ee2027fdd58e2030f4ee31ea8cb07bf16383668b8a76c3e01c",
+            "a7c65ff0a5a55968a79036e3723e75fba017165f22c3a5cbc2df50c634673f9c",
+            "ebaf8dd80327023373fd92e71b263c563a7e7bfd73a61683225000c7f8f742cf",
+        )
         expected = (
             {s + "_" + f for s in ("tail", "early", "side") for f in ("tile", "row")}
             if stem == "split"
@@ -56,7 +65,12 @@ def report(root):
             for mirror in (False, True):
                 d = load(root, f"pair_{idx}_{int(mirror)}_{card}")
                 assert d["device"] == device and d["torch"] == audit["torch"]
-                assert d["rz_sources"] == trial.sources(idx)
+                assert same_sources(
+                    d["rz_sources"],
+                    trial.sources(idx),
+                    "9f7d8bdebfdd5db56d3202fc3bb0d7d80d0c5098d8c24436180fa2f80e70f5a0",
+                    "a2848b820bca5651e1e6c7bcf72da141e2ff05fcb96bd699e2aa35544f951209",
+                )
                 assert d["rz_plan"] == trial.PLAN and d["incumbent"] == "cta_low"
                 rows.extend(prior.timing(d, idx, card, mirror))
     assert len(devices) == 2

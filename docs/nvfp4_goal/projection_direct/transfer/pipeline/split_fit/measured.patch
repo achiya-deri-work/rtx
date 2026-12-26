@@ -1,0 +1,75 @@
+--- a/benchmarks/probe_projection_double_k.py
++++ b/benchmarks/probe_projection_double_k.py
+@@ -14,7 +14,6 @@
+ from unittest.mock import patch
+ 
+ import torch
+-
+ from rtx.configs.pingpong import pingpong_config
+ from rtx.kernels.projection_warp import FrontPack
+ 
+--- a/benchmarks/probe_projection_queue.py
++++ b/benchmarks/probe_projection_queue.py
+@@ -14,7 +14,6 @@
+ from pathlib import Path
+ 
+ import torch
+-
+ from . import trace_projection_joint as job
+ 
+ ORDER = ("ABBABAAB", "BAABABBA", "BAABABBA", "ABBABAAB")
+@@ -103,15 +102,15 @@
+     for k in keys:
+         assert len({r["rng"] for r in rows if r["k"] == k}) == 1
+     job.boundary.check(arms, inputs, 954)
+-    return {
+-        "reverse": reverse,
+-        "device": str(torch.cuda.get_device_properties(0).uuid),
+-        "torch": str(torch.__version__),
+-        "connections": os.getenv("CUDA_DEVICE_MAX_CONNECTIONS", "default"),
+-        "growth": torch.cuda.memory_allocated() - before,
+-        "plan": job.job.FRONT_PACK.key,
+-        "grad": job.job.registered.CONFIG,
+-        "source": {
++    return dict(
++        reverse=reverse,
++        device=str(torch.cuda.get_device_properties(0).uuid),
++        torch=str(torch.__version__),
++        connections=os.getenv("CUDA_DEVICE_MAX_CONNECTIONS", "default"),
++        growth=torch.cuda.memory_allocated() - before,
++        plan=job.job.FRONT_PACK.key,
++        grad=job.job.registered.CONFIG,
++        source={
+             p.name: sha256(p.read_bytes()).hexdigest()
+             for p in map(
+                 Path,
+@@ -124,8 +123,8 @@
+                 ),
+             )
+         },
+-        "rows": rows,
+-    }
++        rows=rows,
++    )
+ 
+ 
+ if __name__ == "__main__":
+--- a/benchmarks/probe_projection_split_fit.py
++++ b/benchmarks/probe_projection_split_fit.py
+@@ -21,7 +21,6 @@
+ from cutlass.experimental.primitives import nvvm_wrapper as nvvm
+ 
+ from rtx.kernels.projection_warp import FrontPack, NativePack
+-
+ from . import probe_projection_turns as turns
+ 
+ lane, live = turns.lane, turns.live
+@@ -128,7 +127,7 @@
+             self.pack(w, qw, sw, u, fw)
+         else:
+             self.pack(x, qx, sx, u - 2048, fx)
+-        if cutlass.const_expr(self.jobs < 18432):  # noqa: SIM102
++        if cutlass.const_expr(self.jobs < 18432):
+             if u < 18432 - self.jobs:
+                 self.pack(x, qx, sx, u + self.jobs - 2048, fx)
+ 

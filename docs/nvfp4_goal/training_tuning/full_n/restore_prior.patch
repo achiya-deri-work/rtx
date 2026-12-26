@@ -1,0 +1,165 @@
+--- a/rtx/experimental_direct_projection.py
++++ b/rtx/experimental_direct_projection.py
+@@ -114,8 +114,6 @@
+ 
+ 
+ def _gemm(a, b, sa, sb, f, tile):
+-    if tile == "k256_full_n":
+-        return _full_n(a, b, sa, sb, f)
+     return _product(
+         a, b, sa, sb, f, [], "plain" if tile == "k256" else tile, 16, tile == "plain"
+     )[0]
+@@ -148,15 +146,11 @@
+     if tile in _DW_TILES:
+         fn = compile_small_dw(m, n, k, _DW_TILES[tile])
+     else:
+-        if tile not in ("plain", "k256", "projection_wide", "k256_full_n") or (
++        if tile not in ("plain", "k256", "projection_wide") or (
+             tile != "plain" and k % 256
+         ):
+             raise ValueError("Invalid paired projection tile")
+-        cfg = pingpong_config(
+-            fp4=True,
+-            tile_k=128 if tile == "plain" else 256,
+-            swizzle=n // 128 if tile == "k256_full_n" else 1,
+-        )
++        cfg = pingpong_config(fp4=True, tile_k=128 if tile == "plain" else 256)
+         prob = NVFP4Problem(m, n, k)
+         fn = (
+             compile_wide_projection(prob, cfg)
+@@ -175,31 +169,6 @@
+ 
+ 
+ @torch.library.custom_op(
+-    "rtx_experimental::direct_full_n", mutates_args=(), device_types="cuda"
+-)
+-def _full_n(
+-    a: torch.Tensor,
+-    b: torch.Tensor,
+-    sa: torch.Tensor,
+-    sb: torch.Tensor,
+-    f: torch.Tensor,
+-) -> torch.Tensor:
+-    """Packed K256 forward with output-channel tiles varying fastest."""
+-    from .fp4 import _check_sm12x
+-
+-    _check_sm12x(a.device)
+-    with torch.cuda.device(a.device):
+-        out = _full_n_fake(a, b, sa, sb, f)
+-        _prepared(a, b, sa, sb, f, "k256_full_n", out)()
+-        return out
+-
+-
+-@_full_n.register_fake
+-def _full_n_fake(a, b, sa, sb, f):
+-    return a.new_empty((a.shape[0], b.shape[0]), dtype=torch.bfloat16)
+-
+-
+-@torch.library.custom_op(
+     "rtx_experimental::direct_products", mutates_args=(), device_types="cuda"
+ )
+ def _direct_products(
+@@ -282,7 +251,6 @@
+     stochastic MS-EDEN without rotation. Prepacking retains two FP4 column
+     layouts. Otherwise backward reads the saved BF16 originals and packs
+     columns during scale rounding. Plain uses K128, wide stores require K256.
+-    k256_full_n visits all output tiles for each input tile before advancing.
+     Parallel schedules fork the independent gradient GEMMs after packing.
+     """
+     if (
+@@ -303,16 +271,11 @@
+     _aligned(m, n, d)
+     if type(prepack) is not bool or dw not in ("64x64", "64x128", "plain", "k256"):
+         raise ValueError("Invalid direct projection schedule")
+-    if fwd == "k256_full_n" and (d % 256 or n < 256):
+-        raise ValueError("Full N requires K256 and at least two output tiles")
+-    tiles = ("plain", "projection_wide", "k256")
+-    if (
+-        fwd not in (*tiles, "k256_full_n")
+-        or dx not in tiles
+-        or (fwd != "plain" and d % 256)
+-        or (dx != "plain" and n % 256)
+-    ):
+-        raise ValueError("Expected plain or a compatible K256 schedule")
++    for tile, k in ((fwd, d), (dx, n)):
++        if tile not in ("plain", "projection_wide", "k256") or (
++            tile != "plain" and k % 256
++        ):
++            raise ValueError("Expected plain or a compatible K256 schedule")
+     if dw == "k256" and m % 256:
+         raise ValueError("Expected K256 alignment")
+     if parallel not in ("serial", "dx_first", "dw_first"):
+--- a/rtx/configs/pingpong.py
++++ b/rtx/configs/pingpong.py
+@@ -62,19 +62,7 @@
+         return "ping-pong requires K128 or NVFP4 K256"
+     if problem.m % 128 or problem.n % 128 or problem.k % config.tile_k:
+         return "ping-pong needs full 128×128 output tiles and complete K tiles"
+-    # Consecutive blocks can also cover one complete NVFP4 output row
+-    # of tiles. This reuses the same A tile across all output channels.
+-    full_n = (
+-        fp4
+-        and config.tile_k == 256
+-        and config.raster == "n"
+-        and config.grid_swizzle == problem.n // 128
+-    )
+-    if not full_n and (config.raster, config.grid_swizzle) not in (
+-        ("m", 1),
+-        ("n", 1),
+-        ("n", 2),
+-    ):
++    if (config.raster, config.grid_swizzle) not in (("m", 1), ("n", 1), ("n", 2)):
+         return "unsupported ping-pong raster or swizzle"
+     if problem.n % (128 * config.grid_swizzle):
+         return "ping-pong needs complete N stripes"
+--- a/rtx/autotune/eden_projection.py
++++ b/rtx/autotune/eden_projection.py
+@@ -83,11 +83,6 @@
+     parallel: str = "serial"
+ 
+ 
+-def _full_n_candidate(m, d, n):
+-    # At least two output tiles and enough work for a persistent grid.
+-    return d % 256 == 0 and n >= 256 and m * n >= 4096 * 512
+-
+-
+ def _direct_plans(m, d, n, sms, prepack):
+     def stores(k):
+         return ("plain", "projection_wide", "k256") if k % 256 == 0 else ("plain",)
+@@ -97,7 +92,7 @@
+     tiles = tuple(dict.fromkeys((first, "64x128", "64x64", "plain")))
+     axes = {
+         "prepack": saves,
+-        "fwd": stores(d) + (("k256_full_n",) if _full_n_candidate(m, d, n) else ()),
++        "fwd": stores(d),
+         "dx": stores(n),
+         "dw": tiles + (("k256",) if m % 256 == 0 else ()),
+         "parallel": ("serial", "dw_first", "dx_first"),
+@@ -135,18 +130,6 @@
+     ):
+         if fwd in axes["fwd"] and dx in axes["dx"]:
+             seed.extend(DirectSchedule(save, fwd, dx, dw) for save in saves)
+-    if "k256_full_n" in axes["fwd"]:
+-        # Hold retention and backward fixed while comparing the two K256
+-        # rasters. Both should be reachable even at the quick effort.
+-        partner = "dw_first" if n * d // 8192 < sms else "serial"
+-        # For expanding projections the best order can depend on whether
+-        # forward writes the column packs. Keep wide stores in the first
+-        # eight for square and contracting projections.
+-        seed[2:2] = [
+-            replace(opening, fwd=fwd, parallel=partner, prepack=save)
+-            for save in (saves if n > d else saves[:1])
+-            for fwd in ("k256_full_n", "k256")
+-        ]
+     plans = (DirectSchedule(*values) for values in product(*axes.values()))
+     return axes, tuple(dict.fromkeys([*seed, *plans]))
+ 
+@@ -262,7 +245,7 @@
+             raise RuntimeError("Tune before capture")
+         ctx = KernelContext(
+             "direct_projection" if direct else "eden_projection",
+-            3 if direct and _full_n_candidate(m, d, n) else 2,
++            2,
+             {
+                 "shape": [m, d, n],
+                 "packing": packing,

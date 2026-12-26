@@ -1,0 +1,214 @@
+{
+  "seed": 716,
+  "mode": "bf16",
+  "steps": 600,
+  "seq": 512,
+  "batch": 16,
+  "params": 32067840,
+  "init_hash": "d2a7e07762d091f26166d50ff4d38742ec47019cc3080f1d191ef6067c460f48",
+  "tokens_hash": "fae0b81f33b3e5ce5fa01c1d5ddf102eff46cbad3ecdffab557a219f85ee783a",
+  "train_hash": "edf6fc8f7fae9b6770c361de0016046a885482ea15f120d2c3bb3cdb62fa4e59",
+  "validation_hash": "018e96a8d8e0066511586d16399fc612515e3eccc865b9a3d93f6373142c4b08",
+  "schedule": null,
+  "torch": "2.15.0+cu132",
+  "device": "NVIDIA GeForce RTX 5090",
+  "records": [
+    {
+      "step": 0,
+      "native": {
+        "loss": 5.613302230834961,
+        "accuracy": 0.02185821533203125
+      },
+      "common": {
+        "loss": 5.594503402709961,
+        "accuracy": 0.02462005615234375
+      },
+      "peak_weight": 0.10888671875
+    },
+    {
+      "step": 100,
+      "train_loss": 2.385746717453003,
+      "grad_norm_mean": 3.576774835586548,
+      "grad_norm_max": 25.06728744506836,
+      "clipped": 100,
+      "peak_allocated": 1746586112,
+      "native": {
+        "loss": 1.922407627105713,
+        "accuracy": 0.419830322265625
+      },
+      "common": {
+        "loss": 1.9174232482910156,
+        "accuracy": 0.4202880859375
+      },
+      "peak_weight": 0.109375
+    },
+    {
+      "step": 200,
+      "train_loss": 1.498595118522644,
+      "grad_norm_mean": 2.738048553466797,
+      "grad_norm_max": 4.826797962188721,
+      "clipped": 100,
+      "peak_allocated": 1748100608,
+      "tokens_per_second": 545988.1641872134,
+      "native": {
+        "loss": 1.2309447526931763,
+        "accuracy": 0.6239547729492188
+      },
+      "common": {
+        "loss": 1.2214882373809814,
+        "accuracy": 0.6275711059570312
+      },
+      "peak_weight": 0.1064453125
+    },
+    {
+      "step": 300,
+      "train_loss": 1.1658670902252197,
+      "grad_norm_mean": 2.1409969329833984,
+      "grad_norm_max": 3.2607007026672363,
+      "clipped": 100,
+      "peak_allocated": 1747603968,
+      "tokens_per_second": 552768.6249080851,
+      "native": {
+        "loss": 1.0880401134490967,
+        "accuracy": 0.666351318359375
+      },
+      "common": {
+        "loss": 1.0830718278884888,
+        "accuracy": 0.667510986328125
+      },
+      "peak_weight": 0.1083984375
+    },
+    {
+      "step": 400,
+      "train_loss": 1.0208985805511475,
+      "grad_norm_mean": 1.6649471521377563,
+      "grad_norm_max": 2.12770414352417,
+      "clipped": 100,
+      "peak_allocated": 1747031552,
+      "tokens_per_second": 551552.3859055103,
+      "native": {
+        "loss": 0.9765013456344604,
+        "accuracy": 0.6976089477539062
+      },
+      "common": {
+        "loss": 0.969763994216919,
+        "accuracy": 0.6992874145507812
+      },
+      "peak_weight": 0.1123046875
+    },
+    {
+      "step": 500,
+      "train_loss": 0.9602154493331909,
+      "grad_norm_mean": 1.4688607454299927,
+      "grad_norm_max": 1.7485780715942383,
+      "clipped": 100,
+      "peak_allocated": 1747611136,
+      "tokens_per_second": 552272.7495695163,
+      "native": {
+        "loss": 0.9269022941589355,
+        "accuracy": 0.7140121459960938
+      },
+      "common": {
+        "loss": 0.9232456684112549,
+        "accuracy": 0.7150115966796875
+      },
+      "peak_weight": 0.11572265625
+    },
+    {
+      "step": 600,
+      "train_loss": 0.9230259656906128,
+      "grad_norm_mean": 1.3690035343170166,
+      "grad_norm_max": 2.670949935913086,
+      "clipped": 100,
+      "peak_allocated": 1747812864,
+      "tokens_per_second": 551668.6002892752,
+      "native": {
+        "loss": 0.9402501583099365,
+        "accuracy": 0.7135848999023438
+      },
+      "qkv_range": {
+        "amax": 5.46875,
+        "over14": 0,
+        "over21": 0,
+        "elements": 603979776
+      },
+      "out_range": {
+        "amax": 4.40625,
+        "over14": 0,
+        "over21": 0,
+        "elements": 603979776
+      },
+      "common": {
+        "loss": 0.9361321926116943,
+        "accuracy": 0.7152633666992188
+      },
+      "peak_weight": 0.11669921875
+    }
+  ],
+  "projections": "fixed",
+  "width": 768,
+  "mlp": "eden_situ",
+  "stack": true,
+  "optimizer": "Muon+AdamW",
+  "prenorm": "rms",
+  "qk_norm": true,
+  "sink": false,
+  "architecture": "dense32",
+  "model_spec": {
+    "d": 768,
+    "depth": 6,
+    "heads": 12,
+    "batch": 16,
+    "intermediate": 1280,
+    "experts": 0,
+    "hidden": 0,
+    "shared": 0,
+    "seq": 512
+  },
+  "recipe_id": "c5b75a70a5bda527deaaf62f633d61e74235de33e5a11ff4ddd08ae098e95e25",
+  "active_params": 32067840,
+  "nv_dense_schedule": {
+    "gate_warps": 16,
+    "adjoint_warps": 16,
+    "keep_derivative": true,
+    "row_restore": true,
+    "xor_exchange": false,
+    "wide_round": false,
+    "batch_draws": true,
+    "joint_round": true,
+    "transpose_cols": 8,
+    "dy_cols": 8,
+    "adjoint_path": "paired",
+    "z_tile": "32x16",
+    "down_tile": "16x16",
+    "gu_tile": "16x16",
+    "x_tile": "32x16",
+    "dy_tile": "",
+    "pack_scales": true,
+    "dw_k128": false,
+    "dx_k128": false,
+    "gate_stripe": true,
+    "down_dw_tile": "64x128",
+    "gu_dw_tile": "",
+    "linear_pack": true,
+    "down_k128": false,
+    "gate_staged": true,
+    "gate_path": "tma",
+    "joint_peaks": true,
+    "joint_dy": true,
+    "joint_tile": ""
+  },
+  "optim_recipe": {
+    "lr": 0.0003,
+    "weight_decay": 0.1,
+    "betas": [
+      0.9,
+      0.95
+    ],
+    "clip": 1.0,
+    "muon": "logical_qkv_o_gate_up_down_ns5_nesterov_0.95_match_rms_adamw"
+  },
+  "value_source": "2ebb0a6b7ff3f93492e32a41ffcc3ebb8ede61b6129d14599277cb68797faa8a",
+  "value_arm": "control",
+  "value_study": "gain"
+}

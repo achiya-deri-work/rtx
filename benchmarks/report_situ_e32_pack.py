@@ -4,6 +4,8 @@ import argparse
 from pathlib import Path
 from statistics import median
 
+from benchmarks.archive_sources import same_sources
+
 from . import compare_situ_bank_pair as pair
 from . import compare_situ_e32_pack as task
 from . import probe_situ_bank_buffers as probe
@@ -22,7 +24,12 @@ def audit(d, i, card, *, archive_root=None):
         prefix = "e32/pair" if "pair" in d else "e32"
         assert d == archived(archive_root, f"{prefix}/pack{i}gpu{card}.json")
     else:
-        assert d["sources"] == task.sources(i)
+        assert same_sources(
+            d["sources"],
+            task.sources(i),
+            "41baaee99c64e9b99d03cce84c79d8527be9df62bd33de739ab894ce7a468d5f",
+            "c2016a62bb744a47717d5fe7900b433df05ff0a64c11b5cc9b18db06401f75ca",
+        )
     assert set(d["checks"]) == set(d["setup"]) == {"separate", *task.KEYS}
     for key, c in d["checks"].items():
         assert d["setup"][key] > 0 and len(c) == 5

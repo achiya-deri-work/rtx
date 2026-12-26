@@ -5,6 +5,8 @@ import csv
 from pathlib import Path
 from statistics import mean, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import report_situ_bound_directions as cross
 from . import train_situ_bound_gradients as study
 from .report_nvfp4_tail import write
@@ -17,8 +19,11 @@ WINDOWS = ((600,), (800, 900, 1000), (1000,))
 def check_setup(meta, prior, ref, mixed, tokens):
     assert all(meta[k] == prior[k] for k in ("tokens", "device", "torch", "plans"))
     assert meta["tokens"] == tokens
-    assert cross.source_keys(meta["sources"]) == cross.source_keys(
-        study.sources(5 if tokens == 4096 else 0)
+    assert same_sources(
+        cross.source_keys(meta["sources"]),
+        cross.source_keys(study.sources(5 if tokens == 4096 else 0)),
+        "2164e140efa858909f2aa2aa26383414b073288050a39f18b008c3c740978200",
+        "abab4c289a82f40dbd6e4bc407566e7ff0943b1db6b630e653379a36610bd1b0",
     )
     for key in ("none", "all"):
         study.verify(meta[key], ref["selected"], mixed["nv_mx"], key)

@@ -8,6 +8,8 @@ from statistics import mean, median
 
 import numpy as np
 
+from benchmarks.archive_sources import same_revision
+
 from . import report_gradient_paths as paths
 from . import report_situ_angle as parent
 from .report_e32_masked import OPTS, SEEDS, write
@@ -40,7 +42,9 @@ def check(sources):
             )
             / filename
         )
-        assert sha256(p.read_bytes()).hexdigest() == digest, filename
+        assert same_revision(filename, digest, sha256(p.read_bytes()).hexdigest()), (
+            filename
+        )
 
 
 def read(root, opt, seed, prefix="operands", modes=MODES):

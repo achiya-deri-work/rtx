@@ -1,0 +1,11 @@
+# Neighboring scale codes for E128 training
+
+Start from the [corrected 32K Muon control](../guard1.json) for the block schedules, including per-layer norm reductions and both QKV streaming plans. Follow the [matched training protocol](../../learning/protocol.md) for the E128 four-block decoder, data stream, validation, optimizers, timing and seed order. Compare within each optimizer and card. Muon runs on GPU 1. AdamW, if run, uses GPU 0. Do not pool cards. Save results as separate arms.
+
+1. Run the three MXFP8 controls. Freeze native endpoint margins as the sample standard deviations of their 3,000-step losses and accuracies.
+2. Compare regular NVFP4 4/6 with these controls. Use stochastic rounding of the MS-EDEN gradient scales, including the independent X and W column packs used in backward.
+3. For the candidate change only the QKV and O forward projection packs. Add the two neighboring positive E4M3 scale codes around each of the ordinary /6 and /4 choices for 16 adjacent operands. Recompute E2M1 codes at each trial, minimize block squared error and keep the old choice in a tie. Clamp to positive normal finite E4M3 scales. Apply to both inputs and weights. No change to FFN, attention core, backward rule, RNG consumption, optimizer or learning rate.
+
+Evaluate the change against ordinary NVFP4 and report the remaining gap to MXFP8. The primary readout is the per-seed mean native loss over steps 2,600–3,000, measured every 100 steps. Also report accuracy, common BF16 evaluation, clipping, peak memory, throughput and equal GPU-time comparisons at all five late MXFP8 budgets, with 0.2% tolerance. Preserve each seed and avoid selecting the best checkpoint. Test fixed-data endpoint margins with the same paired one-sided bounds used in the previous experiment. Require no regression in mean native and common BF16 late loss at equal time against ordinary NVFP4 before recommending a change. Timing from sequential runs needs independent paired confirmation before a speed claim.
+
+Use Torch 2.15.0+cu132 and the [same environment](../../../../protocol.md). Run `python -m benchmarks.train_situ_neighbors muon controls` then `python -m benchmarks.train_situ_neighbors muon candidate` after validating the packer. Use fresh output directories when remeasuring.

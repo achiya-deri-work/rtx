@@ -6,6 +6,8 @@ from math import isfinite
 from pathlib import Path
 from statistics import mean, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import report_situ_muon_exact as reference
 from . import train_situ_muon_startup as study
 from .report_nvfp4_tail import write
@@ -24,7 +26,12 @@ WINDOWS = {
 
 
 def setup(meta, tokens):
-    assert meta["sources"] == study.sources(5 if tokens == 4096 else 0)
+    assert same_sources(
+        meta["sources"],
+        study.sources(5 if tokens == 4096 else 0),
+        "11274ecc8290c3227e413d635b3ccc9f1b50e8a584e4d86098d5c16f8b904f28",
+        "6c6b71ade2d54e7a6cc3774ae7044d1727cd9cfa459b0862da50016a46289dd5",
+    )
     base = exact.parent.ROOT / str(tokens)
     prior = load(base / "setup.json")
     list(cross.parent.validate(load(base / "cold.json"), prior, tokens))

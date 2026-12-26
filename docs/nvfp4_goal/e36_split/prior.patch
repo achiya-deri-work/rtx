@@ -1,0 +1,13 @@
+--- a/rtx/autotune/eden_projection.py
++++ b/rtx/autotune/eden_projection.py
+@@ -52,10 +52,6 @@
+         # Compare the two K256 output pipelines against the same backward.
+         full = replace(opening, k128=False, fused_peaks=True)
+         seed[2:2] = [full, replace(full, wide_store=True)]
+-    # When full dW tiles fill at least half a wave and splitting them
+-    # needs a second wave, test both peak estimators on the full grid.
+-    if n * d // 8192 > sms and n * d // 16384 < sms:
+-        seed.insert(4, replace(opening, dw_tile="", fused_peaks=True))
+     axes = {
+         "k128": k_choices,
+         "joint_dy": (True, False),

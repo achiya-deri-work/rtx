@@ -1,0 +1,261 @@
+{
+  "seed": 711,
+  "mode": "bf16",
+  "steps": 600,
+  "seq": 512,
+  "batch": 16,
+  "params": 81929508,
+  "init_hash": "4ff2bad53ea3d2072010b776176e36aa7a6588c06ddc40550e2f1448b46e2401",
+  "tokens_hash": "fae0b81f33b3e5ce5fa01c1d5ddf102eff46cbad3ecdffab557a219f85ee783a",
+  "train_hash": "edf6fc8f7fae9b6770c361de0016046a885482ea15f120d2c3bb3cdb62fa4e59",
+  "validation_hash": "018e96a8d8e0066511586d16399fc612515e3eccc865b9a3d93f6373142c4b08",
+  "schedule": null,
+  "torch": "2.15.0+cu132",
+  "device": "NVIDIA GeForce RTX 5090",
+  "records": [
+    {
+      "step": 0,
+      "native": {
+        "loss": 5.759437084197998,
+        "accuracy": 0.0199127197265625
+      },
+      "common": {
+        "loss": 5.759437084197998,
+        "accuracy": 0.0199127197265625
+      },
+      "peak_weight": 0.1103515625
+    },
+    {
+      "step": 100,
+      "train_loss": 2.2968502044677734,
+      "grad_norm_mean": 3.8215701580047607,
+      "grad_norm_max": 26.709089279174805,
+      "clipped": 100,
+      "peak_allocated": 3667667968,
+      "native": {
+        "loss": 1.7600963115692139,
+        "accuracy": 0.46569061279296875
+      },
+      "common": {
+        "loss": 1.7600963115692139,
+        "accuracy": 0.46569061279296875
+      },
+      "peak_weight": 0.1103515625
+    },
+    {
+      "step": 200,
+      "train_loss": 1.3476934432983398,
+      "grad_norm_mean": 2.59163761138916,
+      "grad_norm_max": 4.20550012588501,
+      "clipped": 100,
+      "peak_allocated": 3666358272,
+      "tokens_per_second": 235553.14681510333,
+      "native": {
+        "loss": 1.1248786449432373,
+        "accuracy": 0.6550979614257812
+      },
+      "common": {
+        "loss": 1.1248786449432373,
+        "accuracy": 0.6550979614257812
+      },
+      "peak_weight": 0.107421875
+    },
+    {
+      "step": 300,
+      "train_loss": 1.0859718322753906,
+      "grad_norm_mean": 2.065645456314087,
+      "grad_norm_max": 3.2284047603607178,
+      "clipped": 100,
+      "peak_allocated": 3666578432,
+      "tokens_per_second": 235699.6801901706,
+      "native": {
+        "loss": 1.0275092124938965,
+        "accuracy": 0.683868408203125
+      },
+      "common": {
+        "loss": 1.0275092124938965,
+        "accuracy": 0.683868408203125
+      },
+      "peak_weight": 0.109375
+    },
+    {
+      "step": 400,
+      "train_loss": 0.9704810380935669,
+      "grad_norm_mean": 1.627604365348816,
+      "grad_norm_max": 2.281219959259033,
+      "clipped": 100,
+      "peak_allocated": 3665201152,
+      "tokens_per_second": 235729.817117815,
+      "native": {
+        "loss": 0.9353092908859253,
+        "accuracy": 0.7095184326171875
+      },
+      "common": {
+        "loss": 0.9353092908859253,
+        "accuracy": 0.7095184326171875
+      },
+      "peak_weight": 0.1103515625
+    },
+    {
+      "step": 500,
+      "train_loss": 0.9209200739860535,
+      "grad_norm_mean": 1.4353951215744019,
+      "grad_norm_max": 1.8062045574188232,
+      "clipped": 100,
+      "peak_allocated": 3665186816,
+      "tokens_per_second": 235999.21464540495,
+      "native": {
+        "loss": 0.8921035528182983,
+        "accuracy": 0.7243270874023438
+      },
+      "common": {
+        "loss": 0.8921035528182983,
+        "accuracy": 0.7243270874023438
+      },
+      "peak_weight": 0.1123046875
+    },
+    {
+      "step": 600,
+      "train_loss": 0.8902567625045776,
+      "grad_norm_mean": 1.3485463857650757,
+      "grad_norm_max": 2.531662702560425,
+      "clipped": 100,
+      "peak_allocated": 3665761280,
+      "tokens_per_second": 235788.0182354773,
+      "native": {
+        "loss": 0.9101675152778625,
+        "accuracy": 0.7204818725585938
+      },
+      "qkv_range": {
+        "amax": 1.0234375,
+        "over14": 0,
+        "over21": 0,
+        "elements": 603979776
+      },
+      "out_range": {
+        "amax": 3.15625,
+        "over14": 0,
+        "over21": 0,
+        "elements": 603979776
+      },
+      "common": {
+        "loss": 0.9101675152778625,
+        "accuracy": 0.7204818725585938
+      },
+      "peak_weight": 0.11181640625
+    }
+  ],
+  "projections": "bf16",
+  "width": 768,
+  "mlp": "bf16_sparse_situ",
+  "stack": true,
+  "optimizer": "Muon+AdamW",
+  "prenorm": "derf",
+  "qk_norm": true,
+  "sink": false,
+  "experts": {
+    "count": 32,
+    "top_k": 4,
+    "hidden": 128,
+    "shared": 768,
+    "pool": 8192,
+    "capacity": 1024,
+    "router": {
+      "forward": {
+        "threads": 128,
+        "row_groups": 1,
+        "column_groups": 4
+      },
+      "backward": {
+        "threads": 128,
+        "row_groups": 1,
+        "column_groups": 4
+      },
+      "segmented_quotas": true,
+      "quota_threshold": 1024,
+      "qb_backend": "native_warp",
+      "qb_threads": 128,
+      "metadata_backend": "cute",
+      "metadata_threads": 128,
+      "quota_cache_items": 4,
+      "quota_threads": 256,
+      "quota_early_exit": true,
+      "packed_column_cache_items": 0,
+      "packed_row_backend": "cta",
+      "packed_column_shards_forward": 0,
+      "packed_column_shards_backward": 0,
+      "packed_qb_column_backend": "row_major",
+      "packed_sinkhorn_backend": "staged",
+      "packed_persistent_threads": 0,
+      "flat_column_shards_forward": 8,
+      "flat_column_shards_backward": 8,
+      "flat_row_backend": "warp",
+      "packed_repair_backend": "mixed"
+    },
+    "mx_variant": 1,
+    "nv_schedule": {
+      "adjoint": "paired",
+      "gate": "tma",
+      "z_tile": "16x16",
+      "down_tile": "16x16",
+      "gu_tile": "16x16",
+      "x_tile": "32x16",
+      "dy_tile": "32x16",
+      "pack_scales": true,
+      "dw_k128": true,
+      "dx_k128": true,
+      "down_k128": false,
+      "dx_panel": null,
+      "reverse_x": false,
+      "down_peaks": true,
+      "packed_gather": true,
+      "partner_fusion": "down",
+      "scatter_input": true,
+      "down_panel": 384,
+      "weights_first": false
+    },
+    "nv_shared": {
+      "gate_warps": 16,
+      "adjoint_warps": 16,
+      "keep_derivative": true,
+      "row_restore": true,
+      "xor_exchange": false,
+      "wide_round": false,
+      "batch_draws": true,
+      "joint_round": true,
+      "transpose_cols": 8,
+      "dy_cols": 8,
+      "adjoint_path": "wide_refine",
+      "z_tile": "16x16",
+      "down_tile": "16x16",
+      "gu_tile": "16x16",
+      "x_tile": "16x16",
+      "dy_tile": "16x16",
+      "pack_scales": false,
+      "dw_k128": false,
+      "dx_k128": false,
+      "gate_stripe": true,
+      "down_dw_tile": "",
+      "gu_dw_tile": "",
+      "linear_pack": true,
+      "down_k128": false,
+      "gate_staged": true,
+      "gate_path": "tma",
+      "joint_peaks": true,
+      "joint_dy": false
+    },
+    "nv_rotation": 16,
+    "nv_route_gradient": "hidden",
+    "nv_square_weights": true
+  },
+  "optim_recipe": {
+    "lr": 0.0003,
+    "weight_decay": 0.1,
+    "betas": [
+      0.9,
+      0.95
+    ],
+    "clip": 1.0,
+    "muon": "logical_qkv_o_shared_routed_ns5_nesterov_0.95_match_rms_adamw"
+  }
+}

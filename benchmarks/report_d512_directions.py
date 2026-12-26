@@ -34,6 +34,8 @@ def verify(record, role, tokens, reverse):
         )
         width = 128 if tokens == 32768 else 256
         _, nv, _, plan = study.moe.config(0)
+        # The original panel measurements predate the half-panel option.
+        meta = {**meta, "nv": {"half_panel": False, **meta["nv"]}}
         if meta != {
             "shape": [32, tokens // 8, 4, 512, 128],
             "mx": plan["mx"],

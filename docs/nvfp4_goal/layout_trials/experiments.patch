@@ -1,0 +1,1370 @@
+--- a/rtx/experimental_situ_moe.py
++++ b/rtx/experimental_situ_moe.py
+@@ -9,6 +9,11 @@
+ 
+ # Rows x columns x threads. The 64-slot kernels keep one complete
+ # RHT16 group in a lane and reuse the 128-slot fallback for partial grads.
++_DY_GRIDS = {
++    f"{name}{width}": (name, width)
++    for name in ("mix", "serial", "stripe")
++    for width in (32, 64)
++}
+ _REUSE_TILES = {"64x32x128": (32, 128), "64x64x256": (64, 256)}
+ 
+ 
+@@ -33,6 +38,8 @@
+     grouped_scales: bool = False
+     scatter_dy: bool = False
+     overlap_scan: str = ""
++    dy_grid: str = ""
++    scatter_order: str = ""
+ 
+ 
+ @dataclass(frozen=True)
+@@ -71,6 +78,9 @@
+     that they can reuse cache lines from the dynamic peak scan.
+     overlap_scan chooses the first bank (gate or down) to scan and pack.
+     The second scan shares the first pack's grid. Empty keeps a joint scan.
++    scatter_order runs token scatter and the second weight pack in one grid.
++    dy_grid combines dY scatter and token transpose without a BF16 copy.
++    The suffix specifies the number of channels per transpose CTA.
+     """
+ 
+     adjoint: str = "wide_refine"
+@@ -95,6 +105,8 @@
+     grouped_scales: bool = False
+     scatter_dy: bool = False
+     overlap_scan: str = ""
++    dy_grid: str = ""
++    scatter_order: str = ""
+ 
+     def plan(
+         self,
+@@ -128,6 +140,12 @@
+             raise ValueError(
+                 "overlap_scan requires dynamic square weights, weights_first and native split adjoints"
+             )
++        if self.scatter_order not in ("", "late", "early", "mix") or (
++            self.scatter_order and (not self.overlap_scan or not self.grouped_scales)
++        ):
++            raise ValueError(
++                "scatter_order requires overlapped scans and grouped scales"
++            )
+         if self.partner_fusion not in ("none", "down", "gate_up", "both"):
+             raise ValueError("Unknown partner fusion policy")
+         if self.partner_fusion != "none" and (
+@@ -176,7 +194,14 @@
+         token_tile = self.dy_tile == "64x64x256"
+         if token_tile and (not square_weights or rotation_size != 16):
+             raise ValueError("64-slot token gather requires square weights and RHT16")
++        if (
++            not isinstance(self.dy_grid, str)
++            or self.dy_grid
++            and (not token_tile or not self.scatter_dy or self.dy_grid not in _DY_GRIDS)
++        ):
++            raise ValueError("dy_grid requires direct dY scatter and the token tile")
+         return _ExpertPlan(
++            dy_grid=self.dy_grid,
+             token_tile=token_tile,
+             scatter_dy=self.scatter_dy,
+             reuse_x=reuse_x,
+@@ -184,6 +209,7 @@
+             graph_cast=graph_cast,
+             scatter_input=self.scatter_input,
+             overlap_scan=self.overlap_scan,
++            scatter_order=self.scatter_order,
+             down_panel=self.down_panel,
+             weights_first=self.weights_first,
+             grouped_scales=self.grouped_scales,
+@@ -778,13 +804,20 @@
+     # Only the token-axis dW product still uses sign draws in this recipe.
+     row_rotation = 0 if plan.square_weights else plan.rotation_size
+     scatter = plan.scatter_dy and e > 1 and nd and (nx or ng or nr)
++    dual = scatter and bool(plan.dy_grid)
+     if nd and (nx or ng or nr):
+         if scatter:
+             if plan.graph_cast:
+                 g = g.bfloat16()
+-            q_row, t_row, *copy = _scatter_dy(g, inverse)
+-            if copy:
+-                g = copy[0]
++            if dual:
++                grid, cols = _DY_GRIDS[plan.dy_grid]
++                q_row, t_row, q, t = _dual_dy(
++                    g, inverse, index, sw, e, grid, cols, True
++                )
++            else:
++                q_row, t_row, *copy = _scatter_dy(g, inverse)
++                if copy:
++                    g = copy[0]
+         elif plan.graph_cast:
+             # The layer's FP32 combine ends in BF16. Exposing the conversion
+             # lets Inductor fold the upstream BF16 -> FP32 -> BF16 round trip.
+@@ -797,15 +830,16 @@
+     else:
+         g = g.bfloat16()
+     if nd:
+-        q, t = _token_dw(
+-            g,
+-            index,
+-            sw,
+-            e,
+-            *_geometry(plan.dy_tile, plan.dy_cols),
+-            rotation_size=plan.rotation_size,
+-            token_tile=plan.token_tile,
+-        )
++        if not dual:
++            q, t = _token_dw(
++                g,
++                index,
++                sw,
++                e,
++                *_geometry(plan.dy_tile, plan.dy_cols),
++                rotation_size=plan.rotation_size,
++                token_tile=plan.token_tile,
++            )
+         if plan.down_peaks and (nx or ng or nr):
+             row_max, dw_max, z_outer = _down_peaks(t_row, t, z[1], weight).split(1)
+         else:
+@@ -1092,12 +1126,16 @@
+     late: bool,
+     chunk: int,
+     compiled: bool,
++    inverse: Tensor | None = None,
++    order: str = "",
++    scan_bits: int = 0,
+ ) -> list[torch.Tensor]:
+     from .experimental_situ_eden import _aligned
+     from .fp4 import _check_sm12x
+     from .kernels.mxfp8_saved import launch
+     from .kernels.situ_eden_peaks import Peaks
+-    from .kernels.situ_overlap import Overlap
++    from .kernels.situ_grouped_scatter import WarpScatter
++    from .kernels.situ_overlap import Overlap, PackedPeaks
+     from .kernels.situ_square_weights import SquareWeights
+ 
+     _check_sm12x(x.device)
+@@ -1120,30 +1158,69 @@
+         if width and (width < 128 or width % 128 or d % width):
+             raise ValueError("Invalid overlap panel width")
+     x, g, w = (t if t.data_ptr() % 16 == 0 else t.clone() for t in (x, g, w))
+-    out = _overlap_square_fake(x, g, w, dx, panel, first, late, chunk, compiled)
++    if (inverse is None and order) or (
++        inverse is not None and order not in ("mix", "early", "late")
++    ):
++        raise ValueError("Joint scatter needs inverse and a valid order")
++    scatter = None
++    if inverse is not None:
++        k = inverse.shape[1]
++        if not 1 <= k <= 8 or n * k * d >= 2**31 or n * k % (e * 128):
++            raise ValueError("Invalid joint scatter shape")
++        _check_buffers(x.device, [inverse], [((n, k), torch.int64)])
++        scatter = WarpScatter(d, k)
++    out = _overlap_square_fake(
++        x, g, w, dx, panel, first, late, chunk, compiled, inverse, order
++    )
+     r, f = out[:2]
++    if scan_bits not in (0, 128, 256):
++        raise ValueError("Invalid BF16 peak load width")
++    params = (d, h, e * d, 0.5, compiled, True, e)
++    peaks = Peaks(*params)
++    if scan_bits:
++        peaks = PackedPeaks(
++            *params,
++            wide=scan_bits == 256 and all(t.data_ptr() % 32 == 0 for t in (x, g, w)),
++        )
+     op = Overlap(
+         SquareWeights(256, d, True, True, dx),
+         SquareWeights(d, 128, False, True, panel),
+-        Peaks(d, h, e * d, 0.5, compiled, True, e),
++        peaks,
+         n,
+         first,
+         late,
+         chunk,
++        scatter,
++        order,
+     )
+     p = f.new_empty(n + 3 * op.n)
+-    launch(op, n, d, x, g, w, r, f, p, f[1:2], *out[2:6], f[3:], *out[6:])
++    extra = [] if inverse is None else [f[:1], r, inverse, *out[10:]]
++    launch(op, n, d, x, g, w, r, f, p, f[1:2], *out[2:6], f[3:], *out[6:10], *extra)
+     return out
+ 
+ 
+ @_overlap_square.register_fake
+-def _overlap_square_fake(x, g, w, dx, panel, first, late, chunk, compiled):
++def _overlap_square_fake(
++    x,
++    g,
++    w,
++    dx,
++    panel,
++    first,
++    late,
++    chunk,
++    compiled,
++    inverse=None,
++    order="",
++    scan_bits=0,
++):
+     f = x.new_empty(4, dtype=torch.float32)
+     return [
+         f.new_empty(x.shape[0]),
+         f,
+         *_square_weights_fake(g.flatten(0, 1), f, g.shape[0], True, True, dx),
+         *_square_weights_fake(w.flatten(0, 1), f, g.shape[0], False, True, panel),
++        *(() if inverse is None else _scatter_fake(x, f[:1], f, inverse)),
+     ]
+ 
+ 
+@@ -1330,3 +1407,70 @@
+     if g.dtype == torch.float32:
+         out.append(g.new_empty(g.shape, dtype=torch.bfloat16))
+     return out
++
++
++@torch.library.custom_op(
++    "rtx_experimental::situ_dual_dy", mutates_args=(), device_types="cuda"
++)
++def _dual_dy(
++    g: torch.Tensor,
++    inverse: torch.Tensor,
++    index: torch.Tensor,
++    signs: torch.Tensor,
++    e: int,
++    mode: str,
++    cols: int,
++    wide: bool,
++) -> list[torch.Tensor]:
++    """Pack the row and token orientations directly from a single dY source."""
++    from .experimental_situ_eden import _aligned
++    from .kernels.mxfp8_saved import launch
++    from .kernels.situ_dual_dy import Dual, FP32Tile
++    from .kernels.situ_scatter_dy import ScatterRow
++    from .kernels.situ_token_tile import TokenTile
++
++    n, d = g.shape
++    k = inverse.shape[1]
++    _aligned(n, d)
++    if (
++        mode not in ("split", "serial", "mix", "stripe")
++        or cols not in (32, 64)
++        or e < 1
++        or n * k % (128 * e)
++        or not 1 <= k <= 8
++        or n * k * d >= 2**31
++        or g.dtype not in (torch.bfloat16, torch.float32)
++    ):
++        raise ValueError("Invalid combined dY layout")
++    _check_buffers(
++        g.device,
++        [g, inverse, index, signs],
++        [
++            ((n, d), g.dtype),
++            ((n, k), torch.int64),
++            ((n * k,), torch.int32),
++            ((128,), torch.float32),
++        ],
++    )
++    if g.data_ptr() % 16:
++        g = g.clone()
++    wide = wide and g.data_ptr() % 32 == 0
++    fp = g.dtype == torch.float32
++    cls = FP32Tile if fp else TokenTile
++    op = Dual(
++        ScatterRow(d, k, fp),
++        cls(d, index.numel() // e, cols, cols * 4, True, wide),
++        n,
++        mode,
++    )
++    out = _dual_dy_fake(g, inverse, index, signs, e, mode, cols, wide)
++    launch(op, n, d, g, inverse, *out[:2], signs, *out[2:], index)
++    return out
++
++
++@_dual_dy.register_fake
++def _dual_dy_fake(g, inverse, index, signs, e, mode, cols, wide):
++    return [
++        *_scatter_dy_fake(g, inverse)[:2],
++        *_token_dw_fake(g, index, signs, e, 32, 16, 16, True),
++    ]
+--- /dev/null
++++ b/rtx/kernels/situ_dual_dy.py
+@@ -0,0 +1,125 @@
++"""Compare dY tiles with independent direct reads, grouped by source columns."""
++
++from dataclasses import dataclass
++
++import cutlass
++from cutlass import Float32, Int32, Uint32, cute
++from cutlass.experimental.primitives import nvvm_wrapper as nvvm
++
++from .situ_scatter_dy import ScatterRow
++from .situ_token_tile import TokenTile
++
++
++class FP32Tile(TokenTile):
++    @cute.jit
++    def load_fragment(self, x, offset, data, mask):
++        if cutlass.const_expr(self.wide):
++            for h in cutlass.range_constexpr(2):
++                values = nvvm.inline_ptx_hl(
++                    "ld.global.v8.f32 { {$w0}, {$w1}, {$w2}, {$w3}, {$w4}, {$w5}, {$w6}, {$w7} }, [{$r0}];",
++                    write_only_types=[Float32] * 8,
++                    read_only_args=[x.iterator + offset + h * 8],
++                )
++                for j in cutlass.range_constexpr(4):
++                    data[4 * h + j] = (
++                        nvvm.inline_ptx_hl(
++                            "cvt.rn.bf16x2.f32 {$w0}, {$r1}, {$r0};",
++                            write_only_types=[Uint32],
++                            read_only_args=[values[2 * j], values[2 * j + 1]],
++                        )
++                        ^ mask
++                    )
++        else:
++            for h in cutlass.range_constexpr(4):
++                values = nvvm.inline_ptx_hl(
++                    "ld.global.v4.f32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
++                    write_only_types=[Float32] * 4,
++                    read_only_args=[x.iterator + offset + h * 4],
++                )
++                for j in cutlass.range_constexpr(2):
++                    data[2 * h + j] = (
++                        nvvm.inline_ptx_hl(
++                            "cvt.rn.bf16x2.f32 {$w0}, {$r1}, {$r0};",
++                            write_only_types=[Uint32],
++                            read_only_args=[values[2 * j], values[2 * j + 1]],
++                        )
++                        ^ mask
++                    )
++
++
++@dataclass(frozen=True)
++class Dual:
++    row: ScatterRow
++    trans: TokenTile
++    tokens: int
++    mode: str
++
++    @property
++    def rows(self):
++        return self.tokens * self.row.width // (4 * self.trans.threads)
++
++    @property
++    def tiles(self):
++        return self.tokens * self.row.routes * self.row.width // (self.trans.cols * 64)
++
++    @cute.jit
++    def __call__(self, x, args, m: Int32, k: Int32, stream):
++        if cutlass.const_expr(self.mode == "split"):
++            self.rows_only(x, args).launch(
++                grid=(self.rows, 1, 1), block=(self.trans.threads, 1, 1), stream=stream
++            )
++            self.trans.kernel(x, args[3:]).launch(
++                grid=(self.tiles, 1, 1), block=(self.trans.threads, 1, 1), stream=stream
++            )
++        else:
++            self.combined(x, args).launch(
++                grid=(self.tiles + self.rows, 1, 1),
++                block=(self.trans.threads, 1, 1),
++                stream=stream,
++            )
++
++    @cute.kernel
++    def rows_only(self, x, args):
++        offset = 4 * (
++            cute.arch.block_idx()[0] * self.trans.threads + cute.arch.thread_idx()[0]
++        )
++        self.row.pack(x, args[:3], offset, False)
++
++    @cute.kernel
++    def combined(self, x, args):
++        block = cute.arch.block_idx()[0]
++        tid = cute.arch.thread_idx()[0]
++        per = self.row.width // 128
++        if cutlass.const_expr(self.mode == "stripe"):
++            row_blocks = self.rows // per
++            dw_blocks = self.tiles // per
++            col = block // (row_blocks + dw_blocks)
++            local = block % (row_blocks + dw_blocks)
++            if local < row_blocks:
++                lane = local * self.trans.threads + tid
++                offset = lane // 32 * self.row.width + 128 * col + (lane % 32) * 4
++                self.row.pack(x, args[:3], offset, False)
++            else:
++                dw = local - row_blocks
++                b = (
++                    (dw // (128 // self.trans.cols))
++                    * (self.row.width // self.trans.cols)
++                    + col * (128 // self.trans.cols)
++                    + dw % (128 // self.trans.cols)
++                )
++                self.trans.tile(x, args[3:], b)
++        else:
++            if cutlass.const_expr(self.mode == "mix"):
++                count = block * 4 // (self.row.routes + 4)
++                isrow = (block + 1) * 4 // (self.row.routes + 4) != count
++                other = block - count
++            else:
++                count = block
++                isrow = block < self.rows
++                other = block - self.rows
++            if isrow:
++                self.row.pack(
++                    x, args[:3], (count * self.trans.threads + tid) * 4, False
++                )
++            else:
++                self.trans.tile(x, args[3:], other)
+--- a/rtx/kernels/situ_scatter_dy.py
++++ b/rtx/kernels/situ_scatter_dy.py
+@@ -39,10 +39,14 @@
+ 
+     @cute.kernel
+     def kernel(self, g, args):
+-        inverse, q, tmp = args[:3]
+         start = (
+             cute.arch.block_idx()[0] * self.threads + cute.arch.thread_idx()[0]
+         ) * 4
++        self.pack(g, args, start, True)
++
++    @cute.jit
++    def pack(self, g, args, start, save_copy: cutlass.Constexpr):
++        inverse, q, tmp = args[:3]
+         values = cute.make_rmem_tensor(4, Float32)
+         if cutlass.const_expr(self.cast):
+             loaded = nvvm.inline_ptx_hl(
+@@ -59,10 +63,11 @@
+                 )
+                 values[2 * i] = Float32(Uint16(words[i]).bitcast(BFloat16))
+                 values[2 * i + 1] = Float32(Uint16(words[i] >> 16).bitcast(BFloat16))
+-            nvvm.inline_ptx_hl(
+-                "st.global.v2.b32 [{$r0}], { {$r1}, {$r2} };",
+-                read_only_args=[args[3].iterator + start, words[0], words[1]],
+-            )
++            if cutlass.const_expr(save_copy):
++                nvvm.inline_ptx_hl(
++                    "st.global.v2.b32 [{$r0}], { {$r1}, {$r2} };",
++                    read_only_args=[args[3].iterator + start, words[0], words[1]],
++                )
+         else:
+             loaded = load_bf4(g, start)
+             for i in cutlass.range_constexpr(4):
+--- a/rtx/kernels/situ_token_tile.py
++++ b/rtx/kernels/situ_token_tile.py
+@@ -49,9 +49,12 @@
+ 
+     @cute.kernel
+     def kernel(self, x, args):
++        self.tile(x, args, cute.arch.block_idx()[0])
++
++    @cute.jit
++    def tile(self, x, args, block):
+         signs, q, tmp, index = args
+         tid = cute.arch.thread_idx()[0]
+-        block = cute.arch.block_idx()[0]
+         d = self.width
+         row0 = block // (d // self.cols) * 64
+         col0 = block % (d // self.cols) * self.cols
+@@ -71,23 +74,8 @@
+             data.fill(mask)
+             if (token >= 0) & (token < x.shape[0] // d):
+                 offset = token * d + col0 + col
+-                if cutlass.const_expr(self.wide):
+-                    words = nvvm.inline_ptx_hl(
+-                        "ld.global.v8.b32 { {$w0}, {$w1}, {$w2}, {$w3}, {$w4}, {$w5}, {$w6}, {$w7} }, [{$r0}];",
+-                        write_only_types=[Uint32] * 8,
+-                        read_only_args=[x.iterator + offset],
+-                    )
+-                    for j in cutlass.range_constexpr(8):
+-                        data[j] = words[j] ^ mask
+-                else:
+-                    for h in cutlass.range_constexpr(2):
+-                        words = nvvm.inline_ptx_hl(
+-                            "ld.global.v4.b32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
+-                            write_only_types=[Uint32] * 4,
+-                            read_only_args=[x.iterator + offset + h * 8],
+-                        )
+-                        for j in cutlass.range_constexpr(4):
+-                            data[h * 4 + j] = words[j] ^ mask
++                self.load_fragment(x, offset, data, mask)
++
+             for j in cutlass.range_constexpr(8):
+                 if cutlass.const_expr(self.packed):
+                     swizzle = ((row // (64 // self.cols)) % 8) ^ ((row // 16) * 4)
+@@ -127,3 +115,23 @@
+             c = self.capacity
+             start = ((row0 // c) * d + col0 + col) * c + row0 % c + row
+             self.wide_eden(values, signs, q, tmp, start, presigned=True)
++
++    @cute.jit
++    def load_fragment(self, x, offset, data, mask):
++        if cutlass.const_expr(self.wide):
++            words = nvvm.inline_ptx_hl(
++                "ld.global.v8.b32 { {$w0}, {$w1}, {$w2}, {$w3}, {$w4}, {$w5}, {$w6}, {$w7} }, [{$r0}];",
++                write_only_types=[Uint32] * 8,
++                read_only_args=[x.iterator + offset],
++            )
++            for j in cutlass.range_constexpr(8):
++                data[j] = words[j] ^ mask
++        else:
++            for h in cutlass.range_constexpr(2):
++                words = nvvm.inline_ptx_hl(
++                    "ld.global.v4.b32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
++                    write_only_types=[Uint32] * 4,
++                    read_only_args=[x.iterator + offset + h * 8],
++                )
++                for j in cutlass.range_constexpr(4):
++                    data[h * 4 + j] = words[j] ^ mask
+--- /dev/null
++++ b/benchmarks/probe_situ_dual_dy.py
+@@ -0,0 +1,122 @@
++"""Exactness, cold and hot timing for both incoming gradient orientations."""
++
++import argparse
++import json
++import random
++from pathlib import Path
++from statistics import median
++
++import torch
++
++from rtx.experimental_situ_moe import _dual_dy as dual
++from rtx.experimental_situ_moe import _scatter_dy, _token_dw
++
++from .compare_situ_mx import cases
++
++
++def run(idx, cast):
++    e, c, k, d, _ = shape = cases("moe")[idx][0]
++    n = e * c // k
++    torch.manual_seed(189)
++    g = torch.randn(
++        n, d, device="cuda", dtype=torch.float32 if cast else torch.bfloat16
++    )
++    index = torch.empty(n * k, device="cuda", dtype=torch.int32)
++    inv = torch.empty(n, k, device="cuda", dtype=torch.int64)
++    signs = torch.rand(128, device="cuda")
++
++    def refresh():
++        order = torch.randperm(n * k, device="cuda")
++        inv.copy_(order.view(n, k))
++        index.copy_(order.argsort() // k)
++        signs.uniform_()
++
++    refresh()
++    variants = {"base": None}
++    for mode in ["split", "serial", "mix", "stripe"]:
++        for cols in [32, 64]:
++            for wide in [True, False] if cast else [True]:
++                variants[f"{mode}_{cols}_{int(wide)}"] = (mode, cols, wide)
++    graphs = {}
++    buffers = {}
++
++    def call(key):
++        if key == "base":
++            a, b, *copy = _scatter_dy(g, inv)
++            return [
++                a,
++                b,
++                *_token_dw(copy[0] if copy else g, index, signs, e, 32, 16, 16, True),
++            ]
++        return dual(g, inv, index, signs, e, *variants[key])
++
++    for key in variants:
++        call(key)
++        gr = torch.cuda.CUDAGraph()
++        with torch.cuda.graph(gr, stream=torch.cuda.current_stream()):
++            buffers[key] = call(key)
++        graphs[key] = gr
++    for std in [0, 1e-26, 1e11, 0.01]:
++        refresh()
++        g.normal_(std=std)
++        g[::16, ::8] = 0
++        for key, gr in graphs.items():
++            for t in buffers[key]:
++                t.view(torch.uint8).fill_(165 if key == "base" else 90)
++            gr.replay()
++            for j, (a, b) in enumerate(zip(buffers[key], buffers["base"], strict=True)):
++                if not torch.equal(a.view(torch.uint8), b.view(torch.uint8)):
++                    raise ValueError(
++                        (
++                            idx,
++                            key,
++                            j,
++                            (a.view(torch.uint8) != b.view(torch.uint8)).sum().item(),
++                        )
++                    )
++    flush = torch.empty(192 * 2**20, device="cuda", dtype=torch.uint8)
++    rng = random.Random(37)
++    samples = {}
++    for have_cache in (False, True):
++        loops = 16 if have_cache else 1
++        events = []
++        values = {key: [] for key in graphs}
++        for i in range(14):
++            for key in rng.sample(list(graphs), len(graphs)):
++                start, end = (torch.cuda.Event(enable_timing=True) for _ in range(2))
++                if not have_cache:
++                    flush.fill_(i)
++                start.record()
++                for _ in range(loops):
++                    graphs[key].replay()
++                end.record()
++                if i >= 2:
++                    events.append((key, start, end))
++        torch.cuda.synchronize()
++        for key, start, end in events:
++            values[key].append(start.elapsed_time(end) * 1000 / loops)
++        samples["hot" if have_cache else "cold"] = values
++        print(
++            idx,
++            cast,
++            have_cache,
++            round(median(values["base"]), 2),
++            sorted((round(median(v), 2), k) for k, v in values.items())[:4],
++            flush=True,
++        )
++    return {"shape": shape, "cast": cast, "us": samples}
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("out", type=Path)
++    p.add_argument("indices", type=int, nargs="+")
++    a = p.parse_args()
++    if a.out.exists():
++        p.error("Use fresh output")
++    with torch.cuda.stream(torch.cuda.Stream()):
++        rows = []
++        for idx in a.indices:
++            for cast in [True, False]:
++                rows.append(run(idx, cast))
++                a.out.write_text(json.dumps(rows, allow_nan=False, indent=1) + "\n")
+--- /dev/null
++++ b/benchmarks/compare_situ_dual_dy.py
+@@ -0,0 +1,112 @@
++"""Fullgraph dY comparisons with FP32 or BF16 layer boundaries."""
++
++import argparse
++import json
++from dataclasses import asdict, replace
++from pathlib import Path
++
++import torch
++
++from rtx.experimental_situ_moe import _DY_GRIDS, SiTUExpertSchedule, _routed
++
++from .compare_situ_mx import capture, inputs, measure, oracle, screen, speed
++from .compare_situ_step import dynamic, schedules
++
++
++def run(idx, bf16, lock):
++    shape, plans = schedules(idx, wide=True)
++    row = next(
++        t
++        for t in json.loads(Path("docs/nvfp4_goal/overlap/or0.json").read_text())
++        if t["shape"] == list(shape)
++    )
++    plan = SiTUExpertSchedule(**row["nv"])
++    assert row["mx"] == json.loads(json.dumps(plans["mx"].to_dict()))
++    args, ids, inv, dy = inputs(shape)
++    if bf16:
++        dy = dy.bfloat16()
++    ref = oracle(args, ids, inv, dy)
++    graphs = {}
++    checks = {}
++    opts = list(_DY_GRIDS) if not lock else [lock]
++    for label in ["base", *opts, "mx"]:
++        cfg = replace(plan, dy_grid=label if label in opts else "")
++
++        def layer(x, g, w, v, config=cfg, mx=label == "mx"):
++            route = (ids, v, inv)
++            if mx:
++                y = dynamic("mx", plans["mx"], x, g, w, route)
++            else:
++                y = _routed(
++                    x,
++                    g,
++                    w,
++                    route,
++                    schedule=config,
++                    route_gradient="hidden",
++                    rotation_size=16,
++                    square_weights=True,
++                    graph_cast=bf16,
++                )
++            return y.bfloat16() if bf16 else y
++
++        torch.compiler.reset()
++        graphs[label] = capture(layer, args, dy)
++    for label in [*graphs, *reversed(graphs)]:
++        torch.manual_seed(836)
++        checks.setdefault(label, []).append(screen(graphs[label], ref))
++        print(idx, bf16, label, checks[label][-1][0], flush=True)
++    for seed in [671, 672, 673]:
++        torch.manual_seed(seed)
++        with torch.no_grad():
++            for t, std in zip((*args, dy), (1, 0.02, 0.02, 0.1, 0.01), strict=True):
++                t.normal_(std=std)
++            perm = torch.randperm(inv.shape[0], device=inv.device)
++            ids.copy_(perm[ids])
++            inv.copy_(inv[perm.argsort()])
++        for key in ["base", *opts]:
++            torch.manual_seed(seed)
++            f, b, y, grads = graphs[key]
++            f.replay()
++            b.replay()
++            if key == "base":
++                state = torch.cuda.get_rng_state()
++            else:
++                assert torch.equal(state, torch.cuda.get_rng_state())
++                torch.testing.assert_close(
++                    (y, grads), graphs["base"][2:], rtol=0, atol=0
++                )
++    choice = min(opts, key=lambda k: sum(t[0][1] for t in checks[k]))
++    pairs = {}
++    for arm in ["base", "mx"]:
++        pair = measure({"mx": graphs[arm], "nv": graphs[choice]}, ("mx", "nv"), 12)
++        ratios, gain = speed(pair["groups"])
++        pairs[arm] = dict(pair, ratios=ratios, speedup=gain)
++        print(idx, bf16, choice, arm, gain, flush=True)
++    return dict(
++        shape=shape,
++        nv=asdict(replace(plan, dy_grid=choice)),
++        mx=plans["mx"].to_dict(),
++        checks=checks,
++        choice=choice,
++        incumbent=pairs["base"],
++        locked=bool(lock),
++        bf16=bf16,
++        **pairs["mx"],
++    )
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("out", type=Path)
++    p.add_argument("indices", type=int, nargs="+")
++    p.add_argument("--bf16", action="store_true")
++    p.add_argument("--lock", choices=list(_DY_GRIDS))
++    a = p.parse_args()
++    if a.out.exists():
++        p.error("Use fresh output")
++    with torch.cuda.stream(torch.cuda.Stream()):
++        rows = []
++        for idx in a.indices:
++            rows.append(run(idx, a.bf16, a.lock))
++            a.out.write_text(json.dumps(rows, allow_nan=False, indent=1) + "\n")
+--- a/benchmarks/profile_situ_gradient_memory.py
++++ b/benchmarks/profile_situ_gradient_memory.py
+@@ -7,17 +7,25 @@
+ 
+ import torch
+ 
++from rtx.experimental_situ_moe import _DY_GRIDS, SiTUExpertSchedule
++
+ from .compare_situ_mx import inputs
+ from .compare_situ_pack_tiles import registered_tiles
+ from .compare_situ_step import dynamic, schedules
+ 
+ 
+-def profile(idx):
++def profile(idx, dual=None):
+     shape, plans = schedules(idx, wide=True)
+     args, ids, inv, dy = inputs(shape)
+     x, z = registered_tiles(idx)
+     base = replace(plans["nv"], grouped_scales=True, x_tile=x, z_tile=z)
+     direct = replace(base, scatter_dy=True, dy_tile="64x64x256")
++    if dual:
++        data = json.loads(Path("docs/nvfp4_goal/overlap/or0.json").read_text())
++        base = SiTUExpertSchedule(
++            **next(t["nv"] for t in data if t["shape"] == list(shape))
++        )
++        direct = replace(base, dy_grid=dual)
+     report = {
+         "shape": shape,
+         "control": asdict(base),
+@@ -64,6 +72,7 @@
+     p = argparse.ArgumentParser(description=__doc__)
+     p.add_argument("out", type=Path)
+     p.add_argument("indices", type=int, nargs="+")
++    p.add_argument("--dual", choices=list(_DY_GRIDS))
+     a = p.parse_args()
+     if a.out.exists():
+         p.error("Use fresh output")
+@@ -71,5 +80,5 @@
+     with torch.cuda.stream(torch.cuda.Stream()):
+         for i in a.indices:
+             torch.compiler.reset()
+-            rows.append(profile(i))
++            rows.append(profile(i, a.dual))
+             a.out.write_text(json.dumps(rows, indent=1) + "\n")
+--- /dev/null
++++ b/tests/test_situ_dual_dy.py
+@@ -0,0 +1,98 @@
++"""Both dY orientations from the source gradient, without a cast buffer."""
++
++from dataclasses import replace
++
++import pytest
++import torch
++from test_situ_eden import gpu
++from test_situ_experts import case
++from test_situ_scatter_dy import SCHEDULE
++
++from rtx.experimental_situ_moe import (
++    _dual_dy,
++    _routed,
++    _scatter_dy,
++    _token_dw,
++)
++
++
++@pytest.mark.parametrize("grid", [None, False, [], "serial16", "stripe128"])
++def test_invalid_grid(grid):
++    with pytest.raises(ValueError, match="dy_grid"):
++        replace(SCHEDULE, dy_grid=grid).plan(square_weights=True, rotation_size=16)
++
++
++def test_grid_requires_scatter():
++    with pytest.raises(ValueError, match="dy_grid"):
++        replace(SCHEDULE, scatter_dy=False, dy_grid="serial32").plan(
++            square_weights=True, rotation_size=16
++        )
++
++
++@gpu
++@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
++@pytest.mark.parametrize("k", [1, 2, 4, 6, 8])
++def test_both_layouts(dtype, k):
++    n, d = 256, 384
++    e = 2 * k
++    signs = torch.rand(128, device="cuda")
++    for j, mode in enumerate(("serial", "mix", "stripe")):
++        inv = torch.randperm(n * k, device="cuda").view(n, k)
++        index = (inv.flatten().argsort() // k).int()
++        off = [0, 1, 4][j]
++        g = torch.randn(n * d + off, dtype=dtype, device="cuda")[off:].view(n, d)
++        g[::2, :16] = 0
++        row, tmp, *copy = _scatter_dy(g, inv)
++        ref = [
++            row,
++            tmp,
++            *_token_dw(copy[0] if copy else g, index, signs, e, 32, 16, 16, True),
++        ]
++        for cols in (32, 64):
++            args = (g, inv, index, signs, e, mode, cols, True)
++            if k == 2 and j == 0 and cols == 32:
++                torch.library.opcheck(_dual_dy, args)
++            out = _dual_dy(*args)
++            for actual, expected in zip(out, ref, strict=True):
++                assert torch.equal(actual.view(torch.uint8), expected.view(torch.uint8))
++
++
++@gpu
++@pytest.mark.parametrize("compiled", [False, True])
++def test_gradients(compiled):
++    args, ids, inv, dy = case(128)
++
++    def layer(x, g, w, v, plan):
++        return _routed(
++            x,
++            g,
++            w,
++            (ids, v, inv),
++            schedule=plan,
++            route_gradient="hidden",
++            rotation_size=16,
++            square_weights=True,
++            graph_cast=compiled,
++        )
++
++    if compiled:
++        layer = torch.compile(
++            layer, fullgraph=True, dynamic=False, options={"triton.cudagraphs": False}
++        )
++    masks = (
++        [(0, 1, 2, 3)]
++        if compiled
++        else [(0, 1, 2, 3), (0,), (2,), (3,), (0, 2), (1, 2), (2, 3)]
++    )
++    for mask in masks:
++        xs = [t.detach().requires_grad_(i in mask) for i, t in enumerate(args)]
++        for grid in ("", "mix64"):
++            torch.manual_seed(1071)
++            y = layer(*xs, replace(SCHEDULE, dy_grid=grid))
++            grad = torch.autograd.grad(y, [xs[j] for j in mask], dy)
++            if not grid:
++                ref = y, grad
++                rng = torch.cuda.get_rng_state()
++            else:
++                torch.testing.assert_close((y, grad), ref, rtol=0, atol=0)
++                assert torch.equal(rng, torch.cuda.get_rng_state())
+--- a/rtx/experimental_situ_eden.py
++++ b/rtx/experimental_situ_eden.py
+@@ -1323,6 +1323,7 @@
+         suffix = "" if square else "_row"
+         prefix = "linear_" if plan.linear_pack else ""
+         factors = None
++        packed_tokens = None
+         if len(weight_pack) == 2:
+             # Current row factors and four tensor factors supplied together.
+             # Both weight layouts still have to be packed inside this forward.
+@@ -1348,7 +1349,12 @@
+                 True,
+                 2048,
+                 torch.compiler.is_compiling(),
++                inverse if plan.scatter_order else None,
++                plan.scatter_order,
+             )
++            if plan.scatter_order:
++                packed_tokens = weight_pack[10:]
++                weight_pack = weight_pack[:10]
+             r, factors, gq, gs, gt, gst, wq, ws, wt, wst = weight_pack
+             rg = rd = None
+         elif history is None and plan.joint_peaks and alpha in (0, 0.5, 1):
+@@ -1412,7 +1418,9 @@
+                     down, fd, experts, False, native, plan.down_panel
+                 )
+             if plan.scatter_input:
+-                if plan.weights_first:
++                if packed_tokens is not None:
++                    aq, sa, r, index = packed_tokens
++                elif plan.weights_first:
+                     aq, sa, r, index = _scatter(x, fx, r, inverse, plan.grouped_scales)
+                 a = (aq, sa, fx)
+             b, w = (gq, gs, fg), (wq, ws, fd)
+--- a/rtx/kernels/situ_grouped_scatter.py
++++ b/rtx/kernels/situ_grouped_scatter.py
+@@ -34,9 +34,13 @@
+ 
+     @cute.kernel
+     def scatter(self, x, args, m: Int32):
++        warp = cute.arch.block_idx()[0] * self.warps + cute.arch.warp_idx()
++        self.pack_warp(x, args, m, warp)
++
++    @cute.jit
++    def pack_warp(self, x, args, m, warp):
+         outer, equalizer, inverse, q, s, r, index = args
+         lane = cute.arch.lane_idx()
+-        warp = cute.arch.block_idx()[0] * self.warps + cute.arch.warp_idx()
+         d = self.width
+         row = warp // (d // 256)
+         start = warp % (d // 256) * 256
+--- a/rtx/kernels/situ_overlap.py
++++ b/rtx/kernels/situ_overlap.py
+@@ -3,9 +3,11 @@
+ from dataclasses import dataclass
+ 
+ import cutlass
+-from cutlass import Float32, Int32, Int64, cute
++from cutlass import Float32, Int32, Int64, Uint32, cute
++from cutlass.experimental.primitives import nvvm_wrapper as nvvm
+ 
+-from .situ_eden_peaks import Peaks, _block_max
++from .situ_eden_peaks import Peaks, _block_max, _warp_max
++from .situ_grouped_scatter import WarpScatter
+ from .situ_square_weights import SquareWeights
+ 
+ 
+@@ -25,6 +27,8 @@
+     first_gate: bool
+     late_x: bool
+     chunk: int
++    scatter: WarpScatter | None = None
++    order: str = ""
+ 
+     @property
+     def n(self):
+@@ -62,7 +66,13 @@
+         self.finish(p, f, False).launch(
+             grid=(2 if self.late_x else 1, 1, 1), block=(256, 1, 1), stream=stream
+         )
+-        if cutlass.const_expr(self.first_gate):
++        if cutlass.const_expr(self.scatter is not None):
++            self.last(x, args, m).launch(
++                grid=(self.banks + self.inputs, 1, 1),
++                block=(512, 1, 1),
++                stream=stream,
++            )
++        elif cutlass.const_expr(self.first_gate):
+             self.down.kernel(d, args[10:15]).launch(
+                 grid=(self.n * self.chunk // 4096, 1, 1),
+                 block=(512, 1, 1),
+@@ -75,6 +85,43 @@
+                 stream=stream,
+             )
+ 
++    @property
++    def banks(self):
++        return self.second_count * self.chunk // 4096
++
++    @property
++    def inputs(self):
++        return self.tokens * self.gate.width // 4096
++
++    @cute.kernel
++    def last(self, x, args, m: Int32):
++        block = cute.arch.block_idx()[0]
++        if cutlass.const_expr(self.order == "mix"):
++            total = self.banks + self.inputs
++            if cutlass.const_expr(total * self.inputs >= 2**31):
++                a = Int32(Int64(block) * self.inputs // total)
++                b = Int32(Int64(block + 1) * self.inputs // total)
++            else:
++                a = block * self.inputs // total
++                b = (block + 1) * self.inputs // total
++            is_input = a != b
++            bank = block - a
++        elif cutlass.const_expr(self.order == "early"):
++            is_input = block < self.inputs
++            a = block
++            bank = block - self.inputs
++        else:
++            is_input = block >= self.banks
++            bank = block
++            a = block - self.banks
++        if is_input:
++            self.scatter.pack_warp(x, args[15:], m, a * 16 + cute.arch.warp_idx())
++        else:
++            if cutlass.const_expr(self.first_gate):
++                self.down.pack_block(args[1], args[10:15], bank)
++            else:
++                self.gate.pack_block(args[0], args[5:10], bank)
++
+     @cute.jit
+     def read(
+         self,
+@@ -149,3 +196,42 @@
+             ) * Float32(1 / 1536)
+             if dst == 0:
+                 f[2] = Float32(1 / 16)
++
++
++@dataclass(frozen=True)
++class PackedPeaks(Peaks):
++    """Pairwise unsigned comparisons preserve BF16 subnormals and NaN ordering."""
++
++    wide: bool = False
++
++    @cute.jit
++    def peak(self, src, row, width: cutlass.Constexpr):
++        lane = cute.arch.lane_idx()
++        vec = 16 if self.wide and width % 512 == 0 else 8
++        peak = Uint32(0)
++        for i in cutlass.range_constexpr(width // (32 * vec)):
++            offset = row * width + (i * 32 + lane) * vec
++            if cutlass.const_expr(vec == 16):
++                bits = nvvm.inline_ptx_hl(
++                    "ld.global.v8.b32 { {$w0}, {$w1}, {$w2}, {$w3}, {$w4}, {$w5}, {$w6}, {$w7} }, [{$r0}];",
++                    write_only_types=[Uint32] * 8,
++                    read_only_args=[src.iterator + offset],
++                )
++            else:
++                bits = nvvm.inline_ptx_hl(
++                    "ld.global.v4.b32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
++                    write_only_types=[Uint32] * 4,
++                    read_only_args=[src.iterator + offset],
++                )
++            for j in cutlass.range_constexpr(vec // 2):
++                magnitude = bits[j] & Uint32(0x7FFF7FFF)
++                if cutlass.const_expr(i == 0 and j == 0):
++                    peak = magnitude
++                else:
++                    peak = nvvm.inline_ptx_hl(
++                        "max.u16x2 {$w0}, {$r0}, {$r1};",
++                        write_only_types=[Uint32],
++                        read_only_args=[peak, magnitude],
++                    )
++        high = cutlass.max(Int32(peak) & 0xFFFF, Int32(peak) >> 16) << 16
++        return _warp_max(high).bitcast(Float32)
+--- /dev/null
++++ b/benchmarks/probe_situ_joint_scatter.py
+@@ -0,0 +1,116 @@
++"""Screen combined H128 weight packing and token scatter in a single grid."""
++
++import argparse
++import json
++import random
++from dataclasses import asdict
++from pathlib import Path
++from statistics import median
++
++import torch
++
++from rtx.experimental_situ_moe import SiTUExpertSchedule, _overlap_square, _scatter
++
++from .compare_situ_mx import inputs
++from .compare_situ_step import schedules
++
++
++def run(idx, packed=False):
++    shape, _ = schedules(idx, wide=True)
++    prev = json.loads(Path("docs/nvfp4_goal/overlap/or0.json").read_text())
++    plan = SiTUExpertSchedule(
++        **next(t["nv"] for t in prev if t["shape"] == list(shape))
++    )
++    args, _, inv, _ = inputs(shape)
++    data = tuple(a.detach() for a in args[:3])
++    dx = plan.dx_panel or 0
++    panel = plan.down_panel
++    cfg = {
++        f"{bank}_{order}": (bank == "gate", order)
++        for bank in ["gate", "down"]
++        for order in ["mix", "late", "early"]
++    }
++    if packed:
++        cfg = {
++            f"{bank}_{bits}_{chunk}": (bank == "gate", bits, chunk)
++            for bank in ("gate", "down")
++            for bits in (128, 256)
++            for chunk in (1024, 2048)
++        }
++    graphs = {}
++    tensors = {}
++    for name in ("base", *cfg):
++
++        def f(name=name):
++            if name == "base":
++                a = _overlap_square(
++                    *data, dx, panel, plan.overlap_scan == "gate", True, 2048, True
++                )
++                return [*a, *_scatter(data[0], a[1][:1], a[0], inv, True)]
++            if packed:
++                gate, bits, chunk = cfg[name]
++                a = _overlap_square(
++                    *data, dx, panel, gate, True, chunk, True, None, "", bits
++                )
++                return [*a, *_scatter(data[0], a[1][:1], a[0], inv, True)]
++            gate, order = cfg[name]
++            return _overlap_square(*data, dx, panel, gate, True, 2048, True, inv, order)
++
++        f()
++        gr = torch.cuda.CUDAGraph()
++        with torch.cuda.graph(gr, stream=torch.cuda.current_stream()):
++            tensors[name] = f()
++        graphs[name] = gr
++        print(name, flush=True)
++    for seed, std in enumerate([0.0, 1e-23, 0.02, 1.0]):
++        torch.manual_seed(seed + 325)
++        inv.copy_(torch.randperm(inv.numel(), device=inv.device).view_as(inv))
++        for tensor in data:
++            tensor.normal_(std=std)
++        for key, gr in graphs.items():
++            for t in tensors[key]:
++                t.view(torch.uint8).fill_(165 if key == "base" else 90)
++            gr.replay()
++            for j, (a, b) in enumerate(zip(tensors[key], tensors["base"], strict=True)):
++                if not torch.equal(a.view(torch.uint8), b.view(torch.uint8)):
++                    raise ValueError(
++                        (
++                            idx,
++                            key,
++                            j,
++                            (a.view(torch.uint8) != b.view(torch.uint8)).sum().item(),
++                        )
++                    )
++    rng = random.Random(414)
++    events = []
++    samples = {key: [] for key in graphs}
++    for i in range(14):
++        for name in rng.sample(list(graphs), len(graphs)):
++            a, b = (torch.cuda.Event(enable_timing=True) for _ in range(2))
++            a.record()
++            for _ in range(16):
++                graphs[name].replay()
++            b.record()
++            if i >= 2:
++                events.append((name, a, b))
++    torch.cuda.synchronize()
++    for key, a, b in events:
++        samples[key].append(a.elapsed_time(b) * 1000 / 16)
++    print(idx, {k: round(median(t), 2) for k, t in samples.items()}, flush=True)
++    row = {"shape": shape, "plan": asdict(plan), "samples": samples}
++    return row
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("out", type=Path)
++    p.add_argument("indices", type=int, nargs="+")
++    p.add_argument("--packed", action="store_true")
++    a = p.parse_args()
++    if a.out.exists():
++        p.error("Use fresh output")
++    with torch.cuda.stream(torch.cuda.Stream()):
++        rows = []
++        for idx in a.indices:
++            rows.append(run(idx, a.packed))
++            a.out.write_text(json.dumps(rows, indent=1) + "\n")
+--- /dev/null
++++ b/benchmarks/compare_situ_joint_scatter.py
+@@ -0,0 +1,109 @@
++"""Fullgraph joint scatter comparisons against sequential scatter and full MXFP8."""
++
++import argparse
++import json
++from dataclasses import asdict, replace
++from pathlib import Path
++
++import torch
++
++from rtx.experimental_situ_moe import SiTUExpertSchedule
++
++from .compare_situ_mx import capture, inputs, measure, oracle, screen, speed
++from .compare_situ_step import dynamic, schedules
++
++ORDERS = {
++    f"{bank}_{order}": (bank, order)
++    for bank in ("down", "gate")
++    for order in ("mix", "late", "early")
++}
++
++
++def run(idx, lock):
++    shape, plans = schedules(idx, wide=True)
++    row = next(
++        t
++        for t in json.loads(Path("docs/nvfp4_goal/overlap/or0.json").read_text())
++        if t["shape"] == list(shape)
++    )
++    plan = SiTUExpertSchedule(**row["nv"])
++    assert row["mx"] == json.loads(json.dumps(plans["mx"].to_dict()))
++    args, ids, inv, dy = inputs(shape)
++    ref = oracle(args, ids, inv, dy)
++    graphs = {}
++    checks = {}
++    opts = list(ORDERS) if not lock else [lock]
++
++    def config(key):
++        if key not in opts:
++            return plan
++        bank, order = ORDERS[key]
++        return replace(plan, overlap_scan=bank, scatter_order=order)
++
++    for label in ["base", *opts, "mx"]:
++        cfg = config(label)
++
++        def layer(x, g, w, v, config=cfg, mx=label == "mx"):
++            route = (ids, v, inv)
++            if mx:
++                return dynamic("mx", plans["mx"], x, g, w, route)
++            return dynamic("nv", config, x, g, w, route)
++
++        torch.compiler.reset()
++        graphs[label] = capture(layer, args, dy)
++    for label in [*graphs, *reversed(graphs)]:
++        torch.manual_seed(836)
++        checks.setdefault(label, []).append(screen(graphs[label], ref))
++        print(idx, label, checks[label][-1][0], flush=True)
++    for seed in [671, 672, 673]:
++        torch.manual_seed(seed)
++        with torch.no_grad():
++            for t, std in zip((*args, dy), (1, 0.02, 0.02, 0.1, 0.01), strict=True):
++                t.normal_(std=std)
++            perm = torch.randperm(inv.shape[0], device=inv.device)
++            ids.copy_(perm[ids])
++            inv.copy_(inv[perm.argsort()])
++        for key in ["base", *opts]:
++            torch.manual_seed(seed)
++            f, b, y, grads = graphs[key]
++            f.replay()
++            b.replay()
++            if key == "base":
++                state = torch.cuda.get_rng_state()
++            else:
++                assert torch.equal(state, torch.cuda.get_rng_state())
++                torch.testing.assert_close(
++                    (y, grads), graphs["base"][2:], rtol=0, atol=0
++                )
++    choice = min(opts, key=lambda k: sum(t[0][0] for t in checks[k]))
++    pairs = {}
++    for arm in ["base", "mx"]:
++        pair = measure({"mx": graphs[arm], "nv": graphs[choice]}, ("mx", "nv"), 12)
++        ratios, gain = speed(pair["groups"])
++        pairs[arm] = dict(pair, ratios=ratios, speedup=gain)
++        print(idx, choice, arm, gain, flush=True)
++    return dict(
++        shape=shape,
++        nv=asdict(config(choice)),
++        mx=plans["mx"].to_dict(),
++        checks=checks,
++        choice=choice,
++        incumbent=pairs["base"],
++        locked=bool(lock),
++        **pairs["mx"],
++    )
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("out", type=Path)
++    p.add_argument("indices", type=int, nargs="+")
++    p.add_argument("--lock", choices=list(ORDERS))
++    a = p.parse_args()
++    if a.out.exists():
++        p.error("Use fresh output")
++    with torch.cuda.stream(torch.cuda.Stream()):
++        rows = []
++        for idx in a.indices:
++            rows.append(run(idx, a.lock))
++            a.out.write_text(json.dumps(rows, allow_nan=False, indent=1) + "\n")
+--- a/benchmarks/profile_situ_h128.py
++++ b/benchmarks/profile_situ_h128.py
+@@ -14,13 +14,17 @@
+ from .compare_situ_step import dynamic, schedules
+ 
+ 
+-def collect(idx, partner=False, gradient=False, current=False, overlap=False):
++def collect(
++    idx, partner=False, gradient=False, current=False, overlap=False, joint=False
++):
+     shape, plans = schedules(idx, wide=True)
+     plans["nv"] = replace(plans["nv"], grouped_scales=True)
+     args, ids, inv, dy = inputs(shape)
+     ref = oracle(args, ids, inv, dy)
+     graphs = {}
+     report = {"shape": shape, "mx": plans["mx"].to_dict(), "nv": asdict(plans["nv"])}
++    if joint:
++        overlap = True
+     if current or overlap:
+         from .compare_situ_pack_tiles import registered_tiles
+ 
+@@ -41,6 +45,16 @@
+                 overlap_scan="down" if idx == 3 else "gate",
+             )
+             report["overlap"] = asdict(plans["overlap"])
++            if joint:
++                plans["joint"] = replace(
++                    plans["overlap"], overlap_scan="down", scatter_order="mix"
++                )
++                plans["dual"] = replace(
++                    plans["overlap"],
++                    dy_grid={0: "mix64", 5: "serial32"}.get(idx, "stripe32"),
++                )
++                for name in ("dual", "joint"):
++                    report[name] = asdict(plans[name])
+     if partner or gradient:
+         from .compare_situ_pack_tiles import registered_tiles
+ 
+@@ -97,6 +111,7 @@
+     modes.add_argument("--gradient", action="store_true")
+     modes.add_argument("--current", action="store_true")
+     modes.add_argument("--overlap", action="store_true")
++    modes.add_argument("--joint", action="store_true")
+     a = p.parse_args()
+     if a.counters:
+         if len(a.indices) != 1:
+@@ -109,7 +124,9 @@
+         live = {}
+         for idx in a.indices:
+             torch.compiler.reset()
+-            live[idx] = collect(idx, a.partner, a.gradient, a.current, a.overlap)
++            live[idx] = collect(
++                idx, a.partner, a.gradient, a.current, a.overlap, a.joint
++            )
+         a.out.write_text(
+             json.dumps({i: v[2] for i, v in live.items()}, indent=2) + "\n"
+         )

@@ -7,6 +7,8 @@ from math import isclose, isfinite
 from pathlib import Path
 from statistics import mean
 
+from benchmarks.archive_sources import same_sources
+
 from . import probe_situ_muon_alignment as probe
 from . import report_situ_muon_exact as reference
 from .report_nvfp4_tail import write
@@ -19,7 +21,12 @@ PATHS = ("nv", "mx", "fp")
 def verify(d, tokens, verify_data=False):
     assert d["tokens"] == tokens and d["seed"] == probe.SEED
     idx = 5 if tokens == 4096 else 0
-    assert d["sources"] == probe.sources(idx)
+    assert same_sources(
+        d["sources"],
+        probe.sources(idx),
+        "26e721fde402616d83afa846825f2970e2ecb8b94153e605be550006d961904e",
+        "33c7618a645559acec36970839c5602dbe3da0defbce5557e7492da468ce8ff6",
+    )
     base = exact.parent.ROOT / str(tokens)
     folder = exact.ROOT / str(tokens)
     setup = load(folder / "setup.json")

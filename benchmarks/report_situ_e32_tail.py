@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 from statistics import geometric_mean, median
 
+from benchmarks.archive_sources import same_sources
+
 from . import compare_situ_e32_tail as task
 from . import compare_situ_e32_tail_order as swapped
 from . import compare_situ_e32_tail_pack as writers
@@ -58,7 +60,11 @@ def spans(names, window, paired):
 
 
 def traces(doc, card, uuid):
-    assert doc["device"] == uuid and doc["sources"] == task.trial.sources(0)
+    assert doc["device"] == uuid and same_sources(
+        doc["sources"],
+        task.trial.sources(0),
+        "60ebe293550ef38d8f71fd69f09994d7e78f5d5e6b80692a787e14b0ea8c3d04",
+    )
     assert doc["tail_sources"] == task.sources()
     assert set(doc["arms"]) == {"current", task.PLANS[0]}
     for name in ("current", task.PLANS[0]):
@@ -112,7 +118,11 @@ def clipping(root, card, uuid):
     for swap in (False, True):
         d = old.load(root, f"{'revclip' if swap else 'clip'}{card}")
         assert (
-            d["sources"] == task.trial.sources(0)
+            same_sources(
+                d["sources"],
+                task.trial.sources(0),
+                "60ebe293550ef38d8f71fd69f09994d7e78f5d5e6b80692a787e14b0ea8c3d04",
+            )
             and d["tail_sources"] == task.sources()
         )
         assert d["driver"] == task.signature(Path(probe.__file__))

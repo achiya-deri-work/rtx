@@ -1,0 +1,7 @@
+# Selective E128 expert precision
+
+Use the same [two trained E128 models](../protocol.md) and shape set. Reuse the archived tuning choices without new trials. Within each checkpoint, compare NVFP4 with prepacked MXFP8 for only the shared branch, only the routed branch and both across the four blocks. Also compare both branches of just the first or last block, and only the final shared expert. Add final QKV to the shared-only recipe and to both branches in the last block. Full MXFP8 and NVFP4 are controls.
+
+Check the exact parameter identities used by each composition, verify both branch paths at identical assignments and reject any deviation from the prior control outputs or validation metrics. Keep one router call per layer. Mixed branches pack inputs separately. Include the NVFP4 control's measured input reuse. Use 1,024 held-out windows and report quality and packed model size separately from timings. Require changed-input CUDA Graph replay to match fullgraph outputs.
+
+Use 16 graph replays per observation, four interleaved groups of eight and four-second gaps. Reverse the order on GPU 1. Compare each candidate directly with NVFP4. Compare both whole-bank placements in the first and last blocks, shared-only, routed-only and the two combined policies directly with MXFP8. Treat sub-2% speed changes and inconsistent group directions as inconclusive. Use checkpoint and batch as paired observations, without treating repeated measurements of the same windows as independent training replicates.

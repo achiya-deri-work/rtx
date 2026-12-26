@@ -1,0 +1,3 @@
+# Single-CTA scale publication for AdamW
+
+Repeat the [H128 transfer comparison](../protocol.md) with one extra arm. For each A slot, run all three controls once, rotating the starting control and reversing adjacent sets to balance position. For each B slot run the compact AdamW update. Preserve the four orders, reversed on GPU 1, gaps, outside traffic and six updates per observation. All controls share the same B windows. Use the same schedules and inputs as the earlier transfer. Compare both staged writers to the separate encoder over three changed updates and to one another after every group. Report all timing groups including any regressions. Treat the four groups as repeated observations on one card. Require both cards to pass all groups for each direction.

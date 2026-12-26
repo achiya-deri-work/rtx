@@ -1,0 +1,1235 @@
+[
+ {
+  "index": 0,
+  "cold": {
+   "index": 0,
+   "config": {
+    "adjoint": "wide_route",
+    "gate": "tma",
+    "z_tile": "16x16",
+    "down_tile": "16x16",
+    "gu_tile": "16x16",
+    "x_tile": "32x16",
+    "dy_tile": "32x16",
+    "pack_scales": true,
+    "dw_k128": true,
+    "dx_k128": true,
+    "down_k128": false,
+    "dx_panel": 0,
+    "reverse_x": false,
+    "down_peaks": true,
+    "packed_gather": false
+   },
+   "trials": 5
+  },
+  "warm": {
+   "index": 0,
+   "config": {
+    "adjoint": "wide_route",
+    "gate": "tma",
+    "z_tile": "16x16",
+    "down_tile": "16x16",
+    "gu_tile": "16x16",
+    "x_tile": "32x16",
+    "dy_tile": "32x16",
+    "pack_scales": true,
+    "dw_k128": true,
+    "dx_k128": true,
+    "down_k128": false,
+    "dx_panel": 0,
+    "reverse_x": false,
+    "down_peaks": true,
+    "packed_gather": false
+   },
+   "trials": 0
+  },
+  "results": [
+   {
+    "config": {
+     "adjoint": "wide_route",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": false,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 0,
+    "outcome": {
+     "compile_ms": 1366.1507630022243,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.15279823934638892,
+     "metadata": {
+      "actual_calls_per_sample": 13,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 14,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.45045875153490494,
+         "range_limit": 0.1,
+         "relative_mad": 0.006793703794620917,
+         "relative_range": 0.016533209317023994,
+         "relative_split_drift": 0.013513762546047147,
+         "relative_stdev": 0.007376246540919556,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.15415138464707595,
+      0.15407261481651893,
+      0.15383630532484788,
+      0.15383630532484788,
+      0.15367876566373384,
+      0.15383630532484788,
+      0.15399384498596191,
+      0.1518400056021554,
+      0.15162513937268937,
+      0.15162513937268937,
+      0.15162513937268937,
+      0.1517714262008667,
+      0.15191771302904403,
+      0.15191771302904403
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "paired",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": true,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 1,
+    "outcome": {
+     "compile_ms": 1312.4002200784162,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.15315331797023396,
+     "metadata": {
+      "actual_calls_per_sample": 14,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 14,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.16393949778240002,
+         "range_limit": 0.1,
+         "relative_mad": 0.002459092466736,
+         "relative_range": 0.009420714029669305,
+         "relative_split_drift": 0.004918184933472,
+         "relative_stdev": 0.0030223457914127392,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.1530217102595738,
+      0.1527679988316127,
+      0.1527954339981079,
+      0.15250514234815324,
+      0.15293942178998673,
+      0.15264914716993058,
+      0.15235657351357595,
+      0.15379938712486854,
+      0.15336492428412804,
+      0.15359876706049994,
+      0.15359999583317682,
+      0.1532849256808941,
+      0.15352123517256516,
+      0.15352123517256516
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "strips_wide",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": true,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 2,
+    "outcome": {
+     "compile_ms": 502.7528880164027,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.1563569215627817,
+     "metadata": {
+      "actual_calls_per_sample": 13,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 7,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.025189108921343805,
+         "range_limit": 0.1,
+         "relative_mad": 0.00017312747272602645,
+         "relative_range": 0.0025189108921343808,
+         "relative_split_drift": 0.00018884500751270607,
+         "relative_stdev": 0.0008117968036067919,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.15638399124145508,
+      0.15659568859980658,
+      0.1563544640174279,
+      0.15651446122389573,
+      0.15620183944702148,
+      0.1563544640174279,
+      0.1563569215627817
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "strips_wide",
+     "down_k128": false,
+     "down_peaks": false,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": false,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 3,
+    "outcome": {
+     "compile_ms": 96.54176200274378,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.18204265832901,
+     "metadata": {
+      "actual_calls_per_sample": 12,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 7,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.09668096297225201,
+         "range_limit": 0.1,
+         "relative_mad": 0.002167965601554298,
+         "relative_range": 0.009668096297225202,
+         "relative_split_drift": 0.00033691652295599886,
+         "relative_stdev": 0.0033892787847545867,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.18276800711949667,
+      0.18204265832901,
+      0.18198933204015097,
+      0.1827333370844523,
+      0.18198132514953613,
+      0.18340800205866495,
+      0.18164799610773721
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "strips_wide",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": false,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 4,
+    "outcome": {
+     "compile_ms": 5.448590964078903,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.15793229983403131,
+     "metadata": {
+      "actual_calls_per_sample": 13,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 7,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.02259908918505671,
+         "range_limit": 0.1,
+         "relative_mad": 0.0002648811594013865,
+         "relative_range": 0.002259908918505671,
+         "relative_split_drift": 0.0,
+         "relative_stdev": 0.0009858449412183585,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.15789046654334435,
+      0.15793229983403131,
+      0.1582473791562594,
+      0.15808983949514535,
+      0.1582473791562594,
+      0.15793229983403131,
+      0.15793229983403131
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "index": 2,
+  "cold": {
+   "index": 2,
+   "config": {
+    "adjoint": "paired",
+    "gate": "tma",
+    "z_tile": "16x16",
+    "down_tile": "16x16",
+    "gu_tile": "16x16",
+    "x_tile": "32x16",
+    "dy_tile": "32x16",
+    "pack_scales": true,
+    "dw_k128": true,
+    "dx_k128": true,
+    "down_k128": false,
+    "dx_panel": 0,
+    "reverse_x": false,
+    "down_peaks": true,
+    "packed_gather": true
+   },
+   "trials": 5
+  },
+  "warm": {
+   "index": 2,
+   "config": {
+    "adjoint": "paired",
+    "gate": "tma",
+    "z_tile": "16x16",
+    "down_tile": "16x16",
+    "gu_tile": "16x16",
+    "x_tile": "32x16",
+    "dy_tile": "32x16",
+    "pack_scales": true,
+    "dw_k128": true,
+    "dx_k128": true,
+    "down_k128": false,
+    "dx_panel": 0,
+    "reverse_x": false,
+    "down_peaks": true,
+    "packed_gather": true
+   },
+   "trials": 0
+  },
+  "results": [
+   {
+    "config": {
+     "adjoint": "paired",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": true,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 0,
+    "outcome": {
+     "compile_ms": 1414.9375660344958,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.2517760097980499,
+     "metadata": {
+      "actual_calls_per_sample": 8,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 14,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.16310770383738107,
+         "range_limit": 0.1,
+         "relative_mad": 0.00212092491644079,
+         "relative_range": 0.008134157792883952,
+         "relative_split_drift": 0.004893231115121432,
+         "relative_stdev": 0.0025078626617358493,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.2511039972305298,
+      0.2513119876384735,
+      0.25121599435806274,
+      0.2515200078487396,
+      0.2517760097980499,
+      0.2507520020008087,
+      0.2517760097980499,
+      0.25256800651550293,
+      0.2517760097980499,
+      0.25203201174736023,
+      0.25254398584365845,
+      0.25279998779296875,
+      0.2525480091571808,
+      0.2522839903831482
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "wide_route",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": false,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 1,
+    "outcome": {
+     "compile_ms": 1232.9573910101317,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.2558719962835312,
+     "metadata": {
+      "actual_calls_per_sample": 8,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 14,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.20061794270925695,
+         "range_limit": 0.1,
+         "relative_mad": 0.003001465412098889,
+         "relative_range": 0.0106459163583563,
+         "relative_split_drift": 0.006018538281277708,
+         "relative_stdev": 0.0035218274064428923,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.2549999952316284,
+      0.25471600890159607,
+      0.2551040053367615,
+      0.2553600072860718,
+      0.25459200143814087,
+      0.25536400079727173,
+      0.2551000118255615,
+      0.257315993309021,
+      0.2565160095691681,
+      0.2566399872303009,
+      0.2566399872303009,
+      0.25663599371910095,
+      0.25664401054382324,
+      0.25637999176979065
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "strips_wide",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": true,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 2,
+    "outcome": {
+     "compile_ms": 491.2011449923739,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.2586880028247833,
+     "metadata": {
+      "actual_calls_per_sample": 8,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 7,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.033501806251957776,
+         "range_limit": 0.1,
+         "relative_mad": 0.0009741790703801753,
+         "relative_range": 0.0033399273213566296,
+         "relative_split_drift": 0.0010050541875587333,
+         "relative_stdev": 0.0011764571603358992,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.2590399980545044,
+      0.2586880028247833,
+      0.2586880028247833,
+      0.2589400112628937,
+      0.2581759989261627,
+      0.258435994386673,
+      0.25842800736427307
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "strips_wide",
+     "down_k128": false,
+     "down_peaks": false,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": false,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 3,
+    "outcome": {
+     "compile_ms": 95.7712410017848,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.28168800473213196,
+     "metadata": {
+      "actual_calls_per_sample": 8,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 7,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.07994704969307168,
+         "range_limit": 0.1,
+         "relative_mad": 0.0011927784533046913,
+         "relative_range": 0.007994704969307168,
+         "relative_split_drift": 0.0016898223750383653,
+         "relative_stdev": 0.002490397655803681,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.2815200090408325,
+      0.28202399611473083,
+      0.28168800473213196,
+      0.2817879915237427,
+      0.2812120020389557,
+      0.28295600414276123,
+      0.28070399165153503
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "strips_wide",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": false,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 4,
+    "outcome": {
+     "compile_ms": 5.519152036868036,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.26150399446487427,
+     "metadata": {
+      "actual_calls_per_sample": 8,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 7,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.07495027133944748,
+         "range_limit": 0.1,
+         "relative_mad": 0.000489479997875691,
+         "relative_range": 0.007495027133944748,
+         "relative_split_drift": 0.0005047513179491118,
+         "relative_stdev": 0.002392712757691298,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.26295599341392517,
+      0.2616319954395294,
+      0.260996013879776,
+      0.26150399446487427,
+      0.2615000009536743,
+      0.2612519860267639,
+      0.26150399446487427
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "index": 1,
+  "cold": {
+   "index": 1,
+   "config": {
+    "adjoint": "wide_route",
+    "gate": "tma",
+    "z_tile": "16x16",
+    "down_tile": "16x16",
+    "gu_tile": "16x16",
+    "x_tile": "32x16",
+    "dy_tile": "32x16",
+    "pack_scales": true,
+    "dw_k128": true,
+    "dx_k128": true,
+    "down_k128": false,
+    "dx_panel": 0,
+    "reverse_x": false,
+    "down_peaks": true,
+    "packed_gather": false
+   },
+   "trials": 5
+  },
+  "warm": {
+   "index": 1,
+   "config": {
+    "adjoint": "wide_route",
+    "gate": "tma",
+    "z_tile": "16x16",
+    "down_tile": "16x16",
+    "gu_tile": "16x16",
+    "x_tile": "32x16",
+    "dy_tile": "32x16",
+    "pack_scales": true,
+    "dw_k128": true,
+    "dx_k128": true,
+    "down_k128": false,
+    "dx_panel": 0,
+    "reverse_x": false,
+    "down_peaks": true,
+    "packed_gather": false
+   },
+   "trials": 0
+  },
+  "results": [
+   {
+    "config": {
+     "adjoint": "wide_route",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": false,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 0,
+    "outcome": {
+     "compile_ms": 1332.8766949707642,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.21645920276641845,
+     "metadata": {
+      "actual_calls_per_sample": 10,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 14,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.24441867790173366,
+         "range_limit": 0.1,
+         "relative_mad": 0.003311503733303286,
+         "relative_range": 0.009461439238009389,
+         "relative_split_drift": 0.00733256033705201,
+         "relative_stdev": 0.0038566912076941143,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.21554880142211913,
+      0.21534719467163085,
+      0.21596159934997558,
+      0.21596159934997558,
+      0.21575679779052734,
+      0.21534719467163085,
+      0.21534719467163085,
+      0.21695680618286134,
+      0.21739521026611328,
+      0.21739521026611328,
+      0.21698880195617676,
+      0.2170367956161499,
+      0.21713600158691407,
+      0.21719040870666503
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "paired",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": true,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 1,
+    "outcome": {
+     "compile_ms": 976.8717089900747,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.22021119594573973,
+     "metadata": {
+      "actual_calls_per_sample": 10,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 14,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.1864882725207406,
+         "range_limit": 0.1,
+         "relative_mad": 0.0025502561786735593,
+         "relative_range": 0.00837010209794437,
+         "relative_split_drift": 0.005594648175622218,
+         "relative_stdev": 0.002935904654944612,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.22010879516601561,
+      0.21985599994659424,
+      0.21969919204711913,
+      0.21959359645843507,
+      0.219651198387146,
+      0.2194432020187378,
+      0.21964800357818604,
+      0.22088320255279542,
+      0.22067201137542725,
+      0.22128639221191407,
+      0.22107839584350586,
+      0.22031359672546386,
+      0.22062399387359619,
+      0.22107839584350586
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "strips_wide",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": true,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 2,
+    "outcome": {
+     "compile_ms": 5.896858987398446,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.22425601217481825,
+     "metadata": {
+      "actual_calls_per_sample": 9,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 7,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.0570771711279158,
+         "range_limit": 0.1,
+         "relative_mad": 0.0010146028867454814,
+         "relative_range": 0.00570771711279158,
+         "relative_split_drift": 3.1776478814111687e-05,
+         "relative_stdev": 0.0017513001582162317,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.22485333018832737,
+      0.22425956196255153,
+      0.22402845488654244,
+      0.22448354297214085,
+      0.22357334030999076,
+      0.22425601217481825,
+      0.22425243589613172
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "strips_wide",
+     "down_k128": false,
+     "down_peaks": false,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": false,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 3,
+    "outcome": {
+     "compile_ms": 95.28813901124522,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.2490239938100179,
+     "metadata": {
+      "actual_calls_per_sample": 9,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 7,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.07595894659566048,
+         "range_limit": 0.1,
+         "relative_mad": 0.0027413899134084976,
+         "relative_range": 0.007595894659566048,
+         "relative_split_drift": 0.0005425335102206077,
+         "relative_stdev": 0.0026237895207633323,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.248888889948527,
+      0.2497777673933241,
+      0.24834132194519043,
+      0.2497777673933241,
+      0.2490239938100179,
+      0.25023288196987575,
+      0.2490239938100179
+     ]
+    }
+   },
+   {
+    "config": {
+     "adjoint": "strips_wide",
+     "down_k128": false,
+     "down_peaks": true,
+     "down_tile": "16x16",
+     "dw_k128": true,
+     "dx_k128": true,
+     "dx_panel": 0,
+     "dy_tile": "32x16",
+     "gate": "tma",
+     "gu_tile": "16x16",
+     "pack_scales": true,
+     "packed_gather": false,
+     "reverse_x": false,
+     "x_tile": "32x16",
+     "z_tile": "16x16"
+    },
+    "kernel_revision": 9,
+    "sequence": 4,
+    "outcome": {
+     "compile_ms": 5.772365955635905,
+     "error": null,
+     "max_abs_error": null,
+     "median_ms": 0.22721423043145073,
+     "metadata": {
+      "actual_calls_per_sample": 9,
+      "captured_steps_per_replay": 1,
+      "min_batch_ms": 2.0,
+      "queued": true,
+      "rejected_batches": [],
+      "relative_l2": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "requested_calls_per_sample": 3,
+      "runtime_timing_quality_revision": 1,
+      "sampling": {
+       "actual_samples": 7,
+       "collection": {
+        "quality": {
+         "drift_limit": 0.03,
+         "quality_score": 0.04381576416133711,
+         "range_limit": 0.1,
+         "relative_mad": 0.0010015098431278141,
+         "relative_range": 0.0043815764161337116,
+         "relative_split_drift": 0.0008136830262153614,
+         "relative_stdev": 0.0014618071431296716,
+         "stationary": true
+        },
+        "stationary": true
+       }
+      },
+      "timing_batch_revision": 2
+     },
+     "status": "ok",
+     "timings_ms": [
+      0.22790755165947807,
+      0.22691199514600965,
+      0.22739911079406738,
+      0.22698667314317492,
+      0.22744178771972656,
+      0.22721423043145073,
+      0.22721423043145073
+     ]
+    }
+   }
+  ]
+ }
+]

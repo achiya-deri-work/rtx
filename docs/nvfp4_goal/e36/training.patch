@@ -1,0 +1,184 @@
+--- a/benchmarks/eden_banks.py
++++ b/benchmarks/eden_banks.py
+@@ -9,18 +9,18 @@
+ from .run_eden_matrix import match
+ 
+ POLICIES = ("mx", "dynamic", "constant")
+-SPEC = {
+-    "d": 768,
+-    "depth": 6,
+-    "heads": 12,
+-    "batch": 15,
+-    "intermediate": 1280,
+-    "experts": 36,
+-    "top_k": 6,
+-    "hidden": 128,
+-    "shared": 768,
+-    "seq": 512,
+-}
++SPEC = dict(
++    d=768,
++    depth=6,
++    heads=12,
++    batch=15,
++    intermediate=1280,
++    experts=36,
++    top_k=6,
++    hidden=128,
++    shared=768,
++    seq=512,
++)
+ TILES = 36 * 768 * 128 * 6 // 256
+ 
+ 
+@@ -67,49 +67,49 @@
+ 
+ def check(row, opt, policy, seed, steps, source):
+     arm = "mx" if policy == "mx" else "fixed"
+-    expected = {
+-        "architecture": "moe89",
+-        "model_spec": SPEC,
+-        "bank_policy": policy,
+-        "bank_source": source,
+-        "optimizer": "AdamW" if opt == "adamw" else "Muon+AdamW",
+-        "params": 88999692,
+-        "active_params": 35915532,
+-        "projections": arm,
+-        "mlp": "mx_sparse_situ" if arm == "mx" else "eden_sparse_situ",
+-        "seed": seed,
+-        "seq": 512,
+-        "batch": 15,
+-        "width": 768,
+-        "stack": True,
+-        "steps": steps,
+-        "prenorm": "rms",
+-        "qk_norm": True,
+-        "sink": False,
+-        "optim_recipe": {
+-            "lr": 3e-4,
+-            "weight_decay": 0.1,
+-            "betas": [0.9, 0.95],
+-            "clip": 1.0,
+-            "muon": None
++    expected = dict(
++        architecture="moe89",
++        model_spec=SPEC,
++        bank_policy=policy,
++        bank_source=source,
++        optimizer="AdamW" if opt == "adamw" else "Muon+AdamW",
++        params=88999692,
++        active_params=35915532,
++        projections=arm,
++        mlp="mx_sparse_situ" if arm == "mx" else "eden_sparse_situ",
++        seed=seed,
++        seq=512,
++        batch=15,
++        width=768,
++        stack=True,
++        steps=steps,
++        prenorm="rms",
++        qk_norm=True,
++        sink=False,
++        optim_recipe=dict(
++            lr=3e-4,
++            weight_decay=0.1,
++            betas=[0.9, 0.95],
++            clip=1.0,
++            muon=None
+             if opt == "adamw"
+             else "logical_qkv_o_shared_routed_ns5_nesterov_0.95_match_rms_adamw",
+-        },
+-    }
+-    bank = {
+-        "count": 36,
+-        "top_k": 6,
+-        "capacity": 1280,
+-        "hidden": 128,
+-        "shared": 768,
+-        "pool": 7680,
+-        "nv_fixed_weight_scale": policy == "constant",
+-        "nv_rotation": 16,
+-        "nv_square_weights": True,
+-        "nv_route_gradient": "hidden",
+-        "nv_schedule": schedule(),
+-        "mx_variant": 2,
+-    }
++        ),
++    )
++    bank = dict(
++        count=36,
++        top_k=6,
++        capacity=1280,
++        hidden=128,
++        shared=768,
++        pool=7680,
++        nv_fixed_weight_scale=policy == "constant",
++        nv_rotation=16,
++        nv_square_weights=True,
++        nv_route_gradient="hidden",
++        nv_schedule=schedule(),
++        mx_variant=2,
++    )
+     for data, fields in ((row, expected), (row["experts"], bank)):
+         for k, v in fields.items():
+             if data.get(k) != v:
+@@ -166,9 +166,8 @@
+ 
+ def run(root, opt, tokens, steps):
+     import torch
+-
+-    from .train_dense_situ import digest
+     from .train_eden_projection import run as train
++    from .train_dense_situ import digest
+ 
+     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
+     src = identity()
+@@ -183,9 +182,6 @@
+             fresh = not dest.exists()
+             if fresh:
+                 print("START", opt, policy, seed, flush=True)
+-                # Each fresh model owns distinct router objects guarded by Dynamo.
+-                # Retire the previous model's guards outside all timed intervals.
+-                torch.compiler.reset()
+                 train(a, seed, ids)
+             row = json.loads(dest.read_text())
+             if (
+@@ -212,12 +208,6 @@
+     p.add_argument("root", type=Path)
+     p.add_argument("opt", choices=OPTIMIZERS)
+     p.add_argument("--tokens", type=Path, required=True)
+-    p.add_argument(
+-        "--steps",
+-        type=int,
+-        choices=(100, 600, 3000),
+-        default=600,
+-        help="100 is a compilation smoke run without a steady throughput estimate",
+-    )
++    p.add_argument("--steps", type=int, choices=(600, 3000), default=600)
+     a = p.parse_args()
+     run(a.root, a.opt, a.tokens, a.steps)
+--- a/benchmarks/train_eden_projection.py
++++ b/benchmarks/train_eden_projection.py
+@@ -407,14 +407,14 @@
+                         .flatten()
+                     )
+                 maxima = torch.cat(peaks).float()
+-                row["bank_ranges"][name] = {
+-                    "tiles": maxima.numel(),
+-                    "max": float(maxima.max()),
+-                    "above4": int((maxima > 1.75).sum()),
+-                    "above6": int((maxima > 2.625).sum()),
+-                    "below4": int((maxima < 4 / 65536).sum()),
+-                    "below6": int((maxima < 6 / 65536).sum()),
+-                }
++                row["bank_ranges"][name] = dict(
++                    tiles=maxima.numel(),
++                    max=float(maxima.max()),
++                    above4=int((maxima > 1.75).sum()),
++                    above6=int((maxima > 2.625).sum()),
++                    below4=int((maxima < 4 / 65536).sum()),
++                    below6=int((maxima < 6 / 65536).sum()),
++                )
+         row["peak_weight"] = float(
+             torch.stack([op.weight.abs().amax() for op in projections]).max()
+         )

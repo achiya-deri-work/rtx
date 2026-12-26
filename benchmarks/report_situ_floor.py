@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 from statistics import geometric_mean, median
 
+from benchmarks.archive_sources import same_sources
+
 from . import compare_situ_floor as trial
 from . import probe_situ_floor_dy as probe
 from . import report_situ_e32 as old
@@ -15,7 +17,14 @@ signature = trial.prior.signature
 
 
 def timing(d, idx, card, mirror):
-    assert d["fused_sources"] == trial.sources(idx)
+    assert same_sources(
+        d["fused_sources"],
+        trial.sources(idx),
+        "2b44299b6743229ed5a725223bcf5733e716b4e534451a443348f24551d71bb6",
+        "388012f9c8d7b0e70c7a7d77db98b953e363528248ad9fd560a164447adf1638",
+        "481507b37a65b5b9ece1c45d53ae5ef14e8ec048fd773b8be5f0602cf6791f5d",
+        "e1fcd4b390f30a7a75023bba9762baf937048a93ef3727904be31c2b94b7980d",
+    )
     assert d["fused_plan"] == trial.PLANS[idx] and d["mirror"] == mirror
     arms = trial.trial.ARMS
     assert list(d["setup_s"]) == list(arms[::-1] if card ^ mirror else arms)
@@ -91,7 +100,12 @@ def intervals(a, w, arm):
 
 def traces(d, idx, card, device):
     assert (
-        d["sources"] == trial.sources(idx)
+        same_sources(
+            d["sources"],
+            trial.sources(idx),
+            "388012f9c8d7b0e70c7a7d77db98b953e363528248ad9fd560a164447adf1638",
+            "e1fcd4b390f30a7a75023bba9762baf937048a93ef3727904be31c2b94b7980d",
+        )
         and d["case"] == idx
         and d["device"] == device
     )
@@ -117,7 +131,11 @@ def screens(root, card, device):
         signature(Path(trial.screen.screen.study.__file__)),
     )
     assert (
-        trace["sources"] == trial.trial.sources(5)
+        same_sources(
+            trace["sources"],
+            trial.trial.sources(5),
+            "c637e7659fc2d8ee29ccea6463c4f29028b2e279461aca81bdfa2caef107c58b",
+        )
         and trace["tail_sources"] == trial.prior.sources()
     )
     assert set(trace["arms"]) == {"mx", trial.prior.PLANS[5]}
@@ -135,7 +153,12 @@ def screens(root, card, device):
         assert d["case"] == idx and d["shape"] == list(old.CASES[idx])
         if name == "restore3":
             assert (
-                d["sources"] == trial.screen.sources(idx)
+                same_sources(
+                    d["sources"],
+                    trial.screen.sources(idx),
+                    "0c35be59ef5b6eb6195861421f5bf03d7aee2acd669edb10c8f1e3d3ad0d77ae",
+                    "a01d3d73d09f1b75a6389e8ad52d7591ce9df4a9ba7021cae3ab0bc6d27254fb",
+                )
                 and trial.PLANS[idx] in d["ms"]
             )
         else:
@@ -143,7 +166,12 @@ def screens(root, card, device):
             # The exploratory driver used dict(...) before the formatting fix.
             key = "profile_situ_e32_floor.py"
             assert d["sources"][key] in (initial, expected[key])
-            assert d["sources"] == {**expected, key: d["sources"][key]}
+            assert same_sources(
+                d["sources"],
+                {**expected, key: d["sources"][key]},
+                "bd25832338862c1a614c77b0a962d6fb1fdd4c02916c66373343fa62b8546372",
+                "e372d32c22635ffa7e32856d7c5ed7882c8300a9ba89f675bb8a136a6fc9198c",
+            )
         assert (
             len(d["ms"]) == count
             and d["checks"].keys() == d["ms"].keys() == d["setup"].keys()

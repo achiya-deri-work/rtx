@@ -5,6 +5,8 @@ from dataclasses import asdict
 from pathlib import Path
 from statistics import mean, median, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import plot_situ_bound as plots
 from . import report_situ_bound as audit
 from . import train_situ_bound_muon as study
@@ -18,7 +20,12 @@ def validate(cold, hot, tokens):
     idx = 5 if tokens == 4096 else 0
     work = study.workload(tokens)
     plans = work.candidates()
-    assert cold["sources"] == hot["sources"] == study.sources(idx)
+    assert cold["sources"] == hot["sources"] and same_sources(
+        hot["sources"],
+        study.sources(idx),
+        "5ad3e403ed87d19fe6446f9c9e80f844bfeff4fab1d181343f6342060d6105a8",
+        "8a55cbb2b937e06000ca17beefa9a18544d24eb5bcc4f9ce8e5ed127ad50a290",
+    )
     assert cold["workload"] == asdict(work)
     assert cold["device"] == hot["device"]
     assert hot["tokens"] == tokens and len(hot["setup"]) == study.adam.DEPTH

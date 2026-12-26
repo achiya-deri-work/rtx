@@ -1,0 +1,97 @@
+--- a/rtx/experimental_situ_moe.py
++++ b/rtx/experimental_situ_moe.py
+@@ -372,7 +372,7 @@
+ 
+     e, c = weights.shape
+     cs = _capacity(weights)
+-    g = _pad(dy.bfloat16())
++    g = _pad(dy)
+     a = (index.numel() * g.shape[1]) // 16 if nd else 0
+     b = g.numel() // 16 if nx or ng or nr else 0
+     p = pre.numel() // 16
+@@ -386,6 +386,10 @@
+         else weights.flatten()
+     )
+     dd = dr = buffers = None
++    if nd and (nx or ng or nr):
++        g, q_row, t_row = _row_and_cast(g, sx)
++    else:
++        g = g.bfloat16()
+     if nd:
+         q, t = _token_dw(g, index, sw, e, *_geometry(plan.dy_tile, plan.dy_cols))
+         partner, sb, sa, factors = _join(
+@@ -416,7 +420,7 @@
+         )[0]
+     if nx or ng or nr:
+         # Rounding is shared by the routes of a token only along this axis.
+-        q, t = _prepare(g, [sx], "dx")
++        q, t = (q_row, t_row) if nd else _prepare(g, [sx], "dx")
+         native = plan.adjoint_path == "strips"
+         partner, sb, sa, factors = _join(
+             *w,
+@@ -442,3 +446,28 @@
+             part = result[4].view(e, cs, -1)[:, :c]
+             dr = part.squeeze(-1) if part.shape[-1] == 1 else part.sum(-1)
+     return dd, dr, buffers, rgx, rgw, sgx, sgw
++
++
++@torch.library.custom_op(
++    "rtx_experimental::situ_row_and_cast", mutates_args=(), device_types="cuda"
++)
++def _row_and_cast(g: Tensor, signs: Tensor) -> tuple[Tensor, Tensor, Tensor]:
++    from .kernels.mxfp8_saved import launch
++    from .kernels.situ_eden import CastRow
++    from .experimental_situ_eden import _aligned
++
++    n, d = g.shape
++    _aligned(n, d)
++    _check_buffers(
++        g.device, [g, signs], [((n, d), torch.float32), ((128,), torch.float32)]
++    )
++    if g.data_ptr() % 16:
++        g = g.clone()
++    out = _row_and_cast_fake(g, signs)
++    launch(CastRow(), n, d, g, signs, *out)
++    return out
++
++
++@_row_and_cast.register_fake
++def _row_and_cast_fake(g, signs):
++    return (g.new_empty(g.shape, dtype=torch.bfloat16), *_alloc(g, *g.shape, True))
+--- a/rtx/kernels/situ_eden.py
++++ b/rtx/kernels/situ_eden.py
+@@ -1123,3 +1123,34 @@
+         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
+         options="--enable-tvm-ffi --opt-level 3",
+     )
++
++
++class CastRow(Codec):
++    @cute.jit
++    def __call__(self, g, args, m: Int32, k: Int32, stream):
++        self.kernel(g, args).launch(
++            grid=(m * k // 512, 1, 1), block=(128, 1, 1), stream=stream
++        )
++
++    @cute.kernel
++    def kernel(self, g, args):
++        signs, copy, q, tmp = args
++        start = cute.arch.block_idx()[0] * 512 + cute.arch.thread_idx()[0] * 4
++        loaded = nvvm.inline_ptx_hl(
++            "ld.global.v4.f32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
++            write_only_types=[Float32, Float32, Float32, Float32],
++            read_only_args=[g.iterator + start],
++        )
++        values = cute.make_rmem_tensor(4, Float32)
++        words = cute.make_rmem_tensor(2, Uint32)
++        for i in cutlass.range_constexpr(2):
++            lo = BFloat16(loaded[2 * i])
++            hi = BFloat16(loaded[2 * i + 1])
++            words[i] = Uint32(lo.bitcast(Uint16)) | (Uint32(hi.bitcast(Uint16)) << 16)
++            values[2 * i] = Float32(lo)
++            values[2 * i + 1] = Float32(hi)
++        nvvm.inline_ptx_hl(
++            "st.global.v2.b32 [{$r0}], { {$r1}, {$r2} };",
++            read_only_args=[copy.iterator + start, words[0], words[1]],
++        )
++        self.eden(values, signs, q, tmp, start)

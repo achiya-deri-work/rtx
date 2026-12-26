@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTX · Tuned encoder training</title>
+<style>
+body{margin:4vw auto;max-width:1200px;padding:0 18px;background:#101823;color:#e5edf4;font:15px/1.5 system-ui}
+h1{font-size:clamp(24px,4vw,36px);margin:.3em 0}p,header,footer{color:#adbece}header{letter-spacing:.11em}
+input{accent-color:#52d3ce}label{cursor:pointer;margin-right:1.5rem}main{overflow-x:auto;margin:20px 0}
+.row{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1.1fr 1fr 1.5fr;text-align:right;gap:.6em;
+min-width:1010px;padding:14px;font-variant-numeric:tabular-nums;align-items:center;font-size:14px}
+.row b{text-align:left}summary{cursor:pointer;list-style:none;background:#1b2b40}
+summary b:before{content:"＋ ";color:#65e3dd}details[open] summary b:before{content:"− "}
+details{margin-bottom:6px}details[open]{background:#152233}details p{padding-left:14px;font-size:13px}
+details>.row{border-top:1px solid #293b52}summary:hover{background:#223853}
+#clock:checked~main .data,#data:checked~main .clock{display:none}
+.speed{position:relative;padding-bottom:3px;background:linear-gradient(to right,#49c3c3 var(--score),#4c6174 0) bottom/100% 3px no-repeat}
+.speed:after{position:absolute;left:50%;height:9px;bottom:-3px;content:"";border-left:1px solid white}
+.better,a{color:#63dfc1}.worse{color:#ffae90}footer{font-size:14px}
+</style>
+<header>RTX 5090 &nbsp; / &nbsp; BIDIRECTIONAL ENCODERS</header>
+<h1>MXFP8 → NVFP4 training</h1>
+<p>Expand a row for all three seeds. Switch budgets to compare validation on the same data or at the same training time.</p>
+<input id="data" type="radio" name="budget"><label for="data">Equal updates</label>
+<input id="clock" type="radio" name="budget" checked><label for="clock">Equal training time</label>
+<main><div class="row"><b>Model · Optimizer</b><span>Full step</span><span>Min · ≥1.25×</span>
+<span>k tokens/s</span><span>Resident MiB</span><span>NV updates</span><span>Δ loss / Δ error (pp)</span></div>
+<details><summary><div class="row" title="Expand to see each seed"><b>D512 · AdamW</b>
+    <span class="speed" style="--score:71.90%">1.359×</span>
+    <span class="">1.358× · 12/12</span>
+    <span>1261 → 1714</span>
+    <span>586 → 362</span>
+    <span><span class="data">1,500</span><span class="clock">3/3 matched</span></span><span><span class="data"><span class="worse">+0.00672</span> &nbsp; / &nbsp; <span class="worse">+0.157</span></span><span class="clock"><span class="better">-0.09710</span> &nbsp; / &nbsp; <span class="better">-2.975</span></span></span></div></summary>
+        <p>Forward 1.474× · Backward 1.386× · Optimizer 1.007× &nbsp; | &nbsp; 19,712 masked validation bytes</p><div class="row" title="MXFP8 9.602s · NVFP4 7.056s / 9.595s"><b>741</b>
+    <span class="speed" style="--score:72.15%">1.361×</span>
+    <span class="">1.360× · 4/4</span>
+    <span>1270 → 1728</span>
+    <span>589 → 362</span>
+    <span><span class="data">1,500</span><span class="clock">2029</span></span><span><span class="data"><span class="worse">+0.01924</span> &nbsp; / &nbsp; <span class="worse">+0.695</span></span><span class="clock"><span class="better">-0.08356</span> &nbsp; / &nbsp; <span class="better">-2.313</span></span></span></div><div class="row" title="MXFP8 9.672s · NVFP4 7.119s / 9.664s"><b>742</b>
+    <span class="speed" style="--score:71.77%">1.359×</span>
+    <span class="">1.358× · 4/4</span>
+    <span>1260 → 1712</span>
+    <span>586 → 364</span>
+    <span><span class="data">1,500</span><span class="clock">2029</span></span><span><span class="data"><span class="better">-0.02078</span> &nbsp; / &nbsp; <span class="better">-0.741</span></span><span class="clock"><span class="better">-0.11793</span> &nbsp; / &nbsp; <span class="better">-3.673</span></span></span></div><div class="row" title="MXFP8 9.670s · NVFP4 7.113s / 9.660s"><b>743</b>
+    <span class="speed" style="--score:71.90%">1.359×</span>
+    <span class="">1.359× · 4/4</span>
+    <span>1261 → 1714</span>
+    <span>455 → 362</span>
+    <span><span class="data">1,500</span><span class="clock">2030</span></span><span><span class="data"><span class="worse">+0.02169</span> &nbsp; / &nbsp; <span class="worse">+0.517</span></span><span class="clock"><span class="better">-0.08982</span> &nbsp; / &nbsp; <span class="better">-2.937</span></span></span></div></details><details><summary><div class="row" title="Expand to see each seed"><b>D512 · Muon + AdamW</b>
+    <span class="speed" style="--score:50.97%">1.255×</span>
+    <span class="">1.252× · 12/12</span>
+    <span>1002 → 1258</span>
+    <span>443 → 216</span>
+    <span><span class="data">1,500</span><span class="clock">3/3 matched</span></span><span><span class="data"><span class="worse">+0.01303</span> &nbsp; / &nbsp; <span class="worse">+0.561</span></span><span class="clock"><span class="better">-0.08614</span> &nbsp; / &nbsp; <span class="better">-2.291</span></span></span></div></summary>
+        <p>Forward 1.463× · Backward 1.396× · Optimizer 0.989× &nbsp; | &nbsp; 19,712 masked validation bytes</p><div class="row" title="MXFP8 12.100s · NVFP4 9.646s / 12.093s"><b>741</b>
+    <span class="speed" style="--score:50.76%">1.254×</span>
+    <span class="">1.252× · 4/4</span>
+    <span>1007 → 1264</span>
+    <span>443 → 218</span>
+    <span><span class="data">1,500</span><span class="clock">1875</span></span><span><span class="data"><span class="worse">+0.02203</span> &nbsp; / &nbsp; <span class="worse">+0.928</span></span><span class="clock"><span class="better">-0.07960</span> &nbsp; / &nbsp; <span class="better">-2.055</span></span></span></div><div class="row" title="MXFP8 12.165s · NVFP4 9.688s / 12.157s"><b>742</b>
+    <span class="speed" style="--score:51.01%">1.255×</span>
+    <span class="">1.254× · 4/4</span>
+    <span>1002 → 1258</span>
+    <span>444 → 216</span>
+    <span><span class="data">1,500</span><span class="clock">1879</span></span><span><span class="data"><span class="worse">+0.00934</span> &nbsp; / &nbsp; <span class="worse">+0.208</span></span><span class="clock"><span class="better">-0.08457</span> &nbsp; / &nbsp; <span class="better">-2.405</span></span></span></div><div class="row" title="MXFP8 12.177s · NVFP4 9.700s / 12.169s"><b>743</b>
+    <span class="speed" style="--score:50.97%">1.255×</span>
+    <span class="">1.254× · 4/4</span>
+    <span>1001 → 1257</span>
+    <span>312 → 215</span>
+    <span><span class="data">1,500</span><span class="clock">1879</span></span><span><span class="data"><span class="worse">+0.00773</span> &nbsp; / &nbsp; <span class="worse">+0.548</span></span><span class="clock"><span class="better">-0.09424</span> &nbsp; / &nbsp; <span class="better">-2.415</span></span></span></div></details><details><summary><div class="row" title="Expand to see each seed"><b>D1024 · AdamW</b>
+    <span class="speed" style="--score:94.23%">1.471×</span>
+    <span class="">1.470× · 12/12</span>
+    <span>358 → 527</span>
+    <span>2356 → 1856</span>
+    <span><span class="data">1,500</span><span class="clock">3/3 matched</span></span><span><span class="data"><span class="worse">+0.00773</span> &nbsp; / &nbsp; <span class="worse">+0.032</span></span><span class="clock"><span class="better">-0.11704</span> &nbsp; / &nbsp; <span class="better">-3.396</span></span></span></div></summary>
+        <p>Forward 1.666× · Backward 1.542× · Optimizer 1.006× &nbsp; | &nbsp; 19,712 masked validation bytes</p><div class="row" title="MXFP8 33.807s · NVFP4 22.937s / 33.778s"><b>741</b>
+    <span class="speed" style="--score:94.75%">1.474×</span>
+    <span class="">1.473× · 4/4</span>
+    <span>361 → 531</span>
+    <span>2356 → 1854</span>
+    <span><span class="data">1,500</span><span class="clock">2202</span></span><span><span class="data"><span class="worse">+0.02268</span> &nbsp; / &nbsp; <span class="worse">+0.350</span></span><span class="clock"><span class="better">-0.11740</span> &nbsp; / &nbsp; <span class="better">-3.049</span></span></span></div><div class="row" title="MXFP8 34.055s · NVFP4 23.143s / 34.035s"><b>742</b>
+    <span class="speed" style="--score:94.23%">1.471×</span>
+    <span class="">1.470× · 4/4</span>
+    <span>358 → 527</span>
+    <span>2357 → 1859</span>
+    <span><span class="data">1,500</span><span class="clock">2197</span></span><span><span class="data"><span class="better">-0.00416</span> &nbsp; / &nbsp; <span class="better">-0.071</span></span><span class="clock"><span class="better">-0.11352</span> &nbsp; / &nbsp; <span class="better">-3.333</span></span></span></div><div class="row" title="MXFP8 34.161s · NVFP4 23.219s / 34.137s"><b>743</b>
+    <span class="speed" style="--score:94.21%">1.471×</span>
+    <span class="">1.470× · 4/4</span>
+    <span>357 → 525</span>
+    <span>2116 → 1856</span>
+    <span><span class="data">1,500</span><span class="clock">2198</span></span><span><span class="data"><span class="worse">+0.00468</span> &nbsp; / &nbsp; <span class="better">-0.183</span></span><span class="clock"><span class="better">-0.12022</span> &nbsp; / &nbsp; <span class="better">-3.805</span></span></span></div></details><details><summary><div class="row" title="Expand to see each seed"><b>D1024 · Muon + AdamW</b>
+    <span class="speed" style="--score:55.99%">1.280×</span>
+    <span class="">1.276× · 12/12</span>
+    <span>254 → 325</span>
+    <span>1615 → 1122</span>
+    <span><span class="data">1,500</span><span class="clock">3/3 matched</span></span><span><span class="data"><span class="worse">+0.01423</span> &nbsp; / &nbsp; <span class="worse">+0.362</span></span><span class="clock"><span class="better">-0.05975</span> &nbsp; / &nbsp; <span class="better">-1.710</span></span></span></div></summary>
+        <p>Forward 1.649× · Backward 1.563× · Optimizer 1.003× &nbsp; | &nbsp; 19,712 masked validation bytes</p><div class="row" title="MXFP8 47.745s · NVFP4 37.331s / 47.717s"><b>741</b>
+    <span class="speed" style="--score:55.89%">1.279×</span>
+    <span class="">1.276× · 4/4</span>
+    <span>255 → 327</span>
+    <span>1615 → 1122</span>
+    <span><span class="data">1,500</span><span class="clock">1912</span></span><span><span class="data"><span class="worse">+0.02186</span> &nbsp; / &nbsp; <span class="worse">+0.599</span></span><span class="clock"><span class="better">-0.05437</span> &nbsp; / &nbsp; <span class="better">-1.507</span></span></span></div><div class="row" title="MXFP8 48.033s · NVFP4 37.495s / 47.996s"><b>742</b>
+    <span class="speed" style="--score:56.18%">1.281×</span>
+    <span class="">1.280× · 4/4</span>
+    <span>254 → 325</span>
+    <span>1619 → 1119</span>
+    <span><span class="data">1,500</span><span class="clock">1916</span></span><span><span class="data"><span class="worse">+0.00100</span> &nbsp; / &nbsp; <span class="worse">+0.127</span></span><span class="clock"><span class="better">-0.06844</span> &nbsp; / &nbsp; <span class="better">-1.765</span></span></span></div><div class="row" title="MXFP8 48.133s · NVFP4 37.585s / 48.090s"><b>743</b>
+    <span class="speed" style="--score:55.99%">1.280×</span>
+    <span class="">1.279× · 4/4</span>
+    <span>253 → 324</span>
+    <span>1370 → 1126</span>
+    <span><span class="data">1,500</span><span class="clock">1916</span></span><span><span class="data"><span class="worse">+0.01983</span> &nbsp; / &nbsp; <span class="worse">+0.360</span></span><span class="clock"><span class="better">-0.05643</span> &nbsp; / &nbsp; <span class="better">-1.857</span></span></span></div></details><details><summary><div class="row" title="Expand to see each seed"><b>E128 · AdamW</b>
+    <span class="speed" style="--score:75.18%">1.376×</span>
+    <span class="">1.372× · 12/12</span>
+    <span>464 → 639</span>
+    <span>6665 → 5201</span>
+    <span><span class="data">1,500</span><span class="clock">3/3 matched</span></span><span><span class="data"><span class="worse">+0.00024</span> &nbsp; / &nbsp; <span class="better">-0.008</span></span><span class="clock"><span class="better">-0.03196</span> &nbsp; / &nbsp; <span class="better">-0.978</span></span></span></div></summary>
+        <p>Forward 1.336× · Backward 1.486× · Optimizer 1.023× &nbsp; | &nbsp; 630,784 masked validation bytes</p><div class="row" title="MXFP8 104.820s · NVFP4 76.321s / 104.731s"><b>741</b>
+    <span class="speed" style="--score:74.62%">1.373×</span>
+    <span class="">1.372× · 4/4</span>
+    <span>465 → 639</span>
+    <span>6665 → 5201</span>
+    <span><span class="data">1,500</span><span class="clock">2050</span></span><span><span class="data"><span class="worse">+0.00199</span> &nbsp; / &nbsp; <span class="worse">+0.082</span></span><span class="clock"><span class="better">-0.03094</span> &nbsp; / &nbsp; <span class="better">-0.926</span></span></span></div><div class="row" title="MXFP8 104.987s · NVFP4 76.294s / 104.895s"><b>742</b>
+    <span class="speed" style="--score:75.18%">1.376×</span>
+    <span class="">1.375× · 4/4</span>
+    <span>464 → 639</span>
+    <span>6660 → 5219</span>
+    <span><span class="data">1,500</span><span class="clock">2055</span></span><span><span class="data"><span class="worse">+0.00383</span> &nbsp; / &nbsp; <span class="worse">+0.084</span></span><span class="clock"><span class="better">-0.03069</span> &nbsp; / &nbsp; <span class="better">-0.934</span></span></span></div><div class="row" title="MXFP8 105.144s · NVFP4 76.404s / 105.048s"><b>743</b>
+    <span class="speed" style="--score:75.21%">1.376×</span>
+    <span class="">1.375× · 4/4</span>
+    <span>464 → 638</span>
+    <span>6668 → 5201</span>
+    <span><span class="data">1,500</span><span class="clock">2055</span></span><span><span class="data"><span class="better">-0.00509</span> &nbsp; / &nbsp; <span class="better">-0.189</span></span><span class="clock"><span class="better">-0.03425</span> &nbsp; / &nbsp; <span class="better">-1.074</span></span></span></div></details><details><summary><div class="row" title="Expand to see each seed"><b>E128 · Muon + AdamW</b>
+    <span class="speed" style="--score:71.33%">1.357×</span>
+    <span class="">1.352× · 12/12</span>
+    <span>447 → 606</span>
+    <span>5283 → 3822</span>
+    <span><span class="data">1,500</span><span class="clock">3/3 matched</span></span><span><span class="data"><span class="worse">+0.00788</span> &nbsp; / &nbsp; <span class="worse">+0.243</span></span><span class="clock"><span class="better">-0.02479</span> &nbsp; / &nbsp; <span class="better">-0.759</span></span></span></div></summary>
+        <p>Forward 1.339× · Backward 1.509× · Optimizer 1.015× &nbsp; | &nbsp; 630,784 masked validation bytes</p><div class="row" title="MXFP8 108.976s · NVFP4 80.291s / 108.871s"><b>741</b>
+    <span class="speed" style="--score:71.52%">1.358×</span>
+    <span class="">1.355× · 4/4</span>
+    <span>447 → 607</span>
+    <span>5283 → 3822</span>
+    <span><span class="data">1,500</span><span class="clock">2028</span></span><span><span class="data"><span class="worse">+0.00782</span> &nbsp; / &nbsp; <span class="worse">+0.220</span></span><span class="clock"><span class="better">-0.02484</span> &nbsp; / &nbsp; <span class="better">-0.794</span></span></span></div><div class="row" title="MXFP8 108.986s · NVFP4 80.420s / 108.909s"><b>742</b>
+    <span class="speed" style="--score:71.33%">1.357×</span>
+    <span class="">1.355× · 4/4</span>
+    <span>447 → 606</span>
+    <span>5287 → 3820</span>
+    <span><span class="data">1,500</span><span class="clock">2026</span></span><span><span class="data"><span class="worse">+0.00953</span> &nbsp; / &nbsp; <span class="worse">+0.321</span></span><span class="clock"><span class="better">-0.02283</span> &nbsp; / &nbsp; <span class="better">-0.684</span></span></span></div><div class="row" title="MXFP8 109.073s · NVFP4 80.526s / 109.014s"><b>743</b>
+    <span class="speed" style="--score:70.80%">1.354×</span>
+    <span class="">1.352× · 4/4</span>
+    <span>447 → 606</span>
+    <span>5283 → 3822</span>
+    <span><span class="data">1,500</span><span class="clock">2025</span></span><span><span class="data"><span class="worse">+0.00630</span> &nbsp; / &nbsp; <span class="worse">+0.189</span></span><span class="clock"><span class="better">-0.02669</span> &nbsp; / &nbsp; <span class="better">-0.799</span></span></span></div></details></main><footer>
+Speed bars run from 1× to 1.5× with a mark at 1.25×. Speed and memory use seed medians.
+Validation changes are means of paired NVFP4 minus MXFP8 differences. Negative favors NVFP4.
+Hover on a seed for elapsed seconds. Training excludes setup, warmup and validation.
+<p>D512 and D1024 use 8,192 tokens per update and E128 uses 32,768. AdamW ran on GPU 0 and Muon plus AdamW on GPU 1.
+Dense seed 741 continued from a checkpoint in a fresh process.</p>
+<a href="README.md">Protocol</a> · <a href="seeds.csv">Seeds</a> · <a href="updates.csv">Timings</a>
+</footer></html>

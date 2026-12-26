@@ -1,0 +1,9 @@
+# Mixed precision for short E128 prefill
+
+The question is how much quality can be recovered within the latency of full packed MXFP8 after introducing 16-row NVFP4 experts. Evaluate the same two seed 711 checkpoints and the same batch-one 128- and 512-token inputs as the parent study. Keep the BF16 attention core, projection arithmetic within each format, router and trained weights fixed.
+
+Test MXFP8 for final QKV, all attention linears, final QKV with the final expert block, and all attention linears with the final expert block. A fifth option uses ordinary BF16 attention linears with NVFP4 experts. The last expert block includes the routed and shared banks together. No changes to the other three expert blocks. Compare each option directly against both all NVFP4 and all MXFP8. Reuse the journals from the preceding short prefill comparison without new trials. Verify the baseline eager and compiled hashes and validation metrics, including previously measured mixed placements where available.
+
+Use all 1,024 validation windows. Estimate uncertainty for paired differences by resampling whole windows, preserving each window's tokens. These intervals describe sensitivity to this held-out sample, conditional on one checkpoint per optimizer. The same windows appear across lengths and optimizers. There is no claim of independent replications or correction for trying several options.
+
+Use four interleaved groups with four-second gaps and reversed labels on GPU 1. Each sample averages 16 CUDA Graph replays. A speed win requires a median advantage of at least 2% and agreement in all four groups. Report both loss and accuracy, including regressions. Prioritize choices that reduce loss and improve accuracy over NVFP4 while retaining a speed win over MXFP8 at both sizes on both checkpoints. Keep any recommendation specific to this model and input distribution.

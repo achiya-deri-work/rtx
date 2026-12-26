@@ -8,6 +8,8 @@ from statistics import mean, median, stdev
 
 import numpy as np
 
+from benchmarks.archive_sources import same_sources
+
 from . import report_masked_e32_gradients as trace
 from .report_e32_masked import OPTS, SEEDS, write
 from .report_e32_stack import ORDERS, ratio
@@ -29,7 +31,12 @@ def digest(name):
 
 
 def check_source(doc, files):
-    assert doc["source"] == {k + ".py": digest(k) for k in files}
+    assert same_sources(
+        doc["source"],
+        {k + ".py": digest(k) for k in files},
+        "7ec3ee950aaad99f82d476971d271fa50e8aea1303828d871abd56d6edff0654",
+        "e8081430382271c6a73212211b5303bbbca1ac6ad552a827889d7a32275ec8e1",
+    )
 
 
 def check(doc, base, info):

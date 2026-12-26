@@ -1,0 +1,380 @@
+{
+  "bf16_vod4": {
+    "metadata": {
+      "A": "bf16_vod4",
+      "B": "pre",
+      "command": [
+        "/home/achiya/vs_code_main/rtx/benchmarks/profile_tail_updates.py",
+        "714"
+      ],
+      "board": "8b5a090378fa7e3e7b34fc3e75d675dcbe0bb77b0c7b416b075f0840987d058a",
+      "sources": "51e4e1c50e9d256f59d1cd062b7a69a264addc32aabb3c542cb438171d75075c",
+      "script": "d2f9431186e63aec976de72cac7daf3fb4356a062ec1f730f949eb6fea9c6724",
+      "reference": {
+        "A": "ae13a4a711981c38cea2cb30e89833cb86308babcb9aab443873250f12726558",
+        "B": "8c8588c357011a0ddd3ff530162e9cc01b5ae7776a358324f39f107919d2e1d3"
+      },
+      "boundary": "complete training update, tokens already resident, CUDA graph, loss/accuracy/norm clones",
+      "paired": "e7aa58ff2f0b5d97b428f967106ee132cb679bd8475992e0ff675e57e2778970",
+      "reverse": true,
+      "torch_version": "2.15.0+cu132",
+      "cuda_version": "13.2",
+      "device_name": "NVIDIA GeForce RTX 5090",
+      "ordinal": 0
+    },
+    "clock": "cuda",
+    "repeats": 6,
+    "warmup": 0,
+    "gap_s": 4.0,
+    "groups": [
+      {
+        "A": [
+          26.760406494140625,
+          26.75489044189453,
+          26.75292714436849,
+          26.749130249023438
+        ],
+        "B": [
+          26.064959208170574,
+          26.061391194661457,
+          26.062479654947918,
+          26.071627298990887
+        ],
+        "order": "ABBABAAB",
+        "before": {
+          "clocks.sm": "2955",
+          "clocks.mem": "13801",
+          "temperature.gpu": "63",
+          "power.draw": "513.55",
+          "utilization.gpu": "48",
+          "memory.used": "10529"
+        },
+        "after": {
+          "clocks.sm": "2925",
+          "clocks.mem": "13801",
+          "temperature.gpu": "65",
+          "power.draw": "544.98",
+          "utilization.gpu": "99",
+          "memory.used": "10529"
+        }
+      },
+      {
+        "A": [
+          26.691136678059895,
+          26.727915445963543,
+          26.74353535970052,
+          26.745147705078125
+        ],
+        "B": [
+          25.980486551920574,
+          26.055702209472656,
+          26.042709350585938,
+          26.047317504882812
+        ],
+        "order": "BAABABBA",
+        "before": {
+          "clocks.sm": "2572",
+          "clocks.mem": "13801",
+          "temperature.gpu": "51",
+          "power.draw": "69.18",
+          "utilization.gpu": "0",
+          "memory.used": "10529"
+        },
+        "after": {
+          "clocks.sm": "2925",
+          "clocks.mem": "13801",
+          "temperature.gpu": "65",
+          "power.draw": "568.57",
+          "utilization.gpu": "99",
+          "memory.used": "10529"
+        }
+      },
+      {
+        "A": [
+          26.6995366414388,
+          26.731887817382812,
+          26.742352803548176,
+          26.74071502685547
+        ],
+        "B": [
+          26.03453318277995,
+          26.050308227539062,
+          26.043988545735676,
+          26.0546391805013
+        ],
+        "order": "BAABABBA",
+        "before": {
+          "clocks.sm": "2572",
+          "clocks.mem": "13801",
+          "temperature.gpu": "51",
+          "power.draw": "68.78",
+          "utilization.gpu": "0",
+          "memory.used": "10529"
+        },
+        "after": {
+          "clocks.sm": "2925",
+          "clocks.mem": "13801",
+          "temperature.gpu": "65",
+          "power.draw": "568.91",
+          "utilization.gpu": "99",
+          "memory.used": "10529"
+        }
+      },
+      {
+        "A": [
+          26.676767985026043,
+          26.734207153320312,
+          26.742329915364582,
+          26.738805135091145
+        ],
+        "B": [
+          26.022905985514324,
+          26.046890258789062,
+          26.04583485921224,
+          26.05365244547526
+        ],
+        "order": "ABBABAAB",
+        "before": {
+          "clocks.sm": "2572",
+          "clocks.mem": "13801",
+          "temperature.gpu": "51",
+          "power.draw": "68.77",
+          "utilization.gpu": "0",
+          "memory.used": "10529"
+        },
+        "after": {
+          "clocks.sm": "2925",
+          "clocks.mem": "13801",
+          "temperature.gpu": "65",
+          "power.draw": "458.26",
+          "utilization.gpu": "99",
+          "memory.used": "10529"
+        }
+      }
+    ],
+    "summary": {
+      "median_ms": {
+        "A": 26.741522471110024,
+        "B": 26.048812866210938
+      },
+      "speedup_a_over_b": 1.0264887912038647,
+      "latency_change_pct": -2.5805241548520597,
+      "group_b_over_a": [
+        0.9742022981797167,
+        0.9741652053688249,
+        0.9742240699414156,
+        0.974187218723242
+      ],
+      "order_b_over_a": {
+        "ABBABAAB": 0.9741947584514794,
+        "BAABABBA": 0.9741946376551203
+      },
+      "tolerance": 0.02,
+      "provisional": "improvement",
+      "review": []
+    },
+    "bf16_vod4": {
+      "median": 26.741522471110024,
+      "p95": 26.756269454956055,
+      "p99": 26.75957908630371,
+      "n": 16,
+      "state500": "45571fa90df8327ef95524e8948eb02c78892f3e050f964317c4b5179274874f"
+    },
+    "pre": {
+      "median": 26.048812866210938,
+      "p95": 26.066626230875656,
+      "p99": 26.070627085367843,
+      "n": 16,
+      "state500": "929607e4ac5a15eef6d9e72b3290d5953e52e3e89520a769407b6e244919ff4a"
+    }
+  },
+  "mx_vod4": {
+    "metadata": {
+      "A": "mx_vod4",
+      "B": "pre",
+      "command": [
+        "/home/achiya/vs_code_main/rtx/benchmarks/profile_tail_updates.py",
+        "714"
+      ],
+      "board": "8b5a090378fa7e3e7b34fc3e75d675dcbe0bb77b0c7b416b075f0840987d058a",
+      "sources": "51e4e1c50e9d256f59d1cd062b7a69a264addc32aabb3c542cb438171d75075c",
+      "script": "d2f9431186e63aec976de72cac7daf3fb4356a062ec1f730f949eb6fea9c6724",
+      "reference": {
+        "A": "ab7f38c3f35250807df811d56eb8c78331df4eaa694672972c640d0fdcebb31c",
+        "B": "8c8588c357011a0ddd3ff530162e9cc01b5ae7776a358324f39f107919d2e1d3"
+      },
+      "boundary": "complete training update, tokens already resident, CUDA graph, loss/accuracy/norm clones",
+      "paired": "e7aa58ff2f0b5d97b428f967106ee132cb679bd8475992e0ff675e57e2778970",
+      "reverse": true,
+      "torch_version": "2.15.0+cu132",
+      "cuda_version": "13.2",
+      "device_name": "NVIDIA GeForce RTX 5090",
+      "ordinal": 0
+    },
+    "clock": "cuda",
+    "repeats": 6,
+    "warmup": 0,
+    "gap_s": 4.0,
+    "groups": [
+      {
+        "A": [
+          26.67719014485677,
+          26.640218098958332,
+          26.65038299560547,
+          26.645423889160156
+        ],
+        "B": [
+          26.07323710123698,
+          26.06378173828125,
+          26.07238515218099,
+          26.066080729166668
+        ],
+        "order": "ABBABAAB",
+        "before": {
+          "clocks.sm": "2947",
+          "clocks.mem": "13801",
+          "temperature.gpu": "60",
+          "power.draw": "514.60",
+          "utilization.gpu": "43",
+          "memory.used": "13557"
+        },
+        "after": {
+          "clocks.sm": "2925",
+          "clocks.mem": "13801",
+          "temperature.gpu": "65",
+          "power.draw": "543.69",
+          "utilization.gpu": "99",
+          "memory.used": "13557"
+        }
+      },
+      {
+        "A": [
+          26.570485432942707,
+          26.59973398844401,
+          26.62787628173828,
+          26.63599904378255
+        ],
+        "B": [
+          25.98565419514974,
+          26.04937489827474,
+          26.056961059570312,
+          26.05816650390625
+        ],
+        "order": "BAABABBA",
+        "before": {
+          "clocks.sm": "2572",
+          "clocks.mem": "13801",
+          "temperature.gpu": "50",
+          "power.draw": "69.06",
+          "utilization.gpu": "0",
+          "memory.used": "13557"
+        },
+        "after": {
+          "clocks.sm": "2925",
+          "clocks.mem": "13801",
+          "temperature.gpu": "64",
+          "power.draw": "503.84",
+          "utilization.gpu": "99",
+          "memory.used": "13557"
+        }
+      },
+      {
+        "A": [
+          26.57489013671875,
+          26.618080139160156,
+          26.626805623372395,
+          26.627179463704426
+        ],
+        "B": [
+          25.970537821451824,
+          26.059727986653645,
+          26.059839884440105,
+          26.05053965250651
+        ],
+        "order": "BAABABBA",
+        "before": {
+          "clocks.sm": "2572",
+          "clocks.mem": "13801",
+          "temperature.gpu": "50",
+          "power.draw": "68.33",
+          "utilization.gpu": "0",
+          "memory.used": "13557"
+        },
+        "after": {
+          "clocks.sm": "2925",
+          "clocks.mem": "13801",
+          "temperature.gpu": "64",
+          "power.draw": "568.03",
+          "utilization.gpu": "99",
+          "memory.used": "13557"
+        }
+      },
+      {
+        "A": [
+          26.546363830566406,
+          26.62054443359375,
+          26.624298095703125,
+          26.624745686848957
+        ],
+        "B": [
+          26.004160563151043,
+          26.04493459065755,
+          26.04626210530599,
+          26.05963643391927
+        ],
+        "order": "ABBABAAB",
+        "before": {
+          "clocks.sm": "2572",
+          "clocks.mem": "13801",
+          "temperature.gpu": "50",
+          "power.draw": "68.02",
+          "utilization.gpu": "0",
+          "memory.used": "13557"
+        },
+        "after": {
+          "clocks.sm": "2925",
+          "clocks.mem": "13801",
+          "temperature.gpu": "65",
+          "power.draw": "567.42",
+          "utilization.gpu": "99",
+          "memory.used": "13557"
+        }
+      }
+    ],
+    "summary": {
+      "median_ms": {
+        "A": 26.625775655110676,
+        "B": 26.05756378173828
+      },
+      "speedup_a_over_b": 1.0219599981555096,
+      "latency_change_pct": -2.1488119099714487,
+      "group_b_over_a": [
+        0.978284576760038,
+        0.9789343480452029,
+        0.9786905708008712,
+        0.9783331909996998
+      ],
+      "order_b_over_a": {
+        "ABBABAAB": 0.9783088838798689,
+        "BAABABBA": 0.978812459423037
+      },
+      "tolerance": 0.02,
+      "provisional": "improvement",
+      "review": []
+    },
+    "mx_vod4": {
+      "median": 26.625775655110676,
+      "p95": 26.65708478291829,
+      "p99": 26.673169072469072,
+      "n": 16,
+      "state500": "d293e62a69b85021f5c79e4f1d5b4219fee1a7eb47c14bb945afdbd9a0b7a4f5"
+    },
+    "pre": {
+      "median": 26.05756378173828,
+      "p95": 26.07259813944499,
+      "p99": 26.073109308878585,
+      "n": 16,
+      "state500": "929607e4ac5a15eef6d9e72b3290d5953e52e3e89520a769407b6e244919ff4a"
+    }
+  }
+}

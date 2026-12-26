@@ -1,0 +1,59 @@
+--- a/rtx/kernels/pingpong.py
++++ b/rtx/kernels/pingpong.py
+@@ -73,6 +73,4 @@
+ 
+ class PingPongGemm:
+-    wait_for_pack = False
+-    mma_warp_shape = (2, 2, 1)
+     glu = False
+     # Optional independent work on warps 9-11 after the last CTA barrier.
+@@ -175,5 +173,6 @@
+         op = cute.nvgpu.warp.MmaMXF8Op if self.mx else cute.nvgpu.warp.MmaMXF4NVF4Op
+         mma_op = op(self.a_dtype, self.acc_dtype, self.sf_dtype)
+-        atom_layout = cute.make_layout(self.mma_warp_shape)
++        atom_shape = (2, 2, 1)
++        atom_layout = cute.make_layout(atom_shape)
+         permutation_mnk = sm120_utils.get_permutation_mnk(
+             self.tile_shape_mnk, self.sf_vec_size, self.mx
+@@ -284,5 +283,4 @@
+             stream=stream,
+             max_number_threads=[self.threads_per_cta, 1, 1],
+-            use_pdl=self.wait_for_pack,
+             min_blocks_per_mp=1,
+         )
+@@ -446,7 +444,4 @@
+         tile = cute.arch.block_idx()[0]
+ 
+-        # Only setup may overlap the pack. No input or factor loads before this wait.
+-        if cutlass.const_expr(self.wait_for_pack):
+-            nvvm.griddepcontrol("wait")
+         cute.arch.sync_threads()
+ 
+@@ -1017,27 +1012,4 @@
+ 
+ 
+-class HandoffProjectionGemm(PingPongGemm):
+-    """One 128×128 tile per CTA, with a single group of eight math warps.
+-
+-    Warp 8 feeds the K128 ring. All 256 math threads consume every stage
+-    and share two 64×64 output slots. A second group would be idle.
+-    """
+-
+-    wait_for_pack = True
+-    mma_warp_shape = (4, 2, 1)
+-    num_warp_groups = 1
+-    num_threads_per_wg = 256
+-    defer_store_tail = True
+-    order_depth = 1
+-
+-    def __init__(self, problem, config, stages):
+-        super().__init__(problem, config, outer_factor_mode="pair")
+-        if self.count != self.blocks or self.k != 512 or config.tile_k != 128 or stages not in (3, 4):
+-            raise ValueError("Expected a single wave of K512 projection tiles")
+-        self.ab_stage = stages
+-        self.epi_tile = (64, 64)
+-        self.epi_stage = 2
+-
+-
+ class WidePanelGemm(PingPongGemm):
+     """Grouped H128 down or dX, two 64x64 stores per group in flight."""

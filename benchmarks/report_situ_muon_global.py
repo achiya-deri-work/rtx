@@ -6,6 +6,8 @@ import math
 from pathlib import Path
 from statistics import mean, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import report_situ_muon_exact as prior
 from . import report_situ_muon_rms as baseline
 from . import train_situ_muon_global as study
@@ -138,7 +140,12 @@ def report(root, verify_data=False):
         list(cross.parent.validate(load(src / "cold.json"), orig, t))
         prior.setup(load(exact / "setup.json"), orig, load(src / "731.json"), t)
         meta = load(path / "setup.json")
-        assert meta["sources"] == study.sources(5 if t == 4096 else 0)
+        assert same_sources(
+            meta["sources"],
+            study.sources(5 if t == 4096 else 0),
+            "38a2d7c0972d3c6f7241040631b304034f6cdae215d02ee7867a709abe4a7316",
+            "78122293919eeeeead375aec8a34f974b7523bb6e5b4369763c547990bab7c27",
+        )
         prior.setup(
             dict(meta, sources=meta["sources"]["exact"]),
             orig,

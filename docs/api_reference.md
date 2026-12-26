@@ -7,6 +7,18 @@ Configuration listings show locally declared fields; inherited fields follow the
 `rtx.__version__` is the package version. Stable below means wildcard-export membership,
 not a declaration that this development checkout is a released 1.0 build.
 
+## `rtx.inference`
+
+Explicit feature/compatibility export; provider `rtx._inference.inference`.
+
+[Source](../rtx/_inference.py)
+
+Prepare packed linears and tune their inference graphs on the first call.
+
+```python
+inference(model: nn.Module | None=None, *, config: Config | None=None, filter_fn: Callable[[nn.Module, str], bool] | None=None, policy: AutotunePolicy | None=None, cache_dir: Path | str | None=None, tune_shared_input: bool=False, tune_inline_situ: bool=False)
+```
+
 ## `rtx.MXFP8Attention`
 
 Stable runtime export; provider `rtx.self_attention.MXFP8Attention`.
@@ -253,10 +265,11 @@ Experimental variable-degree SwiGLU layer with independent shared experts.
 
 ```python
 class ConstrainedMoE(BalancedMoE):
-    def __init__(self, d_model, num_experts, expert_hidden_features, *, shared_hidden_features, num_shared_experts=1, min_routes=3, max_routes=8, mean_routes=4.0, mean_policy='nearest', router_dim=64, temperature=1.0, transport_iterations=8, repair_rounds=64, repair_execution='adaptive', affinity_precision='fp32', backend='mxfp8', nvfp4_gate_scale='amax', device=None, dtype=torch.bfloat16)
+    def __init__(self, d_model, num_experts, expert_hidden_features, *, shared_hidden_features, num_shared_experts=1, min_routes=3, max_routes=8, mean_routes=4.0, mean_policy='nearest', router_dim=64, temperature=1.0, transport_iterations=8, repair_rounds=64, repair_execution='adaptive', affinity_precision='fp32', backend='mxfp8', nvfp4_gate_scale='amax', situ_route_gradient='output', situ_rotation_size=128, situ_square_weights=False, situ_fixed_weight_scale=False, situ_shared_rotation_size=128, device=None, dtype=torch.bfloat16)
     def forward(self, x)
     def extra_repr(self)
-    def autotune_(self, *args, **kwargs)
+    def autotune_(self, x=None, **kwargs)
+    def autotune_experts_(self, x=None, **kwargs)
 ```
 
 ## `rtx.bf16_routed_experts`
@@ -280,7 +293,7 @@ Explicit feature/compatibility export; provider `rtx.moe.nvfp4_routed_experts`.
 Experimental SM120 block-scaled NVFP4 routed forward and MXFP8 gradients.
 
 ```python
-nvfp4_routed_experts(x, gate_up_weight, down_weight, route, *, gate_scale='amax', activation='silu')
+nvfp4_routed_experts(x, gate_up_weight, down_weight, route, *, gate_scale='amax', activation='silu', training_plan='current')
 ```
 
 ## `rtx.BalancedMoE`
@@ -293,12 +306,12 @@ Experimental balanced SwiGLU experts plus ordinary shared SwiGLU.
 
 ```python
 class BalancedMoE(nn.Module):
-    def __init__(self, d_model, num_experts, expert_hidden_features, *, top_k, shared_hidden_features, num_shared_experts=1, router_dim=64, config=None, backend='mxfp8', autotune=None, shared_config=None, backward_state='recompute', shared_backward_state=None, save_expert_output=None, nvfp4_gate_scale='amax', shared_measurement_mode='selected_direct', tuning_policy=None, autotune_cache_dir=None, router_options=None, device=None, dtype=torch.bfloat16)
+    def __init__(self, d_model, num_experts, expert_hidden_features, *, top_k, shared_hidden_features, num_shared_experts=1, router_dim=64, config=None, backend='mxfp8', autotune=None, shared_config=None, backward_state='recompute', shared_backward_state=None, save_expert_output=None, nvfp4_gate_scale='amax', shared_measurement_mode='selected_direct', situ_route_gradient='output', situ_rotation_size=128, situ_square_weights=False, situ_fixed_weight_scale=False, situ_shared_rotation_size=128, tuning_policy=None, autotune_cache_dir=None, router_options=None, device=None, dtype=torch.bfloat16)
     def reset_expert_parameters(self)
     def reset_parameters(self)
     def extra_repr(self)
     def forward(self, x, *, cu_seqlens=None)
-    def autotune_(self, x, *, cu_seqlens=None, effort=None, tuning_policy=None, output_dir=None, phase='train')
+    def autotune_(self, x, *, cu_seqlens=None, effort=None, tuning_policy=None, output_dir=None, phase='train', allow_shared_split_k=False)
     def autotune_experts_(self, x, *, cu_seqlens=None, route=None, phase='train', tuning_policy=None, output_dir=None, progress=None)
 ```
 

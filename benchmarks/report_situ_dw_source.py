@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 from statistics import mean, median, stdev
 
+from benchmarks.archive_sources import same_sources
+
 from . import report_situ_bound_directions as cross
 from . import train_situ_dw_source as study
 from .report_nvfp4_tail import write
@@ -57,7 +59,12 @@ def timings(data, tokens):
 
 def setup(tokens, meta, prior, control):
     assert meta["tokens"] == prior["tokens"] == tokens
-    assert meta["sources"] == study.sources(5 if tokens == 4096 else 0)
+    assert same_sources(
+        meta["sources"],
+        study.sources(5 if tokens == 4096 else 0),
+        "2d1a2b171468f47d9e771091238b3f7fb1c2328cf3c88a36e53b4098bb7cf1e7",
+        "3366941b07cbab67a84a86a0e99515ff90e371300ab3cd9ea89b70d531022776",
+    )
     assert meta["plans"] == [r["winner"] for r in prior["setup"]]
     for field in ("device", "torch"):
         assert meta[field] == prior[field]

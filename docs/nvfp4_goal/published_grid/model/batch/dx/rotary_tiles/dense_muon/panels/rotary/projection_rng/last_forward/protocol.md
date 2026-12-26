@@ -1,0 +1,7 @@
+# E128 last attention branch
+
+Use the [inline seed control](../protocol.md), its fixed NVFP4 schedules, data orders and MXFP8 budgets. Change only the fourth block's QKV and output forward products to the corresponding MXFP8 schedules. Keep the original NVFP4 adjoints and stochastic draws in all four blocks. Compute the rotary and QK gradients from the actual mixed forward. Keep routed and shared SiTU in NVFP4 throughout. This is a mixed precision experiment.
+
+Check both forwards against the MXFP8 reference, both backward paths against the existing NVFP4 functions with the same saved tensors and fixed gradients, and the outgoing RNG state. Require the compiled graph to contain one MXFP8 QKV, three NVFP4 QKV, one MXFP8 O, three NVFP4 O and four inline RNG sites for each of QKV, O, shared and routed SiTU. Reuse the paired three seeds for each optimizer on their original cards.
+
+Use mean native loss at 2,600 to 3,000 every 100 updates as primary. Report native and common BF16 accuracy and loss at fixed tokens and at the five late measured MXFP8 GPU budgets within 0.2%. Apply the earlier frozen one-sided endpoint bounds at 3,000 per optimizer. Keep explicit comparisons to pure inline NVFP4 for each metric. Require improved fixed-data loss and no worse mean native or BF16 loss at equal time against inline NVFP4 before recommending a switch. Report speed, memory and clipping. Timings against archived runs need separate paired confirmation for small differences.

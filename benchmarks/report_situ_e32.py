@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from statistics import median
 
+from benchmarks.archive_sources import same_sources
+
 from . import compare_situ_e32 as task
 from .report_nvfp4_tail import write
 from .report_situ_adam_pack import pair_rows
@@ -57,7 +59,17 @@ def load(root, name):
 def check(d, idx, card):
     assert d["shape"] == list(CASES[idx]) and d["case"] == idx
     assert d["reverse"] == bool(card) and d["updates"] == 6 and d["sweep_mib"] == 256
-    assert d["sources"] == task.sources(idx) and d["plan"] == task.PLAN
+    assert (
+        same_sources(
+            d["sources"],
+            task.sources(idx),
+            "1331642aaf90d2201fb0ee22c938cd17dfe75d8823a3ac7d4016cff6ee79ccb7",
+            "60ebe293550ef38d8f71fd69f09994d7e78f5d5e6b80692a787e14b0ea8c3d04",
+            "bfaa85efb0505379eb8d688e0fd2a23b08171411136e960a0733bda7db30fd23",
+            "c637e7659fc2d8ee29ccea6463c4f29028b2e279461aca81bdfa2caef107c58b",
+        )
+        and d["plan"] == task.PLAN
+    )
     assert len(d["groups"]) == 4
     for k in task.ARMS:
         assert d["resident"][k] > 0 and d["setup_s"][k] > 0 and len(d["checks"][k]) == 5
@@ -175,7 +187,14 @@ def window_stats(names, window, candidate):
 
 
 def overlap_rows(doc, card, device):
-    assert doc["sources"] == task.sources(0) and doc["device"] == device
+    assert (
+        same_sources(
+            doc["sources"],
+            task.sources(0),
+            "60ebe293550ef38d8f71fd69f09994d7e78f5d5e6b80692a787e14b0ea8c3d04",
+        )
+        and doc["device"] == device
+    )
     assert set(doc["arms"]) == {"current", task.PLAN}
     for key, arm in doc["arms"].items():
         rows = [window_stats(arm["names"], w, key == task.PLAN) for w in arm["windows"]]

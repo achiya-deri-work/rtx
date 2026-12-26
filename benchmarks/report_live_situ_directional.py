@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 from statistics import mean, median
 
+from benchmarks.archive_sources import same_sources
+
 from . import live_situ_directional as task
 from .report_nvfp4_tail import write
 from .report_situ_h128_learning import load, valid
@@ -43,7 +45,11 @@ def audit_sequence(doc, refs):
 
 def audit(doc, opt, seed):
     assert (doc["opt"], doc["seed"]) == (opt, seed)
-    assert doc["sources"] == task.fingerprints()
+    assert same_sources(
+        doc["sources"],
+        task.fingerprints(),
+        "c8f053f5270d6a6e5fad8c412c19379682d2564e1f6994b43d8b70d871200425",
+    )
     sources = task.paths(opt, seed)
     refs = {k: load(p) for k, p in sources.items()}
     assert doc["controls"] == {k: task.pair.signature(p) for k, p in sources.items()}

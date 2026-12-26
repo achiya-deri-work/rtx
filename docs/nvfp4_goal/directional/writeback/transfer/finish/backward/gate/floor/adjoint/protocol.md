@@ -1,0 +1,5 @@
+# Direct E32 gradient maxima
+
+Use the [previous comparison protocol](../protocol.md) with its selected fused gate schedule as the incumbent and the same six-product MXFP8 control. Freeze the candidate as `cta_low` at both sizes. The hidden GEMM uses K tiles of 256 with at most 128 resident grid blocks. It clears two FP32 words. The paired derivative takes maxima of corrected BF16 scales before stochastic rounding, using a block reduction per branch and half followed by unsigned atomic maximum. Retain both dW halves in the unrolled loop. Keep all other schedules and optimizer work unchanged.
+
+Score backward, full layer update, and the original 1.35× forward and backward gates independently. Count positive groups on both GPUs and report both construction orders. Require exact replay checks including random state and changing updates. Check byte equality of raw operands, scales, route gradients and both maxima against a separate scan on zero and nonzero replays. Verify 17 → 15 launches and measure hidden through both derivative and down dW completion using separate profiles. Leave the public path unchanged.

@@ -1,0 +1,7 @@
+# Fusing routed and shared SiTU input gradients
+
+Retain the [original paired loop](../protocol.md), seed, batch, trajectory, optimizers, MXFP8 validation and local logging on the original HOME cards. The timing target is 1.30× the matched MXFP8 whole-loop throughput including validation every 100 steps. Check every archived training triplet and each MXFP8 score, including those off the primary clock. Report all four groups. Do not move the validation deadline, use reduced precision or remove work from the MXFP8 control.
+
+The [unfused profile](kernels.csv) shows a separate addition after the routed and shared gradients have been reduced. For the experimental NVFP4 schedule only, load the shared gradient in the panel reduction, after summing routed gradients in FP32. Preserve the BF16 rounding boundary before the addition. Keep the router projection gradient in its original separate addmm. This is an implementation-specific fusion with the NVFP4 panel producer. The MXFP8 route uses its own kernel schedule.
+
+First compare the new and original NVFP4 implementations over 524 updates, with four groups and the [earlier timing protocol](../../../../protocol.md). Require exact parameters, optimizer state, RNG, history and validation at steps 12, 140, 268, 396 and 524. Use four BF16 values per lane and 32 lanes per token as the primary implementation. Check the eight-value mapping separately if the primary mapping does not suffice. Keep compiler and CUDA Graph capture outside all intervals. Proceed to live validation with a winning implementation.

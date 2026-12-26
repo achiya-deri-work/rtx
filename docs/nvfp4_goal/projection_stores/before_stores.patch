@@ -1,0 +1,613 @@
+--- a/rtx/experimental_situ_eden.py
++++ b/rtx/experimental_situ_eden.py
+@@ -473,7 +473,6 @@
+         "restore",
+         "row_restore",
+         "plain",
+-        "projection_wide",
+         *_DW_TILES,
+     ) or warps not in (
+         4,
+@@ -490,7 +489,7 @@
+         ((experts * n, k // 16), torch.float8_e4m3fn),
+         ((m if mode == "row_restore" else 2,), torch.float32),
+     ]
+-    if mode not in ("plain", "projection_wide", "row_restore", *_DW_TILES):
++    if mode not in ("plain", "row_restore", *_DW_TILES):
+         spec.append(((m,), torch.float32))
+     if mode.startswith("adjoint"):
+         spec.extend(
+@@ -607,7 +606,7 @@
+                     *out,
+                     *aux[4:],
+                 )
+-        elif mode in ("plain", "projection_wide", "row_restore", *_DW_TILES):
++        elif mode in ("plain", "row_restore", *_DW_TILES):
+             from .configs.pingpong import pingpong_config
+ 
+             operands = (
+@@ -622,10 +621,6 @@
+                 from .kernels.situ_eden_adjoint import compile_small_dw
+ 
+                 fn = compile_small_dw(m, n, k, _DW_TILES[mode])
+-            elif mode == "projection_wide":
+-                from .kernels.nvfp4_gemm import compile_wide_projection
+-
+-                fn = compile_wide_projection(NVFP4Problem(m, n, k), cfg)
+             elif mode == "row_restore" or experts > 1:
+                 from .kernels.nvfp4_gemm import compile_nvfp4_grouped_gemm
+ 
+@@ -1353,7 +1348,6 @@
+                 True,
+                 2048,
+                 torch.compiler.is_compiling(),
+-                plan.fixed_weight_scale,
+             )
+             r, factors, gq, gs, gt, gst, wq, ws, wt, wst = weight_pack
+             rg = rd = None
+--- a/rtx/experimental_eden_projection.py
++++ b/rtx/experimental_eden_projection.py
+@@ -60,9 +60,7 @@
+ 
+ class _Projection(torch.autograd.Function):
+     @staticmethod
+-    def forward(
+-        ctx, x, w, k128, packing, joint_dy, dw_tile, join, fused_peaks, wide_store
+-    ):
++    def forward(ctx, x, w, k128, packing, joint_dy, dw_tile, join, fused_peaks):
+         ctx.fused_peaks = fused_peaks
+         ctx.join = join
+         ctx.dw_tile = dw_tile
+@@ -88,7 +86,6 @@
+             a,
+             b,
+             16,
+-            mode="projection_wide" if wide_store else "plain",
+             k128=k128,
+             factors=None if packing == "separate" else (outer if fixed else f),
+         )[0]
+@@ -155,7 +152,7 @@
+             if nw
+             else None
+         )
+-        return dx, dw, None, None, None, None, None, None, None
++        return dx, dw, None, None, None, None, None, None
+ 
+ 
+ def eden_projection(
+@@ -168,7 +165,6 @@
+     dw_tile="",
+     join=False,
+     fused_peaks=False,
+-    wide_store=False,
+ ):
+     """Experimental aligned QKV or output projection with packed forward saves.
+ 
+@@ -176,7 +172,6 @@
+     dw_tile overrides the weight-gradient tile on underfilled grids.
+     join packs both backward partners in one launch.
+     fused_peaks reduces warp maxima directly from the joint gradient pack.
+-    wide_store uses independent 64x64 stores only in the K256 forward.
+     Selects a 4 or 6 grid per row block of 16. Stochastic MS-EDEN and
+     paired RHT16 operate on the decoded forward operands in backward.
+     Joint uses current maxima. Fixed replaces the two outer scales with
+@@ -209,8 +204,6 @@
+     n = weight.shape[0]
+     if m % 128 or n % 128 or k % 128 or max(m * k, n * k, m * n) >= 2**31:
+         raise ValueError("Expected 128-aligned projection and 32-bit indexing")
+-    if type(wide_store) is not bool or (wide_store and (k128 or k % 256)):
+-        raise ValueError("Wide stores require a K256 projection")
+     return _Projection.apply(
+-        a, weight, k128, packing, joint_dy, dw_tile, join, fused_peaks, wide_store
++        a, weight, k128, packing, joint_dy, dw_tile, join, fused_peaks
+     ).view(*x.shape[:-1], n)
+--- a/rtx/kernels/pingpong.py
++++ b/rtx/kernels/pingpong.py
+@@ -80,7 +80,6 @@
+     tma_load_warp_id = 8
+     threads_per_cta = 384
+     order_depth = order_length = 2
+-    defer_store_tail = False
+     buffer_align_bytes = 1024
+     acc_dtype = cutlass.Float32
+ 
+@@ -901,11 +900,10 @@
+                                     )
+                                 tma_store_pipe_wg1.release_advance()
+ 
+-                    if cutlass.const_expr(not self.defer_store_tail):
+-                        if warp_group_idx == 0:
+-                            tma_store_pipe_wg0.tail()
+-                        else:
+-                            tma_store_pipe_wg1.tail()
++                    if warp_group_idx == 0:
++                        tma_store_pipe_wg0.tail()
++                    else:
++                        tma_store_pipe_wg1.tail()
+ 
+                 if cutlass.const_expr(self.order_depth == 2):
+                     math_wg_order_state = math_wg_order_barrier.arrive(math_wg_order_state)
+@@ -993,25 +991,3 @@
+             sfb_smem_layout_staged,
+             epi_smem_layout_staged,
+         )
+-
+-
+-class WideProjectionGemm(PingPongGemm):
+-    """One 64x64 store stage per math group, with independent issue."""
+-
+-    defer_store_tail = True
+-    order_depth = 1
+-
+-    def __init__(self, problem, config, *, outer_factor_mode, experts):
+-        if (
+-            experts != 1
+-            or outer_factor_mode != "pair"
+-            or config.native_operand_bits != 4
+-            or config.tile_k != 256
+-            or config.epilogue_stages != 4
+-        ):
+-            raise ValueError("Wide stores require a dense NVFP4 K256 projection")
+-        super().__init__(problem, config, outer_factor_mode=outer_factor_mode)
+-        # Each group owns a disjoint half of the original C allocation.
+-        # Its acquire waits for the prior TMA read before any reuse.
+-        self.epi_tile = (64, 64)
+-        self.epi_stage = 2
+--- a/rtx/kernels/nvfp4_gemm.py
++++ b/rtx/kernels/nvfp4_gemm.py
+@@ -2,9 +2,9 @@
+ 
+ from __future__ import annotations
+ 
++from functools import lru_cache
+ import math
+ import os
+-from functools import cache, lru_cache
+ 
+ import cuda.bindings.driver as cuda
+ 
+@@ -525,15 +525,7 @@
+     )
+ 
+ 
+-@cache
+-def compile_wide_projection(problem: NVFP4Problem, config: NVFP4GemmConfig):
+-    """Cache the independent K256 output schedule separately from dX."""
+-    return _compile_nvfp4_gemm(problem, config, "pair", 1, None, False, wide_store=True)
+-
+-
+-def _compile_nvfp4_gemm(
+-    problem, config, outer_factor_mode, experts, gate_activation, pack_product, *, wide_store=False
+-):
++def _compile_nvfp4_gemm(problem, config, outer_factor_mode, experts, gate_activation, pack_product):
+     if pack_product and (gate_activation is None or problem.n % 256):
+         raise ValueError("Packed GLU output needs aligned H128 groups")
+     if gate_activation is not None:
+@@ -543,12 +535,6 @@
+         kernel = GateEpilogue(problem, config, outer_factor_mode="pair", experts=experts)
+         kernel.activation = gate_activation
+         kernel.pack_product = pack_product
+-    elif wide_store:
+-        from .pingpong import WideProjectionGemm
+-
+-        kernel = WideProjectionGemm(
+-            problem, config, outer_factor_mode=outer_factor_mode, experts=experts
+-        )
+     elif config.mma_schedule == "pingpong":
+         from .pingpong import PingPongGemm
+         kernel = PingPongGemm(problem, config, outer_factor_mode=outer_factor_mode, experts=experts)
+--- a/rtx/autotune/eden_projection.py
++++ b/rtx/autotune/eden_projection.py
+@@ -24,7 +24,6 @@
+     dw_tile: str = ""
+     join: bool = True
+     fused_peaks: bool = False
+-    wide_store: bool = False
+ 
+ 
+ def _plans(m, d, n, sms):
+@@ -47,26 +46,16 @@
+         replace(opening, join=False),
+     ]
+     k_choices = (True, False) if any(size % 256 == 0 for size in (n, d, m)) else (True,)
+-    wide = d % 256 == 0
+-    if wide and m * n // 16384 > sms:
+-        # Compare the two K256 output pipelines against the same backward.
+-        full = replace(opening, k128=False, fused_peaks=True)
+-        seed[2:2] = [full, replace(full, wide_store=True)]
+     axes = {
+         "k128": k_choices,
+         "joint_dy": (True, False),
+         "dw_tile": tuple(tiles),
+         "join": (True, False),
+         "fused_peaks": (False, True),
+-        "wide_store": (False, True) if wide else (False,),
+     }
+     plans = [ProjectionSchedule(*values) for values in product(*axes.values())]
+     return axes, tuple(
+-        dict.fromkeys(
+-            p
+-            for p in [*seed, *plans]
+-            if (p.joint_dy or not p.fused_peaks) and not (p.k128 and p.wide_store)
+-        )
++        dict.fromkeys(p for p in [*seed, *plans] if p.joint_dy or not p.fused_peaks)
+     )
+ 
+ 
+@@ -123,7 +112,7 @@
+             raise RuntimeError("Tune before capture")
+         ctx = KernelContext(
+             "eden_projection",
+-            2,
++            1,
+             {
+                 "shape": [m, d, n],
+                 "packing": packing,
+--- a/benchmarks/eden_sparse.py
++++ b/benchmarks/eden_sparse.py
+@@ -22,41 +22,21 @@
+ class SparseSiTU(nn.Module):
+     """One flat, exactly balanced pool with no padding."""
+ 
+-    def __init__(
+-        self,
+-        source,
+-        mode,
+-        *,
+-        count=32,
+-        hidden=128,
+-        shared=768,
+-        tokens=8192,
+-        top_k=4,
+-        fixed_weight_scale=False,
+-        plan=None,
+-        mx_variant=None,
+-    ):
++    def __init__(self, source, mode, *, count=32, hidden=128, shared=768, tokens=8192):
+         super().__init__()
+         self.mode = mode
+         device = source.down_proj.weight.device
+         width = source.down_proj.weight.shape[0]
+-        if hidden not in (128, 256) or tokens * top_k % (count * 128):
++        if hidden not in (128, 256) or tokens * 4 % (count * 128):
+             raise ValueError("Expected H128 or H256 with complete 128-row expert tiles")
+         self.pool = tokens
+-        self.capacity = tokens * top_k // count
++        self.capacity = tokens * 4 // count
+         self.square = hidden == 128
+         self.mx_variant = 1 if self.square else 2
+-        if type(fixed_weight_scale) is not bool or (
+-            fixed_weight_scale and (not self.square or mode != "fixed")
+-        ):
+-            raise ValueError("Fixed outer weights require the NVFP4 square policy")
+-        self.fixed_weight_scale = fixed_weight_scale
+-        if mx_variant is not None:
+-            self.mx_variant = mx_variant
+         self.router = BalancedRouter(
+             width,
+             count,
+-            top_k=top_k,
++            top_k=4,
+             device=device,
+             autotune="off",
+             config=RoutingKernelConfig(
+@@ -96,13 +76,10 @@
+         if not self.square:
+             self.plan = SiTUExpertSchedule(adjoint="wide_route", dx_panel=width // 2)
+ 
+-        if plan is not None:
+-            self.plan = SiTUExpertSchedule(**plan)
+-
+     def metadata(self):
+         return {
+             "count": self.gate_up.shape[0],
+-            "top_k": self.router.top_k,
++            "top_k": 4,
+             "hidden": self.down.shape[2],
+             "shared": self.shared_down.shape[1],
+             "pool": self.pool,
+@@ -114,7 +91,6 @@
+             "nv_rotation": 16,
+             "nv_route_gradient": "hidden",
+             "nv_square_weights": self.square,
+-            "nv_fixed_weight_scale": self.fixed_weight_scale,
+         }
+ 
+     def forward(self, x):
+@@ -144,7 +120,6 @@
+                 route_gradient="hidden",
+                 rotation_size=16,
+                 square_weights=self.square,
+-                fixed_weight_scale=self.fixed_weight_scale,
+             )
+             shared = situ_eden(z, sg, sd, schedule=SHARED_SCHEDULE, rotation_size=16)
+         else:
+--- a/benchmarks/train_eden_projection.py
++++ b/benchmarks/train_eden_projection.py
+@@ -277,7 +277,7 @@
+             - args.depth
+             * 3
+             * args.expert_width
+-            * (args.bank["count"] - args.bank.get("top_k", 4))
++            * (args.bank["count"] - 4)
+             * args.bank["hidden"]
+             if args.sparse
+             else meta["params"]
+@@ -387,34 +387,6 @@
+             op.mode = args.projections
+         for op in mlps:
+             op.mode = mlp_mode
+-        if getattr(args, "probe_expert_ranges", False):
+-            # Outside timing, count 16x16 tiles whose unclamped scale
+-            # would lie outside normal E4M3 with a 2^-10 multiplier.
+-            row["bank_ranges"] = {}
+-            for name in ("gate", "up", "down"):
+-                peaks = []
+-                for op in mlps:
+-                    weight = (
+-                        op.down
+-                        if name == "down"
+-                        else op.gate_up.chunk(2, dim=1)[int(name == "up")]
+-                    )
+-                    peaks.append(
+-                        weight.unflatten(1, (-1, 16))
+-                        .unflatten(-1, (-1, 16))
+-                        .abs()
+-                        .amax((2, 4))
+-                        .flatten()
+-                    )
+-                maxima = torch.cat(peaks).float()
+-                row["bank_ranges"][name] = {
+-                    "tiles": maxima.numel(),
+-                    "max": float(maxima.max()),
+-                    "above4": int((maxima > 1.75).sum()),
+-                    "above6": int((maxima > 2.625).sum()),
+-                    "below4": int((maxima < 4 / 65536).sum()),
+-                    "below6": int((maxima < 6 / 65536).sum()),
+-                }
+         row["peak_weight"] = float(
+             torch.stack([op.weight.abs().amax() for op in projections]).max()
+         )
+--- a/rtx/experimental_situ_moe.py
++++ b/rtx/experimental_situ_moe.py
+@@ -70,8 +70,7 @@
+     weights_first packs both weight banks before the input scatter so
+     that they can reuse cache lines from the dynamic peak scan.
+     overlap_scan chooses the first bank (gate or down) to scan and pack.
+-    Dynamic weights mix the second scan with the first pack. Fixed weights
+-    pack both banks with the X scan. Empty leaves packing separate.
++    The second scan shares the first pack's grid. Empty keeps a joint scan.
+     """
+ 
+     adjoint: str = "wide_refine"
+@@ -120,13 +119,14 @@
+             and (
+                 not self.weights_first
+                 or not square_weights
++                or fixed_weight_scale
+                 or rotation_size != 16
+                 or self.adjoint
+                 not in ("strips", "strips_wide", "paired", "paired_wide")
+             )
+         ):
+             raise ValueError(
+-                "overlap_scan requires square weights, weights_first and native split adjoints"
++                "overlap_scan requires dynamic square weights, weights_first and native split adjoints"
+             )
+         if self.partner_fusion not in ("none", "down", "gate_up", "both"):
+             raise ValueError("Unknown partner fusion policy")
+@@ -1092,13 +1092,12 @@
+     late: bool,
+     chunk: int,
+     compiled: bool,
+-    fixed: bool = False,
+ ) -> list[torch.Tensor]:
+     from .experimental_situ_eden import _aligned
+     from .fp4 import _check_sm12x
+     from .kernels.mxfp8_saved import launch
+     from .kernels.situ_eden_peaks import Peaks
+-    from .kernels.situ_overlap import FixedBanks, FixedSquareWeights, Overlap
++    from .kernels.situ_overlap import Overlap
+     from .kernels.situ_square_weights import SquareWeights
+ 
+     _check_sm12x(x.device)
+@@ -1123,34 +1122,22 @@
+     x, g, w = (t if t.data_ptr() % 16 == 0 else t.clone() for t in (x, g, w))
+     out = _overlap_square_fake(x, g, w, dx, panel, first, late, chunk, compiled)
+     r, f = out[:2]
+-    peaks = Peaks(d, h, e * d, 0.5, compiled, True, e, fixed)
+-    if fixed:
+-        op = FixedBanks(
+-            FixedSquareWeights(256, d, True, True, dx),
+-            FixedSquareWeights(d, 128, False, True, panel),
+-            peaks,
+-            n,
+-            first,
+-            late,
+-        )
+-        p = f.new_empty(n)
+-    else:
+-        op = Overlap(
+-            SquareWeights(256, d, True, True, dx),
+-            SquareWeights(d, 128, False, True, panel),
+-            peaks,
+-            n,
+-            first,
+-            late,
+-            chunk,
+-        )
+-        p = f.new_empty(n + 3 * op.n)
++    op = Overlap(
++        SquareWeights(256, d, True, True, dx),
++        SquareWeights(d, 128, False, True, panel),
++        Peaks(d, h, e * d, 0.5, compiled, True, e),
++        n,
++        first,
++        late,
++        chunk,
++    )
++    p = f.new_empty(n + 3 * op.n)
+     launch(op, n, d, x, g, w, r, f, p, f[1:2], *out[2:6], f[3:], *out[6:])
+     return out
+ 
+ 
+ @_overlap_square.register_fake
+-def _overlap_square_fake(x, g, w, dx, panel, first, late, chunk, compiled, fixed=False):
++def _overlap_square_fake(x, g, w, dx, panel, first, late, chunk, compiled):
+     f = x.new_empty(4, dtype=torch.float32)
+     return [
+         f.new_empty(x.shape[0]),
+--- a/rtx/kernels/situ_overlap.py
++++ b/rtx/kernels/situ_overlap.py
+@@ -3,7 +3,7 @@
+ from dataclasses import dataclass
+ 
+ import cutlass
+-from cutlass import Float32, Int32, Int64, Uint8, cute
++from cutlass import Float32, Int32, Int64, cute
+ 
+ from .situ_eden_peaks import Peaks, _block_max
+ from .situ_square_weights import SquareWeights
+@@ -149,92 +149,3 @@
+             ) * Float32(1 / 1536)
+             if dst == 0:
+                 f[2] = Float32(1 / 16)
+-
+-
+-@dataclass(frozen=True)
+-class FixedSquareWeights(SquareWeights):
+-    """The FP32 factor is 2^-10. Only the local E4M3 codes are data dependent."""
+-
+-    @cute.jit
+-    def encode46(self, values, outer, square: cutlass.Constexpr):
+-        peak = self._peak(values, True)
+-        c6 = self._e4m3_scale(peak * Float32(1024 / 6)).bitcast(Uint8)
+-        c4 = self._e4m3_scale(peak * Float32(256)).bitcast(Uint8)
+-        # E4M3 exponent bias 7, extra -10 for the common multiplier.
+-        f6 = (Int32(110 << 23) + (Int32(c6) << 20)).bitcast(Float32)
+-        f4 = (Int32(110 << 23) + (Int32(c4) << 20)).bitcast(Float32)
+-        e6, word = self._candidate(values, f6, True)
+-        e4, alt = self._candidate(values, f4, True)
+-        code = c6
+-        if e4 < e6:
+-            code, word = c4, alt
+-        return word, code
+-
+-
+-@dataclass(frozen=True)
+-class FixedBanks:
+-    """Pack two independent H128 banks alongside the dynamic input scan.
+-
+-    CTA -> 64x64 weight tile -> warp 16x16 -> lane eight BF16 coefficients.
+-    SquareWeights owns both layouts and their common E4M3 block code.
+-    X CTA -> 16 warps -> one row and one partial per warp -> finish.
+-    All writes are disjoint. Only the final X reduction depends on this grid.
+-    """
+-
+-    gate: FixedSquareWeights
+-    down: FixedSquareWeights
+-    peaks: Peaks
+-    tokens: int
+-    first: bool
+-    mixed: bool
+-
+-    @property
+-    def n(self):
+-        # One 512-thread CTA owns 64x64 coefficients in both orientations.
+-        return self.peaks.o // 32
+-
+-    @cute.jit
+-    def __call__(self, x, args, m: Int32, k: Int32, stream):
+-        g, w, r, f, p = args[:5]
+-        if cutlass.const_expr(not self.mixed):
+-            self.peaks.rows(x, g, w, r, f, p, m).launch(
+-                grid=(self.tokens // 4, 1, 1), block=(128, 1, 1), stream=stream
+-            )
+-        self.pack(x, args).launch(
+-            grid=(self.n * 3 + (self.tokens // 16 if self.mixed else 0), 1, 1),
+-            block=(512, 1, 1),
+-            stream=stream,
+-        )
+-        self.peaks.finish(p, f, m, f).launch(
+-            grid=(1, 1, 1), block=(256, 1, 1), stream=stream
+-        )
+-
+-    @cute.kernel
+-    def pack(self, x, args):
+-        g, w, r, _f, p = args[:5]
+-        b = cute.arch.block_idx()[0]
+-        start = Int32(0)
+-        end = Int32(0)
+-        if cutlass.const_expr(self.mixed):
+-            total = self.n * 3 + self.tokens // 16
+-            count = self.tokens // 16
+-            if cutlass.const_expr(total * count >= 2**31):
+-                start = Int32(Int64(b) * count // total)
+-                end = Int32(Int64(b + 1) * count // total)
+-            else:
+-                start = b * count // total
+-                end = (b + 1) * count // total
+-        if start != end:
+-            self.peaks.input_row(
+-                x, start * 16 + cute.arch.warp_idx(), cute.arch.lane_idx(), r, p
+-            )
+-        else:
+-            block = b - start
+-            if cutlass.const_expr(not self.first):
+-                block = (block + 2 * self.n) % (3 * self.n)
+-            # The inherited tile routine takes a scale operand. FixedSquareWeights
+-            # ignores it. Pass a valid initialized view in each branch.
+-            if block < self.n * 2:
+-                self.gate.pack_block(g, (g, *args[6:10]), block)
+-            else:
+-                self.down.pack_block(w, (w, *args[11:15]), block - self.n * 2)
+--- a/rtx/autotune/situ_experts.py
++++ b/rtx/autotune/situ_experts.py
+@@ -314,7 +314,6 @@
+     route_gradient="output",
+     rotation_size=128,
+     square_weights=False,
+-    fixed_weight_scale=False,
+     output_dir="autotune_results/situ_experts",
+     max_trials=8,
+     time_budget_s=90,
+@@ -324,10 +323,6 @@
+     """Tune the complete routed step with fixed assignments and stochastic policy."""
+     if torch.compiler.is_compiling() or not x.is_cuda:
+         raise ValueError("Tune on CUDA before compilation")
+-    if type(fixed_weight_scale) is not bool or (
+-        fixed_weight_scale and not square_weights
+-    ):
+-        raise ValueError("Fixed weight factors require square weights")
+     ids, weights, inverse = route[:3]
+     rows = ids.shape[0] * ((ids.shape[1] + 127) // 128 * 128)
+     panels = _dx_panels(rows, x.shape[1], inverse.shape[1])
+@@ -386,9 +381,7 @@
+                 "precision": "nvfp4_ms_eden",
+                 "route_gradient": route_gradient,
+                 "rotation_size": rotation_size,
+-                "scaling": "fixed_2m10_square_weights_46"
+-                if fixed_weight_scale
+-                else "current_square_weights_46"
++                "scaling": "current_square_weights_46"
+                 if square_weights
+                 else "current_row_46",
+                 "phase": "training",
+@@ -410,7 +403,6 @@
+                     route_gradient=route_gradient,
+                     rotation_size=rotation_size,
+                     square_weights=square_weights,
+-                    fixed_weight_scale=fixed_weight_scale,
+                 )
+                 return y.detach(), *torch.autograd.grad(y, args, dy)
+ 
+@@ -427,9 +419,6 @@
+                             partner_fusion="none",
+                             dx_panel=0,
+                             down_panel=0,
+-                            overlap_scan="",
+-                            grouped_scales=False,
+-                            scatter_dy=False,
+                             scatter_input=False,
+                             weights_first=False,
+                             reverse_x=False,
