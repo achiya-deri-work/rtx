@@ -21,12 +21,26 @@ def read_f4(x, i):
 
 
 @cute.jit
-def record_peak(weights, peaks, i):
+def record_peak(weights, peaks, i, compact: cutlass.Constexpr = False):
     peak = Int32(0)
     for j in cutlass.range_constexpr(4):
         peak = cutlass.max(peak, weights[j].bitcast(Int32) & 0x7FFFFFFF)
     peak = nvvm.redux_sync(peak, nvvm.ReductionKind.MAX, Int32(-1))
-    if cute.arch.lane_idx() == 0:
+    if cutlass.const_expr(compact):
+        # A 256-thread CTA owns 1,024 weights. Store one aligned FP32
+        # partial per block for the shared cast and update finalizer.
+        t = cute.arch.thread_idx()[0]
+        scratch = cutlass.memory.SmemAllocator().allocate_tensor(
+            Int32, cute.make_layout(8)
+        )
+        if t % 32 == 0:
+            scratch[t // 32] = peak
+        cute.arch.sync_threads()
+        if t < 32:
+            top = nvvm.redux_sync(scratch[t % 8], nvvm.ReductionKind.MAX, Int32(-1))
+            if t == 0:
+                peaks[i // 1024] = Float32(BFloat16(top.bitcast(Float32)))
+    elif cute.arch.lane_idx() == 0:
         # Monotone rounding lets us round only the warp maximum.
         peaks[i // 128] = BFloat16(peak.bitcast(Float32))
 
@@ -133,6 +147,7 @@ class ExpertAdamW(_PackWeights):
 
     collect_peaks: bool = False
     pack_k: int = 0
+    compact_peaks: bool = False
 
     @cute.jit
     def __call__(self, x, args, n: Int32, d: Int32, stream):
@@ -176,4 +191,4 @@ class ExpertAdamW(_PackWeights):
         if cutlass.const_expr(self.pack_k != 0):
             self._pack(new, i, *args[5:])
         elif cutlass.const_expr(self.collect_peaks):
-            record_peak(new, args[5], i)
+            record_peak(new, args[5], i, self.compact_peaks)

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
 import math
 import os
+from functools import cache, lru_cache
 
 import cuda.bindings.driver as cuda
 
@@ -514,6 +514,7 @@ def compile_nvfp4_grouped_gemm(
     outer_factor_mode: str,
     gate_activation: str | None = None,
     pack_product: bool = False,
+    wide_panel: bool = False,
 ):
     """Compile equal-capacity experts with optional gate/up fusion."""
     if type(experts) is not int or experts < 1 or config.mma_schedule != "pingpong":
@@ -521,11 +522,36 @@ def compile_nvfp4_grouped_gemm(
     if outer_factor_mode not in ("pair", "expert_row"):
         raise ValueError("Grouped NVFP4 requires paired or per-row factors")
     return _compile_nvfp4_gemm(
-        problem, config, outer_factor_mode, experts, gate_activation, pack_product
+        problem, config, outer_factor_mode, experts, gate_activation, pack_product,
+        wide_panel=wide_panel,
     )
 
 
-def _compile_nvfp4_gemm(problem, config, outer_factor_mode, experts, gate_activation, pack_product):
+@cache
+def compile_wide_projection(problem: NVFP4Problem, config: NVFP4GemmConfig):
+    """Cache the independent K256 output schedule separately from dX."""
+    return _compile_nvfp4_gemm(problem, config, "pair", 1, None, False, wide_store=True)
+
+
+@cache
+def compile_handoff_projection(
+    problem: NVFP4Problem, stages: int, device: int, *, wait_for_pack: bool = True
+):
+    """Cache dependent and already-packed waves separately for each device."""
+    from ..configs.pingpong import pingpong_config
+
+    return _compile_nvfp4_gemm(
+        problem, pingpong_config(fp4=True), "pair", 1, None, False,
+        handoff_stages=stages, wait_for_pack=wait_for_pack,
+    )
+
+
+def _compile_nvfp4_gemm(
+    problem, config, outer_factor_mode, experts, gate_activation, pack_product, *,
+    wide_store=False, wide_panel=False, handoff_stages=None, wait_for_pack=True,
+):
+    if wide_panel and (gate_activation is not None or wide_store):
+        raise ValueError("Wide panel stores require a plain projection")
     if pack_product and (gate_activation is None or problem.n % 256):
         raise ValueError("Packed GLU output needs aligned H128 groups")
     if gate_activation is not None:
@@ -535,6 +561,23 @@ def _compile_nvfp4_gemm(problem, config, outer_factor_mode, experts, gate_activa
         kernel = GateEpilogue(problem, config, outer_factor_mode="pair", experts=experts)
         kernel.activation = gate_activation
         kernel.pack_product = pack_product
+    elif handoff_stages is not None:
+        from .pingpong import HandoffProjectionGemm
+
+        kernel = HandoffProjectionGemm(problem, config, handoff_stages)
+        kernel.wait_for_pack = wait_for_pack
+    elif wide_panel:
+        from .pingpong import WidePanelGemm
+
+        kernel = WidePanelGemm(
+            problem, config, outer_factor_mode=outer_factor_mode, experts=experts
+        )
+    elif wide_store:
+        from .pingpong import WideProjectionGemm
+
+        kernel = WideProjectionGemm(
+            problem, config, outer_factor_mode=outer_factor_mode, experts=experts
+        )
     elif config.mma_schedule == "pingpong":
         from .pingpong import PingPongGemm
         kernel = PingPongGemm(problem, config, outer_factor_mode=outer_factor_mode, experts=experts)
@@ -585,7 +628,14 @@ def _compile_nvfp4_gemm(problem, config, outer_factor_mode, experts, gate_activa
             stride=(problem.n // 2, 1), assumed_align=16,
         )
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(
+    from ._expert_cache import compile_static
+
+    signature = (
+        "nvfp4_gemm", problem, config, outer_factor_mode, experts, gate_activation,
+        pack_product, wide_store, wide_panel, handoff_stages, wait_for_pack,
+    )
+    return compile_static(
+        signature,
         kernel,
         qx,
         qw,
@@ -594,6 +644,7 @@ def _compile_nvfp4_gemm(problem, config, outer_factor_mode, experts, gate_activa
         out,
         output_scale,
         stream,
+        capacity_default=isinstance(kernel, MXFP8GemmKernel),
         options=(
             "--enable-tvm-ffi --opt-level 3 "
             f"--ptxas-options '-O3 -v --maxrregcount={config.maxrregcount}'"

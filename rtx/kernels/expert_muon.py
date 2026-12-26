@@ -134,7 +134,10 @@ class NormalizeGram:
 
 @dataclass(frozen=True)
 class FullPublish:
-    """Apply decoupled decay and Muon, then publish model and scale peaks."""
+    """Apply decoupled decay and Muon, optionally recording BF16 peaks."""
+
+    collect_peaks: bool = True
+    compact_peaks: bool = False
 
     @cute.jit
     def __call__(self, w, args, n: Int32, d: Int32, stream):
@@ -155,7 +158,8 @@ class FullPublish:
             values[j] = fma(rates[1], step[j], old[j] * rates[0])
         write_f4(w, i, values)
         store_bf4(model, i, values)
-        record_peak(values, peaks, i)
+        if cutlass.const_expr(self.collect_peaks):
+            record_peak(values, peaks, i, self.compact_peaks)
 
 
 @cute.jit
@@ -428,18 +432,24 @@ class FinishNorm:
 
 @dataclass(frozen=True)
 class NormalizeBF16:
-    """Divide each full 256 x 768 direction in place, eight BF16s per lane."""
+    """Divide a contiguous physical direction in place, eight BF16s per lane."""
+
+    elements: int = 256 * 768
+
+    def __post_init__(self):
+        if self.elements <= 0 or self.elements % 1024:
+            raise ValueError("Expected complete 1024-element normalization tiles")
 
     @cute.jit
     def __call__(self, x, args, n: Int32, d: Int32, stream):
         self.kernel(x, args[0]).launch(
-            grid=(192, n, 1), block=(128, 1, 1), stream=stream
+            grid=(self.elements // 1024, n, 1), block=(128, 1, 1), stream=stream
         )
 
     @cute.kernel
     def kernel(self, x, denom):
         tile, b, _ = cute.arch.block_idx()
-        offset = b * 98304 + (tile * 128 + cute.arch.thread_idx()[0]) * 4
+        offset = b * (self.elements // 2) + (tile * 128 + cute.arch.thread_idx()[0]) * 4
         v = Float32(denom[b])
         words = nvvm.inline_ptx_hl(
             "ld.global.v4.u32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",

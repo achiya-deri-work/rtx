@@ -52,6 +52,10 @@ class NVFP4SiTUKernel(NVFP4GemmKernel):
         dg = ((Float32(1)-t*t)*sigmoid
               + Float32(self.beta)*t*sigmoid*(Float32(1)-sigmoid))*b
         du = a*(Float32(1)-v*v)
+        # Move the exact power of two to the up branch. Leave the
+        # individual cap factors in the derivatives.
+        if cutlass.const_expr(self.beta == 4.0 and self.linear_beta == 25.0):
+            return (t*sigmoid)*(Float32(100.0)*v), dg, du
         return a*b, dg, du
 
     @cute.jit

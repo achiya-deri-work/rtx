@@ -6,17 +6,30 @@ gradient buffers. This is not a general-purpose replacement optimizer.
 from collections import defaultdict
 
 import torch
-from torch.optim._muon import _adjust_lr, _single_tensor_muon, _zeropower_via_newtonschulz
+from torch.optim._muon import (
+    _adjust_lr,
+    _single_tensor_muon,
+    _zeropower_via_newtonschulz,
+)
 
 
-def _batched_zeropower(grad, coefficients, steps, eps):
+def _batched_zeropower(grad, coefficients, steps, eps, *, norm_batch=None):
     """Preserve both addmm epilogues; batch only independent matrices."""
     a, b, c = coefficients
     tall = grad.shape[-2] > grad.shape[-1]
     x = grad.bfloat16()
     if tall:
         x = x.mT
-    x = x / torch.linalg.vector_norm(x, dim=(-1, -2), keepdim=True).clamp(min=eps)
+    if norm_batch is not None and x.shape[0] > norm_batch:
+        # Changing the leading extent can change the BF16 reduction tree.
+        # Keep the reference norm launches and batch only the matrix products.
+        norm = torch.cat([
+            torch.linalg.vector_norm(part, dim=(-1, -2), keepdim=True)
+            for part in x.split(norm_batch)
+        ])
+    else:
+        norm = torch.linalg.vector_norm(x, dim=(-1, -2), keepdim=True)
+    x = x / norm.clamp(min=eps)
     for _ in range(steps):
         gram = torch.bmm(x, x.mT)
         delta = torch.baddbmm(gram, gram, gram, beta=b, alpha=c)
@@ -57,7 +70,7 @@ def make_grouped_muon_step(opt, *, max_group=32, orthogonalize="baddbmm"):
             mu = options["momentum"]
             momentum.lerp_(grad, 1 - mu)
             direction = grad.lerp(momentum, mu) if options["nesterov"] else momentum
-            def one(g):
+            def one(g, options=options):
                 # Only orthogonalization sees a mapped axis. Each norm is
                 # still over one original 2-D matrix, just as in stock Muon.
                 return _zeropower_via_newtonschulz(g, options["ns_coefficients"],

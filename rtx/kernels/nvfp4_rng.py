@@ -23,8 +23,8 @@ def _mul_hi(a: Uint32,b: Uint32):
 
 
 @cute.jit
-def philox4x32(seed: cute.Tensor,packet,operand_stream):
-    c0,c1,c2,c3=Uint32(packet),Uint32(operand_stream),Uint32(0),Uint32(0)
+def philox4x32(seed: cute.Tensor,packet,operand_stream,subsequence=0):
+    c0,c1,c2,c3=Uint32(packet),Uint32(operand_stream),Uint32(subsequence),Uint32(0)
     k0,k1=Uint32(seed[0]),Uint32(seed[1])
     for round_index in cutlass.range_constexpr(10):
         hi0,hi1=_mul_hi(Uint32(0xD2511F53),c0),_mul_hi(Uint32(0xCD9E8D57),c2)

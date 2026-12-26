@@ -1,6 +1,7 @@
 """D768 expert combine and RMSNorm with a warp-local adjoint."""
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import cutlass
 from cutlass import BFloat16, Float32, Int32, cute
@@ -13,6 +14,11 @@ from .mxfp8_saved import load_bf4, store_bf4
 class ResidualGrad:
     rows: int
     warps: int
+    width: int = 768
+
+    def __post_init__(self):
+        if self.width not in (768, 1024):
+            raise ValueError("Expected D768 or D1024")
 
     @cute.jit
     def __call__(self, x, args, m: Int32, d: Int32, stream):
@@ -26,22 +32,23 @@ class ResidualGrad:
     def kernel(self, x, w, inv, dy, skip, dx, partial, branch):
         lane = cute.arch.lane_idx()
         block = cute.arch.block_idx()[0] * self.warps + cute.arch.warp_idx()
-        grad = cute.make_rmem_tensor((6, 4), Float32)
+        chunks = cutlass.const_expr(self.width // 128)
+        grad = cute.make_rmem_tensor((chunks, 4), Float32)
         grad.fill(0.0)
-        weight = cute.make_rmem_tensor((6, 4), Float32)
-        for i in cutlass.range_constexpr(6):
+        weight = cute.make_rmem_tensor((chunks, 4), Float32)
+        for i in cutlass.range_constexpr(chunks):
             values = _fp4(w, i * 128 + lane * 4)
             for j in cutlass.range_constexpr(4):
                 weight[i, j] = values[j]
         for r in cutlass.range(0, self.rows, unroll=1):
             row = block + r * cute.arch.grid_dim()[0] * self.warps
             scale = inv[row]
-            u = cute.make_rmem_tensor((6, 4), Float32)
-            g = cute.make_rmem_tensor((6, 4), Float32)
-            skip_values = cute.make_rmem_tensor((6, 4), Float32)
+            u = cute.make_rmem_tensor((chunks, 4), Float32)
+            g = cute.make_rmem_tensor((chunks, 4), Float32)
+            skip_values = cute.make_rmem_tensor((chunks, 4), Float32)
             dot = Float32(0.0)
-            for i in cutlass.range_constexpr(6):
-                idx = row * 768 + i * 128 + lane * 4
+            for i in cutlass.range_constexpr(chunks):
+                idx = row * self.width + i * 128 + lane * 4
                 # The long-row schedule has fewer resident warps. Issue
                 # the bypass read alongside x and dy before the warp dot.
                 if cutlass.const_expr(self.rows == 16):
@@ -57,20 +64,20 @@ class ResidualGrad:
                     dot += u[i, j] * g[i, j]
             for j in cutlass.range_constexpr(5):
                 dot += cute.arch.shuffle_sync_bfly(dot, 16 >> j)
-            for i in cutlass.range_constexpr(6):
-                idx = row * 768 + i * 128 + lane * 4
+            for i in cutlass.range_constexpr(chunks):
+                idx = row * self.width + i * 128 + lane * 4
                 if cutlass.const_expr(self.rows != 16):
                     bypass = load_bf4(skip, idx)
                 v = cute.make_rmem_tensor((4,), Float32)
                 for j in cutlass.range_constexpr(4):
                     residual = skip_values[i, j] if cutlass.const_expr(self.rows == 16) else bypass[j]
-                    v[j] = residual + (g[i, j] - (u[i, j] * (1.0 / 768)) * dot) * scale
+                    v[j] = residual + (g[i, j] - (u[i, j] * (1.0 / self.width)) * dot) * scale
                     if cutlass.const_expr(branch.element_type == Float32):
                         branch[idx + j] = v[j]
                 store_bf4(dx, idx, v)
-        for i in cutlass.range_constexpr(6):
+        for i in cutlass.range_constexpr(chunks):
             for j in cutlass.range_constexpr(4):
-                partial[block * 768 + i * 128 + lane * 4 + j] = grad[i, j]
+                partial[block * self.width + i * 128 + lane * 4 + j] = grad[i, j]
 
 
 @dataclass(frozen=True)
@@ -178,3 +185,130 @@ class CombineNorm:
             for j in cutlass.range_constexpr(4):
                 result[j] = accum[i, j] * scale * w4[j]
             store_bf4(normalized, row * 768 + col, result)
+
+
+@dataclass(frozen=True)
+class SharedCombineNorm:
+    """Top-four D512, first add shared, then the skip, then ordered RMSNorm."""
+
+    warps: int
+    eps: float = 1e-6
+
+    def __post_init__(self):
+        if self.warps not in (1, 2, 4, 8):
+            raise ValueError("Expected 1, 2, 4 or 8 warps")
+
+    @cute.jit
+    def __call__(self, source, args, rows: Int32, width: Int32, stream):
+        self.kernel(source, *args).launch(
+            grid=(rows // self.warps, 1, 1),
+            block=(32 * self.warps, 1, 1),
+            stream=stream,
+        )
+
+    @cute.jit
+    def load(self, data, idx):
+        vec = cute.make_rmem_tensor((8,), BFloat16)
+        at = cute.assume(idx, divby=8)
+        src = cute.make_tensor(data.iterator + at, cute.make_layout((8,)))
+        op = cute.make_copy_atom(
+            cute.nvgpu.CopyUniversalOp(), BFloat16, num_bits_per_copy=128
+        )
+        cute.copy(op, src, vec)
+        return vec
+
+    @cute.jit
+    def store(self, data, idx, vec):
+        at = cute.assume(idx, divby=8)
+        dst = cute.make_tensor(data.iterator + at, cute.make_layout((8,)))
+        op = cute.make_copy_atom(
+            cute.nvgpu.CopyUniversalOp(), BFloat16, num_bits_per_copy=128
+        )
+        cute.copy(op, vec, dst)
+
+    @cute.kernel
+    def kernel(self, source, inverse, weights, shared, skip, gain, z, normalized, inv):
+        lane = cute.arch.lane_idx()
+        row = cute.arch.block_idx()[0] * self.warps + cute.arch.warp_idx()
+        slot = Int32(-1)
+        weight = Float32(0)
+        if lane < 4:
+            original = inverse[row * 4 + lane]
+            if original >= 0 and original < cute.size(weights):
+                slot = Int32(original)
+                weight = weights[slot]
+        accum = cute.make_rmem_tensor((2, 8), Float32)
+        accum.fill(0.0)
+        for rank in cutlass.range_constexpr(4):
+            src = cute.arch.shuffle_sync(slot, rank)
+            factor = cute.arch.shuffle_sync(weight, rank)
+            if src >= 0:
+                for i in cutlass.range_constexpr(2):
+                    values = self.load(source, src * 512 + i * 256 + lane * 8)
+                    for j in cutlass.range_constexpr(8):
+                        accum[i, j] += Float32(values[j]) * factor
+
+        for i in cutlass.range_constexpr(2):
+            idx = row * 512 + i * 256 + lane * 8
+            branch = self.load(shared, idx)
+            residual = self.load(skip, idx)
+            result = cute.make_rmem_tensor((8,), BFloat16)
+            for j in cutlass.range_constexpr(8):
+                mixed = accum[i, j] + Float32(branch[j])
+                result[j] = BFloat16(Float32(residual[j]) + mixed)
+                accum[i, j] = Float32(result[j])
+            self.store(z, idx, result)
+
+        # The Torch 2.15 forward groups columns by parity in two lane vectors.
+        ss = Float32(0)
+        for j in cutlass.range_constexpr(2):
+            partial = cute.make_rmem_tensor((4,), Float32)
+            for i in cutlass.range_constexpr(4):
+                base = (i % 2) * 4 + j
+                a, b = accum[i // 2, base], accum[i // 2, base + 2]
+                partial[i] = a * a + b * b
+            ss += (partial[0] + partial[1]) + (partial[2] + partial[3])
+        for i in cutlass.range_constexpr(5):
+            ss += cute.arch.shuffle_sync_bfly(ss, 16 >> i)
+        scale = cute.math.rsqrt(ss * (1.0 / 512) + self.eps, fastmath=True)
+        if lane == 0:
+            inv[row] = scale
+        for i in cutlass.range_constexpr(2):
+            col = i * 256 + lane * 8
+            w = self.load(gain, col)
+            y = cute.make_rmem_tensor((8,), BFloat16)
+            for j in cutlass.range_constexpr(8):
+                y[j] = BFloat16(accum[i, j] * scale * Float32(w[j]))
+            self.store(normalized, row * 512 + col, y)
+
+
+@lru_cache(maxsize=8)
+def compile_shared_combine_norm(warps, device):
+    def buf(dtype, n):
+        alignment = 16 if dtype == BFloat16 else dtype.width // 8
+        return cute.runtime.make_fake_tensor(
+            dtype, (n,), stride=(1,), assumed_align=alignment
+        )
+
+    op = SharedCombineNorm(warps)
+    token = buf(BFloat16, 8192 * 512)
+    args = (
+        buf(cutlass.Int64, 32768),
+        buf(Float32, 32768),
+        token,
+        token,
+        buf(BFloat16, 512),
+        token,
+        token,
+        buf(Float32, 8192),
+    )
+    stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
+    return cute.compile(
+        op,
+        buf(BFloat16, 32768 * 512),
+        args,
+        Int32(8192),
+        Int32(512),
+        stream,
+        options="--enable-tvm-ffi --opt-level 3",
+    )

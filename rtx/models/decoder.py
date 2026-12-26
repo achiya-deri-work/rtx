@@ -9,15 +9,14 @@ a convergence test without quietly changing the precision of unrelated paths.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import math
+from dataclasses import dataclass, field
 from typing import Literal
 
 import torch
-from torch import Tensor, nn
 import torch.nn.functional as F
+from torch import Tensor, nn
 from torch.utils.checkpoint import checkpoint
-
 
 LinearPrecision = Literal["bf16", "mxfp8", "nvfp4"]
 
@@ -200,19 +199,27 @@ class RotaryEmbedding(nn.Module):
         device: torch.device | str | None = None,
     ) -> None:
         super().__init__()
-        frequency_ids = torch.arange(0, head_dim, 2, device=device, dtype=torch.float32)
-        inverse_frequency = theta ** (-frequency_ids / head_dim)
-        positions = torch.arange(max_seq_len, device=device, dtype=torch.float32)
-        angles = torch.outer(positions, inverse_frequency)
-        self.register_buffer("cos", angles.cos(), persistent=False)
-        self.register_buffer("sin", angles.sin(), persistent=False)
+        self.head_dim = head_dim
+        self.max_seq_len = max_seq_len
+        self.theta = theta
+        cos, sin = self._tables(device)
+        self.register_buffer("cos", cos, persistent=False)
+        self.register_buffer("sin", sin, persistent=False)
 
-    def _apply(self, fn):
-        # Module-wide BF16 casts must not silently lower the RoPE table. Apply
-        # the requested device transform, then restore its numerical dtype.
-        super()._apply(fn)
-        self.cos = self.cos.float()
-        self.sin = self.sin.float()
+    def _tables(self, device: torch.device | str | None) -> tuple[Tensor, Tensor]:
+        frequency_ids = torch.arange(0, self.head_dim, 2, device=device, dtype=torch.float32)
+        inverse_frequency = self.theta ** (-frequency_ids / self.head_dim)
+        positions = torch.arange(self.max_seq_len, device=device, dtype=torch.float32)
+        angles = torch.outer(positions, inverse_frequency)
+        return angles.cos(), angles.sin()
+
+    def _apply(self, fn, recurse=True):
+        # Casting rounded tables back to FP32 cannot recover the lost bits.
+        # Rebuild on the destination, including when to_empty materializes meta.
+        previous = self.cos
+        super()._apply(fn, recurse=recurse)
+        if self.cos is not previous:
+            self.cos, self.sin = self._tables(self.cos.device)
         return self
 
     def values(self, seq_len: int) -> tuple[Tensor, Tensor]:

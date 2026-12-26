@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import replace
 import unittest
+from dataclasses import replace
 
 import torch
 from torch import nn
@@ -15,6 +15,7 @@ from rtx.models import (
     QKRMSNorm,
     causal_lm_loss,
 )
+from rtx.models.decoder import RotaryEmbedding
 
 
 def _small_config(
@@ -123,11 +124,41 @@ class DecoderNumericsTests(unittest.TestCase):
         tokens = torch.randint(0, 128, (2, 8))
         torch.testing.assert_close(compiled(tokens), model(tokens))
 
-    def test_rope_tables_survive_module_bf16_cast_in_fp32(self) -> None:
-        model = DecoderOnlyTransformer(_small_config()).bfloat16()
-        rope = model.layers[0].self_attn.rope
-        self.assertIs(rope.cos.dtype, torch.float32)
-        self.assertIs(rope.sin.dtype, torch.float32)
+    def test_rope_tables_survive_module_casts_in_fp32(self) -> None:
+        model = DecoderOnlyTransformer(replace(_small_config(), rope_theta=12345.0))
+        expected = tuple(t.clone() for t in model.layers[0].self_attn.rope.values(32))
+        for dtype in (torch.bfloat16, torch.float16, torch.float32, torch.bfloat16):
+            model.to(dtype=dtype)
+            for layer in model.layers:
+                for got, ref in zip(layer.self_attn.rope.values(32), expected, strict=True):
+                    torch.testing.assert_close(got, ref, rtol=0, atol=0)
+        self.assertFalse(any("rope." in k for k in model.state_dict()))
+
+    def test_rope_regenerates_when_materialized(self) -> None:
+        rope = RotaryEmbedding(64, 512, theta=10_000, device="meta").bfloat16()
+        rope.to_empty(device="cpu")
+        expected = RotaryEmbedding(64, 512, theta=10_000, device="cpu")
+        for got, ref in zip(rope.values(512), expected.values(512), strict=True):
+            torch.testing.assert_close(got, ref, rtol=0, atol=0)
+
+    def test_rope_long_context_after_repeated_casts(self) -> None:
+        length = 32768
+        rope = RotaryEmbedding(128, length, theta=500_000, device="cpu")
+        expected = tuple(t.clone() for t in rope.values(length))
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            rope.bfloat16().half().bfloat16()
+        for got, ref in zip(rope.values(length), expected, strict=True):
+            self.assertFalse(torch.equal(ref, ref.bfloat16().float()))
+            torch.testing.assert_close(got, ref, rtol=0, atol=0)
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA required")
+    def test_rope_mixed_device_and_dtype_move(self) -> None:
+        rope = RotaryEmbedding(128, 512, theta=500_000, device="cpu")
+        for device in ("cuda", "cpu"):
+            rope.to(device=device, dtype=torch.bfloat16)
+            expected = RotaryEmbedding(128, 512, theta=500_000, device=device)
+            for got, ref in zip(rope.values(512), expected.values(512), strict=True):
+                torch.testing.assert_close(got, ref, rtol=0, atol=0)
 
 
 class DecoderPrecisionBoundaryTests(unittest.TestCase):

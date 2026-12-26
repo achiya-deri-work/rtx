@@ -72,7 +72,20 @@ def consumer_wait_with_token(pipe, state, token):
 
 
 class PingPongGemm:
+    wait_for_pack = False
+    static_registers = False
+    fixed_projection_scale = False
+    split_k = 1
+    launch_unroll = 1
+    math_unroll = 1
+    prefetch_stage = True
+    single_turn = False
+    mma_warp_shape = (2, 2, 1)
     glu = False
+    # Optional independent work on warps 9-11 after the last CTA barrier.
+    # The subclass supplies (factor, side_args) and must avoid CTA collectives.
+    side_warps = False
+    panel_half = -1
     glu_scratch_elems = 1024
     num_mma_warps = 8
     num_warp_groups = 2
@@ -80,6 +93,7 @@ class PingPongGemm:
     tma_load_warp_id = 8
     threads_per_cta = 384
     order_depth = order_length = 2
+    defer_store_tail = False
     buffer_align_bytes = 1024
     acc_dtype = cutlass.Float32
 
@@ -124,7 +138,7 @@ class PingPongGemm:
         self.experts = experts
         if dw_tile != (128, 128) and (
             dw_tile not in ((64, 128), (64, 64))
-            or self.glu
+            or (self.glu and self.split_k == 1)
             or self.regional
             or self.expert_row
             or experts != 1
@@ -135,7 +149,7 @@ class PingPongGemm:
         ):
             raise ValueError("Small output tiles require dense NVFP4 K128 dW")
         self.tiles_m, self.tiles_n = self.m // dw_tile[0], self.n // dw_tile[1]
-        self.count = self.tiles_m * self.tiles_n * experts
+        self.count = self.tiles_m * self.tiles_n * experts * self.split_k
         self.blocks = min(self.count, sm_count)
         self.raster_m = config.raster == "m"
         self.swizzle = config.grid_swizzle
@@ -167,8 +181,7 @@ class PingPongGemm:
     def _setup_attributes(self):
         op = cute.nvgpu.warp.MmaMXF8Op if self.mx else cute.nvgpu.warp.MmaMXF4NVF4Op
         mma_op = op(self.a_dtype, self.acc_dtype, self.sf_dtype)
-        atom_shape = (2, 2, 1)
-        atom_layout = cute.make_layout(atom_shape)
+        atom_layout = cute.make_layout(self.mma_warp_shape)
         permutation_mnk = sm120_utils.get_permutation_mnk(
             self.tile_shape_mnk, self.sf_vec_size, self.mx
         )
@@ -224,6 +237,8 @@ class PingPongGemm:
             ),
         )
         width = self.n // 2 if cutlass.const_expr(self.glu) else self.n
+        if cutlass.const_expr(self.panel_half >= 0):
+            width = 64
         c = cute.make_tensor(
             c.iterator,
             cute.make_layout(
@@ -275,6 +290,7 @@ class PingPongGemm:
             cluster=[1, 1, 1],
             stream=stream,
             max_number_threads=[self.threads_per_cta, 1, 1],
+            use_pdl=self.wait_for_pack,
             min_blocks_per_mp=1,
         )
 
@@ -389,7 +405,7 @@ class PingPongGemm:
         gSFA = cute.zipped_divide(mSFA, (128, self.tile_shape_mnk[2]))
         gSFB = cute.zipped_divide(mSFB, (128, self.tile_shape_mnk[2]))
 
-        k_tile_cnt = gA.shape[1][1]
+        k_tile_cnt = gA.shape[1][1] // self.split_k
 
         tiler_mn = (self.tile_shape_mnk[0], self.tile_shape_mnk[1])
         if cutlass.const_expr(not self.glu):
@@ -417,7 +433,7 @@ class PingPongGemm:
         )
 
         if cutlass.const_expr(self.glu or self.regional or self.expert_row):
-            coords = thr_mma.partition_C(cute.make_identity_tensor((128, 128)))
+            coords = thr_mma.partition_C(cute.make_identity_tensor(self.tile_shape_mnk[:2]))
         if cutlass.const_expr(self.glu):
             acc_shape = coords.shape
         else:
@@ -436,10 +452,17 @@ class PingPongGemm:
         # One producer visits every tile. Each math group skips its partner.
         tile = cute.arch.block_idx()[0]
 
+        # Only setup may overlap the pack. No input or factor loads before this wait.
+        if cutlass.const_expr(self.wait_for_pack):
+            nvvm.griddepcontrol("wait")
         cute.arch.sync_threads()
 
+        if cutlass.const_expr(self.side_warps):
+            factor, side_args = factor
+
         if warp_idx >= self.tma_load_warp_id:
-            cute.arch.setmaxregister_decrease(self.load_register_requirement)
+            if cutlass.const_expr(not self.static_registers):
+                cute.arch.setmaxregister_decrease(self.load_register_requirement)
 
             if warp_idx == self.tma_load_warp_id:
                 while tile < self.count:
@@ -449,7 +472,14 @@ class PingPongGemm:
                         tile_coord_mnl[1],
                         tile_coord_mnl[2],
                     )
+                    # Split dW maps the third output coordinate to a K range.
+                    # Both quantized inputs and their scales keep full strides.
+                    if cutlass.const_expr(self.split_k > 1):
+                        first_k = cta_l * k_tile_cnt
+                        cta_l = 0
                     gA_tile = gA[(None, None), (cta_m, None, cta_l)]
+                    if cutlass.const_expr(self.panel_half >= 0):
+                        cta_n = self.panel_half
                     gB_tile = gB[(None, None), (cta_n, None, cta_l)]
                     gSFA_tile = gSFA[
                         (None, None),
@@ -460,7 +490,10 @@ class PingPongGemm:
                         (cta_n // (128 // self.tile_shape_mnk[1]), None, cta_l),
                     ]
 
-                    for k_tile in range(0, k_tile_cnt, 1, unroll=1):
+                    for step in range(0, k_tile_cnt, 1, unroll=self.launch_unroll):
+                        k_tile = step
+                        if cutlass.const_expr(self.split_k > 1):
+                            k_tile = first_k + step
                         producer_stage_token, stage_idx = (
                             mainloop_pipe.producer_acquire_and_get_stage()
                         )
@@ -511,9 +544,12 @@ class PingPongGemm:
                     tile += self.blocks
 
                 mainloop_pipe.producer_tail()
+            elif cutlass.const_expr(self.side_warps):
+                self.side_task(warp_idx - self.tma_load_warp_id - 1, side_args)
 
         elif warp_idx < self.tma_load_warp_id:
-            cute.arch.setmaxregister_increase(self.mma_register_requirement)
+            if cutlass.const_expr(not self.static_registers):
+                cute.arch.setmaxregister_increase(self.mma_register_requirement)
 
             atom_copy_ldmatrix_A = cute.make_copy_atom(
                 cute.nvgpu.warp.LdMatrix8x8x16bOp(self.a_layout.is_m_major_a(), 4),
@@ -643,16 +679,20 @@ class PingPongGemm:
                 else:
                     tCsSFA_copy_view = thr_copy_SFA.partition_S(aview)
                 if cutlass.const_expr(self.tile_shape_mnk[1] == 64):
+                    half = tile_coord_mnl[1] % 2
+                    if cutlass.const_expr(self.panel_half >= 0):
+                        half = self.panel_half
                     tCsSFB_copy_view = thr_copy_SFB.partition_S(
                         cute.make_tensor(
-                            bview.iterator + (tile_coord_mnl[1] % 2) * 8, bview.layout
+                            bview.iterator + half * 8, bview.layout
                         )
                     )
                 else:
                     tCsSFB_copy_view = thr_copy_SFB.partition_S(bview)
                 accumulators.fill(0.0)
 
-                math_wg_order_barrier.wait(math_wg_order_state)
+                if cutlass.const_expr(not self.single_turn):
+                    math_wg_order_barrier.wait(math_wg_order_state)
 
                 peek_ab_full = consumer_try_wait(raw_pipe, consumer_state)
                 consumer_state = consumer_wait_with_token(
@@ -691,12 +731,23 @@ class PingPongGemm:
                 )
 
                 # Prefetch the next stage before the last MMA, then drain the final stage separately.
-                for k_tile in range(0, k_tile_cnt - 1, 1, unroll=1):
+                for k_tile in range(0, k_tile_cnt - 1, 1, unroll=self.math_unroll):
                     for k_block_idx in cutlass.range_constexpr(num_k_blocks):
                         k_block_next = (
                             0 if k_block_idx + 1 == num_k_blocks else k_block_idx + 1
                         )
 
+                        # All fragments of the current stage are now in registers.
+                        # Allow the last MMA to cover a slow producer before waiting.
+                        if cutlass.const_expr(not self.prefetch_stage and k_block_idx == num_k_blocks - 1):
+                            dot_block_scaled(
+                                mma_atom,
+                                tCrA[None, None, k_block_idx],
+                                tCrSFA[None, None, k_block_idx],
+                                tCrB[None, None, k_block_idx],
+                                tCrSFB[None, None, k_block_idx],
+                                accumulators,
+                            )
                         if k_block_idx == num_k_blocks - 1:
                             consumer_release(raw_pipe, consumer_state)
                             consumer_state = pipeline_advance_iterator(
@@ -738,14 +789,15 @@ class PingPongGemm:
                             tCrSFB_f[None, None, k_block_next],
                         )
 
-                        dot_block_scaled(
-                            mma_atom,
-                            tCrA[None, None, k_block_idx],
-                            tCrSFA[None, None, k_block_idx],
-                            tCrB[None, None, k_block_idx],
-                            tCrSFB[None, None, k_block_idx],
-                            accumulators,
-                        )
+                        if cutlass.const_expr(self.prefetch_stage or k_block_idx != num_k_blocks - 1):
+                            dot_block_scaled(
+                                mma_atom,
+                                tCrA[None, None, k_block_idx],
+                                tCrSFA[None, None, k_block_idx],
+                                tCrB[None, None, k_block_idx],
+                                tCrSFB[None, None, k_block_idx],
+                                accumulators,
+                            )
 
                 for k_block_idx in cutlass.range_constexpr(num_k_blocks):
                     k_block_next = (
@@ -789,7 +841,8 @@ class PingPongGemm:
                         accumulators,
                     )
 
-                math_wg_order_state = math_wg_order_barrier.arrive(math_wg_order_state)
+                if cutlass.const_expr(not self.single_turn):
+                    math_wg_order_state = math_wg_order_barrier.arrive(math_wg_order_state)
                 if cutlass.const_expr(self.order_depth == 2):
                     math_wg_order_barrier.wait(math_wg_order_state)
 
@@ -850,7 +903,9 @@ class PingPongGemm:
                                 tRS_rD_layout.shape, self.c_dtype
                             )
                             acc_vec = tRS_rD.load()
-                            if cutlass.const_expr(self.outer_factor_mode != "unit"):
+                            if cutlass.const_expr(self.fixed_projection_scale):
+                                acc_vec = acc_vec * cutlass.Float32(1 / 131072)
+                            elif cutlass.const_expr(self.outer_factor_mode != "unit"):
                                 scale = factor[0]
                                 if cutlass.const_expr(self.outer_factor_mode == "pair"):
                                     scale = nvvm.inline_ptx_hl(
@@ -900,10 +955,11 @@ class PingPongGemm:
                                     )
                                 tma_store_pipe_wg1.release_advance()
 
-                    if warp_group_idx == 0:
-                        tma_store_pipe_wg0.tail()
-                    else:
-                        tma_store_pipe_wg1.tail()
+                    if cutlass.const_expr(not self.defer_store_tail):
+                        if warp_group_idx == 0:
+                            tma_store_pipe_wg0.tail()
+                        else:
+                            tma_store_pipe_wg1.tail()
 
                 if cutlass.const_expr(self.order_depth == 2):
                     math_wg_order_state = math_wg_order_barrier.arrive(math_wg_order_state)
@@ -991,3 +1047,70 @@ class PingPongGemm:
             sfb_smem_layout_staged,
             epi_smem_layout_staged,
         )
+
+
+class HandoffProjectionGemm(PingPongGemm):
+    """One 128×128 tile per CTA, with a single group of eight math warps.
+
+    Warp 8 feeds the K128 ring. All 256 math threads consume every stage
+    and share two 64×64 output slots. A second group would be idle.
+    """
+
+    wait_for_pack = True
+    mma_warp_shape = (4, 2, 1)
+    num_warp_groups = 1
+    num_threads_per_wg = 256
+    defer_store_tail = True
+    order_depth = 1
+
+    def __init__(self, problem, config, stages):
+        super().__init__(problem, config, outer_factor_mode="pair")
+        if self.count != self.blocks or self.k != 512 or config.tile_k != 128 or stages not in (3, 4):
+            raise ValueError("Expected a single wave of K512 projection tiles")
+        self.ab_stage = stages
+        self.epi_tile = (64, 64)
+        self.epi_stage = 2
+
+
+class WidePanelGemm(PingPongGemm):
+    """Grouped H128 down or dX, two 64x64 stores per group in flight."""
+
+    defer_store_tail = True
+    order_depth = 1
+
+    def __init__(self, problem, config, *, outer_factor_mode, experts):
+        if (
+            experts < 1
+            or (outer_factor_mode, problem.k) not in (("pair", 128), ("expert_row", 256))
+            or config.native_operand_bits != 4
+            or config.tile_k != 128
+            or config.epilogue_stages != 4
+        ):
+            raise ValueError("Wide panels require H128 NVFP4 experts with K128 tiles")
+        super().__init__(problem, config, outer_factor_mode=outer_factor_mode, experts=experts)
+        # Drop one 18 KiB input stage for the extra 16 KiB output ring.
+        # Keep separate slots 0,1 and 2,3 and drain both groups at exit.
+        self.ab_stage = 3
+        self.epi_tile = (64, 64)
+
+
+class WideProjectionGemm(PingPongGemm):
+    """One 64x64 store stage per math group, with independent issue."""
+
+    defer_store_tail = True
+    order_depth = 1
+
+    def __init__(self, problem, config, *, outer_factor_mode, experts):
+        if (
+            experts != 1
+            or outer_factor_mode != "pair"
+            or config.native_operand_bits != 4
+            or config.tile_k != 256
+            or config.epilogue_stages != 4
+        ):
+            raise ValueError("Wide stores require a dense NVFP4 K256 projection")
+        super().__init__(problem, config, outer_factor_mode=outer_factor_mode)
+        # Each group owns a disjoint half of the original C allocation.
+        # Its acquire waits for the prior TMA read before any reuse.
+        self.epi_tile = (64, 64)
+        self.epi_stage = 2

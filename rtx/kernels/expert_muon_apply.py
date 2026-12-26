@@ -52,8 +52,15 @@ class BF16Apply:
 
     single_barrier: bool = False
     pair_mode: str = ""
+    hidden: int = 256
+    width: int = 768
+    collect_peaks: bool = True
 
     def __post_init__(self):
+        if (self.hidden, self.width) not in ((256, 768), (128, 512), (128, 768), (128, 1024)):
+            raise ValueError("Unsupported expert geometry")
+        if self.hidden != 256 and self.pair_mode:
+            raise ValueError("Paired transforms require H256")
         if self.pair_mode not in ("", "cast", "apply") or (
             self.pair_mode == "cast" and self.publish_unroll
         ):
@@ -73,7 +80,7 @@ class BF16Apply:
 
     @cute.jit
     def __call__(self, x, args, n: Int32, d: Int32, stream):
-        grid = (48 // self.columns, n, 1)
+        grid = (self.width * self.hidden // (4096 * self.columns), n, 1)
         block = (128 * self.columns, 1, 1)
         if cutlass.const_expr(self.min_blocks > 0):
             self.kernel(x, args[0], args[1:]).launch(
@@ -129,8 +136,8 @@ class BF16Apply:
     def kernel(self, x, y, outputs):
         tile, b, _ = cute.arch.block_idx()
         warp, lane = cute.arch.warp_idx(), cute.arch.lane_idx()
-        nr = cutlass.const_expr(12 if self.down else 4)
-        nc = cutlass.const_expr(4 if self.down else 12)
+        nr = cutlass.const_expr((self.width if self.down else self.hidden) // 64)
+        nc = cutlass.const_expr((self.hidden if self.down else self.width) // 64)
         r = tile // (nc // self.columns)
         c = tile % (nc // self.columns) * self.columns
         wr = warp // (self.columns * 2) * 2
@@ -147,13 +154,14 @@ class BF16Apply:
         old = cute.make_rmem_tensor(16, Uint32)
         old.fill(0)
         prefetched = cute.make_rmem_tensor((8, 4), Float32)
-        for t in cutlass.range_constexpr(self.stages + 7):
+        panels = cutlass.const_expr(self.hidden // 32)
+        for t in cutlass.range_constexpr(self.stages + panels - 1):
             # Start the panel pipeline first. Only the fully unrolled publisher
             # can index all eight master vectors statically in registers.
             if cutlass.const_expr(self.publish_unroll == 8 and t == 1):
                 for part in cutlass.range_constexpr(8):
                     pos = (
-                        b * 196608
+                        b * (self.hidden * self.width)
                         + (r * 64 + part * 8 + warp) * nc * 64
                         + c * 64
                         + lane * 4
@@ -166,14 +174,21 @@ class BF16Apply:
             if cutlass.const_expr(self.single_barrier and t >= self.stages - 1):
                 cute.arch.cp_async_wait_group(self.stages - 2)
                 cute.arch.sync_threads()
-            if cutlass.const_expr(t < 8):
+            if cutlass.const_expr(t < panels):
                 slot = t % self.stages * (1 + self.columns)
-                self.load(sm, x, b * nr * 8192 + r * 8192 + t * 16, 128, slot, True)
+                self.load(
+                    sm,
+                    x,
+                    (b * nr + r) * (self.hidden * 32) + t * 16,
+                    self.hidden // 2,
+                    slot,
+                    True,
+                )
                 for j in cutlass.range_constexpr(self.columns):
                     self.load(
                         sm,
                         y,
-                        b * nc * 8192 + t * 1024 * nc + (c + j) * 32,
+                        b * nc * (self.hidden * 32) + t * 1024 * nc + (c + j) * 32,
                         32 * nc,
                         slot + 1 + j,
                         False,
@@ -208,7 +223,9 @@ class BF16Apply:
                                     self.down,
                                 )
                 self.panel(sm, lhs, rhs, row, col, acc)
-                if cutlass.const_expr(not self.single_barrier and t < self.stages + 6):
+                if cutlass.const_expr(
+                    not self.single_barrier and t < self.stages + panels - 2
+                ):
                     cute.arch.sync_threads()
         if cutlass.const_expr(self.publish_unroll != 0):
             # Stage the rounded direction in the now-dead operand panels.
@@ -235,7 +252,12 @@ class BF16Apply:
             if cutlass.const_expr(self.publish_unroll != 0):
                 sm[u * 64 + (v ^ ((u % 8) * 4))] = value
             else:
-                outputs[0][b * 98304 + (r * 64 + u) * nc * 32 + c * 32 + v] = value
+                outputs[0][
+                    b * (self.hidden * self.width // 2)
+                    + (r * 64 + u) * nc * 32
+                    + c * 32
+                    + v
+                ] = value
         if cutlass.const_expr(self.publish_unroll != 0):
             cute.arch.sync_threads()
             self.publish(prefetched, sm, b, r, c, nc, *outputs)
@@ -257,7 +279,12 @@ class BF16Apply:
         warp, lane = cute.arch.warp_idx(), cute.arch.lane_idx()
         for t in cutlass.range(8, unroll=self.publish_unroll):
             u = t * 8 + warp
-            pos = b * 196608 + (r * 64 + u) * nc * 64 + c * 64 + lane * 4
+            pos = (
+                b * (self.hidden * self.width)
+                + (r * 64 + u) * nc * 64
+                + c * 64
+                + lane * 4
+            )
             w = cute.make_rmem_tensor(4, Float32)
             if cutlass.const_expr(self.publish_unroll == 8):
                 for j in cutlass.range_constexpr(4):
@@ -277,4 +304,5 @@ class BF16Apply:
                 values[j] = fma(rates[1], step[j], w[j] * rates[0])
             stream_write_f4(master, pos, values)
             store_bf4(model, pos, values)
-            record_peak(values, peaks, pos)
+            if cutlass.const_expr(self.collect_peaks):
+                record_peak(values, peaks, pos)

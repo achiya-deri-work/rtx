@@ -64,7 +64,7 @@ def _pair_term(acc, gram, h, diag, stage: cutlass.Constexpr, coeff: cutlass.Cons
 
 @dataclass(frozen=True)
 class SymGram:
-    """One CTA per 64x64 tile of an independent 256-row matrix.
+    """One CTA per 64x64 tile of an independent matrix.
 
     The default reads X and forms X X.T, or X.T X for physical down.
     The symmetric polynomial uses G G.T only for a freshly formed G.
@@ -87,8 +87,13 @@ class SymGram:
     fit: str = "current"
     mirror: bool = False
     upper: bool = False
+    rows: int = 256
 
     def __post_init__(self):
+        if self.rows not in (64, 128, 256, 512, 768, 1024) or (
+            self.rows != 256 and (not self.bf16 or self.dense)
+        ):
+            raise ValueError("Unsupported row count or symmetric product type")
         if self.fit not in PAIR_FITS or (self.fit != "current" and not self.pair_stage):
             raise ValueError("Expected a known FP16 pair fit")
         if (self.mirror and self.pair_stage != "q") or (self.upper and not self.mirror):
@@ -112,8 +117,8 @@ class SymGram:
             or self.warps not in (2, 4)
         ):
             raise ValueError("Expected K multiple of 64, 2-4 stages and 2/4 warps")
-        if (self.poly or self.dense) and (self.tall or self.width != 256):
-            raise ValueError("Square products require row-major K=256")
+        if (self.poly or self.dense) and (self.tall or self.width != self.rows):
+            raise ValueError("Square products require a square row-major operand")
 
         if self.k_step not in (32, 64) or (
             self.k_step == 32
@@ -134,7 +139,9 @@ class SymGram:
             args[2:] if cutlass.const_expr(self.dense) else args[1:],
         ).launch(
             grid=(
-                16 if cutlass.const_expr(self.dense and not self.mirror) else 10,
+                16
+                if cutlass.const_expr(self.dense and not self.mirror)
+                else (self.rows // 64) * (self.rows // 64 + 1) // 2,
                 n,
                 1,
             ),
@@ -154,7 +161,7 @@ class SymGram:
                 (tile * 64 + row) * (self.width // 2) + k * (self.k_step // 2) + col
             )
             if cutlass.const_expr(self.tall or (rhs and self.dense)):
-                offset = (k * self.k_step + row) * 128 + tile * 32 + col
+                offset = (k * self.k_step + row) * (self.rows // 2) + tile * 32 + col
             addr = _address(slot, row, col)
             if cutlass.const_expr(self.k_step == 32):
                 addr = _addr32(slot, row, col, not self.tall)
@@ -211,14 +218,25 @@ class SymGram:
         # Packed lower triangle in column groups of length 4, 3, 2, 1.
         c = Int32(tile >= 4) + Int32(tile >= 7) + Int32(tile >= 9)
         r = tile - c * (7 - c) // 2
-        if cutlass.const_expr(self.dense and not self.mirror):
+        if cutlass.const_expr(self.rows == 128):
+            # (0,0), (1,0), (1,1). Reuse the diagonal panel.
+            r, c = Int32(tile != 0), Int32(tile == 2)
+        elif cutlass.const_expr(self.rows != 256):
+            # Column j starts after j*tiles - j*(j-1)/2 lower tiles.
+            tiles = cutlass.const_expr(self.rows // 64)
+            c = Int32(0)
+            for j in cutlass.range_constexpr(1, tiles):
+                c += Int32(tile >= j * tiles - j * (j - 1) // 2)
+            r = tile - c * (2 * tiles - 1 - c) // 2
+        elif cutlass.const_expr(self.dense and not self.mirror):
             r, c = tile // 4, tile % 4
         elif cutlass.const_expr(self.upper):
             r, c = c, r
         warp, lane = cute.arch.warp_idx(), cute.arch.lane_idx()
         row = warp // (self.warps // 2) * 32
         col = warp % (self.warps // 2) * (128 // self.warps)
-        start = batch * 128 * self.width
+        stride = cutlass.const_expr(self.rows // 2)
+        start = batch * stride * self.width
         sm = cutlass.memory.SmemAllocator().allocate_tensor(
             Uint32, cute.make_layout(64 * self.k_step * self.stages), byte_alignment=128
         )
@@ -275,7 +293,12 @@ class SymGram:
         for p in cutlass.range_constexpr(64 // self.warps):
             u = r * 64 + row + p // (32 // self.warps) * 16 + p % 2 * 8
             v = c * 64 + col + p // 2 % (16 // self.warps) * 8
-            off = batch * 32768 + (u + lane // 4) * 128 + v // 2 + lane % 4
+            off = (
+                batch * (self.rows * stride)
+                + (u + lane // 4) * stride
+                + v // 2
+                + lane % 4
+            )
             lo, hi = acc[2 * p], acc[2 * p + 1]
             if cutlass.const_expr(self.poly):
                 old = residual[p]
@@ -324,7 +347,10 @@ class SymGram:
                     extra[1][off] = s
                     if r != c:
                         extra[1][
-                            batch * 32768 + (v + lane // 4) * 128 + u // 2 + lane % 4
+                            batch * (self.rows * stride)
+                            + (v + lane // 4) * stride
+                            + u // 2
+                            + lane % 4
                         ] = cute.arch.movmatrix_trans(s)
             if cutlass.const_expr(self.bf16):
                 word = nvvm.inline_ptx_hl(
@@ -337,6 +363,9 @@ class SymGram:
             out[off] = word
             if cutlass.const_expr(not self.dense or self.mirror):  # noqa: SIM102
                 if r != c:
-                    out[batch * 32768 + (v + lane // 4) * 128 + u // 2 + lane % 4] = (
-                        cute.arch.movmatrix_trans(word)
-                    )
+                    out[
+                        batch * (self.rows * stride)
+                        + (v + lane // 4) * stride
+                        + u // 2
+                        + lane % 4
+                    ] = cute.arch.movmatrix_trans(word)

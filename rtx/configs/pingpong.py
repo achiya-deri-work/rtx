@@ -62,7 +62,19 @@ def pingpong_rejection(config, problem):
         return "ping-pong requires K128 or NVFP4 K256"
     if problem.m % 128 or problem.n % 128 or problem.k % config.tile_k:
         return "ping-pong needs full 128×128 output tiles and complete K tiles"
-    if (config.raster, config.grid_swizzle) not in (("m", 1), ("n", 1), ("n", 2)):
+    # Consecutive blocks can also cover one complete NVFP4 output row
+    # of tiles. This reuses the same A tile across all output channels.
+    full_n = (
+        fp4
+        and config.tile_k == 256
+        and config.raster == "n"
+        and config.grid_swizzle == problem.n // 128
+    )
+    if not full_n and (config.raster, config.grid_swizzle) not in (
+        ("m", 1),
+        ("n", 1),
+        ("n", 2),
+    ):
         return "unsupported ping-pong raster or swizzle"
     if problem.n % (128 * config.grid_swizzle):
         return "ping-pong needs complete N stripes"
