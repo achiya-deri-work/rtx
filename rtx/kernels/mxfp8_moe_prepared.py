@@ -205,7 +205,9 @@ class TypedExpertScaleAux:
 
 @lru_cache(maxsize=128)
 def compile_expert_packed_gemm(experts,problem,config,kind='linear',transport='tma',typed_aux_scales=False,
-                              _byte_scales=False,split=1,active_m_alignment=0,active_k=False,glu_engine='legacy',save_gu=''):
+                              _byte_scales=False,split=1,active_m_alignment=0,active_k=False,glu_engine='legacy',save_gu='',situ=False):
+    if situ and (kind!='glu' or glu_engine!='legacy'):
+        raise ValueError("SiTU requires the static packed GLU")
     if config.scale_layout not in ('row_major','mma128'):
         raise ValueError('Batched packed GEMM requires row-major/native128 scales')
     if typed_aux_scales and kind!='glu':raise ValueError('Typed scale auxiliaries are only used by GLU')
@@ -254,7 +256,7 @@ def compile_expert_packed_gemm(experts,problem,config,kind='linear',transport='t
             kernel=ExpertFragmentGLU(problem,config,'silu','mxfp8',glu_engine)
         else:
             cls=MXFP8PrequantGLUKernel if kind=='glu' else PrequantGLURecomputeDerivative
-            kernel=cls(problem,config,'silu','mxfp8' if kind=='glu' else 'bf16')
+            kernel=cls(problem,config,'situ' if situ else 'silu','mxfp8' if kind=='glu' else 'bf16')
         h=problem.n//2
         shape=(problem.m,(h+31)//32*32 if kind=='glu' else problem.n)
         aux_shape=(problem.m,shape[1]//32 if kind=='glu' else h)
@@ -305,7 +307,7 @@ def compile_expert_packed_gemm(experts,problem,config,kind='linear',transport='t
         return cute.compile(*args, options=options)
     from ._expert_cache import compile_packed
     signature = (experts, problem, config, kind, transport, typed_aux_scales,
-                 _byte_scales, split, active_m_alignment, active_k, glu_engine, save_gu)
+                 _byte_scales, split, active_m_alignment, active_k, glu_engine, save_gu, situ)
     return compile_packed(signature, *args, options=options)
 
 

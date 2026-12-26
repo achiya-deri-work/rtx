@@ -28,6 +28,21 @@ _TYPES = {
 }
 
 
+# These operators have value-based schedules and an identical dynamic ABI.
+# Unrelated launchers (including external experiment classes) remain JIT-only.
+_OBJECT_OPS = frozenset(
+    f"rtx.kernels.{name}" for name in (
+        "mxfp8_moe_saved.Derivative", "mxfp8_saved_dw.Reblock",
+        "mxfp8_vector_quad.VectorQuad", "eden_direct.RoundAxes",
+        "eden_dual_gradient.GuardedDualGradient", "eden_projection.DensePack",
+        "projection_pipeline.Pack", "situ_eden_adjoint.CorrectedDerivative",
+        "situ_eden_peaks.Peaks", "situ_eden_peaks.GradientPeaks",
+        "situ_partner_tile.DenseJoint", "expert_muon.FullMomentum",
+        "expert_muon.FullPublish",
+    )
+)
+
+
 @lru_cache(maxsize=128)
 def _compile(op, types, device):
     tensors = tuple(
@@ -35,8 +50,15 @@ def _compile(op, types, device):
         for t in types
     )
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
-    return cute.compile(
-        op, tensors[0], tensors[1:], Int32(1), Int32(1), stream, options="--enable-tvm-ffi --opt-level 3"
+    from ._expert_cache import compile_static
+
+    # Rows and width are runtime Int32s. The ordered dtype list also fixes
+    # tensor count, alignment and byte-view interpretation.
+    return compile_static(
+        ("saved_operands", op, tuple(t.__name__ for t in types)),
+        op, tensors[0], tensors[1:], Int32(1), Int32(1), stream,
+        options="--enable-tvm-ffi --opt-level 3",
+        enabled=f"{type(op).__module__}.{type(op).__qualname__}" in _OBJECT_OPS,
     )
 
 

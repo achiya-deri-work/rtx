@@ -395,6 +395,11 @@ class ConstrainedMoE(BalancedMoE):
         affinity_precision="fp32",
         backend="mxfp8",
         nvfp4_gate_scale="amax",
+        situ_route_gradient="output",
+        situ_rotation_size=128,
+        situ_square_weights=False,
+        situ_fixed_weight_scale=False,
+        situ_shared_rotation_size=128,
         device=None,
         dtype=torch.bfloat16,
     ):
@@ -410,6 +415,11 @@ class ConstrainedMoE(BalancedMoE):
             router_dim=router_dim,
             backend=backend,
             nvfp4_gate_scale=nvfp4_gate_scale,
+            situ_route_gradient=situ_route_gradient,
+            situ_rotation_size=situ_rotation_size,
+            situ_square_weights=situ_square_weights,
+            situ_fixed_weight_scale=situ_fixed_weight_scale,
+            situ_shared_rotation_size=situ_shared_rotation_size,
             device=device,
             dtype=dtype,
             autotune="off",
@@ -443,7 +453,9 @@ class ConstrainedMoE(BalancedMoE):
             )
         x, _ = self._input_layout(x, None)
         route = self.router(x)
-        if self.backend == "nvfp4":
+        if self.backend == "nvfp4_situ_eden":
+            y = self._situ_routed(x, route, 0)
+        elif self.backend == "nvfp4":
             y = _prepared_nvfp4(
                 x, self.gate_up.weight, self.down.weight, route, self.nvfp4_gate_scale
             )
@@ -458,7 +470,16 @@ class ConstrainedMoE(BalancedMoE):
             f"expert_hidden_features={self.expert_hidden_features}, num_shared_experts={self.num_shared_experts}"
         )
 
-    def autotune_(self, *args, **kwargs):
-        raise NotImplementedError("ConstrainedMoE uses fixed schedules")
+    def _check_tuning_pool(self, x, cu):
+        if self.backend != "nvfp4_situ_eden":
+            raise NotImplementedError("ConstrainedMoE uses fixed schedules")
+        if x is None or x.ndim != 2 or cu is not None:
+            raise ValueError("Expected a single [tokens,d_model] routing pool")
 
-    autotune_experts_ = autotune_
+    def autotune_(self, x=None, **kwargs):
+        self._check_tuning_pool(x, kwargs.get("cu_seqlens"))
+        return super().autotune_(x, **kwargs)
+
+    def autotune_experts_(self, x=None, **kwargs):
+        self._check_tuning_pool(x, kwargs.get("cu_seqlens"))
+        return super().autotune_experts_(x, **kwargs)

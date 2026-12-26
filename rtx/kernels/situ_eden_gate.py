@@ -48,31 +48,37 @@ class Gate(PingPongGemm, Codec):
             for j in cutlass.range_constexpr(32):
                 i = p * 32 + j
                 lr, lc = coords[2 * i][0], coords[2 * i][1] // 2
-                row, col = tile[0] * 128 + lr, tile[1] * 64 + lc
+                row, col = tile[2] * self.m + tile[0] * 128 + lr, tile[1] * 64 + lc
                 scale = factor * r[row]
                 gate, up = acc[2 * i] * scale, acc[2 * i + 1] * scale
-                word = nvvm.inline_ptx_hl(
-                    "cvt.rn.bf16x2.f32 {$w0}, {$r1}, {$r0};",
-                    write_only_types=[Uint32],
-                    read_only_args=[gate, up],
-                )
-                nvvm.inline_ptx_hl(
-                    "st.global.u32 [{$r0}], {$r1};",
-                    read_only_args=[out.iterator + offset(row, col, h) * 2, word],
-                )
+                if cutlass.const_expr(self.save_pre):
+                    word = nvvm.inline_ptx_hl(
+                        "cvt.rn.bf16x2.f32 {$w0}, {$r1}, {$r0};",
+                        write_only_types=[Uint32],
+                        read_only_args=[gate, up],
+                    )
+                    nvvm.inline_ptx_hl(
+                        "st.global.u32 [{$r0}], {$r1};",
+                        read_only_args=[out.iterator + offset(row, col, h) * 2, word],
+                    )
                 z, _, _ = self._values(gate, up)
                 scratch[lr, self.gate_column(lr, lc % width)] = z
             cute.arch.barrier(barrier_id=6 + wg, number_of_threads=128)
             tid = cute.arch.thread_idx()[0] % 128
             for i in cutlass.range(0, 2, unroll=1):
                 lr, lc = (i * 128 + tid) // (width // 16), tid % (width // 16) * 16
-                at = (tile[0] * 128 + lr) * h + tile[1] * 64 + p * width + lc
+                at = (
+                    (tile[2] * self.m + tile[0] * 128 + lr) * h
+                    + tile[1] * 64
+                    + p * width
+                    + lc
+                )
                 self._gate_group(scratch, lr, lc, q, s, at, h)
             cute.arch.barrier(barrier_id=6 + wg, number_of_threads=128)
 
 
 @lru_cache(maxsize=32)
-def compile_gate(m, n, k):
+def compile_gate(m, n, k, experts=1, save_pre=True):
     cfg = pingpong_config(fp4=True, tile_k=128)
 
     def matrix(t, r, c):
@@ -81,16 +87,18 @@ def compile_gate(m, n, k):
     def vector(t, n):
         return cute.runtime.make_fake_tensor(t, (n,), stride=(1,), assumed_align=4)
 
-    kernel = Gate(NVFP4Problem(m, n, k), cfg, outer_factor_mode="pair")
+    kernel = Gate(NVFP4Problem(m, n, k), cfg, outer_factor_mode="pair", experts=experts)
     # Leave room for both private exchanges in the native K128 pipeline.
     kernel.ab_stage = 3
+    kernel.save_pre = save_pre
+    m *= experts
     return cute.compile(
         kernel,
         matrix(Float4E2M1FN, m, k),
-        matrix(Float4E2M1FN, n, k),
+        matrix(Float4E2M1FN, experts * n, k),
         _fake_nvfp4_scales(m, k, cfg),
-        _fake_nvfp4_scales(n, k, cfg),
-        matrix(BFloat16, m, n),
+        _fake_nvfp4_scales(experts * n, k, cfg),
+        matrix(BFloat16, m, n) if save_pre else matrix(BFloat16, 1, 8),
         (
             vector(Float32, 2),
             vector(Float32, m),

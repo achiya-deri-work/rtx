@@ -86,11 +86,15 @@ class SavedBuilder(Builder):
 
 class SavedExperts(torch.autograd.Function):
     @staticmethod
-    def forward(ctx,x,gu,down,ids,weights,inverse,config_key,bf16_dw):
+    def forward(ctx,x,gu,down,ids,weights,inverse,config_key,bf16_dw,situ=False):
         shape=(x.shape[0],x.shape[1],gu.shape[0],ids.shape[1],inverse.shape[1],down.shape[2])
         from .moe import _parse
         product = _parse(config_key).training_state in ('saved_product','gate_up_bf16','gate_up_mxfp8')
         phase,ctx.backward_phase=_phases(product,bf16_dw)
+        if situ:
+            if not product or bf16_dw:
+                raise ValueError("SiTU requires saved product and MXFP8 gradients")
+            phase,ctx.backward_phase="situ_product_forward","situ_product_backward"
         key,dtypes,sizes,views,outputs=layout(shape,config_key,phase)
         buffers=allocate(x,dtypes,sizes,views)
         execute([x,gu.flatten(0,1),down.flatten(0,1),ids,weights,inverse],buffers,key)
@@ -106,7 +110,7 @@ class SavedExperts(torch.autograd.Function):
         buffers=allocate(x,dtypes,sizes,views)
         execute([x,gu.flatten(0,1),down.flatten(0,1),ids,weights,inverse,dy.contiguous(),*saved],buffers,key)
         dx,dgu,dd,dr=(buffers[i] for i in outputs)
-        return dx,dgu.view(gu.shape),dd.view(down.shape),None,dr,None,None,None
+        return (dx,dgu.view(gu.shape),dd.view(down.shape),None,dr,None,None,None,None)[:len(ctx.needs_input_grad)]
 
 
 def saved_train_call(operands,dy,config):
@@ -135,7 +139,14 @@ def gate_up_backward(builder):
     p=builder.config.prepared
     cs=p.physical_capacity(c)
     operands=((-3,e,d,h,'transpose',False,False),(-2,e,2*h,d,'transpose',False,False))
-    qdt,qgut,qd=builder.prepare((*operands,(-3,e,d,h,'row',False,False)))
+    if builder.reuse_situ:
+        # Backward slots 1,2 carry transposed data. Scale inputs follow
+        # the saved product, BF16 preactivations and BF16 expert output.
+        if not builder.save_output or builder.gate_up_state!='bf16':
+            raise ValueError("Reused SiTU requires BF16 gate/up and saved expert output")
+        qdt,qgut,qd=(-2,-12),(-3,-13),None
+    else:
+        qdt,qgut,qd=builder.prepare((*operands,(-3,e,d,h,'row',False,False)))
     indexed=p.gate_dw_engine=='indexed'
     index=builder.tensor((e*cs,1),torch.int32)
     qdy,qdyt=builder.pair(cs,d),builder.pair(d,cs)
@@ -151,6 +162,6 @@ def gate_up_backward(builder):
     packed=builder.gate_up_state=='mxfp8'
     qh=(-8,-9)
     qp,qpt,qht=builder.pair(cs,2*h),builder.pair(2*h,cs),builder.pair(h,cs)
-    builder.step('mxfp8_moe_saved','compile_derivative',(e,cs,h,packed),
+    builder.step('mxfp8_moe_saved','compile_derivative',(e,cs,h,packed,False,builder.situ_product),
                  (dh,-10,-11 if packed else -9,*qh,*qp,*qpt,*qht))
     return builder.finish_backward(qh,qd,qp,qpt,qht,qgut,qxt,qdyt,index,True)

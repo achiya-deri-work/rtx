@@ -29,6 +29,27 @@ class Buffer:
 
 class Builder:
     def __init__(self, shape, config, phase):
+        # Experimental handoff to a compiler-visible reduction with shared SiTU.
+        self.slot_output = phase in ('slots_situ_product_forward', 'slots_situ_product_backward')
+        if self.slot_output:
+            if (config.training_state != 'gate_up_bf16' or not config.save_expert_output
+                    or config.family != 'grouped_prepared'
+                    or config.prepared.forward_row_layout == 'compact'
+                    or config.prepared.forward_engine == 'onchip'
+                    or config.prepared.active_prefix):
+                raise ValueError("Slot handoff requires saved full-row SiTU outputs")
+            phase = phase.removeprefix('slots_')
+        self.reuse_situ = phase in ('reuse_situ_product_forward', 'reuse_situ_product_backward')
+        if self.reuse_situ:
+            phase = phase.removeprefix('reuse_')
+        self.frozen_situ = phase == 'situ_frozen_forward'
+        if self.frozen_situ:
+            phase = 'forward'
+        self.situ_product = phase in ('situ_product_forward', 'situ_product_backward')
+        if self.situ_product:
+            if not config.gate_up_state:
+                raise ValueError("MXFP8 SiTU needs saved gate and up")
+            phase = phase.removeprefix('situ_')
         self.product = phase in ('product_forward', 'product_backward')
         self.shape,self.config,self.phase=shape,config,phase.removeprefix('product_')
         self.buffers=[];self.steps=[];self.outputs=[]
@@ -151,9 +172,13 @@ class Builder:
         parameters=(self.shape[2],MXFP8Problem(m,n,k),getattr(p,stage),kind,transport,split,*prefix_parameters)
         if stage=='gate_up' and self.gate_up_state:
             parameters=(*parameters,0,False,'legacy',self.gate_up_state)
+            if self.situ_product:
+                parameters=(*parameters,True)
             self.saved_gu=(self.pair(2*m,n//2) if self.gate_up_state=='mxfp8'
                            else (self.tensor((self.shape[2]*m,n)),))
             aux=(aux,self.saved_gu if len(self.saved_gu)==2 else self.saved_gu[0])
+        elif stage=='gate_up' and self.frozen_situ:
+            parameters=(*parameters,0,False,'legacy','',True)
         elif stage=='gate_up' and p.forward_glu_engine!='legacy':
             parameters=(self.shape[2],MXFP8Problem(m,n,k),getattr(p,stage),kind,transport,split,
                         *(prefix_parameters or (0,False)),p.forward_glu_engine)
@@ -167,6 +192,13 @@ class Builder:
         n,d,e,c,k,h=self.shape;p=self.config.prepared;cs=p.physical_capacity(c)
         once=p.input_preparation!='gather_bf16'
         gathered=self.tensor((e*cs,d)) if copy_bf16 or not once else -1
+        if self.frozen_situ or self.reuse_situ:
+            # Weights are packed once in the snapshot. Both scale grids are
+            # inputs, independent of the temporary activation buffers.
+            if not once or copy_bf16:
+                raise ValueError('Frozen SiTU uses packed input gathering')
+            (global_x,)=self.prepare(((-1,1,n,d,'row',False,True),))
+            return gathered,self.gather_packed(global_x,gathered,False),(-2,-7),(-3,-8)
         if once:
             global_x,qgu,qd=self.prepare(((-1,1,n,d,'row',False,True),
                 (-2,e,2*h,d,'row',True,False),(-3,e,d,h,'row',False,False)))
@@ -245,6 +277,17 @@ class Builder:
 
     def build(self):
         from .configs.moe_backward import token_reduce_rejection
+        if self.phase in ('situ_pack','situ_train_pack'):
+            _,d,e,_,_,h=self.shape
+            operands=((-1,e,2*h,d,'row',True,False),(-2,e,d,h,'row',False,False))
+            if self.phase=='situ_train_pack':
+                # The adjoint uses normals along a different reduction axis.
+                # Quantize both transposes directly from the BF16 matrices.
+                operands+=((-2,e,d,h,'transpose',False,False),(-1,e,2*h,d,'transpose',False,False))
+            for ref in references(self.prepare(operands)):
+                self.buffers[ref]=replace(self.buffers[ref],output=True)
+                self.outputs.append(ref)
+            return self
         if self.product:
             from ._moe_saved import product_rejection
             if reason:=product_rejection(self.config,self.shape):
@@ -290,8 +333,9 @@ class Builder:
             else:
                 _,qx,qgu,qd=self.forward_operands(False)
                 out,qh=self.projections(qx,qgu,qd)
-            result=self.tensor((n,d),torch.float32,output=True)
-            self.movement(out,result,'combine')
+            if not self.slot_output:
+                result=self.tensor((n,d),torch.float32,output=True)
+                self.movement(out,result,'combine')
             if self.product:
                 # Forward-owned exact tensors never pin temporary arenas.
                 state=(*qh,*self.saved_gu)
@@ -516,7 +560,10 @@ class Builder:
                  p.indexed_dw_token_lanes,p.indexed_dw_gather_pairs,p.indexed_dw_producer_warps),
                 (qpt[0],qpt[1],-1,gathered,dgu))
         else:self.gemm(qpt,qxt,dgu,'gate_dw',2*h,d,cs)
-        if not early_dx:
+        if self.slot_output:
+            dx=dxg
+            self.buffers[dx]=replace(self.buffers[dx],output=True)
+        elif not early_dx:
             dx=self.tensor((n,d),output=True);self.movement(dxg,dx,'dx')
         self.outputs=[dx,dgu,ddown,dw_route];return self
 

@@ -1,0 +1,113 @@
+"""Optional H128 expert projection using half of a 128-channel weight panel."""
+
+import torch
+
+from .experimental_situ_eden import _aligned, _check_buffers
+from .experimental_situ_moe import _layout, _panel_project_fake
+from .fp4 import _check_sm12x, _packed_fp4_view
+
+
+@torch.library.custom_op(
+    "rtx_experimental::situ_half_panel", mutates_args=(), device_types="cuda"
+)
+def half_panel(
+    a: torch.Tensor,
+    b: torch.Tensor,
+    sa: torch.Tensor,
+    sb: torch.Tensor,
+    factors: torch.Tensor,
+    ids: torch.Tensor,
+    weights: torch.Tensor,
+    inverse: torch.Tensor,
+    panel: int,
+    k128: bool,
+    combine: bool,
+    wide_down: bool = False,
+) -> torch.Tensor:
+    """The weight ABI is still 128 channels. Only the BF16 scratch is narrower."""
+    _check_sm12x(a.device)
+    if (
+        panel != 128
+        or ids.ndim != 2
+        or b.ndim != 2
+        or ids.shape[0] == 0
+        or (wide_down and not combine)
+    ):
+        raise ValueError("Expected native 128-channel H128 weight panels")
+    _, d, e, c, k, cs = _layout(ids, inverse, b.shape[0] // ids.shape[0])
+    if a.device != ids.device or k > 16:
+        raise ValueError("Expected <=16 routes on the same GPU")
+    h = 128 if combine else 256
+    _aligned(e * cs, h)
+    _aligned(e * d, h)
+    sf = torch.float8_e4m3fn
+    _check_buffers(
+        a.device,
+        [a, b, sa, sb, factors, weights],
+        [
+            ((e * cs, h // 2), torch.uint8),
+            ((e * d, h // 2), torch.uint8),
+            ((e * cs, h // 16), sf),
+            ((e * d, h // 16), sf),
+            ((2 if combine else e * cs,), torch.float32),
+            ((e, c), torch.float32),
+        ],
+    )
+    if any(x.data_ptr() % 16 for x in (a, b, sa, sb)):
+        raise ValueError("Expected aligned expert operands")
+    with torch.cuda.device(a.device):
+        result = _panel_project_fake(
+            a, b, sa, sb, factors, ids, weights, inverse, panel, k128, combine
+        )
+        scratch = a.new_empty((e * cs, 64), dtype=torch.bfloat16)
+        launch = _prepare(
+            (a, b, sa, sb, factors, ids, weights, inverse),
+            scratch,
+            result,
+            wide_down if combine else True,
+            4,
+            16,
+            128 if combine or k128 else 256,
+        )
+        launch()
+        return result
+
+
+half_panel.register_fake(_panel_project_fake)
+
+
+def _prepare(data, scratch, y, wide, vector, lanes, tile):
+    from .kernels.mxfp8_moe_token_reduce import compile_panel_reduce
+    from .kernels.situ_half_panel import compile_half_panel
+
+    a, b, sa, sb, factors, ids, weights, inverse = data
+    e, c = ids.shape
+    n, r = inverse.shape
+    cs = scratch.shape[0] // e
+    k = a.shape[1] * 2
+    combine = k == 128
+    d = y.shape[1]
+    reduce = compile_panel_reduce(
+        n, 64, e, c, r, cs, d, combine, vector=vector, lanes=lanes
+    )
+    gemms = [compile_half_panel(e, cs, k, h, wide, tile) for h in range(2)]
+    aq, bq = _packed_fp4_view(a), _packed_fp4_view(b).view(d // 128, e * 128, k // 2)
+    ax = sa.view(e * cs // 128, k // 128, 1024)
+    bx = sb.view(d // 128, e, k // 128, 1024)
+
+    def run():
+        for j in range(d // 128):
+            for h, gemm in enumerate(gemms):
+                start = j * 128 + h * 64
+                gemm(aq, bq[j], ax, bx[j], scratch, factors)
+                reduce(
+                    scratch,
+                    ids,
+                    inverse,
+                    weights,
+                    scratch,
+                    y.narrow(1, start, 64),
+                    weights,
+                )
+
+    return run

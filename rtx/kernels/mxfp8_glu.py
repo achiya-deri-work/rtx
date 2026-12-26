@@ -14,6 +14,7 @@ from cutlass.experimental.primitives import nvvm_wrapper as nvvm
 
 from ..configs.glu import DEFAULT_GLU_CONFIG, glu_rejection
 from .mxfp8_fwd import MXFP8LinearFwdKernel
+from .mxfp8_saved import _tanh, sigmoid
 
 
 class MXFP8GLUKernel(MXFP8LinearFwdKernel):
@@ -142,6 +143,13 @@ class MXFP8GLUKernel(MXFP8LinearFwdKernel):
             return cute.arch.fmax(gate, Float32(0), nan=True)
 
     @cute.jit
+    def _product(self, gate, up):
+        if cutlass.const_expr(self.activation == "situ"):
+            return Float32(100.0) * _tanh(gate * 0.25) * sigmoid(gate) * _tanh(up * 0.04)
+        else:
+            return self._activate(gate) * up
+
+    @cute.jit
     def _pack_state(self, storage, accumulators, coordinates, data, codes, block_m, block_n, tidx):
         # Emit the same two BF16-rounded planes as the standalone quantizer.
         # Each warp owns one 32-channel group, including a zero-padded tail.
@@ -203,7 +211,7 @@ class MXFP8GLUKernel(MXFP8LinearFwdKernel):
                     coord = coordinates[2*i]
                     value = Float32(0)
                     if coord[0] < self.problem.m and coord[1] < self.problem.n:
-                        value = self._activate(accumulators[2*i])*accumulators[2*i+1]
+                        value = self._product(accumulators[2*i], accumulators[2*i+1])
                     values[i] = value
             quantized,decoded_scales = self._quantize_registers(values,coordinates,storage,tidx,block_m,block_n)
             if tidx < cfg.num_mma_warps*32:
@@ -220,7 +228,7 @@ class MXFP8GLUKernel(MXFP8LinearFwdKernel):
             if tidx < cfg.num_mma_warps * 32:
                 for i in range(cute.size(accumulators) // 2, unroll_full=True):
                     coord = coordinates[2*i]
-                    value = self._activate(accumulators[2*i]) * accumulators[2*i+1]
+                    value = self._product(accumulators[2*i], accumulators[2*i+1])
                     if coord[0] < self.problem.m and coord[1] < self.problem.n:
                         if cutlass.const_expr(self.glu_tma_store):
                             if full_output:
@@ -239,7 +247,7 @@ class MXFP8GLUKernel(MXFP8LinearFwdKernel):
                     for i in range(cute.size(accumulators)//2, unroll_full=True):
                         coord = coordinates[2*i]
                         scratch[coord[0] - block_m*cfg.tile_m,
-                                (coord[1] - block_n*cfg.tile_n)//2] = self._activate(accumulators[2*i]) * accumulators[2*i+1]
+                                (coord[1] - block_n*cfg.tile_n)//2] = self._product(accumulators[2*i], accumulators[2*i+1])
                 else:
                     for i in range(cute.size(accumulators), unroll_full=True):
                         coord = coordinates[i]
@@ -263,7 +271,7 @@ class MXFP8GLUKernel(MXFP8LinearFwdKernel):
                         if cutlass.const_expr(self.register_epilogue):
                             value = scratch[row,col+v]
                         else:
-                            value = self._activate(scratch[row,2*(col+v)])*scratch[row,2*(col+v)+1]
+                            value = self._product(scratch[row,2*(col+v)], scratch[row,2*(col+v)+1])
                     if gr >= self.problem.m or gc+v >= self.problem.n//2:
                         value = Float32(0)
                     values[v] = value

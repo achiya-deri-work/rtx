@@ -36,12 +36,12 @@ def quant46(t, f, square):
     return out.reshape_as(t)
 
 
-def rotate(t, signs):
+def rotate(t, signs, size=128):
     a = t.contiguous().view(-1, 128) * signs
-    for i in range(7):
+    for i in range(size.bit_length() - 1):
         b, c = a.reshape(-1, 2, 1 << i).unbind(1)
         a = torch.stack((b + c, b - c), 1).reshape(-1, 128)
-    return a.reshape_as(t) * 128**-0.5
+    return a.reshape_as(t) * size**-0.5
 
 
 def test_contract():
@@ -99,7 +99,7 @@ def test_codecs():
         torch.testing.assert_close(tmp, ref.corrected_scales)
 
 
-def reference(x, gu, w, dy, alpha, square, batched=False):
+def reference(x, gu, w, dy, alpha, square, batched=False, rotation_size=128):
     if batched:
         n = dy.numel() // 16
         p = x.shape[0] * gu.shape[0] // 16
@@ -117,7 +117,7 @@ def reference(x, gu, w, dy, alpha, square, batched=False):
         return (2 * torch.randint(0, 2, (128,), device=x.device) - 1).float()
 
     def mm(g, partner, s):
-        b = prepare_extended(rotate(g, s))
+        b = prepare_extended(rotate(g, s, rotation_size))
         codes, outer = finalize_scales(
             b.corrected_scales,
             next(rounding).view_as(b.corrected_scales)
@@ -126,7 +126,7 @@ def reference(x, gu, w, dy, alpha, square, batched=False):
         )
         a = (b.values * codes.float().unsqueeze(-1) * outer).reshape_as(g)
         v, f = partner
-        return a @ quant46(rotate(v.T, s), f * 32, False).T
+        return a @ quant46(rotate(v.T, s, rotation_size), f * 32, False).T
 
     r = x.abs().amax(1, keepdim=True).float().clamp(2**-12, 2**12).pow(alpha)
     a, b, d = pack(x.float() / r), pack(gu.float()), pack(w.float())
@@ -272,15 +272,15 @@ def test_delayed_snapshot_and_graph(linear):
 
 
 @gpu
-@pytest.mark.parametrize("batch", [False, True])
-def test_tune_resume(tmp_path, monkeypatch, batch):
+@pytest.mark.parametrize("batch,size", [(False, 128), (True, 128), (True, 16)])
+def test_tune_resume(tmp_path, monkeypatch, batch, size):
     from rtx.autotune import situ_eden as tuning
 
     args, _ = data()
     before = [a.detach().clone() for a in args]
     rng = torch.cuda.get_rng_state()
     first = tuning.tune_situ_eden(
-        *args, output_dir=tmp_path, max_trials=2, batch_draws=batch
+        *args, output_dir=tmp_path, max_trials=2, batch_draws=batch, rotation_size=size
     )
     assert first.evaluated_trials == 2
 
@@ -289,7 +289,7 @@ def test_tune_resume(tmp_path, monkeypatch, batch):
 
     monkeypatch.setattr(tuning, "situ_eden", unexpected)
     again = tuning.tune_situ_eden(
-        *args, output_dir=tmp_path, max_trials=2, batch_draws=batch
+        *args, output_dir=tmp_path, max_trials=2, batch_draws=batch, rotation_size=size
     )
     assert again.evaluated_trials == 0 and first.config == again.config
     assert torch.equal(rng, torch.cuda.get_rng_state())
@@ -440,7 +440,7 @@ def test_adjoint_schedule_contract():
 
 @gpu
 @pytest.mark.parametrize(
-    "path", ["strips", "wide", "wide_bank", "wide_refine", "wide_max"]
+    "path", ["strips", "strips_wide", "wide", "wide_bank", "wide_refine", "wide_max"]
 )
 @pytest.mark.parametrize("joint", [True, False])
 def test_adjoint_matched_draws(path, joint):
@@ -726,7 +726,7 @@ def test_specialized_grid_choices():
 
 
 @gpu
-@pytest.mark.parametrize("path", ["tma", "pingpong"])
+@pytest.mark.parametrize("path", ["tma", "pingpong", "pairs"])
 @pytest.mark.parametrize("joint,restore", [(True, True), (False, False)])
 def test_native_gate_layout_and_gradients(path, joint, restore):
     from dataclasses import replace
@@ -918,3 +918,208 @@ def test_joint_peak_outstanding_forwards(alpha, square):
     got = run(a)
     assert torch.equal(after, torch.cuda.get_rng_state())
     assert all(torch.equal(l, r) for l, r in zip(ref, got, strict=True))
+
+
+@gpu
+@pytest.mark.parametrize("path", ["strips", "wide_refine", "paired"])
+def test_short_rotation_oracle(path):
+    from rtx.experimental_situ_eden import SiTUSchedule
+
+    args, dy = data()
+    state = torch.cuda.get_rng_state()
+    plan = SiTUSchedule(
+        joint_round=True,
+        batch_draws=True,
+        adjoint_path=path,
+        linear_pack=True,
+        gate_stripe=True,
+        gate_staged=True,
+        gate_path="tma",
+        joint_peaks=True,
+        pack_scales=True,
+        dy_tile="32x16",
+        gu_tile="16x16",
+        x_tile="32x16",
+        z_tile="16x16",
+    )
+    y = situ_eden(*args, schedule=plan, rotation_size=16)
+    actual = (y, *torch.autograd.grad(y, args, dy))
+    torch.cuda.set_rng_state(state)
+    with torch.no_grad():
+        expected = reference(*args, dy, 0.5, False, batched=True, rotation_size=16)
+    for a, b in zip(actual, expected, strict=True):
+        error = (a.float() - b).norm() / b.norm()
+        assert error < 0.025, error
+
+
+@gpu
+@pytest.mark.parametrize("n,k128", [(256, True), (768, False)])
+def test_projection_pair(n, k128):
+    from rtx.experimental_eden_projection import eden_projection
+
+    torch.manual_seed(724)
+    m, d = 512, 256
+    x = torch.randn(m, d, device="cuda").bfloat16().requires_grad_()
+    w = torch.randn(n, d, device="cuda").mul_(0.02).bfloat16().requires_grad_()
+    dy = torch.randn(m, n, device="cuda").mul_(0.01).bfloat16()
+    rng = torch.cuda.get_rng_state()
+    y = eden_projection(x.view(2, -1, d), w, k128=k128).view(m, n)
+    actual = (y, *torch.autograd.grad(y, (x, w), dy))
+    torch.cuda.set_rng_state(rng)
+    count = dy.numel() // 16
+    coins, rx, rw = torch.rand(256 + 2 * count, device="cuda").split(
+        (256, count, count)
+    )
+    sx, sw = (2 * (coins.view(2, 128) >= 0.5).float() - 1).unbind()
+
+    def operand(t):
+        f = t.float().abs().amax() / 1536
+        return quant46(t.float(), f, False), f
+
+    def grad(g, p, outer, sign, u):
+        block = prepare_extended(rotate(g.float(), sign, 16))
+        codes, scale = finalize_scales(
+            block.corrected_scales, u.view_as(block.corrected_scales)
+        )
+        v = (block.values * codes.float().unsqueeze(-1) * scale).reshape_as(g)
+        return v @ quant46(rotate(p.T, sign, 16), outer * 32, False).T
+
+    with torch.no_grad():
+        a, fa = operand(x)
+        b, fb = operand(w)
+        expected = (a @ b.T, grad(dy, b, fb, sx, rx), grad(dy.T, a, fa, sw, rw))
+        for t, r in zip(actual, expected, strict=True):
+            error = (t.float() - r).norm() / r.norm()
+            assert error < 0.015, error
+    for which in (0, 1):
+        a, b = [t if i == which else t.detach() for i, t in enumerate((x, w))]
+        out = eden_projection(a, b, k128=k128)
+        vjp = torch.autograd.grad(out, (a, b)[which], dy)[0]
+        assert torch.isfinite(vjp).all()
+
+
+@gpu
+def test_projection_joint_pack():
+    from rtx.experimental_eden_projection import eden_projection
+
+    x = torch.randn(512, 768, device="cuda").bfloat16()
+    w = torch.randn(2304, 768, device="cuda").mul_(0.02).bfloat16()
+    x[0, 0] = 12
+    w[-1, -1] = -1.5
+    x.requires_grad_()
+    w.requires_grad_()
+    dy = torch.randn(512, 2304, device="cuda").bfloat16()
+    for fn in (
+        eden_projection,
+        torch.compile(
+            eden_projection,
+            fullgraph=True,
+            dynamic=False,
+            options={"triton.cudagraphs": False},
+        ),
+    ):
+        outputs = []
+        for packing in ("separate", "joint", "fixed"):
+            torch.manual_seed(711)
+            y = fn(x, w, packing=packing)
+            outputs.append((y, *torch.autograd.grad(y, (x, w), dy)))
+        for a, b, c in zip(*outputs, strict=True):
+            assert torch.equal(a, b) and torch.equal(b, c)
+
+
+def test_short_search_space():
+    from rtx.autotune.situ_eden import _search_space
+
+    with pytest.raises(ValueError, match="batched draws"):
+        _search_space(8192, 768, 1536, 768, 170, False, rotation_size=16)
+    for d in (512, 768, 1024):
+        plan, axes, update = _search_space(
+            8192, d, 1536, d, 170, True, rotation_size=16
+        )
+        assert plan.batch_draws and plan.joint_round
+        assert "paired" in axes["adjoint_path"] and "joint_round" not in axes
+        assert (
+            "paired"
+            not in _search_space(8192, d, 1536, d, 170, True)[1]["adjoint_path"]
+        )
+        for name, values in axes.items():
+            for v in values:
+                assert update(plan, name, v).joint_round
+
+
+@gpu
+@pytest.mark.parametrize("m,k", [(128, 128), (512, 768), (1024, 2304)])
+def test_dual_gradient(m, k):
+    from rtx.experimental_situ_eden import _dual_gradient, _prepare
+
+    torch.manual_seed(42)
+    sx, sw = torch.rand(2, 128, device="cuda")
+    for shift in (0, 1):
+        g = torch.empty(m * k + shift, dtype=torch.bfloat16, device="cuda")[
+            shift:
+        ].view(m, k)
+        g.normal_()
+        g[::11] = 0
+        g[3::19] *= 128
+        g[:, 7::41] *= 2**-14
+        expected = (
+            *_prepare(g, [sx], "dx", rotation_size=16),
+            *_prepare(g, [sw], "dw", 32, 16, rotation_size=16),
+        )
+        for a, b in zip(_dual_gradient(g, sx, sw), expected, strict=True):
+            assert torch.equal(a, b)
+
+
+@gpu
+def test_paired_dense_gradients():
+    from rtx.experimental_eden_projection import eden_projection
+    from rtx.experimental_situ_eden import SiTUSchedule
+
+    args, dy = data(m=512, k=512, h=768, o=384)
+
+    def dense(x, g, w, paired):
+        plan = SiTUSchedule(
+            batch_draws=True,
+            joint_round=True,
+            pack_scales=True,
+            adjoint_path="paired" if paired else "wide_refine",
+            joint_dy=paired,
+            dy_tile="32x16",
+            gate_path="tma",
+            gate_stripe=True,
+            gate_staged=True,
+        )
+        return situ_eden(x, g, w, schedule=plan, rotation_size=16)
+
+    def proj(x, w, paired):
+        return eden_projection(x, w, packing="fixed", joint_dy=paired)
+
+    for fn, inputs in [
+        (dense, args),
+        (proj, (args[0], args[2][:, :512].contiguous().detach().requires_grad_())),
+    ]:
+        compiled = torch.compile(
+            fn, fullgraph=True, dynamic=False, options={"triton.cudagraphs": False}
+        )
+        for i in range(2):
+            with torch.no_grad():
+                inputs[0].normal_()
+                dy.normal_(std=0.01)
+            results = []
+            for flag in (False, True):
+                torch.manual_seed(718 + i)
+                y = compiled(*inputs, flag)
+                results.append(
+                    (y, *torch.autograd.grad(y, inputs, dy), torch.cuda.get_rng_state())
+                )
+            for a, b in zip(*results, strict=True):
+                assert torch.equal(a, b)
+
+
+@gpu
+def test_dual_gradient_opcheck():
+    from rtx.experimental_situ_eden import _dual_gradient
+
+    x = torch.randn(128, 256, dtype=torch.bfloat16, device="cuda")
+    sx, sw = torch.rand(2, 128, device="cuda")
+    torch.library.opcheck(_dual_gradient, (x, sx, sw))

@@ -99,10 +99,10 @@ def compile_expert_quant(experts,specs,config,transpose_mode='staged',grid_mode=
 
 @lru_cache(maxsize=128)
 def compile_expert_packed_gemm(experts,problem,config,kind='linear',transport='tma',split=1,
-                              active_m_alignment=0,active_k=False,glu_engine='legacy',save_gu=''):
+                              active_m_alignment=0,active_k=False,glu_engine='legacy',save_gu='',situ=False):
     from .mxfp8_moe_prepared import compile_expert_packed_gemm as original
     return original(experts,problem,config,kind,transport,_byte_scales=True,split=split,
-                    active_m_alignment=active_m_alignment,active_k=active_k,glu_engine=glu_engine,save_gu=save_gu)
+                    active_m_alignment=active_m_alignment,active_k=active_k,glu_engine=glu_engine,save_gu=save_gu,situ=situ)
 
 
 @lru_cache(maxsize=128)

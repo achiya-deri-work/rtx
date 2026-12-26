@@ -7,6 +7,9 @@ this is not yet a production performance recommendation.**
 
 ## Public contract
 
+For the experimental dense SwiGLU path that retains both gate and up, see
+[saved preactivations, tuning and measurements](mxfp8_saved_swiglu.md).
+
 `backward_state="recompute"` is the default throughout this guide.
 The constructor also defaults to `autotune="off"`. For repeated training
 use `autotune="balanced"` or calibrate with `autotune_` before compiling.

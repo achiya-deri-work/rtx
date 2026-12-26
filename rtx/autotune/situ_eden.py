@@ -6,8 +6,18 @@ from statistics import median
 
 import torch
 
-from ..experimental_situ_eden import SiTUSchedule, _arguments, situ_eden
+from ..experimental_situ_eden import (
+    _JOINED,
+    _JOINT_TILES,
+    _PACK_GRIDS,
+    _SPLIT_DW,
+    SiTUSchedule,
+    _arguments,
+    _hidden_panel_rows,
+    situ_eden,
+)
 from .core import DiscreteKernelAdapter, KernelContext, stable_id
+from .first_hit import cached_first_hit
 from .legacy import DeviceFingerprint
 from .measurement import capture_graph, measure_graph_batches
 from .outcomes import TrialOutcome, raise_if_fatal_device_context_error
@@ -35,7 +45,27 @@ def _preparation_choices(m, k, h, o, sm_count):
     }
 
 
-def _search_space(m, k, h, o, sm_count, batch_draws, alpha=0.5):
+def _search_space(
+    m,
+    k,
+    h,
+    o,
+    sm_count,
+    batch_draws,
+    alpha=0.5,
+    rotation_size=128,
+    *,
+    allow_split_k=False,
+):
+    if type(allow_split_k) is not bool:
+        raise ValueError("Expected bool allow_split_k")
+    short = rotation_size == 16
+    if (
+        type(rotation_size) is not int
+        or rotation_size not in (16, 128)
+        or (short and not batch_draws)
+    ):
+        raise ValueError("Use RHT128 or RHT16 with batched draws")
     # Try a coupled layout change in one trial. Individual operands remain
     # independent coordinates for longer searches.
     tiles = _preparation_choices(m, k, h, o, sm_count)
@@ -45,6 +75,13 @@ def _search_space(m, k, h, o, sm_count, batch_draws, alpha=0.5):
         if sparse
         else ("wide_refine", "wide_bank", "wide", "fused")
     )
+
+    if short:
+        # Both directions reuse one derivative tile. Compare the fused
+        # alternative first on compute-heavy shapes.
+        paths = (
+            ("paired", "wide_refine") if k <= 768 else ("wide_refine", "paired")
+        ) + ("strips_wide", "wide_bank")
 
     # K128 half tiles keep full native scale blocks. Extra scale traffic
     # pays off mainly when the 128x128 grid leaves SMs without work.
@@ -82,6 +119,8 @@ def _search_space(m, k, h, o, sm_count, batch_draws, alpha=0.5):
         gu_dw_tile=gu[0],
         dx_k128=bool(gu[0]),
     )
+    if short:
+        initial = replace(initial, pack_scales=True, joint_dy=True)
     old = SiTUSchedule(
         batch_draws=batch_draws,
         joint_round=True,
@@ -158,9 +197,200 @@ def _search_space(m, k, h, o, sm_count, batch_draws, alpha=0.5):
         }
     )
 
+    if short:
+        # Non-joint rounding uses 128-point transforms in the partner path.
+        axes.pop("joint_round")
+        axes["joint_dy"] = (True, False)
+        axes["bundle"] = ("initial", "compact", "long")
+        if joint_peaks:
+            # The dY and partner packs share a layout. Let one mutation
+            # select the complete schedule from an incompatible parent.
+            seeds["joined"] = replace(
+                initial,
+                adjoint_path="paired_join",
+                z_tile="32x16",
+                gu_tile="32x16",
+                x_tile="32x16",
+                down_tile="16x16",
+            )
+            seeds["wide"] = replace(seeds["joined"], adjoint_path="paired_wide")
+            # Try both partner pairs in one mutation. The public default
+            # and 128-point transform keep their original schedules.
+            seeds["wide64"] = replace(
+                seeds["wide"],
+                joint_tile="64x32x128" if k <= 512 else "64x64x256",
+                # Include the measured K128 down projection in the same
+                # proposal so a short search reaches the complete plan.
+                down_k128=m >= 4096 and k <= 768 and h >= 1024 and h % 256 == 0,
+            )
+            seeds["evict64"] = replace(seeds["wide64"], adjoint_path="paired_evict")
+            seeds["one_grid"] = replace(seeds["evict64"], joint_pack="x4")
+            axes["bundle"] += ("joined", "wide", "wide64", "evict64", "one_grid")
+            axes["gate_path"] += ("pairs",)
+            seeds["save_pairs"] = replace(
+                seeds["one_grid"], gate_path="pairs", gate_warps=16
+            )
+            seeds["corrected"] = replace(
+                seeds["save_pairs"], adjoint_path="paired_corrected"
+            )
+            axes["bundle"] += ("save_pairs", "corrected")
+            axes["down_parallel"] = ("", "dw_first", "hidden_first")
+            seeds["overlap"] = replace(seeds["corrected"], down_parallel="dw_first")
+            axes["gu_parallel"] = ("", "dw_first", "dx_first")
+            seeds["overlap_both"] = replace(
+                seeds["overlap"], gu_parallel="dw_first", gu_dw_tile="", dw_k128=True
+            )
+            axes["bundle"] += ("overlap", "overlap_both")
+            axes["joint_pack"] = ("", *_PACK_GRIDS)
+            axes["joint_tile"] = ("", *_JOINT_TILES)
+            axes["adjoint_path"] += (
+                "paired_join",
+                "paired_wide",
+                "paired_evict",
+                "paired_corrected",
+            )
+            if m >= 8192 and m % 256 == 0:
+                axes["adjoint_path"] += ("paired_half",)
+                seeds["half_grid"] = replace(
+                    seeds["one_grid"], adjoint_path="paired_half"
+                )
+                axes["bundle"] += ("half_grid",)
+            if k == o and _hidden_panel_rows(m, h, o, 1):
+                # Starting here also lets a short search measure this schedule
+                # before independently mutating the joined partner layouts.
+                initial = replace(seeds["wide64"], adjoint_path="paired_panel")
+                axes["adjoint_path"] += ("paired_panel",)
+                seeds["panel"] = initial
+                axes["bundle"] += ("panel",)
+
+    if allow_split_k:
+        # Prefer a single wave of independent reductions. Each axis can
+        # still choose its own full tile or an unsplit, smaller tile.
+        for key, elements in (("down_dw_tile", o * h), ("gu_dw_tile", 2 * h * k)):
+            split = tuple(
+                name
+                for name, (_, parts) in _SPLIT_DW.items()
+                if m % (128 * parts) == 0 and elements * parts < 2**31
+            )
+            if split:
+                axes[key] = tuple(
+                    dict.fromkeys((*axes.get(key, ("",)), "64x64", "64x128", *split))
+                )
+        if (
+            short
+            and joint_peaks
+            and k == o
+            and k in (512, 768)
+            and h == 512
+            and m in (8192, 16384, 32768)
+        ):
+            down_tile, gu_tile = (
+                (
+                    ("64x128_split4", "64x128_split2")
+                    if k == 512
+                    else ("64x128_split2", "64x128")
+                )
+                if m == 8192
+                else (
+                    ("128x128_split8", "128x128_split4")
+                    if k == 512
+                    else ("128x128_split4", "128x128_split2")
+                )
+            )
+            # Pair the split proposal with an identical unsplit control.
+            control = replace(
+                seeds["wide64"],
+                joint_tile="64x64x256",
+                down_dw_tile="64x64",
+                gu_dw_tile="64x64",
+                dx_k128=False,
+                **{key: "16x16" for key in tiles},
+            )
+            seeds["small_dw"] = control
+            seeds["split_dw"] = replace(
+                control, down_dw_tile=down_tile, gu_dw_tile=gu_tile
+            )
+            axes["bundle"] = ("small_dw", "split_dw", *axes["bundle"])
+            initial = seeds["split_dw"]
+
     def update(plan, key, value):
         if key == "bundle":
             return seeds[value]
+        if key == "joint_pack" and value:
+            return replace(
+                plan,
+                gate_stripe=True,
+                gate_staged=True,
+                gate_path="tma" if plan.gate_path == "standard" else plan.gate_path,
+                joint_peaks=True,
+                linear_pack=True,
+                joint_pack=value,
+            )
+        if plan.joint_pack and (
+            (key == "gate_path" and value == "standard")
+            or (
+                key in ("gate_stripe", "gate_staged", "joint_peaks", "linear_pack")
+                and not value
+            )
+        ):
+            plan = replace(plan, joint_pack="")
+        if key in ("down_parallel", "gu_parallel"):
+            if value and plan.adjoint_path not in _JOINED:
+                plan = update(plan, "adjoint_path", "paired_corrected")
+            return replace(plan, **{key: value})
+        if key == "joint_tile":
+            if value and plan.adjoint_path not in _JOINED:
+                plan = update(plan, "adjoint_path", "paired_wide")
+            return replace(plan, joint_tile=value)
+        if key == "adjoint_path" and value in _JOINED:
+            return replace(
+                plan,
+                adjoint_path=value,
+                gate_path="tma" if plan.gate_path == "standard" else plan.gate_path,
+                gate_stripe=True,
+                gate_staged=True,
+                row_restore=True,
+                joint_dy=True,
+                joint_peaks=True,
+                pack_scales=True,
+                keep_derivative=True,
+                xor_exchange=False,
+                adjoint_warps=16,
+            )
+        if key == "adjoint_path" and (
+            plan.joint_tile or plan.down_parallel or plan.gu_parallel
+        ):
+            plan = replace(plan, joint_tile="", down_parallel="", gu_parallel="")
+        if plan.adjoint_path in _JOINED and (
+            (key == "gate_path" and value == "standard")
+            or (
+                key
+                in (
+                    "joint_dy",
+                    "joint_peaks",
+                    "pack_scales",
+                    "row_restore",
+                    "gate_stripe",
+                    "gate_staged",
+                )
+                and not value
+            )
+        ):
+            plan = replace(
+                plan,
+                adjoint_path="paired",
+                joint_tile="",
+                down_parallel="",
+                gu_parallel="",
+            )
+        if key == "dy_tile" and plan.joint_dy:
+            return plan
+        if key == "gate_path" and value == "pairs":
+            return replace(
+                plan, gate_path=value, gate_warps=16, gate_stripe=True, gate_staged=True
+            )
+        if key == "gate_warps" and plan.gate_path == "pairs" and value != 16:
+            return replace(plan, gate_path="tma", gate_warps=value)
         if key == "gate_path" and value != "standard":
             return replace(plan, gate_path=value, gate_stripe=True, gate_staged=True)
         if key == "gate_warps" and plan.gate_path == "pingpong":
@@ -192,7 +422,12 @@ def _search_space(m, k, h, o, sm_count, batch_draws, alpha=0.5):
         plan = replace(plan, **{key: value})
         if plan.down_dw_tile and plan.gu_dw_tile:
             plan = replace(plan, dw_k128=False)
-        if plan.adjoint_path == "strips":
+        if plan.adjoint_path in (
+            "strips",
+            "strips_wide",
+            "paired",
+            *_JOINED,
+        ):
             return replace(
                 plan,
                 xor_exchange=False,
@@ -214,14 +449,22 @@ def tune_situ_eden(
     output_dir="autotune_results/situ_eden",
     alpha=0.5,
     batch_draws=False,
+    rotation_size=128,
     max_trials=8,
     time_budget_s=90.0,
     seed=0,
+    reuse_cached=False,
+    allow_split_k=False,
     progress=None,
 ):
     """Tune full training graphs before compile. Return a persistent RTX result.
 
-    Forward scaling is always 1x16. Correctness uses identical RNG draws for
+    Pass the same rotation_size to situ_eden when applying the result.
+    Set allow_split_k=True to include FP32 partial reductions for weight
+    gradients. Different accumulation order can change BF16 rounding.
+    Set reuse_cached to keep the measured winner even if a previous run
+    stopped before max_trials. By default, resume the previous search.
+    RHT16 requires batch_draws=True. Forward scaling is always 1x16. Correctness uses identical RNG draws for
     every candidate and no model parameters, gradients or RNG are mutated.
     """
     if torch.compiler.is_compiling() or x.device.type != "cuda":
@@ -244,10 +487,18 @@ def tune_situ_eden(
                 torch.cuda.get_device_properties(x.device).multi_processor_count,
                 batch_draws,
                 alpha,
+                rotation_size,
+                allow_split_k=allow_split_k,
             )
 
             def run(plan):
-                y = situ_eden(*args, square=False, schedule=plan, alpha=alpha)
+                y = situ_eden(
+                    *args,
+                    square=False,
+                    schedule=plan,
+                    alpha=alpha,
+                    rotation_size=rotation_size,
+                )
                 return (y.detach(), *torch.autograd.grad(y, args, dy))
 
             def evaluate(plan):
@@ -261,6 +512,7 @@ def tune_situ_eden(
                     expected = run(
                         SiTUSchedule(
                             batch_draws=batch_draws,
+                            joint_round=rotation_size == 16,
                             keep_derivative=False,
                             row_restore=False,
                             transpose_cols=32,
@@ -308,10 +560,13 @@ def tune_situ_eden(
                     raise_if_fatal_device_context_error(exc)
                     return TrialOutcome(stage, error=str(exc))
 
+            revision = 22 if "joint_pack" in axes else 14 if rotation_size == 16 else 10
             ctx = KernelContext(
                 "dense_situ_eden",
-                10,
+                revision,
                 {
+                    **({"allow_split_k": True} if allow_split_k else {}),
+                    **({"rotation_size": 16} if rotation_size == 16 else {}),
                     "shape": [
                         x.numel() // x.shape[-1],
                         x.shape[-1],
@@ -326,6 +581,37 @@ def tune_situ_eden(
                 },
                 device=DeviceFingerprint.current(x.device).as_dict(),
             )
+
+            def reject(plan):
+                for key in ("down_parallel", "gu_parallel"):
+                    if getattr(plan, key) and getattr(plan, key) not in axes.get(
+                        key, ()
+                    ):
+                        return (
+                            "implementation_rejected",
+                            "Incompatible SiTU product overlap",
+                        )
+                if plan.joint_pack and plan.joint_pack not in axes.get(
+                    "joint_pack", ()
+                ):
+                    return "implementation_rejected", "Incompatible SiTU pack grid"
+                for key in ("down_dw_tile", "gu_dw_tile"):
+                    tile = getattr(plan, key)
+                    if tile in _SPLIT_DW and tile not in axes.get(key, ()):
+                        return (
+                            "implementation_rejected",
+                            "Incompatible split-K schedule",
+                        )
+                if plan.batch_draws != batch_draws:
+                    return "implementation_rejected", "Incompatible random draws"
+                if rotation_size == 16 and not plan.joint_round:
+                    return "implementation_rejected", "RHT16 requires joint rounding"
+                if rotation_size != 16 and (
+                    plan.adjoint_path == "paired" or plan.joint_dy
+                ):
+                    return "implementation_rejected", "Paired derivative requires RHT16"
+                return None
+
             adapter = DiscreteKernelAdapter(
                 context=ctx,
                 initial_config=initial,
@@ -335,8 +621,13 @@ def tune_situ_eden(
                 deserialize_fn=lambda c: SiTUSchedule(**c),
                 update_fn=update,
                 evaluator=evaluate,
-                rejection_fn=lambda c: None,
+                rejection_fn=reject,
             )
+            store = JsonlTuningStore(output_dir)
+            if reuse_cached:
+                cached = cached_first_hit(adapter, store, progress=progress)
+                if cached is not None:
+                    return cached
             policy = HybridTuningPolicy(
                 portfolio="random_local",
                 cost_model_trials=1,
@@ -348,7 +639,7 @@ def tune_situ_eden(
                 confirmation_ratio=0.02,
             )
             result = make_hybrid_autotuner(
-                adapter, JsonlTuningStore(output_dir), policy, progress=progress
+                adapter, store, policy, progress=progress
             ).tune()
             stream.synchronize()
             return result

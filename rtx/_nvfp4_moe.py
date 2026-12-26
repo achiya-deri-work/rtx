@@ -15,7 +15,64 @@ def _striped_backward(n, d, e, c, k, h):
     )
 
 
+def _panel_schedule(n, d, e, c, k, h):
+    """Full top-four panels only. Return slot panel and expert group size."""
+    if n * k != e * c or k != 4:
+        return None
+    return {
+        (1024, 100, 1024, 256): (128, 20),
+        (768, 60, 2048, 256): (256, 12),
+        (512, 32, 512, 128): (512, 32),
+    }.get((d, e, c, h))
+
+
 class NVBuilder(Builder):
+    def _panel_backward(self, saved_weights=False, product_mode="dense"):
+        n, d, e, c, _, h = self.shape
+        schedule = _panel_schedule(*self.shape)
+        if schedule is None:
+            raise ValueError("Unsupported full NVFP4 expert panel")
+        rows, group = schedule
+        p = self.config.prepared
+        if p.physical_capacity(c) != c or p.down_dw_splits != 1 or p.gate_dw_splits != 1:
+            raise ValueError("Expected unpadded expert panels and direct weight gradients")
+        if saved_weights:
+            # Forward supplies both transposed weight pairs after the saved output.
+            qdt, qgut = (-11, -12), (-13, -14)
+        else:
+            if d in (512, 768):
+                quant = replace(p.quant, num_warps=8, transposed_tile_rows=64)
+                self.config = replace(self.config, prepared=replace(p, quant=quant))
+            qdt, qgut = self.prepare((
+                (-3, e, d, h, "transpose", False, False),
+                (-2, e, 2 * h, d, "transpose", False, False),
+            ))
+        index = self.tensor((e * c, 1), torch.int32)
+        dr = self.tensor((e, c), torch.float32, output=True)
+        qdy, qdyt, qxt = self.pair(c, d), self.pair(d, c), self.pair(d, c)
+        self.step("nvfp4_moe_backward", "compile_route_panels", (*self.shape[:5], rows),
+                  (-1, -7, -4, -6, -5, index, -10, dr, *qdy, *qdyt, *qxt))
+        # One group owns the transient derivative and three packed matrices.
+        # Keep the whole input adjoint until its token reduction.
+        dh = self.tensor((group * c, h))
+
+        def pair(rows, cols):
+            return (self.tensor((group * rows, cols), torch.float8_e4m3fn),
+                    self.tensor((group * rows, cols // 32), torch.uint8))
+
+        qp = pair(c, 2 * h)
+        qpt = pair(2 * h, c)
+        qht = (-15, -16) if product_mode == "packed" else pair(h, c)
+        dxg = self.tensor((e * c, d))
+        dgu = self.tensor((e * 2 * h, d), output=True)
+        dd = self.tensor((e * d, h), output=True)
+        self.step("nvfp4_moe_backward", "compile_backward_groups", (e, c, d, h, group, p, product_mode),
+                  (qdy, qdt, qgut, qdyt, qxt, -8, -9, dh, qp, qpt, qht, dxg, dgu, dd))
+        dx = self.tensor((n, d), output=True)
+        self.movement(dxg, dx, "dx")
+        self.outputs = [dx, dgu, dd, dr]
+        return self
+
     def movement(self, source, out, kind, extra=None, auxiliary=None):
         if kind == "route_grad" and self.phase.endswith(("_fast", "_local")):
             _, d, e, c, _, _ = self.shape
@@ -31,6 +88,12 @@ class NVBuilder(Builder):
 
     def build(self):
         n, d, e, c, k, h = self.shape
+        if self.phase == "nvfp4_backward_panels":
+            return self._panel_backward()
+        if self.phase == "nvfp4_backward_panels_saved_product":
+            return self._panel_backward(True, "packed")
+        if self.phase == "nvfp4_backward_panels_saved_weights":
+            return self._panel_backward(True, "recompute")
         # Reuse the same route and GEMM schedule, including early dX.
         recompute = self.phase.endswith("_recompute")
         self.phase = self.phase.removesuffix("_recompute")
@@ -215,6 +278,9 @@ class _Prepared(torch.autograd.Function):
             ctx.phase += "_dot"
         elif fast_backward:
             ctx.phase += "_fast"
+        elif (ctx.phase == "nvfp4_backward" and swiglu_pack == "separate"
+              and _panel_schedule(*shape) is not None):
+            ctx.phase += "_panels"
         elif ctx.phase == "nvfp4_backward" and _striped_backward(*shape):
             ctx.phase += "_striped"
         elif d == 768 and c in (512, 1024) and k == 4:

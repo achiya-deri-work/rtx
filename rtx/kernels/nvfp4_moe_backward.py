@@ -84,12 +84,12 @@ class RoutePanels:
             )
 
 
-def compile_route_panels(n, d, e, c, k):
-    if (d, e, k) != (768, 60, 4) or c not in (1024, 2048) or n * k != e * c:
-        raise ValueError("Expected full D768 top-4 expert panels")
+def compile_route_panels(n, d, e, c, k, rows=256):
+    if k != 4 or n * k != e * c or rows not in (128, 256, 512) or c % rows or d % 128:
+        raise ValueError("Expected complete top-4 expert panels")
     op = RoutePanels(
         RouteFromIndex(d, c, c, tokens=n, top_k=k, experts=e, panel=128),
-        Prepare(n, e, c, k, False, 2, reuse_index=True, panel_rows=256),
+        Prepare(n, e, c, k, False, 2, reuse_index=True, panel_rows=rows),
     )
 
     def run(x, *args):
@@ -107,5 +107,56 @@ def compile_route_from_index(e, d, c, capacity, tokens=0, top_k=0, panel=0):
 
     def run(dy, index, out, grad, *metadata):
         launch(op, e * capacity, d, dy, index, out, grad, *metadata)
+
+    return run
+
+
+def compile_backward_groups(e, c, d, h, group, config, product_mode="dense"):
+    """Apply the same four GEMMs and BF16 SwiGLU derivative to shorter expert batches."""
+    from .mxfp8 import MXFP8Problem
+    from .mxfp8_moe_buffers import compile_expert_packed_gemm
+    from .mxfp8_moe_saved import compile_derivative
+
+    if group <= 0 or e % group:
+        raise ValueError("Expected a whole number of expert groups")
+
+    def gemm(m, n, k, tile, transport):
+        return compile_expert_packed_gemm(group, MXFP8Problem(m, n, k), tile, "linear", transport)
+
+    down_dx, down_dw, gate_dx, gate_dw = config.transports[3:]
+    dh_op = gemm(c, h, d, config.down_dx, down_dx)
+    dd_op = gemm(d, h, c, config.down_dw, down_dw)
+    dx_op = gemm(c, d, 2 * h, config.gate_dx, gate_dx)
+    dg_op = gemm(2 * h, d, c, config.gate_dw, gate_dw)
+    if product_mode not in ("dense", "packed", "recompute"):
+        raise ValueError("Unknown expert product mode")
+    saved = product_mode == "packed"
+    derivative = compile_derivative(
+        group, c, h, False, True, prepared_product=saved,
+        recompute_product=product_mode == "recompute",
+    )
+
+    groups = e // group
+
+    def mm(fn, a, b, result):
+        fn(a[0], b[0], a[1], b[1], result, result)
+
+    def run(qdy, qdt, qgut, qdyt, qxt, pre, product, dh, qp, qpt, qht, dxg, dgu, dd):
+        for i in range(groups):
+            # All inputs and final gradients use expert-major contiguous storage.
+            def part(t, index=i):
+                count = t.size(0) // groups
+                return t.narrow(0, index * count, count)
+
+            def pair(values, select=part):
+                return select(values[0]), select(values[1])
+
+            mm(dh_op, pair(qdy), pair(qdt), dh)
+            gate, prod = part(pre), part(product)
+            ht = pair(qht) if saved else qht
+            derivative(dh, gate, gate, prod, prod, *qp, *qpt, *ht)
+            mm(dd_op, pair(qdyt), ht, part(dd))
+            mm(dx_op, qp, pair(qgut), part(dxg))
+            mm(dg_op, qpt, pair(qxt), part(dgu))
 
     return run

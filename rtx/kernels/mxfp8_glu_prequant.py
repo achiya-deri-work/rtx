@@ -14,6 +14,7 @@ class MXFP8PrequantGLUKernel(MXFP8GemmKernel):
     _glu_epilogue = MXFP8GLUKernel._glu_epilogue
     _scratch = MXFP8GLUKernel._scratch
     _activate = MXFP8GLUKernel._activate
+    _product = MXFP8GLUKernel._product
     _sigmoid = MXFP8GLUKernel._sigmoid
     _warp_amax = MXFP8LinearFwdKernel._warp_amax
     _scale_from_amax = MXFP8LinearFwdKernel._scale_from_amax

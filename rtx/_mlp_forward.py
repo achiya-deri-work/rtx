@@ -26,7 +26,7 @@ def _packed_fake(q, codes, gu, down, buffers, activation, key):
     pass
 
 
-def _launch(x, gu, down, buffers, activation, key, codes=None):
+def _launch(x, gu, down, buffers, activation, key, codes=None, *, preactivation=None):
     from .kernels.mxfp8 import MXFP8Problem
     from .kernels.mxfp8_gemm import compile_mxfp8_gemm
     from .kernels.mxfp8_glu import compile_mxfp8_glu
@@ -74,8 +74,10 @@ def _launch(x, gu, down, buffers, activation, key, codes=None):
                     compile_mxfp8_quant(m, k, conf.quant, _byte_scales=True)(x, qx, sx)
                     compile_mxfp8_quant(n, k, weight, interleave_rows=True, _byte_scales=True)(gu, qw, sw)
             gemm = replace(conf.gemm, glu_silu_math=c.gate_up.glu_silu_math)
+            save = "mxfp8" if isinstance(preactivation, tuple) else preactivation is not None
+            aux = (scales, preactivation) if save else scales
             compile_prequant_glu(MXFP8Problem(m, n, qx.shape[1]), gemm, activation, 'mxfp8',
-                                 _byte_scales=True)(qx, qw, sx, sw, hidden, scales)
+                                 _byte_scales=True, save_gu=save)(qx, qw, sx, sw, hidden, aux)
         if c.down_backend == 'onchip':
             compile_mixed_down(MXFP8Problem(m, o, h), c.down, _byte_scales=True)(
                 hidden, down, out, scales, scales, scales, scales)

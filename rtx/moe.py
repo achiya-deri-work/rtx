@@ -225,7 +225,7 @@ def _static_family(key):
     return _parse(key).family
 
 
-def _validate(x, gu, down, ids, weights, inverse):
+def _validate(x, gu, down, ids, weights, inverse, *, variable_routes=False):
     if (x.ndim!=2 or gu.ndim!=3 or down.ndim!=3 or min(x.shape)<=0
             or min(gu.shape)<=0 or gu.shape[1]%2):
         raise ValueError('Expected X[N,D], gate/up[E,2H,D], down[E,D,H]')
@@ -239,7 +239,7 @@ def _validate(x, gu, down, ids, weights, inverse):
             or weights.shape!=ids.shape or inverse.ndim!=2 or inverse.shape[0]!=n
             or not 1<=inverse.shape[1]<=e):
         raise ValueError('Expected expert IDs/weights [E,C] and inverse [N,K]')
-    if ids.shape[1]*e < n*inverse.shape[1]:
+    if not variable_routes and ids.shape[1]*e < n*inverse.shape[1]:
         raise ValueError('Insufficient scheduled expert capacity')
     if any(t.device!=x.device or not t.is_contiguous() for t in (x,gu,down,ids,weights,inverse)):
         raise ValueError('All expert operands and routing metadata must be contiguous on one device')
@@ -392,19 +392,29 @@ def bf16_routed_experts(x,gate_up_weight,down_weight,route):
     return torch_routed_experts(x,gate_up_weight,down_weight,route)
 
 
-def nvfp4_routed_experts(x,gate_up_weight,down_weight,route,*,gate_scale="amax",activation="silu"):
+def nvfp4_routed_experts(x,gate_up_weight,down_weight,route,*,gate_scale="amax",activation="silu",training_plan="current"):
     """Experimental SM120 block-scaled NVFP4 routed forward and MXFP8 gradients.
 
     Uses BalancedRouter metadata, BF16 inputs and weights, and FP32 combine.
     D and H must be multiples of 128. The fixed schedule pads capacity internally.
     gate_scale applies to X and gate/up weights. Down uses amax in both modes.
     activation="silu" selects SwiGLU. "situ" uses smooth caps 4 and 25.
+    Explicit training_plan="packed" or "recompute" prepares transposed MXFP8
+    weights on full AMAX SwiGLU panels. Inference always uses the current path.
     """
     _validate(x,gate_up_weight,down_weight,*route)
     if gate_scale not in ("amax", "four_over_six"):
         raise ValueError("gate_scale must be amax or four_over_six")
     if activation not in ("silu","situ"):
         raise ValueError("activation must be silu or situ")
+    if training_plan not in ("current", "packed", "recompute"):
+        raise ValueError("Unknown NVFP4 training plan")
+    if training_plan != "current" and torch.is_grad_enabled() and any(
+            t.requires_grad for t in (x,gate_up_weight,down_weight,route[1])):
+        if gate_scale != "amax" or activation != "silu":
+            raise ValueError("Dual packing requires AMAX and SwiGLU")
+        from ._nvfp4_expert_dual import DualExperts
+        return DualExperts.apply(x,gate_up_weight,down_weight,*route,training_plan=="packed")
     return _prepared_nvfp4(x,gate_up_weight,down_weight,route,gate_scale,activation)
 
 
@@ -427,7 +437,7 @@ def mxfp8_routed_experts(x,gate_up_weight,down_weight,route,*,config=DEFAULT_MOE
     if not isinstance(config,MXFP8MoEConfig):
         raise TypeError('config must be MXFP8MoEConfig')
     spec=_selection_spec(config,autotune,tuning_policy,autotune_cache_dir)
-    training=torch.is_grad_enabled() and any(t.requires_grad for t in (x,gate_up_weight,down_weight,route.route_weights))
+    training=torch.is_grad_enabled() and any(t.requires_grad for t in (x,gate_up_weight,down_weight,route[1]))
     return _dispatch_experts(x,gate_up_weight,down_weight,*route,spec,training)
 
 
@@ -482,7 +492,20 @@ class BalancedMoE(nn.Module):
     saves BF16 preactivations, products and expert outputs and uses MXFP8
     dX and dW. Shared experts stay MXFP8. Set nvfp4_gate_scale="four_over_six"
     to choose scales adaptively for X and gate/up weights only.
-    Router and shared tuning remain independent of this fixed expert schedule.
+    Router and shared tuning remain independent of optional NVFP4 expert preflight.
+    Experimental ``backend='nvfp4_situ_eden'`` uses SiTU and NVFP4 for both
+    routed and shared experts, including stochastic MS-EDEN backward. Tune
+    explicitly with autotune_ before compilation. Widths must be multiples of 128.
+    Set ``situ_route_gradient='hidden'`` to approximate route gradients with the
+    projected upstream gradient and omit the saved BF16 expert outputs.
+    Hidden routing accepts situ_rotation_size of 16, 32 or 128 (default)
+    for routed backward. With H128 and rotation size 16, opt into
+    ``situ_square_weights=True`` for 16x16 weight reuse. Only dW keeps
+    its rotation. With square weights, ``situ_fixed_weight_scale=True``
+    fixes the routed weight outer multiplier at 2^-10. Local 4/6 scales
+    stay adaptive. Magnitudes above 2.625 clip even on the /6 grid.
+    Shared backward uses ``situ_shared_rotation_size=128`` or optionally
+    16, independently of routing. Autotuning keeps these numerical choices fixed.
     ``backend='bf16'`` uses BF16 routed and shared projections with native
     CUDA routing and the same router tuning policy as MXFP8.
     ``backend='torch'`` explicitly selects the batched BF16 reference; it is
@@ -496,7 +519,8 @@ class BalancedMoE(nn.Module):
                  shared_hidden_features,num_shared_experts=1,router_dim=64,
                  config=None,backend='mxfp8',autotune=None,shared_config=None,backward_state='recompute',
                  shared_backward_state=None,save_expert_output=None,nvfp4_gate_scale="amax",
-                 shared_measurement_mode="selected_direct",
+                 shared_measurement_mode="selected_direct",situ_route_gradient="output",situ_rotation_size=128,situ_square_weights=False,
+                 situ_fixed_weight_scale=False,situ_shared_rotation_size=128,
                  tuning_policy=None,autotune_cache_dir=None,router_options=None,
                  device=None,dtype=torch.bfloat16):
         super().__init__()
@@ -515,11 +539,39 @@ class BalancedMoE(nn.Module):
             raise ValueError('Positive model/expert widths and nonnegative shared expert count required')
         if type(top_k) is not int or not 1<=top_k<=num_experts:
             raise ValueError('top_k must be an integer in [1,num_experts]')
-        if dtype!=torch.bfloat16 or backend not in ('mxfp8','torch','nvfp4','bf16'):
-            raise ValueError('BalancedMoE uses BF16 parameters and mxfp8/nvfp4/bf16/torch backends')
-        if nvfp4_gate_scale not in ("amax", "four_over_six") or (backend!="nvfp4" and nvfp4_gate_scale!="amax"):
+        if dtype!=torch.bfloat16 or backend not in ('mxfp8','torch','nvfp4','bf16','nvfp4_situ_eden'):
+            raise ValueError('BalancedMoE uses BF16 parameters and mxfp8/nvfp4/nvfp4_situ_eden/bf16/torch backends')
+        eden=backend=='nvfp4_situ_eden'
+        if situ_route_gradient not in ("output","hidden") or (not eden and situ_route_gradient!="output"):
+            raise ValueError("Hidden route gradients require nvfp4_situ_eden")
+        if eden or type(situ_rotation_size) is not int or situ_rotation_size!=128:
+            from .experimental_situ_moe import _check_rotation
+            _check_rotation(situ_rotation_size,situ_route_gradient)
+        if type(situ_square_weights) is not bool or situ_square_weights:
+            from .experimental_situ_moe import _check_square_weights
+            _check_square_weights(situ_square_weights,expert_hidden_features,situ_rotation_size)
+        if type(situ_fixed_weight_scale) is not bool or (situ_fixed_weight_scale and not situ_square_weights):
+            raise ValueError("situ_fixed_weight_scale requires situ_square_weights=True")
+        self.situ_fixed_weight_scale=situ_fixed_weight_scale
+        if type(situ_shared_rotation_size) is not int or situ_shared_rotation_size not in (128,16) or (
+                situ_shared_rotation_size==16 and (not eden or not num_shared_experts)):
+            raise ValueError("situ_shared_rotation_size must be 128, or 16 for shared SiTU-EDEN experts")
+        self.situ_shared_rotation_size=situ_shared_rotation_size
+        self.situ_square_weights=situ_square_weights
+        self.situ_rotation_size=situ_rotation_size
+        self.situ_route_gradient=situ_route_gradient
+        if eden:
+            if d_model%128 or expert_hidden_features%128 or (num_shared_experts and shared_hidden_features%128):
+                raise ValueError('SiTU-EDEN requires model and active expert widths divisible by 128')
+            if (explicit or shared_config is not None or save_expert_output is not None
+                    or backward_state!='recompute' or shared_backward_state not in (None,'recompute')):
+                raise ValueError('SiTU-EDEN uses its own packed state and schedules')
+            self._situ_plans={}
+            self._situ_shared_plans={}
+        if nvfp4_gate_scale not in ("amax", "four_over_six") or (backend!="nvfp4" and not eden and nvfp4_gate_scale!="amax"):
             raise ValueError("nvfp4_gate_scale accepts amax or four_over_six on the nvfp4 backend")
-        self.nvfp4_gate_scale=nvfp4_gate_scale
+        self.nvfp4_gate_scale="four_over_six" if eden else nvfp4_gate_scale
+        self._nvfp4_plans={}
         if backend=='nvfp4' and (explicit or save_expert_output is not None or d_model%128 or expert_hidden_features%128):
             raise ValueError('NVFP4 needs widths divisible by 128 and a fixed expert schedule without MXFP8 config overrides')
         if backward_state not in ('recompute','mxfp8','gate_up_mxfp8','gate_up_bf16'):
@@ -546,6 +598,9 @@ class BalancedMoE(nn.Module):
         self.shared_backward_state=shared_backward_state
         self.save_expert_output=backend=='nvfp4' or config.save_expert_output
         self.backward_state='nvfp4_saved_bf16' if backend=='nvfp4' else backward_state
+        if eden:
+            self.save_expert_output=situ_route_gradient=='output'
+            self.backward_state=self.shared_backward_state='nvfp4_situ_eden'
         self.d_model,self.num_experts,self.expert_hidden_features=d_model,num_experts,expert_hidden_features
         self.shared_hidden_features,self.num_shared_experts=shared_hidden_features,num_shared_experts
         self.top_k,self.config,self.backend=top_k,config,backend
@@ -613,6 +668,13 @@ class BalancedMoE(nn.Module):
             raise ValueError('BalancedMoE input must be contiguous BF16')
         if x.device!=self.router.projection_weight.device:
             raise ValueError('BalancedMoE input and parameters must be on the same device')
+        fixed=getattr(self.router,'fixed_batch_shape',None)
+        if fixed is not None:
+            # The router owns both sequence boundaries and the larger quota pools.
+            # Keep a single real-token expert bank, including in frozen snapshots.
+            if cu_seqlens is not None or x.shape[:-1] not in (fixed,(fixed[0]*fixed[1],)):
+                raise ValueError(f'Fixed routing requires batch shape {fixed} or its flat view without offsets')
+            return x.view(-1,self.d_model),None
         if x.ndim==3:
             if cu_seqlens is not None:
                 raise ValueError('cu_seqlens is only used with packed 2D input; dense batches define their own pools')
@@ -625,21 +687,43 @@ class BalancedMoE(nn.Module):
         return x,cu_seqlens
 
     def forward(self,x,*,cu_seqlens=None):
-        """Return BF16 with input shape; dense/packed samples route independently."""
+        """Return BF16 with input shape. By default dense/packed samples route independently."""
         original_shape=x.shape
         x,cu_seqlens=self._input_layout(x,cu_seqlens)
         route=self.router(x,cu_seqlens=cu_seqlens)
         gu,down=self.gate_up.weight,self.down.weight
         if self.backend in ('torch','bf16'):
             output=torch_routed_experts(x,gu,down,route)
+        elif self.backend=='nvfp4_situ_eden':
+            output=self._situ_routed(x,route,0 if cu_seqlens is None else cu_seqlens.numel()-1)
         elif self.backend=='nvfp4':
-            output=nvfp4_routed_experts(x,gu,down,route,gate_scale=self.nvfp4_gate_scale)
+            plan_key=(x.device, x.shape[0], route.expert_ids.shape[1],
+                      0 if cu_seqlens is None else cu_seqlens.numel()-1, self.nvfp4_gate_scale)
+            output=nvfp4_routed_experts(x,gu,down,route,gate_scale=self.nvfp4_gate_scale,
+                                        training_plan=self._nvfp4_plans.get(plan_key,"current"))
         else:
             training=torch.is_grad_enabled() and (x.requires_grad or gu.requires_grad or down.requires_grad
                                                   or route.route_weights.requires_grad)
             spec=_regular_expert_spec(self._expert_spec) if cu_seqlens is None else _packed_expert_spec(self._expert_spec,cu_seqlens.numel()-1)
             output=_dispatch_experts(x,gu,down,*route,spec,training)
         return self._with_shared(x,output,original_shape)
+
+    def _situ_route_key(self,x,route,pools):
+        key=(x.device,x.shape[0],route[0].shape[1],pools,self.situ_route_gradient,self.situ_rotation_size,self.situ_square_weights)
+        # Keep the original key for explicit balanced plans in train_dense_situ.
+        routes=route[2].shape[1]
+        if not self.situ_fixed_weight_scale and len(route)==3 and routes==self.top_k:
+            return key
+        return (*key,routes,len(route)==4,self.situ_fixed_weight_scale)
+
+    def _situ_routed(self,x,route,pools):
+        from .experimental_situ_moe import SiTUExpertSchedule, _routed
+        key=self._situ_route_key(x,route,pools)
+        return _routed(x,self.gate_up.weight,self.down.weight,route,
+                                        graph_cast=self.situ_square_weights and torch.compiler.is_compiling(),
+                                        schedule=self._situ_plans.get(key,SiTUExpertSchedule()),
+                                        route_gradient=self.situ_route_gradient,rotation_size=self.situ_rotation_size,square_weights=self.situ_square_weights,
+                                        fixed_weight_scale=self.situ_fixed_weight_scale)
 
     def _with_shared(self,x,output,original_shape,*,use_seed=False):
         for gate,down in zip(self.shared_gate_up,self.shared_down):
@@ -648,6 +732,12 @@ class BalancedMoE(nn.Module):
                 proj=torch.nn.functional.linear(x,gate.weight).float()
                 hidden=(torch.nn.functional.silu(proj[:,:h])*proj[:,h:]).bfloat16()
                 shared=torch.nn.functional.linear(hidden,down.weight)
+            elif self.backend=='nvfp4_situ_eden':
+                from .experimental_situ_moe import _pad, SHARED_SCHEDULE
+                from .experimental_situ_eden import situ_eden
+                plan=self._situ_shared_plans.get((x.device,x.shape[0],self.situ_shared_rotation_size),SHARED_SCHEDULE)
+                shared=situ_eden(_pad(x),gate.weight,down.weight,schedule=plan,
+                                 rotation_size=self.situ_shared_rotation_size)[:x.shape[0]]
             else:
                 if self._shared_spec is None or use_seed:
                     from .mlp import mxfp8_mlp
@@ -662,18 +752,25 @@ class BalancedMoE(nn.Module):
         return output.to(torch.bfloat16).view(original_shape)
 
     def autotune_(self,x,*,cu_seqlens=None,effort=None,tuning_policy=None,
-                  output_dir=None,phase='train'):
+                  output_dir=None,phase='train',allow_shared_split_k=False):
         """Optionally prepare all components before caller compilation/capture.
 
-        Normal forward already tunes automatically. This convenience method
+        SiTU-EDEN tunes both expert types for training here, leaving router
+        tuning independent. MXFP8 forward already tunes automatically. This convenience method
         uses the same first-hit path and caches for router, experts and shared
         MLP, then warms the bound path. It returns self and leaves parameter
-        gradients, input requires_grad and train/eval state untouched. Budgets
+        gradients, input requires_grad and train/eval state untouched.
+        allow_shared_split_k enables FP32 partial weight gradients for shared
+        SiTU experts. Their BF16 rounding and scratch requirements can change. Budgets
         are per component, not global. Run outside torch.compile/CUDA capture.
         Choose phase='forward' for no-grad inference; eval() alone is not that.
         """
         if torch.compiler.is_compiling():raise RuntimeError('Call autotune_ before torch.compile')
-        if self.backend!='mxfp8' or not x.is_cuda:raise ValueError('autotune_ requires MXFP8 CUDA execution')
+        if type(allow_shared_split_k) is not bool or (allow_shared_split_k and (
+            self.backend!='nvfp4_situ_eden' or phase!='train' or not self.num_shared_experts
+        )):
+            raise ValueError('allow_shared_split_k requires shared SiTU experts in training')
+        if self.backend not in ('mxfp8','nvfp4_situ_eden') or not x.is_cuda:raise ValueError('autotune_ requires MXFP8 or SiTU-EDEN CUDA execution')
         if phase not in ('train','forward'):raise ValueError('phase must be train/forward')
         with torch.cuda.device(x.device):
             if torch.cuda.is_current_stream_capturing():raise RuntimeError('Call autotune_ before CUDA graph capture')
@@ -682,14 +779,29 @@ class BalancedMoE(nn.Module):
             raise ValueError('Choose effort or tuning_policy, not both')
         policy=tuning_policy if tuning_policy is not None else _refinement_policy(self.tuning_policy, effort)
         cache_dir=self.autotune_cache_dir if output_dir is None else str(output_dir)
+        if self.backend=='nvfp4_situ_eden':
+            self.autotune_experts_(flat,cu_seqlens=cu_seqlens,tuning_policy=policy,
+                                   output_dir=cache_dir,phase=phase)
+            if self.num_shared_experts:
+                from .autotune.situ_eden import tune_situ_eden
+                from .experimental_situ_moe import _pad
+                result=tune_situ_eden(_pad(flat),self.shared_gate_up[0].weight,self.shared_down[0].weight,
+                                      output_dir=cache_dir or 'autotune_results/situ_eden',batch_draws=True,
+                                      rotation_size=self.situ_shared_rotation_size,
+                                      allow_split_k=allow_shared_split_k,
+                                      max_trials=policy.max_trials,time_budget_s=policy.max_seconds,
+                                      reuse_cached=policy.cache_behavior=='reuse')
+                self._situ_shared_plans[flat.device,flat.shape[0],self.situ_shared_rotation_size]=result.config
+            return self
         expert_spec=_selection_spec(self.config,'balanced',policy,cache_dir)
         from ._mlp_autotune import deferred_spec
         shared_spec=deferred_spec(self.shared_config,'mxfp8','balanced',policy,cache_dir,
                                   measurement_mode=self.shared_measurement_mode)
         self.tuning_policy,self.autotune_cache_dir,self.autotune=policy,cache_dir,'balanced'
         self._expert_spec,self._shared_spec=expert_spec,shared_spec
-        self.router.autotune='balanced';self.router.tuning_policy=self.tuning_policy
-        self.router.autotune_cache_dir=self.autotune_cache_dir;self.router._refresh_selection_spec()
+        if getattr(self.router,'fixed_batch_shape',None) is None:
+            self.router.autotune='balanced';self.router.tuning_policy=self.tuning_policy
+            self.router.autotune_cache_dir=self.autotune_cache_dir;self.router._refresh_selection_spec()
         with torch.inference_mode(False),torch.set_grad_enabled(phase=='train'):
             value=flat.detach()
             if phase=='train' and value.is_inference():value=value.clone()
@@ -706,15 +818,49 @@ class BalancedMoE(nn.Module):
 
         Router and shared MLP keep their own first-hit contexts. This method
         tunes expert gather, grouped projections/recompute, adjoints and combine
-        together. It populates the same persistent cache used by first hit.
+        together. MXFP8 uses its first-hit cache. NVFP4 opt-in training plans
+        are looked up and installed here only, before compilation.
         """
         if torch.compiler.is_compiling():raise RuntimeError('Tune before compilation')
-        if self.backend!='mxfp8' or not x.is_cuda:raise ValueError('MXFP8 CUDA expert tuning required')
+        if self.backend not in ('mxfp8','nvfp4','nvfp4_situ_eden') or not x.is_cuda:raise ValueError('CUDA expert tuning required')
         if phase not in ('forward','train'):raise ValueError('phase must be forward/train')
         x,cu_seqlens=self._input_layout(x,cu_seqlens)
         if cu_seqlens is not None:
             from ._routing_varlen import validate_cu
             validate_cu(x,cu_seqlens)
+        if self.backend in ('nvfp4','nvfp4_situ_eden'):
+            from .autotune.nvfp4_experts import tune_experts
+            from .autotune.effort import AutotunePolicy
+            with torch.cuda.device(x.device):
+                if torch.cuda.is_current_stream_capturing():
+                    raise RuntimeError("Tune before CUDA graph capture")
+                if route is None:
+                    with torch.no_grad():
+                        route=self.router(x) if cu_seqlens is None else self.router(x,cu_seqlens=cu_seqlens)
+                pools=0 if cu_seqlens is None else cu_seqlens.numel()-1
+                policy=tuning_policy or self.tuning_policy or AutotunePolicy.preset('balanced')
+                if self.backend=='nvfp4_situ_eden':
+                    from .autotune.situ_experts import tune_situ_experts
+                    if phase!='train':
+                        raise ValueError('SiTU-EDEN tuning requires training')
+                    result=tune_situ_experts(x,self.gate_up.weight,self.down.weight,route,pools=pools,
+                        route_gradient=self.situ_route_gradient,rotation_size=self.situ_rotation_size,square_weights=self.situ_square_weights,
+                        fixed_weight_scale=self.situ_fixed_weight_scale,
+                        output_dir=output_dir or self.autotune_cache_dir or 'autotune_results/situ_experts',
+                        max_trials=policy.max_trials,time_budget_s=policy.max_seconds,
+                        refine=policy.cache_behavior=='refine',progress=progress)
+                    self._situ_plans[self._situ_route_key(x,route,pools)]=result.config
+                    return result
+                result=tune_experts(x,self.gate_up.weight,self.down.weight,route,
+                                    mode=self.nvfp4_gate_scale,phase=phase,pools=pools,
+                                    policy=policy,root=output_dir or self.autotune_cache_dir,progress=progress)
+                if phase=='train':
+                    key=(x.device,x.shape[0],route.expert_ids.shape[1],pools,self.nvfp4_gate_scale)
+                    if result.config=="current":
+                        self._nvfp4_plans.pop(key,None)
+                    else:
+                        self._nvfp4_plans[key]=result.config
+                return result
         external_route=route is not None
         if route is None:route=self.router(x,cu_seqlens=cu_seqlens)
         if tuning_policy is not None:self.tuning_policy=tuning_policy
