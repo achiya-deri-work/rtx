@@ -3,10 +3,10 @@
 from functools import lru_cache
 
 import cutlass
-import cutlass.cute as cute
-from cutlass import Float32, Int32
+from cutlass import Float32, Int32, cute
 
 from .routing_flat import FlatRows
+from .routing_sequence_grad import ColumnGradient
 from .routing_sinkhorn import SinkhornKernel
 from .routing_varlen import build, fake
 
@@ -68,15 +68,33 @@ class FixedColumns(SinkhornKernel):
                 out[idx] = values[i] - history[base + idx] * total
 
 
+def gradient_plan(n, e, k, length, steps, threads, groups, backward):
+    # The 128/4 reduction adds adjacent logical rows in butterfly order.
+    # Replicated 256/8 preserves that tree. Ordinary 256/8 does not.
+    if (backward and n in (8192, 16384, 32768)
+            and (e, k, length, steps, threads, groups) == (32, 4, 512, 5, 128, 4)):
+        return (8, 0, True)
+    return None
+
+
 @lru_cache(maxsize=64)
-def compile_fixed(n, e, k, length, steps, threads, groups, backward):
+def compile_fixed(n, e, k, length, steps, threads, groups, backward, *, gradient="auto"):
+    """Use None for the original columns, or (expert group, load chunk, replicate)."""
+    if gradient == "auto":
+        gradient = gradient_plan(n, e, k, length, steps, threads, groups, backward)
     mode = "backward" if backward else "forward"
+    if gradient is not None:
+        if not backward or (threads, groups) != (128, 4):
+            raise ValueError("History schedules require the 128/4 backward reduction")
+        column_op = ColumnGradient(n, e, length, *gradient)
+    else:
+        column_op = FixedColumns(n, e, k, length, threads, groups, mode, steps)
     matrix = fake(Float32, n * e)
     history = fake(Float32, 2 * steps * n * e)
     row = fake(Float32, 1 if backward else n)
     col = fake(Float32, 1 if backward else n // length * e)
     rows = build(FlatRows(n, e, k, threads, mode, length),
                  matrix, col, row, history, matrix, Int32(0))
-    columns = build(FixedColumns(n, e, k, length, threads, groups, mode, steps),
+    columns = build(column_op,
                     matrix, row, col, history, matrix, matrix, Int32(0))
     return rows, columns

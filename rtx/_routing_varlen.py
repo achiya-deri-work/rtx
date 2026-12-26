@@ -423,7 +423,7 @@ class HardPlan:
                         prices=quantile(column_values.view(b,fixed_rows,e),fixed_rows*k//e,1024,True)
                         continue
                     margins=values-prices[seq]
-                    if execution.qb_backend in ('native_warp','native_warp_wide'):
+                    if execution.qb_backend in ('native_warp','native_warp_wide','native_warp_fused'):
                         from ._routing_hard import warp_quantile
                         cutoff=warp_quantile(margins,k,execution.qb_threads)[:,None]
                     elif execution.qb_backend=='native':

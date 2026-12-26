@@ -21,6 +21,10 @@ pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="SM120 req
         (30720, 60, 2048),
         (30721, 60, 1),
         (32768, 64, 0),
+        (8193, 128, 8192),
+        (16384, 128, 512),
+        (30721, 128, 0),
+        (32768, 128, 1024),
     ],
 )
 def test_column_prices(n, e, rank):

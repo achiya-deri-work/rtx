@@ -60,7 +60,7 @@ def update_radix(hist,prefix,rank,tidx,shift):
 
 
 @cute.jit
-def parallel_radix(hist, prefix, rank, tid, shift):
+def parallel_radix(hist, prefix, rank, tid, shift, done=None):
     """Scan the sixteen bins in descending order. Exactly one lane wins."""
     cute.arch.sync_threads()
     if tid < 32:
@@ -80,6 +80,11 @@ def parallel_radix(hist, prefix, rank, tid, shift):
         if tid < 16 and end - count <= target and target < end:
             rank[0] = target - (end - count)
             prefix[0] = old | (Uint64(15 - tid) << Uint64(shift))
+            # This lane already has the winning population in a register.
+            # The existing CTA barrier publishes all three fields together.
+            if cutlass.const_expr(done is not None):
+                if count == 1:
+                    done[0] = Int32(1)
     cute.arch.sync_threads()
 
 
@@ -149,7 +154,7 @@ class QuantileKernel:
 
 
 class ByteQuantileKernel(QuantileKernel):
-    """Four byte passes for the wide column schedule, caching up to 32 keys per lane."""
+    """Four byte passes with a per-lane cache of ordered FP32 keys."""
 
     def __init__(self, *args, pools=1):
         super().__init__(*args)
@@ -175,12 +180,22 @@ class ByteQuantileKernel(QuantileKernel):
         if tid == 0:
             rank[0] = target_rank
             prefix[0] = Uint32(0)
-        keys = cute.make_rmem_tensor((items,), Uint32)
+        # At 64K rows, 64 keys per lane would alone consume the block's
+        # register budget. Keep 24 planes in shared memory. The same lane
+        # writes and reads each value, with contiguous addresses per warp.
+        resident = cutlass.const_expr(40 if items == 64 else items)
+        keys = cute.make_rmem_tensor((resident,), Uint32)
+        if cutlass.const_expr(items > resident):
+            tail = smem.allocate_tensor(Uint32, cute.make_layout(((items - resident) * threads,)))
         for i in cutlass.range_constexpr(items):
             row = tid + i * threads
-            keys[i] = Uint32(0)
+            key = Uint32(0)
             if row < length:
-                keys[i] = ordered_float(src[(base + row) * self.e + expert])
+                key = ordered_float(src[(base + row) * self.e + expert])
+            if cutlass.const_expr(i < resident):
+                keys[i] = key
+            else:
+                tail[(i - resident) * threads + tid] = key
         for step in cutlass.range(0, 4, unroll=1):
             if tid < 256:
                 hist[tid] = Int32(0)
@@ -191,7 +206,10 @@ class ByteQuantileKernel(QuantileKernel):
                 mask = Uint32(0xffffffff) << Uint32(shift + 8)
             wanted = prefix[0]
             for i in cutlass.range_constexpr(items):
-                key = keys[i]
+                if cutlass.const_expr(i < resident):
+                    key = keys[i]
+                else:
+                    key = tail[(i - resident) * threads + tid]
                 if (key & mask) == wanted and tid + i * threads < length:
                     digit = Int32((key >> Uint32(shift)) & Uint32(255))
                     cute.arch.atomic_add(hist.iterator + digit, Int32(1))
@@ -283,11 +301,12 @@ def compile_segmented_byte(n, e, k, pools):
 
 @lru_cache(maxsize=128)
 def compile_quantile(n,e,rank,threads,column,parallel=False,direct=False,pools=1):
-    from ..routing import _byte_columns
+    from ..routing import _byte_columns, _flat_byte_columns
     src=cute.runtime.make_fake_tensor(Float32,(pools*n*e,),stride=(1,),assumed_align=16)
     dst=cute.runtime.make_fake_tensor(Float32,(pools*e if column else n,),stride=(1,),assumed_align=4)
     wide = column and parallel and direct and threads == 1024
-    if wide and _byte_columns(n,e):
+    use_bytes = _flat_byte_columns(n,e) if pools == 1 else _byte_columns(n,e)
+    if wide and use_bytes:
         # Multiple pools add independent column CTAs. Use half blocks when
         # this still leaves at most sixteen keys per lane.
         if pools > 1 and n <= 8192:
@@ -310,7 +329,8 @@ class WarpQuantileKernel:
     Sorting operates on the same ordered FP32 keys as radix selection. Padding
     keys are below every valid ordered value; descending rank is unchanged.
     """
-    def __init__(self,n,e,rank,threads,pool_rows=0,pools=0):
+    def __init__(self,n,e,rank,threads,pool_rows=0,pools=0,expert_major=False):
+        self.expert_major=expert_major
         self.pools=pools
         self.pool_rows=pool_rows
         if n<1 or not 1<=e<=128 or not 0<=rank<e or threads not in (64,128,256):
@@ -374,10 +394,32 @@ class WarpQuantileKernel:
         target=self.width-1-self.rank
         if cutlass.const_expr(self.pool_rows>0 or self.pools>0):
             cutoff=cute.arch.shuffle_sync(unordered_float(keys[target//32]),target%32)
-            for item in cutlass.range_constexpr(self.items):
-                column=lane+item*32
-                if row<self.n and column<self.e:
-                    dst[row*self.e+column]=values[item]-cutoff
+            if cutlass.const_expr(self.expert_major):
+                # Row-owning warps write a padded tile, then contiguous
+                # groups of lanes store consecutive rows of one expert.
+                warps=self.threads//32
+                pitch=self.width+1
+                smem=cutlass.memory.SmemAllocator()
+                tile=smem.allocate_tensor(Float32,cute.make_layout(warps*pitch))
+                for item in cutlass.range_constexpr(self.items):
+                    tile[(tidx//32)*pitch+lane+item*32]=values[item]-cutoff
+                cute.arch.sync_threads()
+                for item in cutlass.range_constexpr(self.items):
+                    pos=tidx+item*self.threads
+                    col=pos//warps
+                    r=pos%warps
+                    token=block*warps+r
+                    if col<self.e and token<self.n:
+                        if cutlass.const_expr(self.pool_rows == self.n):
+                            dst[col*self.n+token]=tile[r*pitch+col]
+                        else:
+                            pool_base=(token//self.pool_rows)*self.pool_rows
+                            dst[pool_base*self.e+col*self.pool_rows+token-pool_base]=tile[r*pitch+col]
+            else:
+                for item in cutlass.range_constexpr(self.items):
+                    column=lane+item*32
+                    if row<self.n and column<self.e:
+                        dst[row*self.e+column]=values[item]-cutoff
         else:
             if row<self.n and lane==target%32:
                 dst[row]=unordered_float(keys[target//32])
@@ -397,6 +439,32 @@ def compile_warp_quantile(n,e,rank,threads,pool_rows=0,pools=0):
         'compile_warp_quantile', n, e, rank, threads, pool_rows, pools,
     )
     return compile_static(signature, WarpQuantileKernel(n,e,rank,threads,pool_rows,pools),src,dst,
+        cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),options='--enable-tvm-ffi --opt-level 3')
+
+
+class FusedPrices:
+    """One flat QB round. The scratch between the two launches is [E,N]."""
+    def __init__(self,n,e,k,threads):
+        self.rows=WarpQuantileKernel(n,e,k,threads,pool_rows=n,expert_major=True)
+        # One contiguous single-column pool per expert.
+        self.columns=ByteQuantileKernel(n,1,n*k//e,1024,True,True,True,pools=e)
+
+    @cute.jit
+    def __call__(self,values,prices,scratch,out,stream:cuda.CUstream):
+        self.rows((values,prices),scratch,stream)
+        self.columns(scratch,out,stream)
+
+
+@lru_cache(maxsize=128)
+def compile_fused_prices(n,e,k,threads):
+    from ..routing import _fused_columns
+    from ._expert_cache import compile_static
+    if not _fused_columns(n,e) or not 0<k<e or n*k%e:
+        raise ValueError('Invalid flat fused QB geometry')
+    def tensor(count):
+        return cute.runtime.make_fake_tensor(Float32,(count,),stride=(1,),assumed_align=4)
+    return compile_static(('compile_fused_prices',n,e,k,threads),FusedPrices(n,e,k,threads),
+        tensor(n*e),tensor(e),tensor(n*e),tensor(e),
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),options='--enable-tvm-ffi --opt-level 3')
 
 

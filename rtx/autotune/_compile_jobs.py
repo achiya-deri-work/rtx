@@ -53,7 +53,7 @@ def experts(shape, config, train):
 
 def hard_routing(w, c):
     from .._routing_hard import _native_row_selection, _quota_factory
-    from ..routing import _wide_columns
+    from ..routing import _fused_columns, _wide_columns
 
     m, n, k = w["m"], w["n"], w["k"]
     capacity, rounds = m * k // n, w["repair_rounds"]
@@ -73,16 +73,19 @@ def hard_routing(w, c):
     backend, threads = c.qb_backend, c.qb_threads
     if backend == "torch" or k == n:
         return
-    if backend in ("native_warp", "native_warp_wide"):
-        yield Job("routing_selection", "compile_warp_quantile", (m, n, k, threads))
-    elif backend == "native":
-        yield Job("routing_selection", "compile_quantile", (m, n, k, threads, False))
-    wide = backend == "native_warp_wide" and _wide_columns(m, n)
-    yield Job(
-        "routing_selection",
-        "compile_quantile",
-        (m, n, capacity, 1024 if wide else threads, True, wide, wide),
-    )
+    if backend == "native_warp_fused" and _fused_columns(m, n):
+        yield Job("routing_selection", "compile_fused_prices", (m, n, k, threads))
+    else:
+        wide = backend in ("native_warp_wide", "native_warp_fused") and _wide_columns(m, n)
+        if backend in ("native_warp", "native_warp_wide", "native_warp_fused"):
+            yield Job("routing_selection", "compile_warp_quantile", (m, n, k, threads))
+        elif backend == "native":
+            yield Job("routing_selection", "compile_quantile", (m, n, k, threads, False))
+        yield Job(
+            "routing_selection",
+            "compile_quantile",
+            (m, n, capacity, 1024 if wide else threads, True, wide, wide),
+        )
     if _native_row_selection(backend, n):
         yield Job("routing_topk", "compile_select", (m, n, k))
         four = k == 4 and 32 < n <= 64

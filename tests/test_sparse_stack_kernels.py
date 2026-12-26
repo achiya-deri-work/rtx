@@ -133,7 +133,7 @@ def test_early_route_gradient_matches_original(activation):
 
 
 @cuda
-@pytest.mark.parametrize("e", [33, 60, 64])
+@pytest.mark.parametrize("e", [16, 17, 24, 31, 32, 33, 60, 64, 65, 96, 127, 128])
 def test_early_four_keeps_masked_pool_tie_order(e):
     from rtx._routing_topk import _select_row, repair_four
 
@@ -143,14 +143,46 @@ def test_early_four_keeps_masked_pool_tie_order(e):
     current = torch.rand_like(scores).topk(4).indices
     tie = torch.zeros_like(scores)
     tie[::2].uniform_(0, 1e-6)
-    for eligible in (0, 1, 4, 15, 16, e):
-        deficit = (torch.arange(e, device="cuda") < eligible).long()
+    for eligible in (0, 1, 4, 15, 16, 20, e):
+        deficit = (torch.randperm(e, device="cuda") < eligible).long()
         mask = torch.zeros_like(scores, dtype=torch.bool).scatter_(1, current, True)
         masked = (scores + tie).masked_fill(mask | (deficit == 0), -torch.inf)
         expected, ids = _select_row(masked, 16, True)
         actual_ids, values = repair_four(scores, tie, current, deficit)
         assert torch.equal(actual_ids, ids[:, :4])
         assert torch.equal(values, expected[:, :4])
+
+
+@cuda
+@pytest.mark.parametrize("experts", [16, 24, 32])
+def test_single_stripe_repair_matches_split_at_phase_boundary(experts):
+    from rtx._routing_hard import _repair_step_fused
+
+    # Deliberately collapse the assignments to four experts. Ties and fully
+    # masked targets exercise the same pool ordering as the split schedule.
+    n = 48 * experts
+    ids = torch.arange(4, device="cuda").repeat(n, 1)
+    loads = torch.zeros(experts, dtype=torch.int64, device="cuda")
+    loads[:4] = n
+    tokens = torch.arange(n, device="cuda")[:, None]
+    scores = ((tokens + torch.arange(experts, device="cuda")) % 3).float()
+    scores[::2] = 0
+    tie = torch.zeros_like(scores)
+    phase = torch.tensor(15, device="cuda")
+    for stage in ("early", "late"):
+        inputs = scores, tie, ids, loads, phase, tokens
+        options = {
+            "stage": stage,
+            "native_topk": True,
+            "cache_items": 4,
+            "threads": 256,
+            "early_exit": True,
+        }
+        expected = _repair_step_fused(*inputs, **options)
+        actual = _repair_step_fused(*inputs, narrow_repair=True, **options)
+        for x, y in zip(actual, expected, strict=True):
+            assert torch.equal(x, y)
+        ids, loads, phase = actual
 
 
 @cuda

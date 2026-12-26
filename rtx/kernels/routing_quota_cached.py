@@ -20,8 +20,11 @@ from .routing_selection import (QuotaKernel,compile_quota,compile_quota_kernels,
 
 
 class CachedQuotaSelect(QuotaKernel):
-    def __init__(self,m,e,k,threads=128,items=8,target=False,early_exit=False,fused=False,stride=0):
+    def __init__(self,m,e,k,threads=128,items=8,target=False,early_exit=False,fused=False,stride=0,combine_stop=False):
         self.stride=stride
+        if type(combine_stop) is not bool or (combine_stop and not (early_exit and fused)):
+            raise ValueError("Combined stopping requires fused early-exit selection")
+        self.combine_stop=combine_stop
         limit = 4096 if fused and early_exit and (threads, items) == (256, 4) else 1024
         if (type(m) is not int or not 0<m<2**31 or type(e) is not int or not 1<=e<=limit
                 or type(k) is not int or k<1 or m%k):
@@ -47,7 +50,7 @@ class CachedQuotaSelect(QuotaKernel):
             grid=(self.e,1,1),block=(self.threads,1,1),stream=stream)
 
     @cute.jit
-    def radix_pass(self,keys,cached,base,count,expert,hist,prefix,rank,tidx,step):
+    def radix_pass(self,keys,cached,base,count,expert,hist,prefix,rank,tidx,step,done=None):
         if tidx<16:hist[tidx]=Int32(0)
         cute.arch.sync_threads()
         shift=60-step*4
@@ -71,7 +74,7 @@ class CachedQuotaSelect(QuotaKernel):
                     if (key&mask)==wanted:digit=Int32((key>>Uint64(shift))&Uint64(15))
                 histogram_add(hist,digit,tidx)
         if cutlass.const_expr(self.fused):
-            parallel_radix(hist,prefix,rank,tidx,shift)
+            parallel_radix(hist,prefix,rank,tidx,shift,done)
         else:
             update_radix(hist,prefix,rank,tidx,shift)
 
@@ -153,12 +156,15 @@ class CachedQuotaSelect(QuotaKernel):
                 # loop once there is a unique key, then recover its low bits.
                 step=Int32(0)
                 while step<16 and done[0]==0:
-                    self.radix_pass(keys,cached,base,count,expert,hist,prefix,rank,tidx,step)
-                    shift=60-step*4
-                    if tidx==0:
-                        chosen=Int32((prefix[0]>>Uint64(shift))&Uint64(15))
-                        if hist[chosen]==1:done[0]=Int32(1)
-                    cute.arch.sync_threads()
+                    if cutlass.const_expr(self.combine_stop):
+                        self.radix_pass(keys,cached,base,count,expert,hist,prefix,rank,tidx,step,done)
+                    else:
+                        self.radix_pass(keys,cached,base,count,expert,hist,prefix,rank,tidx,step)
+                        shift=60-step*4
+                        if tidx==0:
+                            chosen=Int32((prefix[0]>>Uint64(shift))&Uint64(15))
+                            if hist[chosen]==1:done[0]=Int32(1)
+                        cute.arch.sync_threads()
                     step+=1
                 if done[0]!=0:
                     self.recover_unique_key(keys,cached,base,count,expert,prefix,
@@ -218,7 +224,7 @@ def compile_quota_cached(m,e,k,threads=128,items=8,early_exit=False,fused=False)
 
 
 @lru_cache(maxsize=8)
-def compile_quota_direct_bins(m,e,k,stride):
+def compile_quota_direct_bins(m,e,k,stride,combine_stop=False,cache_items=4):
     """Five exact stages using e fixed bins and m overflow keys."""
     if not 0 < stride or e*stride+m >= 2**31:
         raise ValueError("Invalid direct quota key workspace")
@@ -227,7 +233,8 @@ def compile_quota_direct_bins(m,e,k,stride):
         return QuotaKernel(m,e,k,128,mode,target,stride=stride)
 
     def select(target):
-        return CachedQuotaSelect(m,e,k,256,4,target,True,True,stride=stride)
+        return CachedQuotaSelect(m,e,k,256,cache_items,target,True,True,
+                                 stride=stride,combine_stop=combine_stop)
 
     return compile_quota_kernels(m,e,(
         stage('init'),stage('group_scatter'),select(False),

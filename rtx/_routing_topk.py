@@ -50,7 +50,7 @@ def repair_four(scores: torch.Tensor, tie: torch.Tensor, current: torch.Tensor,
     from .runtime import load_kernel_symbol
 
     n, e = scores.shape
-    if not (0 < n and 32 < e <= 64 and n * e < 2**31 and tie.shape == (pool_rows or n, e)
+    if not (0 < n and 16 <= e <= 128 and n * e < 2**31 and tie.shape == (pool_rows or n, e)
             and 0 <= pool_rows <= n and n % (pool_rows or n) == 0
             and current.shape == (n, 4) and deficit.shape == (n // (pool_rows or n) * e,)
             and scores.dtype == tie.dtype == torch.float32
@@ -61,7 +61,8 @@ def repair_four(scores: torch.Tensor, tie: torch.Tensor, current: torch.Tensor,
     with torch.cuda.device(scores.device):
         values = scores.new_empty((n, 4))
         ids = torch.empty_like(current)
-        fn = load_kernel_symbol("routing_topk", "compile_repair_four")(pool_rows)
+        fn = load_kernel_symbol("routing_topk", "compile_repair_four")(
+            pool_rows, width=max(32, 1 << (e - 1).bit_length()))
         fn(tuple(t.view(-1) for t in (scores, tie, current, deficit)),
            values.view(-1), ids.view(-1), n, e, 16)
     return ids, values

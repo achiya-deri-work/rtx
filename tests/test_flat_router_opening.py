@@ -221,3 +221,17 @@ def test_late_transport_anchors_only_on_eligible_completed_prefix():
     assert search.propose(adapter,history,random.Random(0),8)==[]
     history.current=[observation(bad,.01,False)]*8
     assert search.propose(adapter,history,random.Random(0),8)==[]
+
+
+def test_large_e128_pool_admits_striped_wide_candidate(tmp_path):
+    tuner, read = _engine(tmp_path, n=65536, e=128, k=4, regions=True)
+    tuner.tune()
+    trials = read()
+    wide = next(r for r in trials[:4] if r['metadata'].get('contrast') == 'cached_columns_wide_radix')
+    config = wide['config']
+    assert config['flat_row_backend'] == 'warp_cached'
+    assert config['qb_backend'] == 'native_warp_wide'
+    for direction in ('forward', 'backward'):
+        assert config['flat_column_shards_' + direction] == 8
+        assert config[direction]['threads'] == 128
+        assert config[direction]['column_groups'] == 4

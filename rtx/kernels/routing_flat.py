@@ -80,6 +80,40 @@ class CachedFlatColumns(FlatColumns):
                 partial[shard * self.e + col] = total
 
 
+class StripedFlatColumns(CachedFlatColumns):
+    """Keep the original shard sums for columns too tall to hold in registers."""
+
+    @cute.kernel
+    def cached(self, source, shift, partial):
+        tid, _, _ = cute.arch.thread_idx()
+        block, _, _ = cute.arch.block_idx()
+        shard = block // self.tiles
+        col = (block % self.tiles) * self.groups + tid % self.groups
+        first = shard * self.items * self.row_threads + tid // self.groups
+        scratch = cutlass.memory.SmemAllocator().allocate_tensor(
+            Float32, cute.make_layout((self.groups * (self.threads // 32),)))
+        total = Float32(0)
+        # Unroll independent loads, but keep the FP32 additions in row order.
+        if cutlass.const_expr(self.mode == "forward"):
+            maximum = Float32(float("-inf"))
+            for i in cutlass.range(0, self.items, unroll=16):
+                row = first + i * self.row_threads
+                maximum = cute.arch.fmax(maximum, source[row * self.e + col] + shift[row])
+            maximum = self.reduce(maximum, scratch, tid, True)
+            for i in cutlass.range(0, self.items, unroll=16):
+                row = first + i * self.row_threads
+                total += cute.exp(source[row * self.e + col] + shift[row] - maximum)
+            total = self.reduce(total, scratch, tid, False)
+            if tid < self.groups:
+                partial[shard * self.e + col] = maximum + cute.log(total)
+        else:
+            for i in cutlass.range(0, self.items, unroll=16):
+                total += source[(first + i * self.row_threads) * self.e + col]
+            total = self.reduce(total, scratch, tid, False)
+            if tid < self.groups:
+                partial[shard * self.e + col] = total
+
+
 class FlatRows:
     """Packed warp-row reduction on one static pool; no length or sequence buffers."""
     def __init__(self,n,e,k,threads,mode,pool_rows=0):
@@ -142,10 +176,12 @@ def compile_flat_rows(n,e,k,steps,threads,mode):
 
 @lru_cache(maxsize=128)
 def compile_flat_shards(n,e,k,steps,threads,column_groups,shards,mode,cache_rows=False):
-    from ..routing import _flat_cached_items
+    from ..routing import _flat_striped_items
 
-    cached = cache_rows and _flat_cached_items(n, threads, column_groups, shards)
-    cls = CachedFlatColumns if cached else FlatColumns
+    items = cache_rows and _flat_striped_items(n, e, threads, column_groups, shards)
+    cls = FlatColumns
+    if items:
+        cls = StripedFlatColumns if items > 128 else CachedFlatColumns
     module=cls(n,e,1,k,threads,column_groups,shards,mode)
     def f(size):
         return cute.runtime.make_fake_tensor(Float32,(size,),stride=(1,),assumed_align=16)
@@ -154,7 +190,7 @@ def compile_flat_shards(n,e,k,steps,threads,column_groups,shards,mode,cache_rows
     from ._expert_cache import compile_static
     signature = (
         'compile_flat_shards', n, e, k, steps, threads, column_groups, shards, mode,
-        cache_rows
+        cache_rows, cls.__name__
     )
     return compile_static(signature, module,f(n*e),f(n if mode=='forward' else 1),
                         f(e if mode=='forward' else 1),f(2*steps*n*e),

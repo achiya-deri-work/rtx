@@ -10,7 +10,7 @@ from torch import nn
 from . import _routing_reference as reference
 
 
-QB_BACKENDS=('torch','native_column','native','native_warp','native_warp_wide')
+QB_BACKENDS=('torch','native_column','native','native_warp','native_warp_wide','native_warp_fused')
 METADATA_BACKENDS=('torch','cute')
 PACKED_SINKHORN_BACKENDS=('staged','persistent_forward','persistent_backward','persistent')
 PACKED_REPAIR_BACKENDS=('mixed','split','split_warp')
@@ -22,8 +22,21 @@ def _byte_columns(rows, experts):
     return 4096 <= rows <= 32768 and 32 < experts <= 64
 
 
+def _flat_byte_columns(rows, experts):
+    # The taller E128 tile splits its keys between registers and shared
+    # memory. Independent packed pools keep their existing limits.
+    return _byte_columns(rows, experts) or (
+        experts == 128 and (8192 < rows <= 32768 or rows == 65536)
+    )
+
+
 def _wide_columns(rows, experts):
-    return rows <= 8192 or _byte_columns(rows, experts)
+    return rows <= 8192 or _flat_byte_columns(rows, experts)
+
+
+def _fused_columns(rows, experts):
+    """Flat FP32 columns with up to 32 keys per lane, or the 64K shared tail."""
+    return 32 <= experts <= 128 and (4096 <= rows <= 32768 or rows == 65536)
 
 
 def _flat_cached_items(rows, threads, groups, shards):
@@ -32,6 +45,16 @@ def _flat_cached_items(rows, threads, groups, shards):
         return 0
     items, tail = divmod(rows, shards * (threads // (4 * groups)))
     return items if tail == 0 and 16 <= items <= 128 else 0
+
+
+def _flat_striped_items(rows, experts, threads, groups, shards):
+    """Items per reduction lane when the application pass has independent CTAs."""
+    striped = (experts in (64, 128) and rows in (16384, 32768)) or (experts, rows) == (128, 65536)
+    if striped and (threads, groups, shards) == (128, 4, 8):
+        # Complete 16-column tiles and 256 to 1024 rows per lane. The partial
+        # kernel streams values, keeping the same reduction order as warp.
+        return rows // (shards * (threads // (4 * groups)))
+    return _flat_cached_items(rows, threads, groups, shards)
 
 
 @lru_cache(maxsize=16)
@@ -119,8 +142,13 @@ class RoutingKernelConfig:
     options are inactive for packed independent pools and never change
     solver budgets, saved-state ownership or precision. The warp_cached
     variant retains uniform column shards in registers for 16–128 values
-    per thread. native_warp_wide uses a 1024-thread parallel radix scan for
-    flat columns up to 8192 tokens, or 32768 with 33–64 experts.
+    per thread. Selected tall shards stream values and stripe output writes
+    independently. native_warp_wide uses a 1024-thread parallel radix scan for
+    flat columns up to 8192 tokens, up to 32768 with 33–64 or 128 experts,
+    and exactly 65536 tokens with 128 experts.
+    native_warp_fused writes the adjusted scores directly in expert order
+    for flat 4096–32768 or 65536 row pools with 32–128 experts. Other flat
+    sizes use the wide selector when supported. Packed pools retain warp QB.
     """
     forward: SinkhornKernelConfig = field(default_factory=SinkhornKernelConfig)
     backward: SinkhornKernelConfig = field(default_factory=SinkhornKernelConfig)
@@ -525,10 +553,16 @@ class BalancedRouter(nn.Module):
 
     def _flat(self,x,spec=None):
         logp,token=self._transport(x,spec)
+        return self._assign_pool(logp,token,x.shape[0])
+
+    def _assign_pool(self,logp,token,real_tokens,prob=None,*,assigner=None):
+        """One hard quota pool, independent of the soft transport scope."""
         torch._assert_async(torch.isfinite(logp).all(),'BalancedRouter requires finite affinities/transport')
-        scores=logp.detach().exp()
-        if self.backend!='torch' and x.is_cuda:
-            if isinstance(token,tuple):
+        scores=logp.detach().exp() if prob is None else prob.detach()
+        if self.backend!='torch' and logp.is_cuda:
+            if assigner is not None:
+                ids=assigner(scores,id(self))
+            elif isinstance(token,tuple):
                 from ._routing_hard import dispatch_hard
                 ids=dispatch_hard(scores,self.top_k,self.dual_iterations,self.repair_rounds,
                                   bool(token[6]),id(self),token[7],
@@ -544,11 +578,11 @@ class BalancedRouter(nn.Module):
                       iterations=self.dual_iterations,repair_rounds=self.repair_rounds)
         if isinstance(token,tuple) and token[10]==1:
             from ._routing_metadata import routing_metadata
-            return BalancedRouting(*routing_metadata(logp,ids,num_real_tokens=x.shape[0],threads=token[11]))
+            return BalancedRouting(*routing_metadata(logp,ids,num_real_tokens=real_tokens,threads=token[11]))
         # The single cold-selection invocation retains the original traceable
         # metadata composition. Its subsequent bound plan uses the selected
         # implementation; both preserve stable IDs and the FP32 softmax policy.
-        return BalancedRouting(*reference.routing_metadata(logp,ids,num_real_tokens=x.shape[0]))
+        return BalancedRouting(*reference.routing_metadata(logp,ids,num_real_tokens=real_tokens))
 
     def extra_repr(self):
         return f'd_model={self.d_model}, num_experts={self.num_experts}, top_k={self.top_k}, backend={self.backend!r}, autotune={self.autotune!r}'

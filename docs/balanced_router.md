@@ -61,6 +61,18 @@ every real token. A caller later gathers expert inputs and combines weighted
 expert outputs using these tensors. Hard metadata is owned by each invocation;
 a subsequent routing call must not overwrite an earlier result.
 
+## Fixed-length sample Sinkhorn with pooled assignment
+
+The [bidirectional E32 experiment](nvfp4_goal/masked_e32/per_sample/protocol.md)
+normalizes scores independently within each sample and balances the resulting
+hard assignments over the batch. The internal `pooled_route` helper takes
+flattened real tokens and a fixed sample length. A 16 × 512 batch with top
+four and 32 experts targets 64 units of soft mass per expert in every sample.
+QB and repair guarantee 1,024 assignments per expert across the batch.
+The hard choices for a sample can change when another sample changes. The
+helper requires complete samples, integral batch quotas and an explicit
+CUDA schedule. Ordinary flat and packed calls retain their existing scopes.
+
 ## Packed independent sequences
 
 ```python
@@ -296,14 +308,33 @@ Long flat pools can expose too few column-owning CTAs to occupy an RTX GPU.
 - `flat_row_backend="warp_cached"` uses the same warp rows and retains
   column values in registers on uniform shards with 16–128 values per
   thread. Independent output stripes keep the FP32 reduction order intact.
+  For 16,384 and 32,768 rows with 64 or 128 experts, eight shards,
+  128 threads and four column groups, each lane instead streams 256 or
+  512 values in order. A 65,536-row flat pool with 128 experts uses
+  the same layout with 1,024 values per lane. Separate output stripes
+  still parallelize the writes.
   Other shapes use the usual sharded kernel.
 - `qb_backend="native_warp_wide"` uses the warp row selector and a
   1,024-thread column radix kernel up to 8,192 flat tokens, extended to
   32,768 tokens for 33–64 experts. In that expert range, columns with
   4,096–32,768 rows cache up to 32 FP32 keys per thread and select one
-  byte per pass. Larger columns fall back to the original radix kernel.
+  byte per pass. With 128 experts the same byte selector handles 8,193
+  through 32,768 rows in a single flat pool. At exactly 65,536 rows
+  with 128 experts, 40 keys per thread use a register tensor and 24
+  use shared memory. Other larger columns fall back to the original
+  radix kernel. The [64K E128 measurements](nvfp4_goal/published_grid/model/batch/dx/banks/scale/README.md)
+  include the isolated selection, full assignment initialization and
+  complete training update.
   Both variants require at most 128 experts. See the
   [sparse training measurements](sparse_speed.md).
+- `qb_backend="native_warp_fused"` combines price subtraction, warp row
+  selection and the expert-major store. A second kernel selects the column
+  statistic from contiguous FP32 scores. Each round uses a compiler-visible
+  workspace of `4 * tokens * experts` bytes. Flat pools with 32–128 experts
+  and 4,096–32,768 tokens or exactly 65,536 tokens are eligible. Other flat
+  pools use the wide or ordinary warp selector. Packed pools retain their
+  independent warp selection. The [paired measurements](nvfp4_goal/price_layout/library/README.md)
+  separate this stage from whole-model throughput.
 
 These fields are inactive for packed independent pools. Explicit configs keep
 the original zero-shard/CTA defaults. With progressive tuning and default
@@ -423,12 +454,13 @@ Threads may be 64/128/256, and independent row/column reduction groups may be
 Forward and backward geometry tune independently. `qb_backend` is `torch`
 (reference order statistics), `native_column` (CuTe expert quantiles),
 `native` (CuTe radix token/expert quantiles), or `native_warp` (warp-local row
-order statistics, with the same radix column quantiles). The optional
+order statistics, with the same radix column quantiles). The two additional
+flat variants above select wide columns or fuse the adjusted score store. The optional
 `native_warp` family supports E<=128: one warp owns a row and sorts its ordered
-FP32 keys in registers, with no shared histogram or CTA-wide synchronization.
-It preserves radix signed-zero/NaN/Inf ordering; it does not change QB rounds
-or assignment policy. All variants write only the selected statistic, not a
-sorted value matrix. `qb_threads` is 64/128/256; for the warp family this means
+FP32 keys in registers. The fused store uses a CTA barrier after sorting to
+exchange values through shared memory. All variants preserve radix ordering
+for signed zero, NaN and infinity, keep the QB rounds and assignment policy,
+and avoid materializing sorted matrices. `qb_threads` is 64/128/256; for the warp family this means
 2/4/8 independent rows per CTA. The default remains unchanged and the
 autotuner decides whether the new family is worthwhile.
 

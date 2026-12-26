@@ -149,13 +149,18 @@ class SelectRows:
             bits = nvvm.inline_ptx_hl('mov.b32 {$w0}, {$r0};', write_only_types=[Uint32], read_only_args=[x])
             key = (~bits) if (bits >> Uint32(31)) != 0 else bits ^ Uint32(0x80000000)
             keys[i] = key if col < e else Uint32(0)
+        self._finish(keys, scores, values, ids, n, k, tid, lane, row)
+
+    @cute.jit
+    def _finish(self, keys, scores, values, ids, n, k, tid, lane, row):
         if cutlass.const_expr(self.repair):
             # Late in repair the 16th score is often known. The ordered
             # key for -inf is above padding and below every finite score.
             kth = Uint32(0x007fffff)
-            votes0 = cute.arch.vote_ballot_sync(keys[0] > kth)
-            votes1 = cute.arch.vote_ballot_sync(keys[1] > kth)
-            if cute.arch.popc(votes0) + cute.arch.popc(votes1) >= 16:
+            finite = Int32(0)
+            for i in cutlass.range_constexpr(self.items):
+                finite += Int32(cute.arch.popc(cute.arch.vote_ballot_sync(keys[i] > kth)))
+            if finite >= 16:
                 kth = self._cutoff(keys, lane, k)
         else:
             kth = self._cutoff(keys, lane, k)
@@ -210,9 +215,10 @@ class SelectRows:
 class SelectWide(SelectRows):
     """One CTA per flat row above the packed limit, up to 1,024 columns."""
     def __init__(self, width, short):
+        # Wide selection reuses the ordinary short sort, never the four-slot repair.
+        super().__init__(width, 32 if short else width, width)
         self.width = width
         self.short = short
-        self.levels = width.bit_length() - 1
 
     @cute.jit
     def __call__(self, src, values, ids, n: Int32, e: Int32, k: Int32, stream):
@@ -336,5 +342,7 @@ def compile_select(n, e, k, threads=128):
 
 
 @lru_cache(maxsize=16)
-def compile_repair_four(pool_rows=0, segmented=False):
-    return _compile_banks(64, 32, 128, True, pool_rows, segmented)
+def compile_repair_four(pool_rows=0, segmented=False, width=64):
+    if width not in (32, 64, 128):
+        raise ValueError("Expected one, two or four warp stripes")
+    return _compile_banks(width, 32, 128, True, pool_rows, segmented)

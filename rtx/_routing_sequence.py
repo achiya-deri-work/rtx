@@ -154,6 +154,28 @@ class _Transport(torch.autograd.Function):
         return dx, None, None, None, None
 
 
+def pooled_route(router, x, length, *, assigner=None, affinity=None):
+    """Independent fixed-length Sinkhorn, one flat QB/repair across real tokens.
+
+    The batch must admit integer loads. Individual samples may have fractional
+    target mass. No dummy rows participate in any sample's normalization.
+    """
+    n, e, k = x.shape[0], router.num_experts, router.top_k
+    if type(length) is not int or length <= 0 or not n or n % length:
+        raise ValueError("Expected complete fixed-length samples")
+    if n * k % e:
+        raise ValueError("Expected integral expert capacity across the pool")
+    scores = (router.log_affinities(x) if affinity is None else affinity(router, x)).contiguous()
+    if not scores.is_cuda or router.backend == "torch":
+        logp = reference_transport(scores, length, k, router.sinkhorn_iterations)
+        return router._assign_pool(logp, None, n)
+    if router.autotune != "off":
+        raise ValueError("Sample Sinkhorn requires an explicit routing schedule")
+    token = tuple(router.config.to_token())
+    logp, prob = _Transport.apply(scores, length, k, router.sinkhorn_iterations, token)
+    return router._assign_pool(logp, token, n, prob, assigner=assigner)
+
+
 def route(router, x, length):
     """Keep the full expert GEMM and perform independent hard repair per group."""
     n, e, k = x.shape[0], router.num_experts, router.top_k
