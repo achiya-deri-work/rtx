@@ -21,7 +21,7 @@ from .store import ResidualTuningStore
 from ..routing import RoutingKernelConfig,SinkhornKernelConfig,_flat_striped_items,_fused_columns,_wide_columns
 
 ROUTING_KERNEL_REVISION=3
-FLAT_BACKWARD_OPENING_REVISION=9
+FLAT_BACKWARD_OPENING_REVISION=10
 MEASUREMENT_CONTRACT=dict(revision=4,timing='cuda_graph',queued=True,calibration='caller_and_sigmoid_normal',
                           oracle='independent_fp64',saved_state='all_normalization_probabilities',
                           objective='native_routing_and_metadata_stages',nrms_floor=1e-12,graph_warmup_ms=200)
@@ -351,6 +351,10 @@ def make_flat_effort_autotuner(adapter,store,policy,*,progress=None,started_at=N
                 opening.insert(0,Proposal(stable,'region_coverage',
                     metadata={**wide.metadata,'contrast':'preserve_forward_transport'}))
         if opening:
+            # A cached warp with no cacheable direction serializes as a plain
+            # warp. Mutating the alias would diverge from a resumed search.
+            opening=[replace(p,config=adapter.deserialize(adapter.serialize(p.config)))
+                     for p in opening]
             adapter=replace(adapter,opening_fn=lambda:opening,region_fn=_flat_region)
             tuner=make_effort_autotuner(adapter,store,policy,progress=progress,
                 candidates=list(structural_seeds(adapter.initial_config)),started_at=started_at)

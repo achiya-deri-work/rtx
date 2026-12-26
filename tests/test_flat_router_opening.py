@@ -151,6 +151,15 @@ def test_deadline_does_not_force_geometry_admission(tmp_path, monkeypatch):
     assert [r['strategy'] for r in rows()] == ['initial', 'initial_neighborhood']
 
 
+def test_region_parents_round_trip_before_any_mutations(tmp_path):
+    engine, _ = _engine(tmp_path, n=13824, e=32, k=4, initial=None, regions=True)
+    adapter = engine.adapter
+    parents = adapter.opening_fn()
+    assert any(p.metadata.get('contrast') == 'fused_columns' for p in parents)
+    for p in parents:
+        assert adapter.deserialize(adapter.serialize(p.config)) == p.config
+
+
 def test_region_opening_reaches_both_directions_in_eight_and_resumes(tmp_path):
     prefix=[];checkpoint=None
     for budget in (8,16,32):
