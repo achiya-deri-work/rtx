@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiTU derivative precision · RTX</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f3f5f4;color:#182e3a;font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;margin:auto;max-width:1180px;padding:30px 20px 55px}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{padding-bottom:15px;border-bottom:1px solid #cddbd8;font-size:.85rem;letter-spacing:.06em}
+a{color:#005c54}h1{font-size:clamp(1.8rem,5vw,2.65rem);line-height:1.2;letter-spacing:-.04em;margin:28px 0 8px}
+h2{font-size:1.2rem;letter-spacing:-.02em;margin:0 0 5px}
+p,footer,label{color:#45606a}p{margin:0 0 15px}
+nav{justify-content:flex-start;margin:18px 0}
+label,footer{font-size:.85rem}
+select{display:block;max-width:100%;background:white;border-radius:7px;border:1px solid #adbfbc;font:inherit;font-size:.95rem;padding:8px;color:#182e3a}
+section{background:white;border:1px solid #d5e0df;border-radius:12px;margin:16px 0;padding:18px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:.92rem}
+td,th{text-align:right;padding:9px 10px;border-top:1px solid #e3ebeb}
+th{color:#475d66;font-size:.82rem;font-weight:600}td:first-child,th:first-child{text-align:left;padding-left:4px;font-weight:600}
+tr:hover{background:#eff7fb}.base{background:#f0f5f6}.good{color:#006452}.bad{color:#a14512}
+.delta{position:relative;display:inline-block;width:138px;height:13px;background:linear-gradient(90deg,#eef8f4 49.6%,#89999c 49.6% 50.4%,#fff6ee 50.4%);vertical-align:middle}
+.delta i{position:absolute;height:100%;border-radius:2px}
+details{margin-top:10px}summary{cursor:pointer;font-size:.9rem;font-weight:600;color:#32596b}
+blockquote{margin:10px 0 0;border-left:3px solid #007761;padding:5px 14px;background:#f6faf9;font-size:.9rem}
+</style>
+<header><strong>RTX &nbsp; / &nbsp; BIDIRECTIONAL D512</strong><a href="protocol.md">Experiment protocol</a></header>
+<h1>Where does SiTU precision help?</h1>
+<p>Six blocks · 8,192 positions per update · 1,500 updates · three seeds · two RTX 5090s</p>
+<nav>
+<label>Optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Experiment<select id="study"><option value="local">MXFP8 weight gradients by block</option><option value="axes">NVFP4 scale rounding by direction</option></select></label>
+<label>Final evaluation<select id="read"><option value="native">Native</option><option value="common">Common MXFP8</option></select></label>
+</nav>
+<section>
+<h2>Loss at equal tokens</h2>
+<p id="note"></p>
+<div class="scroll"><table id="results"></table></div>
+<blockquote>Loss changes use standard NVFP4 as zero. Green bars extend left for lower loss. Seed columns show paired differences on 157,696 masked targets. Throughput includes the full optimizer update.</blockquote>
+</section>
+<section>
+<h2>What changes at the same optimizer state?</h2>
+<p>Each row compares a single backward and update to MXFP8 backward on the same NVFP4 forward. Percentages measure relative L2 differences. The last two columns show the ratio of update magnitudes and the cosine between the updates. A cosine of 1 means the directions agree.</p>
+<nav>
+<label>Updates<select id="period"><option value="late">384–1,500</option><option value="early">1–64</option></select></label>
+<label>Weights<select id="role"><option value="all">All hidden</option><option value="situ">SiTU</option><option value="gate">Gate</option><option value="up">Up</option><option value="down">Down</option><option value="qk">Q and K</option><option value="v">V</option><option value="o">O</option></select></label>
+<label>Block range<select id="region"><option value="all">All six</option><option value="first_two">First two</option><option value="middle_two">Middle two</option><option value="last_two">Last two</option></select></label>
+</nav>
+<div class="scroll"><table id="stages"></table></div>
+<details><summary>How to interpret the comparison</summary>
+<p>Switching only weight gradients leaves propagation through the residual stream intact. The global clip can still move other parameters. Each replay starts from the standard NVFP4 state. The training runs above each follow their own trajectory.</p>
+</details>
+</section>
+<footer><a href="seeds.csv">Individual seeds</a><a href="replay.csv">Replay statistics</a><a href="groups.csv">Timing groups</a><a href="../trace/index.html">Original gradient traces</a></footer>
+<script>
+const data=__DATA__;
+const el=id=>document.getElementById(id),val=id=>el(id).value;
+const names={mx:"MXFP8",16:"Standard NVFP4",first:"Blocks 1–2",middle:"Blocks 3–4",last:"Blocks 5–6",all:"All six blocks",dw:"dW",dx:"dX",both:"dW and dX",first_dw:"dW · blocks 1–2",last_dw:"dW · blocks 5–6"};
+function header(cols){return '<thead><tr>'+cols.map(k=>'<th>'+k+'</th>').join('')+'</tr></thead>'}
+function row(k,cells){return '<tr class="'+(k==='16'?'base':'')+'"><td>'+names[k]+'</td>'+cells.map(x=>'<td>'+x+'</td>').join('')+'</tr>'}
+function difference(x){return '<span class="'+(x<0?'good':x>0?'bad':'')+'">'+(x===0?'—':(x>0?'+':'')+x.toFixed(5))+'</span>'}
+function bar(x){const w=Math.min(50,2500*Math.abs(x));return '<span class="delta"><i style="left:'+(x>=0?50:50-w)+'%;width:'+w+'%;background:'+(x<0?'#008670':'#be612e')+'"></i></span>'}
+function render(){
+ const filter=r=>r.opt===val('opt') && r.study===val('study'),common=val('read')==='common';
+ const rows=data.summary.filter(filter),seeds=data.seeds.filter(filter),loss=common?'common':'loss',delta=common?'common_delta':'delta';
+ el('note').textContent=val('study')==='local'?'Selected blocks return MXFP8 SiTU weight gradients. The diagnostic does extra work to preserve NVFP4 outputs and input gradients.':'Nearest E4M3 scale rounding replaces stochastic rounding on the indicated gradient paths. Every SiTU GEMM remains NVFP4.';
+ el('results').innerHTML=header(['Policy','Loss','Mean Δ','−0.02 to +0.02','741','742','743','vs MXFP8'])+'<tbody>'+rows.map(r=>row(r.mode,[r[loss].toFixed(5),difference(r[delta]),bar(r[delta]),...seeds.filter(s=>s.mode===r.mode).map(s=>difference(s[delta])),r.vs_mx.toFixed(3)+'×'])).join('')+'</tbody>';
+ const cells=data.replay.filter(r=>r.opt===val('opt')&&r.window===val('period')&&r.role===val('role')&&r.blocks===val('region'));
+ const fields=['raw','clip','moment',...(val('opt')==='muon'?['look','solve']:[]),'update'];
+ const labels={raw:'Raw',clip:'Clipped',moment:'Momentum',look:'Nesterov',solve:'Solver',update:'Update'};
+ el('stages').innerHTML=header(['Policy',...fields.map(f=>labels[f]),'Norm ratio','Cosine'])+'<tbody>'+rows.filter(r=>r.mode!=='mx').map(r=>{
+ const picked=fields.map(f=>cells.find(c=>c.phase===f&&c.mode===r.mode));
+ return row(r.mode,[...picked.map(c=>(c.relative*100).toFixed(2)+'%'),picked.at(-1).norm_ratio.toFixed(4)+'×',picked.at(-1).cosine.toFixed(5)])
+ }).join('')+'</tbody>';
+}
+document.querySelectorAll('select').forEach(item=>item.addEventListener('change',render));render();
+</script>
+</html>

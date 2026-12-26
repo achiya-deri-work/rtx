@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E32 · Attention derivatives</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#192d39;background:#f5f7f8}
+body{margin:2rem auto;padding:0 1rem;max-width:1040px}
+h1,h2{line-height:1.18;letter-spacing:-.03em;margin-bottom:.3em}
+p{margin:.5em 0;color:#465e6b;max-width:85ch}
+section{background:white;border:1px solid #d6dfe3;padding:1.25rem;margin:1.4rem 0;border-radius:.7rem;overflow:auto}
+h2{margin-top:0}
+select{font:inherit;background:white;color:#183e4f;border:1px solid #a3b8c1;padding:.3em;border-radius:.3em;margin:.3em .7em .3em .3em}
+table{width:100%;border-collapse:collapse;margin:1em 0;font-size:.91rem;font-variant-numeric:tabular-nums}
+th,td{font-weight:400;text-align:right;padding:.45em .55em;border-bottom:1px solid #dde7eb;white-space:nowrap}
+th{font-weight:600;color:#475d69}
+th:first-child,td:first-child{text-align:left}
+tr:hover{background:#f2f6fa}
+a{color:#155b80}
+.good{color:#00604d;background:#e3f5ef}
+.bad{color:#993c17;background:#fff1e7}
+svg{width:100%;min-width:570px;display:block}
+</style>
+<h1>E32 · Attention derivatives</h1>
+<p>Bidirectional masked bytes · 32 experts · 1,500 updates · 8,192 positions per update</p>
+<a href="README.md">Findings</a> · <a href="protocol.md">Methods</a> · <a href="../periods/index.html">Muon iterations</a>
+<section>
+<label>Optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Evaluation<select id="read"><option value="delta">Native precision</option><option value="common_delta">Common MXFP8</option><option value="late_delta">Earlier window, final two checks</option></select></label>
+<h2>Which gradient changes the update?</h2>
+<label>Matrix<select id="role"><option value="v">Value heads</option><option value="o">Output projection</option><option value="hidden">All hidden matrices</option></select></label>
+<label>Sampled updates<select id="span"><option value="late">384–1,500</option><option value="early">1–64</option></select></label>
+<p>Each replay starts from the same NVFP4 training state. The bars show median relative L2 differences from full MXFP8 backward. The final column comes from separate training runs with that change for all 1,500 updates.</p>
+<div id="plot"></div>
+<p>dX propagates through the input. dW changes the matrix gradient. Lower loss is better. The controls keep the attention core in BF16 throughout.</p>
+</section>
+<section>
+<h2>How much does loss change?</h2>
+<p>Change in nats per masked byte relative to NVFP4. Every row uses the same masks. The native and common readings use 157,696 held-out targets. The earlier window uses 19,712 targets at updates 1,128 and 1,500.</p>
+<div id="results"></div>
+<p>Rows naming projections switch those derivatives to MXFP8. The final three rows keep NVFP4 products and change packing in QKV and O backward.</p>
+</section>
+<section>
+<h2>How fast is a complete update?</h2>
+<p>Single-pass runs only. Wall time includes metric readback. Speed ratios pair 12 groups across three seeds. Backward CUDA events sample the final step in each timed interval.</p>
+<div id="times"></div>
+</section>
+<script>
+const data=__DATA__;
+const el=k=>document.getElementById(k), value=k=>el(k).value;
+const labels={nv:'NVFP4 control',mx:'MXFP8 control',all:'All backward',out_dx:'O dX',out_dw:'O dW',out:'O both',qkv_dx:'QKV dX',qkv_dw:'QKV dW',qkv:'QKV both',attention:'QKV and O both',columns:'Fit X and W scales',dy:'Two choices for dY',fit:'Both pack changes'};
+const td=x=>'<td>'+x+'</td>';
+const signed=x=>(x>0?'+':'')+x.toFixed(5);
+const change=x=>'<td class="'+(x<0?'good':x>0?'bad':'')+'">'+signed(x)+'</td>';
+const table=(header,body)=>'<table><thead><tr>'+header.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r+'</tr>').join('')+'</tbody></table>';
+function update(){
+ const select=rows=>rows.filter(d=>d.opt===value('opt'));
+ const field=value('read'), means={};
+ const results=Object.keys(labels).map(k=>{
+   const ds=select(data.seeds).filter(d=>d.key===k).map(d=>d[field]);
+   means[k]=ds.reduce((x,y)=>x+y,0)/ds.length;
+   return td(labels[k])+ds.map(change).join('')+change(means[k])+td(k==='nv'?'—':ds.filter(x=>x<0).length+'/3');
+ });
+ el('results').innerHTML=table(['Change','741','742','743','Mean Δ','Wins'],results);
+ const rows=select(data.local).filter(d=>d.window===value('span')&&d.role===value('role'));
+ const max=Math.ceil(Math.max(...rows.map(d=>d.relative))*10)/10;
+ let svg='<svg viewBox="0 0 880 304" role="img" aria-label="Gradient and update discrepancies alongside validation loss changes">';
+ const text=(x,y,t,anchor='start',color='#284557')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" fill="'+color+'">'+t+'</text>';
+ svg+=text(4,22,'Intervention')+text(145,22,'Raw gradient')+text(442,22,'Master update')+text(867,22,'Mean loss Δ','end');
+ ['nv','out_dx','out_dw','qkv_dx','qkv_dw','dy'].forEach((k,i)=>{
+   const y=36+i*43;
+   svg+=text(4,y+17,k==='dy'?'NVFP4 dY pair':labels[k])+text(867,y+17,signed(means[k]),'end',means[k]<0?'#00604d':means[k]>0?'#993c17':'#284557');
+   ['raw','update'].forEach((s,j)=>{
+     const d=rows.find(r=>r.key===k&&r.stage===s);
+     const w=201*d.relative/max,x=145+297*j;
+     svg+='<rect x="'+x+'" y="'+y+'" height="22" width="'+w+'" fill="'+(j?'#2261ae':'#007966')+'"><title>'+d.states+' states · median norm ratio '+d.norm.toFixed(4)+' · median cosine '+d.cosine.toFixed(4)+'</title></rect>';
+     svg+=text(x+w+6,y+17,(100*d.relative).toFixed(2)+'%');
+   });
+ });
+ el('plot').innerHTML=svg+'</svg>';
+ const speed=select(data.timings).map(r=>td(labels[r.key])+td(r.wall_ms.toFixed(3))+td(r.bwd.toFixed(3))+td(r.vs_mx.toFixed(3)+'×')+td(r.vs_nv.toFixed(3)+'×')+td(r.key==='nv'?'—':r.vs_nv_wins+'/12'));
+ el('times').innerHTML=table(['Change','Wall ms','Backward ms','vs MXFP8','vs NVFP4','Wins vs NVFP4'],speed);
+}
+for(const key of ['opt','read','role','span'])el(key).onchange=update;
+update();
+</script>
+</html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E128 prefill · Precision placement</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.45 system-ui,sans-serif;background:#f4f6f8;color:#192f41;margin:auto;max-width:1120px;padding:3% 4%}
+h1{font-size:clamp(1.65rem,4vw,2.6rem);line-height:1.12;letter-spacing:-.035em;margin:.35rem 0}
+p{max-width:85ch;margin:.7em 0 1.3em}header{color:#216a70;letter-spacing:.1em;font-size:13px;font-weight:700}
+nav{display:flex;gap:20px;flex-wrap:wrap}label{display:grid;gap:4px;font-size:14px;font-weight:600}
+select{font:inherit;padding:7px 14px;border:1px solid #b6c7cf;background:white;border-radius:5px;color:inherit}
+section{background:white;border:1px solid #d4dfe4;border-radius:12px;padding:1.2rem;margin:1.25rem 0}
+.scroll{overflow-x:auto}table{width:100%;white-space:nowrap;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.9rem}
+th,td{padding:.55rem .6rem;text-align:right;border-bottom:1px solid #dae2e9}th:first-child,td:first-child{text-align:left}tr.active{background:#e4f3f3}
+svg{display:block;width:100%;min-width:660px}small,footer{font-size:.87rem;color:#496370}a{color:#215e76}
+circle{cursor:pointer}circle.active{stroke:#092432;stroke-width:3px}
+#detail{font-weight:600;padding:.6rem;color:#164965;background:#f0f5f9;margin:0 0 .7rem}
+</style>
+<header>RTX 5090 &nbsp; / &nbsp; E128 · 165.6M &nbsp; / &nbsp; PREFILL</header>
+<h1>Where does MXFP8 help?</h1>
+<p>Each point changes inference precision on the same trained checkpoint. Higher is better for quality. Moving left means lower latency. Choose a row or point to inspect it.</p>
+<nav>
+<label>Training optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Tokens per call<select id="tokens"><option>8192</option><option>4096</option><option>2048</option><option>512</option><option>128</option></select></label>
+<label>Quality vs NVFP4<select id="metric"><option value="loss">Loss reduction</option><option value="accuracy">Accuracy gain (pp)</option></select></label>
+</nav>
+<section>
+<div class="scroll" id="chart"></div>
+<div id="detail" aria-live="polite"></div>
+<div class="scroll"><table><thead><tr><th>MXFP8 placement</th><th>Loss</th><th>Accuracy</th><th>Latency Δ</th><th>vs MXFP8</th><th>Model MiB</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+<footer>The latency change uses four interleaved group ratios against NVFP4. Treat changes below 2% or with conflicting directions as inconclusive. The speed column uses only direct comparisons to full MXFP8. Weight size includes all model buffers. Each batch has one balanced routing pool. The 128-token case uses the start of each sequence. Other cases use 512 targets per sequence.<p><a href="README.md">Study</a> · <a href="quality.csv">Scores</a> · <a href="timing.csv">Timing percentiles</a> · <a href="effects.csv">Placement effects</a></p></footer>
+<script>
+const $=id=>document.getElementById(id);
+const defaultLabels={nv:'None (NVFP4)',first:'First QKV + O',o:'Final O',qkv:'Final QKV',last:'Final QKV + O',attention:'All QKV + O',mx:'Full MXFP8'};
+const defaultPalette=['#536471','#7d61b9','#b56b04','#087677','#2065b0','#a54170','#38445e'];
+const {scores,times,labels=defaultLabels,palette=defaultPalette}=__DATA__;
+let focusKey='last';
+const fixed=(v,k)=>(v>0?'+':'')+v.toFixed(k);
+function draw(){
+ const keep=r=>r.optimizer===$('opt').value&&r.tokens===+$('tokens').value;
+ const s=scores.filter(keep),t=times.filter(keep),loss=$('metric').value==='loss';
+ const rows=Object.keys(labels).map((key,i)=>{
+   const a=s.find(r=>r.mode===key),baseline=t.find(r=>r.reference==='nv'&&r.mode===key),b=t.find(r=>r.reference==='mx'&&r.mode===key);
+   const speed=key==='mx'?1:key==='nv'?1+t.find(r=>r.reference==='nv'&&r.mode==='mx').latency_change_pct/100:b?.speed;
+   return {key,color:palette[i],a,speed,x:baseline?.latency_change_pct??0,y:loss?-a.delta_loss_nv:a.delta_pp_nv,dir:baseline?.direction??'reference'};
+ });
+ const range=k=>{const a=rows.map(r=>r[k]),lo=Math.min(...a),hi=Math.max(...a),pad=Math.max((hi-lo)*.1,1e-6);return [lo-pad,hi+pad]};
+ const [x0,x1]=range('x'),[y0,y1]=range('y'),x=a=>95+735*(a-x0)/(x1-x0),y=b=>235-205*(b-y0)/(y1-y0);
+ let svg='<svg viewBox="0 0 880 296" role="img" aria-label="Change in latency and quality" font-size="13" fill="#455e70">';
+ for(let j=0;j<=4;j++){
+   const u=x0+(x1-x0)*j/4,v=y0+(y1-y0)*j/4;
+   svg+='<path stroke="#e4eaee" d="M95 '+y(v)+'h735 M'+x(u)+' 30v205"/><text x="85" y="'+(y(v)+4)+'" text-anchor="end">'+v.toFixed(loss?5:3)+'</text><text x="'+x(u)+'" y="253" text-anchor="middle">'+u.toFixed(1)+'%</text>';
+ }
+ svg+='<path stroke="#6f8695" stroke-dasharray="4 5" d="M95 '+y(0)+'h735 M'+x(0)+' 30v205"/><text x="95" y="15">'+(loss?'Loss reduction':'Accuracy gain (pp)')+'</text><text x="462" y="284" text-anchor="middle">Latency change vs NVFP4</text>';
+ $('chart').innerHTML=svg+rows.map(r=>'<circle data-key="'+r.key+'" cx="'+x(r.x)+'" cy="'+y(r.y)+'" r="7" fill="'+r.color+'"><title>'+labels[r.key]+'</title></circle>').join('')+'</svg>';
+ $('rows').innerHTML=rows.map(r=>'<tr tabindex="0" data-key="'+r.key+'"><td><span style="color:'+r.color+'">●</span> '+labels[r.key]+'</td><td>'+r.a.loss.toFixed(6)+'</td><td>'+(100*r.a.accuracy).toFixed(3)+'%</td><td>'+fixed(r.x,2)+'%</td><td>'+(r.speed?r.speed.toFixed(3)+'×':'—')+'</td><td>'+(r.a.bytes/1048576).toFixed(2)+'</td></tr>').join('');
+ const items=document.querySelectorAll('[data-key]');
+ function show(key){
+   focusKey=key;
+   const a=rows.find(r=>r.key===key);
+   items.forEach(el=>el.classList.toggle('active',el.dataset.key===key));
+   $('detail').textContent=labels[key]+' · '+fixed(a.y,loss?6:4)+(loss?' loss reduction':' pp')+' · '+fixed(a.x,2)+'% latency ('+a.dir+')';
+ }
+ items.forEach(el=>el.onmouseenter=el.onfocus=el.onclick=()=>show(el.dataset.key));
+ show(focusKey);
+}
+document.querySelectorAll('select').forEach(el=>el.onchange=draw);
+draw();
+</script>
+</html>

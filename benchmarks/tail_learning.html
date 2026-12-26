@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>D1024 · Training precision on RTX 5090</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:3vw;max-width:1150px;background:#f4f6fa;color:#142439;font:15px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.035em;margin:.2em 0}
+h2{font-size:17px;margin:0 0 8px}
+header,footer{margin:12px 0 22px}
+small,footer{color:#485c73}
+small{font-size:13px}
+.eyebrow{font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#526780;font-size:12px}
+section,article{border:1px solid #d9dfe8;border-radius:12px;background:white;padding:18px;min-width:0}
+section{margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+nav,.legend{display:flex;gap:14px;flex-wrap:wrap}
+select{display:block;background:white;font:inherit;color:inherit;border:1px solid #acbacc;border-radius:6px;padding:7px}
+label{font-size:14px;font-weight:600}
+.legend{margin:18px 0 8px;font-weight:600;font-size:14px}
+b{font-size:26px;letter-spacing:-.03em;display:block}
+svg{width:100%;display:block}
+svg text{font:12px system-ui;fill:#526780}
+.wrap{overflow:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-size:14px}
+td,th{padding:8px 10px;border-bottom:1px solid #e1e6ed}
+th{font-size:12px;color:#53647a}
+td:first-child,th:first-child{text-align:left}
+a{color:#1156aa}
+@media(max-width:760px){.grid{grid-template-columns:1fr}article,section{padding:12px}}
+</style>
+<header>
+<div class="eyebrow">RTX 5090 · TinyStories · D1024 × 8</div>
+<h1>How much does training precision cost?</h1>
+<div>Held-out next-byte prediction on 524,288 targets. Each pair shares its initialization, training stream and evaluation batches.</div>
+</header>
+<nav>
+<label>Recipe<select id="recipe"><option value="m32">Muon · 32,768 targets</option><option value="a16">AdamW · 16,384 targets</option></select></label>
+<label>Budget<select id="budget"><option value="time">Equal GPU time</option><option value="matched">Equal targets</option></select></label>
+<label>Evaluation<select id="view"><option value="native">Training format</option><option value="mx">Both MXFP8</option><option value="bf16">Both BF16</option></select></label>
+<label>Seed<select id="seed"><option value="all">Paired mean</option><option>713</option><option>714</option></select></label>
+</nav>
+<section>
+<div class="eyebrow">NVFP4 minus MXFP8 · Mean at reference updates 1,000–1,200</div>
+<div class="grid">
+<div><b id="loss"></b><small>Loss difference · lower favors NVFP4</small></div>
+<div><b id="acc"></b><small>Accuracy difference · higher favors NVFP4</small></div>
+</div>
+</section>
+<div class="legend"><span style="color:#2859ba">● MXFP8 training</span><span style="color:#b24714">● NVFP4 training</span></div>
+<div class="grid">
+<article><h2>Validation loss</h2><svg id="lossPlot" role="img" aria-label="Validation loss by reference update" viewBox="0 0 480 265"></svg></article>
+<article><h2>Accuracy (%)</h2><svg id="accPlot" role="img" aria-label="Accuracy by reference update" viewBox="0 0 480 265"></svg></article>
+</div>
+<section>
+<h2>Checkpoint pairs</h2>
+<small>GPU time includes each complete step after five setup updates. Validation, tuning and compilation are excluded. Numbers of NVFP4 updates can differ across seeds.</small>
+<div class="wrap"><table>
+<thead><tr><th>MX step</th><th>NV step</th><th>MX sec</th><th>NV sec</th><th>MX loss</th><th>NV loss</th><th>Δ loss</th><th>MX acc %</th><th>NV acc %</th><th>Δ pp</th></tr></thead>
+<tbody id="body"></tbody></table></div>
+</section>
+<footer>Both training formats use BF16 attention, FP32 RoPE, QK norm, fused RMS prenorm and low-precision hidden projections in forward and backward. Changing evaluation reuses the same weights. Seeds 713 and 714 share one data order and use different boards. These are descriptive comparisons across two initializations.
+<br><a href="points.csv">All checkpoints</a> · <a href="late.csv">Late windows</a> · <a href="runtime.csv">Training timings</a> · <a href="protocol.md">Protocol</a></footer>
+<script>
+const rows=__POINTS__;
+const el=id=>document.getElementById(id),avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
+const delta=(x,p)=>(x>0?"+":"")+x.toFixed(p);
+function plot(id,data,k,digits){
+ const vs=data.flatMap(r=>[r["mx_"+k],r["nv_"+k]]);
+ const min=Math.min(...vs),max=Math.max(...vs),pad=Math.max(.0001,(max-min)*.1);
+ const lo=min-pad,hi=max+pad;
+ const x=r=>62+390*(r.step-data[0].step)/(1200-data[0].step),y=v=>214-195*(v-lo)/(hi-lo);
+ let s="";
+ for(let i=0;i<=4;i++){
+  const v=lo+i*(hi-lo)/4;
+  s+='<path d="M60 '+y(v)+'H460" stroke="#dce3ed"/><text x="53" y="'+(y(v)+4)+'" text-anchor="end">'+v.toFixed(digits)+'</text>';
+ }
+ let last=-100;
+ for(const r of data){
+  if(x(r)-last<46||r.step!==1200&&x(r)>414)continue;
+  s+='<text x="'+x(r)+'" y="234" text-anchor="middle">'+r.step+'</text>';
+  last=x(r);
+ }
+ for(const [key,color] of [["mx","#2859ba"],["nv","#b24714"]]){
+  const v=r=>r[key+"_"+k];
+  s+='<polyline points="'+data.map(r=>x(r)+","+y(v(r))).join(" ")+'" fill="none" stroke="'+color+'" stroke-width="2.3"/>';
+  for(const r of data)s+='<circle cx="'+x(r)+'" cy="'+y(v(r))+'" r="3.6" fill="'+color+'"><title>'+key.toUpperCase()+" · "+r.step+" · "+v(r).toFixed(digits+2)+'</title></circle>';
+ }
+ el(id).innerHTML=s+'<text x="257" y="258" text-anchor="middle">MXFP8 reference update</text>';
+}
+function draw(){
+ const [recipe,budget,view,seed]=["recipe","budget","view","seed"].map(k=>el(k).value);
+ const all=rows.filter(r=>r.case.includes(recipe)&&r.budget===budget&&(seed==="all"||String(r.seed)===seed));
+ const points=[...new Set(all.map(r=>r.step))].sort((a,b)=>a-b).map(step=>{
+  const subset=all.filter(r=>r.step===step),r={step};
+  for(const k of ["mx_s","nv_s","nv_step","mx_loss","nv_loss","loss_gap","mx_acc","nv_acc","acc_pp"]){
+   r[k]=avg(subset.map(row=>row[k]??row[view+"_"+k]));
+  }
+  return r;
+ });
+ const late=points.filter(r=>r.step>=1000);
+ el("loss").textContent=delta(avg(late.map(r=>r.loss_gap)),5);
+ el("acc").textContent=delta(avg(late.map(r=>r.acc_pp)),3)+" pp";
+ plot("lossPlot",points,"loss",4);
+ plot("accPlot",points,"acc",2);
+ el("body").innerHTML=points.map(r=>"<tr>"+[r.step,r.nv_step,r.mx_s.toFixed(2),r.nv_s.toFixed(2),r.mx_loss.toFixed(5),r.nv_loss.toFixed(5),delta(r.loss_gap,5),r.mx_acc.toFixed(3),r.nv_acc.toFixed(3),delta(r.acc_pp,3)].map(x=>"<td>"+x+"</td>").join("")+"</tr>").join("");
+}
+document.querySelectorAll("select").forEach(s=>s.addEventListener("change",draw));
+draw();
+</script>
+</html>

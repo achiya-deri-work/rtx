@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiTU gradient precision · RTX</title>
+<style>
+:root{font:16px/1.45 system-ui,sans-serif;color:#182e3a;background:#f3f5f4;font-variant-numeric:tabular-nums;--ink:#182e3a;--mint:#007761;--rust:#b24b23;--muted:#536975;--rule:#dbe3e3}
+*{box-sizing:border-box}
+body{max-width:1180px;padding:28px 26px 48px;margin:auto}
+a{color:#005c54}
+header,nav,.group,aside,.bar,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+header{border-bottom:1px solid var(--rule);padding-bottom:14px}
+header strong{letter-spacing:.11em;font-size:.82rem}
+header a,footer,small{font-size:.86rem}
+small,footer,.sub,p{color:var(--muted)}
+h1{margin:28px 0 0;font-size:clamp(1.9rem,5vw,2.8rem);letter-spacing:-.04em}
+h2{font-size:1.18rem;margin:0 0 .3rem;letter-spacing:-.015em}
+p{margin:0 0 16px}
+nav{margin:24px 0}
+.group{border:1px solid #c6d3d3;gap:0;border-radius:9px;overflow:hidden}
+button,select{cursor:pointer;background:white;color:var(--ink);font:inherit;font-size:.91rem;border:0;padding:9px 14px}
+button[aria-pressed=true]{color:white;background:var(--ink)}
+button:focus-visible{outline:3px solid #dd982a;outline-offset:-4px}
+select{border:1px solid #c6d3d3;border-radius:9px;margin-left:auto;max-width:100%}
+section{border:1px solid var(--rule);border-radius:14px;background:white;margin:16px 0;padding:20px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:.91rem}
+th,td{padding:9px 11px;text-align:right;border-top:1px solid #e6eded}
+th{font-size:.82rem;color:var(--muted);font-weight:600}
+th:first-child,td:first-child{text-align:left;padding-left:4px}
+td:first-child{font-weight:600}
+.base{background:#f0f5f6}
+th:nth-child(4){min-width:215px}
+tr:hover{background:#f4f8fa}
+.delta{height:13px;display:block;position:relative;background:linear-gradient(to right,#f0f7f5 49.7%,#8aa0a7 49.7% 50.3%,#fff5ee 50.3%);border-radius:3px}
+.delta i{position:absolute;height:100%;border-radius:2px}
+.good{color:var(--mint)}
+.bad{color:var(--rust)}
+aside{margin-top:12px;color:var(--muted);font-size:.83rem}
+.bar{flex-wrap:nowrap;gap:0;border-radius:4px;overflow:hidden}
+.bar i{display:block;height:18px}
+.seg{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.f{background:#6c75ac}.b{background:#138478}.o{background:#da9e45}
+#timing th:nth-child(2){min-width:175px}
+footer{margin-top:18px}
+@media(max-width:780px){body{padding:15px 12px}section{padding:14px}nav{gap:7px}select{margin:0}button{padding:8px 11px}small{font-size:.8rem}}
+</style>
+<header><strong>RTX &nbsp;/&nbsp; NVFP4 TRAINING</strong><a href="protocol.md">Experiment protocol</a></header>
+<main>
+<h1>SiTU gradient precision</h1>
+<p id="model"></p>
+<nav aria-label="Choose experiment">
+<div id="width" role="group" class="group" aria-label="Model width"><button value="512">D512</button><button value="1024">D1024</button></div>
+<div id="opt" role="group" class="group" aria-label="Optimizer"><button value="adamw">AdamW</button><button value="muon">Muon + AdamW</button></div>
+<select aria-label="Validation comparison" id="metric"><option value="loss">Equal tokens · native</option><option value="common">Equal tokens · MXFP8 readout</option><option value="time">Equal time · native</option></select>
+</nav>
+<section>
+<h2>Validation loss</h2>
+<p id="reading" class="sub"></p>
+<div class="scroll"><table id="quality"></table></div>
+<aside><span class="good">← Lower loss</span><span class="bad">Higher loss →</span><span>Seed columns show paired differences in nats per masked byte.</span></aside>
+</section>
+<section>
+<h2>Where backward diverges at identical weights</h2>
+<p>Standard NVFP4 versus MXFP8 backward with the same NVFP4 forward. Each stage shows the relative L2 difference. Magnitude compares FP32 update norms. Shares give each family’s contribution to squared disagreement across hidden matrices.</p>
+<div class="scroll"><table id="replay"></table></div>
+<aside>Separate replay · Median differences and mean shares over 33 states at steps 384–1,500 · <a href="../rounding_width/README.md">Trace and early V spikes</a></aside>
+</section>
+<section>
+<h2>Which blocks contribute most?</h2>
+<p>Blocks run from input to output. Each colored cell shows a share of total squared disagreement across hidden matrices. The final columns give the full block’s relative L2 difference and norm ratio.</p>
+<nav aria-label="Trace filters"><select aria-label="Training window" id="window"><option value="late">Steps 384–1,500</option><option value="early">Steps 1–64</option></select><select aria-label="Quantity" id="stage"><option value="update">FP32 update</option><option value="raw">Raw gradient</option></select></nav>
+<div class="scroll"><table id="blocks"></table></div>
+<aside>Standard NVFP4 versus MXFP8 backward at identical weights. Shading scales to the largest individual cell in this view. <a href="blocks.csv">All block measurements</a></aside>
+</section>
+<section>
+<h2>Global gradient norms before clipping</h2>
+<p>Independent trajectories at equal steps. Each column averages three seed statistics, except the maximum and the fraction of updates above the clip threshold of 1. Global norms include embeddings and normalization parameters.</p>
+<div class="scroll"><table id="norms"></table></div>
+<aside>Early covers updates 1–64. Middle covers 65–383. Late covers 384–1,500. <a href="norms.csv">Per-seed traces by window</a></aside>
+</section>
+<section>
+<h2>Training time per update</h2>
+<p>Whole updates include the optimizer. The bars show phases sampled on each window’s last update.</p>
+<div class="scroll"><table id="timing"></table></div>
+<aside><span><i class="seg f"></i>Forward</span><span><i class="seg b"></i>Backward</span><span><i class="seg o"></i>Optimizer</span><span>Passes count timing groups at or above 1.30× MXFP8.</span></aside>
+</section>
+<section>
+<h2>What changed</h2>
+<p>Span is the number of tokens mixed in each SiTU weight-gradient operand. Span 1 uses paired signs alone. Every NVFP4 group still has 16 values. Nearest and stochastic refer to SiTU gradient scale rounding in both backward orientations. All input gradients retain the 16-value transform.</p>
+<small>Each mean covers three matched seeds. Widths share data. The D512 stochastic short-span scores come from the previous rotation sweep and have no new timings here. Differences smaller than the seed variation warrant replication.</small>
+</section>
+</main>
+<footer><span>HOME RTX 5090 · 8,192 positions per update · 157,696 evaluation targets</span><a href="summary.csv">Download results</a><a href="interaction.csv">Factorial contrasts</a><a href="clock.csv">Time comparisons</a></footer>
+<script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id), state={width:"512",opt:"adamw"};
+const names={mx:"MXFP8",s16:"Stochastic · 16",n16:"Nearest · 16",s4:"Stochastic · 4",n4:"Nearest · 4",s2:"Stochastic · 2",n2:"Nearest · 2",s1:"Stochastic · 1",n1:"Nearest · 1"};
+const avg=a=>a.reduce((v,x)=>v+x,0)/a.length;
+const fmt=x=>x.toFixed(5);
+const signed=x=>Math.abs(x)<.000005?"0.00000":'<span class="'+(x<0?'good':'bad')+'">'+(x<0?'−':'+')+fmt(Math.abs(x))+'</span>';
+const table=(headers,rows)=>'<thead><tr>'+headers.map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr class="'+(row[0]===names.s16?'base':'')+'">'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody>';
+function draw(){
+  const get=key=>data[key].filter(x=>x.width==state.width&&x.opt===state.opt);
+  const list=get('seeds'), clock=get('clock'), metric=$("metric").value, elapsed=metric==='time';
+  const modes=Object.keys(names).filter(k=>(elapsed?clock:list).some(x=>x.mode===k));
+  $("model").textContent=(state.width==='512'?'18.2M parameters · 6 blocks':'96.8M parameters · 8 blocks')+' · Bidirectional masked bytes · 1,500 updates';
+  for(const key of Object.keys(state))for(const b of $(key).children)b.setAttribute("aria-pressed",b.value===state[key]);
+  const scores=modes.map(k=>{
+    const a=list.filter(x=>x.mode===k).sort((a,b)=>a.seed-b.seed);
+    const deltas=a.map(x=>elapsed?clock.find(r=>r.seed===x.seed&&r.mode===k).delta:x[metric]-list.find(r=>r.seed===x.seed&&r.mode==='s16')[metric]);
+    return {k,loss:avg(a.map(r=>r[elapsed?"loss":metric])),delta:avg(deltas),deltas};
+  });
+  const limit=Math.max(.0001,...scores.map(v=>Math.abs(v.delta)));
+  const steps=clock.map(x=>x.mx_step);
+  $("reading").textContent=elapsed?'Each NVFP4 run gets 1,500 updates. Differences compare with MXFP8 at its estimated equal time of '+Math.min(...steps)+'–'+Math.max(...steps)+' updates.':'Differences use stochastic span 16 as the baseline. '+(metric==='common'?'All learned weights use the MXFP8 evaluator.':'Each model uses its own forward precision.');
+  $("quality").innerHTML=table(['Rounding · span','Mean loss','Mean Δ','Paired change','741','742','743'],scores.map(({k,loss,delta,deltas})=>{
+     const w=49*Math.abs(delta)/limit;
+     const bar='<span class="delta"><i style="width:'+w+'%;left:'+(50-(delta<0?w:0))+'%;background:var('+(delta<0?'--mint':'--rust')+')"></i></span>';
+     return [names[k],fmt(loss),signed(delta),bar,...deltas.map(signed)];
+  }));
+  const roles={all:'All',qk:'Q and K',v:'V',o:'O',situ:'SiTU'};
+  const pct=x=>(x*100).toFixed(1)+'%';
+  const stages={raw:"Raw",clip:"Clipped",moment:"Moment",...(state.opt==='muon'?{look:"Nesterov",solve:"Solver"}:{}),update:"Update"};
+  $("replay").innerHTML=table(["Matrix",...Object.values(stages),"Magnitude","Raw share","Update share"],get("replay").map(r=>
+    [roles[r.role],...Object.keys(stages).map(k=>pct(r[k])),r.norm_ratio.toFixed(4)+'×',pct(r.raw_share),pct(r.share)]));
+  const blocks=get("blocks").filter(x=>x.window===$("window").value&&x.stage===$("stage").value);
+  const parts=["q","k","v","o","gate","up","down"];
+  const top=Math.max(...blocks.flatMap(r=>parts.map(k=>r[k])));
+  const tile=x=>'<span style="display:block;padding:3px 6px;border-radius:3px;background:rgba(32,145,164,'+(0.42*x/top)+')">'+pct(x)+'</span>';
+  $("blocks").innerHTML=table(["Block","Q","K","V","O","Gate","Up","Down","Share","Relative Δ","Norm ratio"],blocks.map(r=>
+    [r.block,...parts.map(k=>tile(r[k])),pct(r.share),pct(r.relative),r.magnitude.toFixed(4)+'×']));
+  $("norms").innerHTML=table(["Rounding · span","Early median","Middle median","Late median","Late p95","Maximum","Above 1"],Object.keys(names).filter(k=>list.some(r=>r.mode===k)).map(k=>{
+    const a=get("norms").filter(r=>r.mode===k);
+    const stat=(t,f)=>avg(a.filter(r=>r.first===t).map(v=>v[f])).toFixed(3);
+    return [names[k],...[1,65,384].map(t=>stat(t,"median")),stat(384,"p95"),Math.max(...a.map(r=>r.max)).toFixed(3),pct(a.reduce((n,r)=>n+r.clipped,0)/4500)];
+  }));
+  const rows=get('phases').sort((a,b)=>Object.keys(names).indexOf(a.mode)-Object.keys(names).indexOf(b.mode));
+  const sums=rows.map(x=>x.forward_ms+x.backward_ms+x.opt_ms),peak=Math.max(...sums);
+  $("timing").innerHTML=table(['Rounding · span','Sampled phases','Fwd ms','Bwd ms','Opt ms','Wall ms','vs MXFP8','Passes'],rows.map((r,i)=>{
+    const ms=[r.forward_ms,r.backward_ms,r.opt_ms];
+    const bar='<div class="bar" style="width:'+100*sums[i]/peak+'%">'+ms.map((v,j)=>'<i class="'+'fbo'[j]+'" style="width:'+100*v/sums[i]+'%"></i>').join('')+'</div>';
+    return [names[r.mode],bar,...ms.map(v=>v.toFixed(3)),r.ms.toFixed(3),r.whole_vs_mx.toFixed(3)+'×',r.mode==='mx'?'—':get("summary").find(v=>v.mode===r.mode).passed+'/12'];
+  }));
+}
+for(const key of Object.keys(state))for(const b of $(key).children)b.onclick=()=>{state[key]=b.value;draw()};
+for(const id of ["metric","window","stage"])$(id).onchange=draw;
+draw();
+</script>
+</html>

@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E128 · Attention gradient replay</title>
+<style>
+body{margin:4vh auto;padding:0 18px;max-width:960px;color:#192c36;background:#f6f8f6;font:16px/1.5 system-ui}
+h1,h2{line-height:1.2} h1{margin:8px 0} h2{font-size:19px} section{background:white;border:1px solid #d0dada;border-radius:12px;padding:8px 20px 20px;margin-top:16px;overflow:auto}
+small{color:#426265}select{font:inherit;border:1px solid #8da2a2;border-radius:6px;padding:4px 10px;margin:6px;background:white}svg{width:100%;min-width:600px;display:block}
+td,th{padding:6px 12px;text-align:right;border-bottom:1px solid #e3ecea;font-variant-numeric:tabular-nums;white-space:nowrap}th:first-child,td:first-child{text-align:left}table{border-collapse:collapse;width:100%}
+</style>
+<small>RTX 5090 · 32,768 positions · Bidirectional · 3 seeds · 1,500 updates</small>
+<h1>Where do V and O diverge?</h1>
+<p>Each comparison starts from identical NVFP4 training state. The reference switches three derivatives to MXFP8 together, O input, O weight and V weight. Everything else stays fixed.</p>
+<label>Optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<section><h2>V heads above 1.10× reference gradient norm</h2>
+<small>Counts out of 144 head observations at each sampled update. Labels show update numbers with equal spacing between samples.</small>
+<div id="chart"></div></section>
+<section><h2>Where the update changes direction</h2>
+<label>Switch to MXFP8<select id="policy"><option value="nv">None</option><option value="o_dx">O input gradient</option><option value="o_dw">O weight gradient</option><option value="v_dw">V weight gradient</option></select></label>
+<div id="table"></div>
+<small>Median of 33 matched observations at updates 384–1,500. Percentages show relative L2 differences. The norm ratio and cosine compare the actual FP32 updates.</small></section>
+<section><h2>Native NVFP4 by depth</h2><div id="depth"></div>
+<small>Spikes count six early measurements across 12 heads and three seeds per block. Update differences use the same 33 late observations as above. These local comparisons do not measure changes in validation loss.</small></section>
+<script>
+const [stages,spikes,seeds]=__DATA__;
+const $=id=>document.getElementById(id);
+function table(id,head,rows){
+ $(id).innerHTML='<table><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>'
+}
+function draw(){
+ const on=r=>r.opt===$('opt').value&&r.ref==='vo';
+ const cols=['#922b41','#007463','#5a53a4','#ad6403'];
+ const labels=['NVFP4','O input MX','O weight MX','V weight MX'];
+ const keys=['nv','o_dx','o_dw','v_dw'];
+ let s='<svg viewBox="0 0 870 244" font-size="12" fill="#385258">';
+ for(let n=0;n<=144;n+=36)s+='<path d="M34 '+(210-n)+'h826" stroke="#dde8ea"/><text x="0" y="'+(214-n)+'">'+n+'</text>';
+ keys.forEach((key,k)=>{
+  s+='<text x="'+(42+194*k)+'" y="23" font-weight="bold" fill="'+cols[k]+'">'+labels[k]+'</text>';
+  spikes.filter(r=>on(r)&&r.test===key).forEach((r,i)=>{
+   const x=40+41*i;
+   if(!k)s+='<text text-anchor="middle" x="'+(x+15)+'" y="230">'+r.step+'</text>';
+   s+='<rect x="'+(x+k*8)+'" y="'+(210-r.over_110)+'" width="7" height="'+r.over_110+'" fill="'+cols[k]+'"><title>'+labels[k]+' · step '+r.step+' · '+r.over_110+'/144</title></rect>';
+  });
+ });
+ $('chart').innerHTML=s+'</svg>';
+ const get=(role,stage,key,block='all')=>stages.find(r=>on(r)&&r.role===role&&r.stage===stage&&r.test===key&&r.block===block);
+ const pct=r=>r?(r.rel_l2*100).toFixed(1)+'%':'—';
+ table('table',['Weight','Raw','Clipped','Moment','Nesterov','Update','Norm ratio','Cosine'],['v','o'].map(role=>{
+  const at=stage=>get(role,stage,$('policy').value);
+  return [role.toUpperCase(),...['raw','clipped','moment','look','update'].map(f=>pct(at(f))),at('update').ratio.toFixed(4),at('update').cosine.toFixed(4)]
+ }));
+ table('depth',['Block','Early V spikes / 216','Late V update','Late O update'],[1,2,3,4].map(b=>[b,seeds.filter(r=>on(r)&&r.test==='nv'&&r.block===b).reduce((v,r)=>v+r.over_110,0),...['v','o'].map(role=>pct(get(role,'update','nv',b)))]));
+}
+$('opt').onchange=$('policy').onchange=draw;draw();
+</script>

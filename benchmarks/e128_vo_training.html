@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E128 · Training with O and V weight-gradient switches</title>
+<style>
+body{max-width:1000px;margin:4vh auto;padding:0 16px;background:#f6f8f6;color:#192c36;font:16px/1.5 system-ui}
+section{background:white;border:1px solid #d0dada;border-radius:12px;padding:1rem;overflow:auto;margin:1rem 0}
+h1,h2{line-height:1.2;margin:.5rem 0} h2{font-size:20px} small,p{color:#426265}
+select{font:inherit;border-radius:6px;padding:4px 10px;margin:5px 10px 5px 4px;border:1px solid #8da2a2;background:white}
+td,th{padding:7px 11px;text-align:right;border-bottom:1px solid #e3ecea;white-space:nowrap;font-variant-numeric:tabular-nums}
+td:first-child,th:first-child{text-align:left}table{border-collapse:collapse;width:100%}
+svg{width:100%;min-width:690px;display:block} a{color:#006958}
+</style>
+<small>RTX 5090 · E128 · 49.152M positions per run · 1,500 updates</small>
+<h1>Do closer O and V updates improve learning?</h1>
+<p>The mixed runs keep NVFP4 for all hidden projections and both SiTU branches. Only the named weight gradients use MXFP8. The full MXFP8 control switches all four projections and both branches in both directions.</p>
+<label>Optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Readout<select id="view"><option value="native">Native</option><option value="common">Common MXFP8</option></select></label>
+<label>Held-out targets<select id="sample"><option value="large">630,784</option><option value="1500">78,848</option></select></label>
+<section><h2>Loss change from native NVFP4 training</h2>
+<small>Left of zero favors the switch. Circles show individual seeds, diamonds show their mean. Hover for details.</small>
+<div id="plot"></div><div id="numbers"></div>
+<small>Loss is in nats per masked byte. Accuracy changes are in percentage points. Only the 630,784-target window is used for the primary comparison.</small>
+</section>
+<section><h2>Does one switch depend on the other?</h2><div id="terms"></div>
+<p>The interaction is the joint loss change minus the two individual changes. Negative values mean that the combination performed better than their additive prediction.</p></section>
+<section><h2>Learning on the 78,848-target window</h2><div id="curve"></div><small>Mean changes in loss from NVFP4 training at the same step, in nats. All checkpoints use the smaller window.</small></section>
+<a href="../gradients/index.html">Explore the single-step gradient replay</a> · <a href="README.md">Study design and limitations</a>
+<script>
+const [summary,effects,points]=__DATA__;
+const $=id=>document.getElementById(id);
+const names={nv:'NVFP4',mx:'Full MXFP8',o_dw:'O dW',v_dw:'V dW',ov_dw:'O + V dW'};
+const labels={o_only:'O alone',v_only:'V alone',both:'Both',o_given_v:'Add O after V',v_given_o:'Add V after O',interaction:'Interaction'};
+const signed=(x,n=5)=>(x>0?'+':'')+x.toFixed(n);
+const seeds=[741,742,743];
+function renderTable(id,head,rows){
+  const row=(cells,t)=>'<tr>'+cells.map(x=>'<'+t+'>'+x+'</'+t+'>').join('')+'</tr>';
+  $(id).innerHTML='<table>'+row(head,'th')+rows.map(cells=>row(cells,'td')).join('')+'</table>';
+}
+function draw(){
+  const match=r=>r.opt===$('opt').value&&r.view===$('view').value;
+  const here=r=>match(r)&&String(r.step)===$('sample').value;
+  const rows=summary.filter(here), runs=rows.filter(r=>r.key!=='nv');
+  const lim=Math.ceil(Math.max(...runs.flatMap(r=>seeds.map(s=>Math.abs(r[s]))))*1000)/1000;
+  const axis=x=>525+x*365/lim;
+  let svg='<svg viewBox="0 0 930 245" font-size="14" fill="#274554">';
+  for(let i=-2;i<=2;i++){
+    const val=i*lim/2, x=axis(val);
+    svg+='<path d="M'+x+' 12v205" stroke="'+(i?'#dce3e6':'#668080')+'"/><text x="'+x+'" y="237" text-anchor="middle">'+signed(val,4)+'</text>';
+  }
+  runs.forEach((r,j)=>{
+    const y=38+j*49,x=axis(r.delta_nv);
+    svg+='<text y="'+(y+4)+'" x="8">'+names[r.key]+'</text>';
+    seeds.forEach((s,i)=>{
+      svg+='<circle cx="'+axis(r[s])+'" cy="'+(y+12*i-12)+'" r="5" fill="'+(r[s]<0?'#068473':'#c25039')+'"><title>Seed '+s+' · '+signed(r[s])+'</title></circle>';
+    });
+    svg+='<path d="M'+x+' '+(y-7)+'l7 7 -7 7 -7 -7z" fill="#142b43"><title>Mean '+signed(r.delta_nv)+'</title></path>';
+  });
+  $('plot').innerHTML=svg+'</svg>';
+  renderTable('numbers',['Training','Loss','Accuracy','Δ loss','Paired SD','Δ accuracy','Wins'],rows.map(r=>[names[r.key],r.loss.toFixed(5),(r.accuracy*100).toFixed(3)+'%',signed(r.delta_nv),r.paired_sd.toFixed(5),signed(r.pp_nv,3),r.key==='nv'?'—':r.wins+'/3']));
+  renderTable('terms',['Change',...seeds,'Mean'],effects.filter(r=>here(r)&&labels[r.term]).map(r=>[labels[r.term],...seeds.map(s=>signed(r[s])),signed(r.mean)]));
+  const ticks=[384,756,1128,1500];
+  renderTable('curve',['Training',...ticks],runs.map(r=>[names[r.key],...ticks.map(t=>signed(points.filter(a=>match(a)&&a.key===r.key&&a.step===t).reduce((sum,a)=>sum+a.delta_nv,0)/3))]));
+}
+$('opt').onchange=$('view').onchange=$('sample').onchange=draw;draw();
+</script>
+</html>

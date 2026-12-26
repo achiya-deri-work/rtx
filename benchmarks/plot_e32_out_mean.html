@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E32 • Sequence means and NVFP4 gradients</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;background:#f4f7fa;color:#182e3c}
+body{margin:2rem auto 4rem;padding:0 1rem;max-width:1040px}
+h1,h2{line-height:1.15;margin:.5rem 0}
+h2{font-size:1.2rem}header small{font-weight:700;color:#116964;letter-spacing:.12em}
+p{color:#4c6375;margin:.5rem 0;max-width:96ch}
+section{border:1px solid #dee6ec;background:white;border-radius:10px;padding:1rem;margin:1rem 0;overflow:auto}
+table{font-variant-numeric:tabular-nums;width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{text-align:right;white-space:nowrap;padding:7px 9px;border-bottom:1px solid #dee6ec}
+th{text-transform:none;color:#445d6c}td:first-child,th:first-child{text-align:left}
+select{font:inherit;background:white;color:inherit;padding:4px;margin:.6rem 1rem .2rem .2rem;border-radius:4px;border:1px solid #99abba}
+svg{width:100%;min-width:740px;display:block}a{color:#115d94}strong{font-weight:650}
+</style>
+<body>
+<header><small>E32 &nbsp; / &nbsp; BIDIRECTIONAL &nbsp; / &nbsp; 8,192 POSITIONS</small>
+<h1>Does correcting the mean gradient help learning?</h1>
+<p>Each sequence gets one correction vector at the attention output projection. Two-choice changes the scale fit for Q, K and O input gradients. Both interventions keep the NVFP4 forward pass and the same local weight-gradient rule.</p>
+<label>Optimizer <select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Final evaluation <select id="read"><option value="loss">Native</option><option value="common">Common MXFP8</option></select></label>
+</header>
+<section><h2>Final validation loss relative to standard NVFP4</h2>
+<p>Each dot is one of three paired seeds. Diamonds mark their mean. Lower is better. The vertical line marks no change. Scores use 157,696 masked targets after 1,500 updates.</p>
+<svg id="plot" viewBox="0 0 940 214" role="img" aria-label="Paired validation loss differences in nats per masked byte"></svg>
+<table id="table"></table>
+<p>Speed includes the optimizer. It compares each training path with MXFP8 on the same GPU. Changing the evaluation mode keeps the trained weights and timings fixed.</p></section>
+<section><h2>Validation at the same estimated training time</h2>
+<p>For each NVFP4 run at step 1,500, replay MXFP8 to the first whole update covering the same estimated training time. The estimate uses paired update timings after the first 12 steps. Scores use native evaluation on the larger window. A negative difference favors NVFP4.</p>
+<table id="clock"></table></section>
+<section><h2>Where the gradients differ</h2>
+<p>Four backward rules start from identical NVFP4 states. Each is compared with MXFP8 backward on that same forward pass. The V count covers 1,440 head observations through update 64. The other columns show medians across 33 states at updates 384–1,500.</p>
+<label>Late gradient group <select id="role"><option value="v">V</option><option value="o">O</option><option value="q">Q</option><option value="k">K</option><option value="shared">Shared SiTU</option><option value="routed">Routed SiTU</option><option value="hidden">All hidden matrices</option></select></label>
+<table id="grad"></table>
+<p>V spikes exceed 1.10× the matched V gradient norm. Error is relative L2. Norm ratios and cosines use actual FP32 master updates.</p></section>
+<section><h2>Validation loss during training</h2>
+<p>Three-seed native means on a separate 19,712-target window. Only the final evaluation above uses the larger window.</p>
+<table id="check"></table></section>
+<a href="README.md">Study</a> · <a href="seeds.csv">Seeds</a> · <a href="groups.csv">Timings</a> · <a href="stages.csv">Gradients</a> · <a href="spikes.csv">V spikes</a>
+<script>
+const D=__DATA__;
+const $=id=>document.getElementById(id), fmt=(v,n=4)=>v.toFixed(n);
+const labels={mx:'MXFP8',nv:'NVFP4',qko_dx:'Two-choice',mean:'Sequence mean',pair_mean:'Both'};
+const keys=Object.keys(labels), colors=['#166ea6','#a35406','#158572'];
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+function table(id,cols,rows){
+ $(id).innerHTML='<thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody>';
+}
+function draw(){
+ const o=$('opt').value, f=$('read').value, role=$('role').value;
+ const sel=(t,k)=>D[t].filter(r=>r.opt===o&&r.key===k);
+ const rows=keys.map(k=>sel('summary',k)[0]);
+ const delta=k=>sel('seeds',k).map(r=>r[f]-sel('seeds','nv').find(s=>s.seed===r.seed)[f]);
+ const plots=keys.filter(k=>k!=='nv'), max=Math.ceil(Math.max(...plots.flatMap(delta).map(Math.abs))*1000)/1000;
+ const x=v=>546+v/max*340;
+ let svg='';
+ for(const t of [-1,-.5,0,.5,1]){
+  const px=x(max*t);
+  svg+='<path d="M'+px+' 6v152" stroke="'+(t===0?'#4c6375':'#dbe4e9')+'"/><text x="'+px+'" y="176" text-anchor="middle" font-size="13">'+fmt(t*max,4)+'</text>';
+ }
+ plots.forEach((k,i)=>{
+  const y=24+38*i, vals=delta(k);
+  svg+='<text x="8" y="'+(y+4)+'" font-size="15">'+labels[k]+'</text>';
+  vals.forEach((v,j)=>{svg+='<circle cx="'+x(v)+'" cy="'+(y+(j-1)*9)+'" r="4.5" fill="'+colors[j]+'"><title>Seed '+(741+j)+' · '+fmt(v,6)+'</title></circle>'});
+  svg+='<path d="M'+x(avg(vals))+' '+(y-7)+'l7 7 -7 7 -7 -7Z" fill="#182e3c" stroke="white"><title>Mean '+fmt(avg(vals),6)+'</title></path>';
+ });
+ $('plot').innerHTML=svg+colors.map((c,j)=>'<circle fill="'+c+'" cx="'+(360+j*145)+'" cy="201" r="5"/><text font-size="14" x="'+(371+j*145)+'" y="206">Seed '+(741+j)+'</text>').join('');
+ table('table',['Training','Loss','Δ loss','Wins','Accuracy','Update ms','Speed'],rows.map(r=>[labels[r.key],fmt(r[f],5),fmt(avg(delta(r.key)),5),r.key==='nv'?'—':delta(r.key).filter(v=>v<0).length+'/3',fmt(100*r[f==='loss'?'acc':'common_acc'],2)+'%',fmt(r.wall,3),fmt(r.wall_vs_mx,3)+'×']));
+ table('grad',['Backward rule','V spikes','Raw error','Update error','Norm ratio','Cosine'],keys.slice(1).map(k=>{
+  const spikes=sel('spikes',k).filter(r=>r.step<=64).reduce((s,r)=>s+r.over_110,0);
+  const get=p=>sel('stages',k).find(r=>r.window==='late'&&r.role===role&&r.stage===p);
+  const u=get('update');
+  return [labels[k],spikes,fmt(100*get('raw').relative,2)+'%',fmt(100*u.relative,2)+'%',fmt(u.norm,4)+'×',fmt(u.cosine)];
+ }));
+ table('clock',['Training','MXFP8 steps','NVFP4 loss','MXFP8 loss','Δ loss','Wins'],keys.slice(1).map(k=>{
+  const c=sel('clock',k).filter(r=>r.window==='extra'),s=c.map(r=>r.mx_step);
+  return [labels[k],Math.min(...s)+'–'+Math.max(...s),...['loss','mx_loss','delta'].map(t=>fmt(avg(c.map(r=>r[t])),5)),c.filter(r=>r.delta<0).length+'/3'];
+ }));
+ const steps=[12,384,756,1128,1500];
+ table('check',['Training',...steps],keys.map(k=>[labels[k],...steps.map(n=>fmt(avg(sel('checks',k).filter(r=>r.step===n).map(r=>r.loss)),5))]));
+}
+for(const k of ['opt','read','role'])$(k).onchange=draw;
+draw();
+</script>
+</body></html>

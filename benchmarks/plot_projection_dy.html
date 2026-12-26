@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NVFP4 projection gradients · Replication</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#193042;background:#f4f6f9}
+body{max-width:1050px;padding:0 1rem;margin:2rem auto}
+p{max-width:90ch;color:#465e6b;margin:.6rem 0}
+h1,h2{line-height:1.15;letter-spacing:-.025em;margin:0 0 .6rem}
+section{background:white;border:1px solid #d6dfe3;margin:1.2rem 0;padding:1.2rem;border-radius:10px;overflow:auto}
+select{font:inherit;background:white;border:1px solid #a3b8c1;padding:.3rem;border-radius:.3rem;margin:.5rem .8rem .5rem .4rem}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;margin:1rem 0;font-size:.925rem}
+th,td{text-align:right;border-bottom:1px solid #dde7eb;padding:.5rem;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:#465e6b;font-weight:600}
+a{color:#155b80} svg{min-width:650px;width:100%;font-size:15px}
+.up{color:#963f18;background:#fff0ea}.down{color:#00614c;background:#e6f6ef}
+</style>
+<h1>Two choices for NVFP4 projection gradients</h1>
+<p>QKV and O backward · Bidirectional masked bytes · 1,500 updates · Three paired seeds</p>
+<a href="README.md">Findings</a> · <a href="protocol.md">Methods</a> · <a href="../masked_e32/projections/index.html">E32 gradient traces</a>
+<section>
+<h2>Does the loss change transfer?</h2>
+<label>Optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Readout<select id="field"><option value="delta">Native</option><option value="common_delta">Common MXFP8</option><option value="late_delta">Original window, last two checks</option></select></label>
+<p>Change in nats per masked byte from standard NVFP4. Negative favors the two-choice packer. Each dot is a seed. The diamond is the mean. The two-seed range shows how much the mean moves when dropping one seed at a time. Rows share some data and masks.</p>
+<div id="plot"></div>
+<div id="pairs"></div>
+</section>
+<section>
+<h2>Whole training steps</h2>
+<p>Times are medians over 12 timing groups on one 5090 per optimizer. Speeds use paired group ratios. The final column counts groups at or above 1.30× MXFP8 with two-choice packing.</p>
+<div id="timing"></div>
+</section>
+<section>
+<h2>Evolution on the original window</h2>
+<label>Model<select id="model"><option>E128</option><option>E32</option><option>D512</option><option>D1024</option></select></label>
+<p>Native losses on the earlier validation window, distinct from the larger final readout. Time excludes warmup, compilation, evaluation and the pauses between groups.</p>
+<div id="curve"></div>
+</section>
+<script>
+const data=__DATA__,get=k=>document.getElementById(k),value=k=>get(k).value;
+const models=['E32','E128','D512','D1024'],seeds=[741,742,743];
+const mean=xs=>xs.reduce((v,w)=>v+w,0)/xs.length;
+const td=v=>'<td>'+v+'</td>',change=v=>'<td class="'+(v<0?'down':v>0?'up':'')+'">'+(v>0?'+':'')+v.toFixed(5)+'</td>';
+const table=(heading,rows)=>'<table><thead><tr>'+heading.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r+'</tr>').join('')+'</tbody></table>';
+function draw(){
+ const opt=value('opt'),field=value('field');
+ const select=(rows,m,k)=>rows.filter(r=>r.opt===opt&&r.model===m&&r.key===k);
+ const s=(m,k)=>select(data.summary,m,k)[0];
+ const values=models.map(m=>select(data.seeds,m,'dy').map(r=>r[field]));
+ const extent=Math.ceil(Math.max(...values.flat().map(Math.abs))*1000)/1000||.001;
+ const x=v=>500+375*v/extent;
+ const text=(a,b,label,anchor='middle')=>'<text x="'+a+'" y="'+b+'" text-anchor="'+anchor+'" fill="#314e63">'+label+'</text>';
+ let svg='<svg viewBox="0 0 935 250" role="img" aria-label="Paired loss changes by seed">';
+ for(let j=-2;j<=2;j++){
+   const v=j*extent/2;
+   svg+='<path d="M'+x(v)+' 12 V208" stroke="'+(j?'#dce3eb':'#5f788a')+'"/>'+text(x(v),232,v.toFixed(4));
+ }
+ get('pairs').innerHTML=table(['Model',...seeds,'Mean','Paired SD','Two-seed means','Improved'],models.map((m,i)=>{
+   const a=values[i],r=s(m,'dy'),y=34+50*i;
+   svg+=text(7,y+5,m,'start')+'<path d="M'+x(Math.min(...a))+' '+y+' H'+x(Math.max(...a))+'" stroke="#95aabc" stroke-width="2"/>';
+   a.forEach((v,j)=>svg+='<circle cx="'+x(v)+'" cy="'+(y+(j-1)*10)+'" r="5" fill="'+(v<0?'#078066':'#c65624')+'"><title>'+seeds[j]+' · '+v.toFixed(6)+'</title></circle>');
+   svg+='<path d="M'+x(r[field])+' '+(y-8)+' l8 8 -8 8 -8 -8Z" fill="#18324b" stroke="white"/>';
+   return td(m)+a.map(change).join('')+change(r[field])+td(r[field+'_sd'].toFixed(5))+td(r[field+'_two_min'].toFixed(5)+' to '+r[field+'_two_max'].toFixed(5))+td(r[field+'_wins']+'/3');
+ }));
+ get('plot').innerHTML=svg+'</svg>';
+ get('timing').innerHTML=table(['Model','MX ms','NV ms','Pair ms','Pair / NV','Pair / MX','Pass'],models.map(m=>{
+   const r=s(m,'dy');
+   return td(m)+['mx','nv','dy'].map(k=>td(s(m,k).wall.toFixed(3))).join('')+td(r.wall_vs_nv.toFixed(4)+'×')+td(r.wall_vs_mx.toFixed(3)+'×')+td(r.pass_groups+'/12');
+ }));
+ get('curve').innerHTML=table(['Step','MX loss','NV loss','Pair loss','Pair Δ','MX s','NV s','Pair s'],[12,384,756,1128,1500].map(t=>{
+   const avg=f=>['mx','nv','dy'].map(k=>mean(select(data.checks,value('model'),k).filter(r=>r.step===t).map(r=>r[f])));
+   const a=avg('loss');
+   return td(t)+a.map(v=>td(v.toFixed(5))).join('')+change(a[2]-a[1])+avg('seconds').map(v=>td(v.toFixed(2))).join('');
+ }));
+}
+for(const k of ['opt','field','model'])get(k).onchange=draw;
+draw();
+</script>
+</html>

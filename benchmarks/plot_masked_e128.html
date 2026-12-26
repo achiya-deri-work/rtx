@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTX · {{model}} bidirectional training</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f3f5f7;color:#162e3c;margin:auto;max-width:1120px;padding:32px 4%;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header{font-size:13px;letter-spacing:.12em;color:#0b7267;font-weight:700}
+h1{font-size:clamp(24px,4vw,38px);letter-spacing:-.04em;margin:.3em 0}
+h2{font-size:19px;margin:0 0 .6em}
+p{margin:.55em 0}
+article{background:white;padding:20px 24px;border-radius:12px;border:1px solid #d4dce2;margin:18px 0}
+nav{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}
+label{font-size:14px;font-weight:600}
+select{display:block;background:white;color:#162e3c;border:1px solid #9eabb5;padding:8px;border-radius:5px;margin-top:3px;font:inherit}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.stats div{background:#153446;color:white;padding:13px 18px;border-radius:9px;font-size:14px}
+strong{display:block;font-size:26px;letter-spacing:-.025em}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;font-weight:700}
+svg{width:100%;display:block;font-size:13px;fill:#405665;min-width:610px}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;text-align:right;font-size:14px;white-space:nowrap}
+td,th{padding:9px 10px;border-bottom:1px solid #dee5ea}
+td:first-child,th:first-child{text-align:left}
+small{display:block;margin-top:12px;color:#516471}
+a{color:#006c62}
+</style>
+<header>RTX &nbsp; / &nbsp; BIDIRECTIONAL TRAINING &nbsp; / &nbsp; {{model}}</header>
+<h1>NVFP4 and MXFP8 at {{tokens}} tokens per update</h1>
+<p>{{architecture}} × 512 bytes · QK RMSNorm</p>
+<nav>
+<label>Optimizer<select id="optimizer"><option value="adamw">AdamW</option><option value="muon">Muon + AdamW</option></select></label>
+<label>Seed<select id="seed"><option value="">Three-seed mean</option><option>741</option><option>742</option><option>743</option></select></label>
+<label>Measure<select id="metric"><option value="loss">Loss per hidden byte</option><option value="acc">Accuracy (%)</option></select></label>
+<label>Horizontal axis<select id="clock"><option value="step">Updates</option><option value="time">Training seconds</option></select></label>
+<label>Range<select id="range"><option value="0">All windows</option><option value="756">From update 756</option></select></label>
+</nav>
+<div id="stats" class="stats"></div>
+<article>
+<h2>Held-out scores</h2>
+<div class="legend"><span style="color:#3261ab">● MXFP8</span><span style="color:#087567">● NVFP4</span><span style="color:#ab5216">● NVFP4 trained, MXFP8 evaluation</span></div>
+<div class="scroll"><svg id="plot" viewBox="0 0 900 320" role="img" aria-label="Validation trajectory by precision"></svg></div>
+<small>Hover over points for exact values. Clock time excludes warmup, compilation, evaluation and scheduled gaps. The common readout uses the NVFP4 training clock. Mean curves average coordinates at each update.</small>
+</article>
+<article>
+<h2>Complete training updates</h2>
+<div class="scroll"><table><thead><tr><th>Precision</th><th>k tokens/s</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th><th>Forward ms</th><th>Backward ms</th><th>Optimizer ms</th><th>Resident GiB</th></tr></thead><tbody id="times"></tbody></table></div>
+<small>Each arm has 16 windows of 93 updates per seed. Phases use the final replay of each window. Resident memory is incremental allocation in a paired process. The speed card shows the median of paired seed ratios.</small>
+</article>
+<article>
+<h2>Where the NVFP4 run finishes at update 1,500</h2>
+<div class="scroll"><table><thead><tr><th>Seed</th><th>Speed</th><th>Loss Δ</th><th>Accuracy Δ, pp</th><th>MX steps at time</th><th>Extra MX seconds</th><th>Loss Δ at time</th><th>Accuracy Δ at time, pp</th></tr></thead><tbody id="seeds"></tbody></table></div>
+<small>Differences use native NVFP4 minus MXFP8 scores. Negative loss favors NVFP4. The clock comparison gives MXFP8 the next measured checkpoint at or beyond NVFP4 time. Optimizers ran on different RTX 5090s.</small>
+</article>
+<a href="{{protocol}}">Protocol</a> · <a href="curves.csv">Curves</a> · <a href="updates.csv">Timings</a> · <a href="seeds.csv">Seeds</a>
+<script>
+const [curves,timings,runs,summary]=/*DATA*/;
+const el=id=>document.getElementById(id), val=id=>el(id).value;
+const mean=(rows,k)=>rows.reduce((s,r)=>s+r[k],0)/rows.length;
+const tr=row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>';
+const fmt=(x,n)=>x==null?'—':x.toFixed(n);
+function render(){
+ const opt=val('optimizer'), seed=val('seed'), metric=val('metric'), seconds=val('clock')==='time';
+ const pick=d=>d.optimizer===opt && (!seed || d.seed===+seed);
+ const rows=curves.filter(pick), end=rows.filter(d=>d.step===1500);
+ const speed=seed?runs.find(pick).wall_ms_speed:summary.find(pick).median_speed;
+ el('stats').innerHTML=[['Full update',speed.toFixed(3)+'×'],['MXFP8 loss',mean(end,'mx_loss').toFixed(5)],['NVFP4 loss',mean(end,'nv_loss').toFixed(5)],['Accuracy Δ',mean(end,'acc_pp').toFixed(3)+' pp']].map(([k,v])=>'<div>'+k+'<strong>'+v+'</strong></div>').join('');
+ const steps=[...new Set(rows.map(d=>d.step))].filter(x=>x>=+val('range'));
+ const lines=['mx','nv','common'].map(k=>steps.flatMap(step=>{
+   const pts=rows.filter(d=>d.step===step),name=k+'_'+metric;
+   if(pts[0][name]==null)return [];
+   return [[seconds?mean(pts,k==='mx'?'mx_s':'nv_s'):step,mean(pts,name)*(metric==='acc'?100:1),step]];
+ }));
+ const xs=lines.flat().map(p=>p[0]),ys=lines.flat().map(p=>p[1]);
+ const left=Math.min(...xs),right=Math.max(...xs),low=Math.min(...ys),high=Math.max(...ys);
+ const X=x=>75+790*(x-left)/(right-left),Y=y=>267-234*(y-low)/(high-low);
+ let svg='';
+ for(let i=0;i<=5;i++){
+  const x=left+(right-left)*i/5,y=low+(high-low)*i/5;
+  svg+='<path stroke="#dee5ea" d="M75 '+Y(y)+'h790"/><text x="62" y="'+(Y(y)+4)+'" text-anchor="end">'+y.toFixed(metric==='acc'?2:3)+'</text>';
+  svg+='<text x="'+X(x)+'" y="291" text-anchor="middle">'+x.toFixed(seconds?1:0)+'</text>';
+ }
+ svg+='<text x="470" y="316" text-anchor="middle">'+(seconds?'Training seconds':'Optimizer updates')+'</text>';
+ lines.forEach((line,i)=>{
+  const color=['#3261ab','#087567','#ab5216'][i];
+  if(i<2)svg+='<polyline fill="none" stroke="'+color+'" stroke-width="2.3" points="'+line.map(([x,y])=>X(x)+','+Y(y)).join(' ')+'"/>';
+  for(const [x,y,s] of line)svg+='<circle cx="'+X(x)+'" cy="'+Y(y)+'" r="4" fill="'+color+'" stroke="white"><title>Step '+s+' · '+y.toFixed(5)+'</title></circle>';
+ });
+ el('plot').innerHTML=svg;
+ el('times').innerHTML=['mx','nv'].map(k=>{
+   const sample=timings.filter(d=>pick(d)&&d.precision===k);
+   return tr([k==='mx'?'MXFP8':'NVFP4',...['wall_ktps','wall_ms_p50','wall_ms_p95','wall_ms_p99','f_ms_p50','b_ms_p50','opt_ms_p50'].map(c=>mean(sample,c).toFixed(2)),(mean(sample,'resident_mib')/1024).toFixed(2)]);
+ }).join('');
+ el('seeds').innerHTML=end.map(row=>tr([row.seed,runs.find(r=>r.optimizer===opt&&r.seed===row.seed).wall_ms_speed.toFixed(3)+'×',fmt(row.loss_delta,5),fmt(row.acc_pp,3),row.mx_time_step??'—',fmt(row.mx_extra_s,2),fmt(row.time_loss_delta,5),fmt(row.time_acc_pp,3)])).join('');
+}
+document.querySelectorAll('select').forEach(s=>s.addEventListener('change',render));
+render();
+</script>
+</html>

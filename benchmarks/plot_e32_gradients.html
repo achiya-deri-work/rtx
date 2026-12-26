@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E32 · Backward precision and routing</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#162f3b;--teal:#036659;--muted:#485d68;--line:#dbe1e4}
+body{background:#f4f6f7;color:var(--ink);font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;margin:auto;max-width:1220px;padding:24px clamp(12px,3vw,32px) 50px}
+header,footer,.title,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{justify-content:flex-start;gap:16px}
+header{padding-bottom:14px;letter-spacing:.07em;border-bottom:1px solid var(--line)}
+a{color:var(--teal)}.muted,label,small,footer,p{color:var(--muted)}p{margin:4px 0 12px}
+h1{font-size:clamp(1.75rem,5vw,2.8rem);line-height:1.12;margin:30px 0 8px;letter-spacing:-.04em}
+h2{font-size:1.22rem;letter-spacing:-.015em;margin:0}
+label,select,header,footer{font-size:.85rem}label{display:block}
+select{display:block;margin-top:3px;background:white;color:var(--ink);border-radius:6px;border:1px solid #adbac0;padding:8px 13px}
+section{background:#fff;border:1px solid var(--line);border-radius:14px;margin:18px 0;padding:clamp(12px,2vw,20px)}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:.91rem}
+th,td{border-bottom:1px solid #e8ecef;text-align:right;padding:8px 10px}th{font-size:.79rem;color:var(--muted)}
+th:first-child,td:first-child{text-align:left;padding-left:4px;font-weight:600}
+tbody tr:last-child td{border:none}tr.control{background:#eaf4f2}tbody tr:hover{background:#edf1f4}
+.gain{color:#026352}.cost{color:#a23c1d}
+.meter{display:inline-block;vertical-align:middle;position:relative;width:84px;height:10px;background:#e8edf0;margin-right:8px;border-radius:2px}
+.meter i{position:absolute;inset:0 auto 0 0;background:#237c75;border-radius:2px}
+.legend{border-left:3px solid var(--teal);background:#f3faf8;padding:9px 14px;font-size:.88rem;margin:14px 0 0}
+details{margin-top:8px}summary{cursor:pointer;color:var(--teal)}
+.units{font-size:.85rem;color:var(--muted);margin:6px 0 12px}
+</style>
+<header><strong>RTX &nbsp; / &nbsp; E32 &nbsp; / &nbsp; BIDIRECTIONAL</strong><a href="protocol.md">Methods and controls</a></header>
+<h1>Where does backward precision matter?</h1>
+<p>49.1M parameters · 32 routed experts · top 4 · 8,192 positions per update · seeds 741–743</p>
+<nav>
+<label>Training recipe<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Gradient samples<select id="period"><option value="late">Updates 384–1,500</option><option value="early">Updates 1–64</option><option value="first">First update</option></select></label>
+<label>Final validation<select id="read"><option value="native">Native precision</option><option value="common">Common MXFP8</option></select></label>
+</nav>
+<section>
+<h2>Learning at equal tokens</h2>
+<p class="units">1,500 updates · 157,696 held-out targets · mean cross-entropy in nats per masked byte</p>
+<div class="scroll"><table id="scores"></table></div>
+<p class="legend">Differences use native NVFP4 training as the baseline under the selected evaluator. Lower loss is better. Only the first row also changes the forward path to MXFP8. The gradient sample window affects the sections below.</p>
+</section>
+<section>
+<h2>Where do the updates disagree?</h2>
+<p class="units">NVFP4 versus MXFP8 backward starting with identical weights, routing, optimizer state and NVFP4 forward</p>
+<div class="scroll"><table id="roles"></table></div>
+<p class="legend">Raw, clipped, momentum, Nesterov and update columns show relative L2 differences. The final two columns compare each group's share of squared update discrepancy with its share of the MXFP8 reference update energy. The router uses AdamW in both recipes and is outside the hidden-weight denominator.</p>
+</section>
+<section>
+<div class="title"><h2>Which intervention changes the next batch?</h2>
+<label>Measure changes in<select id="role"><option value="hidden">All hidden matrices</option><option value="routed">Routed experts</option><option value="routed_down">Routed down</option><option value="routed_gate">Routed gate</option><option value="routed_up">Routed up</option><option value="shared">Shared expert</option><option value="q">Q</option><option value="k">K</option><option value="v">V</option><option value="o">O</option><option value="router">Router</option></select></label></div>
+<p class="units">Each row restores the specified derivative to MXFP8 and keeps the remaining derivatives in NVFP4.</p>
+<div class="scroll"><table id="switches"></table></div>
+<p class="legend">Lost slots counts replacements among four expert choices for each token in each block, relative to MXFP8 backward. Changed tokens counts positions where any choice changed. The matrix selector affects the gradient and update columns only.</p>
+</section>
+<section>
+<h2>Depth profile</h2>
+<p class="units" id="depthhint"></p>
+<div class="scroll"><table id="depth"></table></div>
+<details><summary>Interpreting the measurements</summary><p>All input derivatives includes the gradient for selected routing scores. Expert dW includes gate, up and down. A cosine of 1 means identical direction. A norm ratio of 1 means equal magnitude. A smaller update discrepancy may still lead to higher loss when training from scratch. These dual-computation graphs are for diagnosis only.</p></details>
+</section>
+<footer><a href="README.md">Findings</a><a href="seeds.csv">Training by seed</a><a href="stages.csv">Matrix groups</a><a href="routing.csv">Routing by update</a><a href="targets.csv">Target coverage</a><a href="spikes.csv">V spikes</a></footer>
+<script>
+const data=__DATA__;
+const el=id=>document.getElementById(id), val=id=>el(id).value;
+const names={mx:"Full MXFP8",nv:"NVFP4",all:"All backward",routed_dw:"Routed dW",dw:"All dW",dx:"All input derivatives",route:"Routing scores",out_dx:"O input",qkv_dw:"QKV dW",shared_dw:"Shared dW",out_dw:"O dW",hidden:"All hidden matrices",shared:"Shared expert",routed:"Routed experts",router:"Router matrices",v:"V",o:"O",q:"Q",k:"K",routed_down:"Routed down",routed_gate:"Routed gate",routed_up:"Routed up"};
+const pct=n=>n==null?'—':(100*n).toFixed(2)+'%',sign=n=>n===0?'—':'<span class="'+(n<0?'gain':'cost')+'">'+(n>0?'+':'')+n.toFixed(5)+'</span>';
+function bar(n){return '<span class="meter"><i style="width:'+Math.min(100,n*100)+'%"></i></span>'+pct(n)}
+function table(id,head,rows){
+ el(id).innerHTML='<thead><tr>'+head.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+rows.map(([key,...v])=>'<tr class="'+(['nv','hidden'].includes(key)?'control':'')+'"><td>'+(names[key]||key)+'</td>'+v.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody>';
+}
+function render(){
+ const opt=val('opt'),period=val('period'),role=val('role'),f=val('read'),which=r=>r.opt===opt&&r.window===period;
+ const selected=data.summary.filter(r=>r.opt===opt),seeds=data.seeds.filter(r=>r.opt===opt);
+ table('scores',['MXFP8 scope','Loss','Accuracy','Mean Δ','741','742','743','Wins'],selected.map(r=>[r.key,r[f].toFixed(5),pct(r[f+'_accuracy']),sign(r[f+'_delta']),...seeds.filter(s=>s.key===r.key).map(s=>sign(s[f+'_delta'])),r.key==='nv'?'—':r[f+'_delta_wins']+'/3']));
+ const stages=new Map(data.stages.filter(which).map(r=>[[r.role,r.key,r.stage].join(),r]));
+ const at=(g,k,s)=>stages.get([g,k,s].join());
+ const groups=['hidden','q','k','v','o','shared','routed','routed_gate','routed_up','routed_down','router'];
+ const tags=['raw','clip','moment',...(opt==='muon'?['look']:[]),'update'];
+ table('roles',['Matrix group','Raw','Clipped','Momentum',...(opt==='muon'?['Nesterov']:[]),'Update','Δ share','Ref. share'],groups.map(g=>{
+  const r=at(g,'nv','update');return [g,...tags.map(s=>pct(at(g,'nv',s)?.relative)),pct(r.share),pct(r.ref_share)]
+ }));
+ const next=data.next.filter(which),keys=['nv','routed_dw','shared_dw','qkv_dw','out_dw','dw','dx','out_dx','route'];
+ table('switches',['MXFP8 scope','Raw','Update','Norm ratio','Cosine','Lost slots','Changed tokens'],keys.map(k=>{
+  const r=at(role,k,'update'),s=next.find(v=>v.key===k&&v.block===0);return [k,pct(at(role,k,'raw').relative),bar(r.relative),r.norm.toFixed(4)+'×',r.cosine.toFixed(4),pct(s.lost),pct(s.changed)]
+ }));
+ const blocks=data.blocks.filter(r=>which(r)&&r.role===role);
+ el('depthhint').textContent=names[role]+' · standard NVFP4 compared with all MXFP8 backward · block 1 is closest to the input';
+ table('depth',['Block','Raw','Update','Cosine','Norm ratio','Masked slots lost','Visible slots lost'],[1,2,3,4,5,6].map(i=>{
+  const b=t=>blocks.find(r=>r.block===i&&r.stage===t),r=b('update'),s=next.find(v=>v.key==='nv'&&v.block===i);
+  return ['Block '+i,pct(b('raw').relative),bar(r.relative),r.cosine.toFixed(4),r.norm.toFixed(4)+'×',pct(s.lost_masked),pct(s.lost_visible)]
+ }));
+}
+document.querySelectorAll('select').forEach(e=>e.addEventListener('change',render));render();
+</script>
+</html>

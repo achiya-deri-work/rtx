@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>D512 · Output projection gradients by block</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px/1.5 system-ui,sans-serif;background:#f6f4ee;color:#182d36;margin:0 auto;padding:28px 16px 56px;max-width:1060px}
+h1{font-size:clamp(1.8rem,4vw,2.55rem);letter-spacing:-.045em;line-height:1.15;margin:.35em 0}
+h2{font-size:1.32rem;margin:0}
+small{font-weight:700;letter-spacing:.1em;color:#345b66}
+header{padding:10px 4px 18px}
+p{margin:.55em 0 1em;max-width:86ch}
+section{background:white;padding:clamp(14px,3vw,28px);border:1px solid #dadfdc;border-radius:14px;margin-bottom:18px}
+nav,.actions,.numbers{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+button,select{font:inherit;background:white;border:1px solid #92a6a9;color:#153b45;border-radius:6px;cursor:pointer;padding:.28em .7em}
+button:hover,select:hover{border-color:#0d6b64}
+button[aria-pressed=true]{background:#07594d;color:white;border-color:#07594d}
+button:focus-visible,select:focus-visible{outline:3px solid #de9860;outline-offset:2px}
+.actions{margin:.6em 0;gap:6px}
+.numbers{margin:18px 0;padding:16px;background:#f1f6f4;border-radius:8px}
+.numbers div{flex:1 1 140px;font-size:.9rem}
+.numbers b{display:block;font-size:1.45rem;font-weight:650}
+.scroll{overflow-x:auto}
+table{width:100%;font-variant-numeric:tabular-nums;border-spacing:0;white-space:nowrap}
+td,th{text-align:right;padding:8px 10px;border-bottom:1px solid #edf0ee}
+th{font-weight:600;font-size:.86rem;color:#4e636b}
+th:first-child,td:first-child{text-align:left}
+tbody tr:last-child td{border-bottom:none}
+#heat td{padding:2px;border:none}
+#heat th{text-align:center}
+#heat button{border:0;border-radius:4px;padding:.48em .2em;min-width:72px;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}
+#heat button[aria-pressed=true]{outline:3px solid #142835;outline-offset:-3px;font-weight:800}
+#heat button:hover{box-shadow:inset 0 0 0 2px #122b39}
+a,.good{color:#036855}
+.bad{color:#a34c28}
+footer{display:flex;flex-wrap:wrap;gap:14px}
+</style>
+<header><small>RTX &nbsp; / &nbsp; D512 BIDIRECTIONAL &nbsp; / &nbsp; 8,192 TOKENS</small>
+<h1>Where does higher gradient precision help?</h1>
+<p>Toggle MXFP8 for the gradient that the output projection sends back into attention. Blocks run from 1 at the input to 6 at the head. Every intervention keeps the NVFP4 forward and weight gradient.</p>
+<label>Optimizer <select id="opt"><option value="adamw">AdamW</option><option value="muon">Muon + AdamW</option></select></label>
+</header>
+<section>
+<h2>Fresh runs at 1,500 updates</h2>
+<p id="trial"></p>
+<div class="scroll"><table><thead><tr><th>Policy</th><th>Loss ↓</th><th>Accuracy</th><th>Common loss ↓</th><th>Speed</th><th>Steps 13–160</th><th>Passes</th></tr></thead><tbody id="final"></tbody></table></div>
+<p>Common loss uses the MXFP8 evaluator for every model. Speed compares whole updates to MXFP8 within timing groups. Each pass requires at least 1.25× on both wall and GPU clocks. Setup, state transfer, evaluation and updates 1–12 are excluded.</p>
+</section>
+<section>
+<h2>Explore the 64 early interventions</h2>
+<p>Only these short runs informed selection. Green indicates lower validation loss than standard NVFP4. Orange indicates higher loss. All deltas use candidate minus baseline.</p>
+<nav><label>Seed <select id="seed"><option value="all">Mean of three</option><option>751</option><option>752</option><option>753</option></select></label>
+<label>Update <select id="step"><option value="mean">Mean of 100, 150, 160</option><option>64</option><option>100</option><option>150</option><option>160</option></select></label></nav>
+<div class="actions" id="buttons"></div>
+<div class="numbers" id="numbers" aria-live="polite"></div>
+<div class="scroll"><table id="heat" aria-label="Change in validation loss by block subset"></table></div>
+<p>Rows toggle blocks 1–3, columns toggle blocks 4–6. Select a cell to inspect the combination. Color intensity scales to the current view.</p>
+<div class="scroll"><table><thead><tr><th>Block</th><th>Used alone</th><th>Added last</th><th>Mean over orders</th><th>Next toggle</th><th>Δ from selection</th></tr></thead><tbody id="effects"></tbody></table></div>
+<p>The mean over all 720 orders is the Shapley value. It divides the change from using all six blocks among the blocks, including interactions. The last column gives the observed effect of changing only that block in the selected subset.</p>
+</section>
+<footer><a href="README.md">Report</a><a href="protocol.md">Protocol</a><a href="ranking.csv">All combinations</a><a href="seeds.csv">Final scores</a><a href="groups.csv">Timing groups</a></footer>
+<script>
+const DATA=__DATA__;
+const el=id=>document.getElementById(id);
+const opt=()=>el('opt').value;
+const chosen=()=>DATA.chosen[opt()];
+const label=m=>[1,2,3,4,5,6].filter(i=>m&(1<<(i-1))).join('+')||'None';
+const avg=xs=>xs.reduce((a,b)=>a+b,0)/xs.length;
+const signed=x=>(x>0?'+':'')+x.toFixed(4);
+const ink=x=>x<0?'good':x>0?'bad':'';
+const size=m=>m.toString(2).split('1').length-1;
+let mask=chosen();
+function choose(m){mask=m;draw()}
+function draw(){
+  const pick=el('seed').value, time=el('step').value;
+  const rows=DATA.loss[opt()].filter((_,i)=>pick==='all'||Number(pick)===751+i);
+  const losses=Array.from({length:64},(_,i)=>avg(rows.map(r=>time==='mean'?avg(r[i].slice(1)):r[i][[64,100,150,160].indexOf(Number(time))])));
+  const delta=losses.map(x=>x-losses[0]);
+  const max=Math.max(1e-9,...delta.map(Math.abs));
+  el('buttons').innerHTML=[0,1,2,3,4,5].map(i=>`<button aria-label="Block ${i+1}" aria-pressed="${!!(mask&(1<<i))}" onclick="choose(${mask^(1<<i)})">${i+1}</button>`).join('')+
+    '<button onclick="choose(0)">None</button><button onclick="choose(63)">All</button><button onclick="choose(chosen())">Tested pair</button>';
+  el('numbers').innerHTML=`<div>MXFP8 blocks<b>${label(mask)}</b></div><div>Validation loss<b>${losses[mask].toFixed(5)}</b></div><div>Δ vs NVFP4<b class="${ink(delta[mask])}">${signed(delta[mask])}</b></div><div>Δ vs all six<b>${signed(delta[mask]-delta[63])}</b></div>`;
+  const order=[0,1,2,4,3,5,6,7];
+  el('heat').innerHTML='<thead><tr><th>Blocks</th>'+order.map(i=>`<th>${label(i*8)}</th>`).join('')+'</tr></thead><tbody>'+order.map(a=>'<tr><th scope="row">'+label(a)+'</th>'+order.map(b=>{
+    const m=a+8*b,v=delta[m],tone=v<0?'5,110,91':'185,86,29';
+    return `<td><button style="background:rgba(${tone},${.04+.46*Math.abs(v)/max});color:#102c31" aria-pressed="${m===mask}" aria-label="Blocks ${label(m)}, change ${signed(v)}" onclick="choose(${m})">${signed(v)}</button></td>`;
+  }).join('')+'</tr>').join('')+'</tbody>';
+  el('effects').innerHTML=[1,2,4,8,16,32].map((bit,i)=>{
+    const phi=delta.reduce((sum,v,m)=>sum+((m&bit)?0:(delta[m|bit]-v)/(6*[1,5,10,10,5,1][size(m)])),0);
+    const change=delta[mask^bit]-delta[mask];
+    return `<tr><td>${i+1}</td><td>${signed(delta[bit])}</td><td>${signed(delta[63]-delta[63^bit])}</td><td>${signed(phi)}</td><td>${mask&bit?'Remove':'Add'}</td><td class="${ink(change)}">${signed(change)}</td></tr>`;
+  }).join('');
+}
+function refresh(){
+  const names={mx:'MXFP8',s16:'NVFP4',six:'All six',subset:'Blocks '+label(chosen())};
+  el('trial').textContent='Seeds 911–913 · 315,392 validation targets · Blocks '+label(chosen())+' were selected before these runs. Both interventions end at update 160.';
+  el('final').innerHTML=DATA.final.filter(r=>r.optimizer===opt()).map(r=>`<tr><td>${names[r.arm]}</td><td>${r.native_loss.toFixed(5)}</td><td>${r.native_accuracy.toFixed(3)}%</td><td>${r.common_loss.toFixed(5)}</td><td>${r.all_wall.toFixed(4)}×</td><td>${r.active_wall.toFixed(4)}×</td><td>${r.arm==='mx'?'—':r.all_pass+'/12'}</td></tr>`).join('');
+  choose(chosen());
+}
+el('opt').onchange=refresh;
+el('step').onchange=el('seed').onchange=draw;
+refresh();
+</script></html>

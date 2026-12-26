@@ -1,0 +1,62 @@
+<!doctype html><html lang="en">
+<meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
+<title>Forward and backward precision · RTX</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;color:#152f3b;background:#f3f6f5;margin:0}main{max-width:1080px;margin:auto;padding:32px 18px}
+h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.04em;margin:6px 0}p{margin:8px 0 16px}header,small,label,p{color:#415865}
+.controls,.legend{display:flex;gap:12px 20px;flex-wrap:wrap;margin:20px 0}select{display:block;padding:8px;background:white;border:1px solid #b5c8d1;border-radius:6px;font:inherit;color:#152f3b}label{font-size:14px}
+#cards{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(375px,100%),1fr))}section{background:white;padding:14px;border-radius:12px;border:1px solid #d3dfdf}
+h2{font-size:22px;margin:0}text{font:14px system-ui;fill:#345361;font-variant-numeric:tabular-nums}svg{display:block;width:100%}table{border-collapse:collapse;font-size:14px;width:100%;font-variant-numeric:tabular-nums;text-align:right}th,td{padding:6px 4px;border-bottom:1px solid #dbe4e6}th:first-child,td:first-child{text-align:left}a{color:#006358}
+</style>
+<main>
+<header>RTX · D512 · BIDIRECTIONAL MASKED BYTES</header>
+<h1>Where does precision change learning?</h1>
+<p>Each line holds the forward precision fixed. Follow it from left to right to see what changes when backward switches to NVFP4. With a common evaluator, both charts compare learned weights using the same arithmetic.</p>
+<div class=controls>
+<label>Validation<select id=split><option value=extra>Additional · 157,696 targets</option><option value=held>Original · 19,712 targets</option></select></label>
+<label>Evaluation<select id=readout><option value=mx>Common MXFP8</option><option value=nv>Common NVFP4</option><option value=native>Training forward format</option></select></label>
+<label>Metric<select id=metric><option value=loss>Loss · nats per byte</option><option value=accuracy_pp>Accuracy · %</option></select></label>
+<label>Seed<select id=seed><option value=all>Three-seed mean</option><option>741</option><option>742</option><option>743</option></select></label>
+<label>Update<select id=step></select></label></div>
+<div class=legend><strong style="color:#006e65">● MXFP8 forward</strong><strong style="color:#b44909">◆ NVFP4 forward</strong></div>
+<p id=note></p>
+<div id=cards></div>
+<p>SiTU backward includes the saved state of the selected gradient path. Crossed runs compute extra operands and cannot establish training speed. All runs use identical data and initialization within a seed.</p>
+<a href="README.md">Study notes</a> · <a href="protocol.md">Protocol</a> · <a href="paired.csv">Per-seed scores</a> · <a href="means.csv">Means and dispersion</a>
+</main>
+<script>
+const data=__ROWS__,by=id=>document.getElementById(id);
+function draw(){
+ const selected=data.filter(r=>['split','readout','metric','seed'].every(k=>String(r[k])===by(k).value));
+ const steps=[...new Set(selected.map(r=>r.step))];
+ const last=Number(by('step').value);
+ by('step').innerHTML=steps.map(n=>'<option>'+n+'</option>').join('');
+ by('step').value=String(steps.includes(last)?last:1500);
+ by('step').disabled=steps.length===1;
+ const rows=selected.filter(r=>r.step===Number(by('step').value));
+ if(rows.length!==2)throw Error('Missing pair');
+ const loss=by('metric').value==='loss',fmt=x=>x.toFixed(loss?5:3),signed=x=>(x>0?'+':'')+fmt(x);
+ by('note').textContent='Charts show changes from MXFP8 in both passes. '+(loss?'Lower loss is better.':'Higher accuracy is better. Changes are in percentage points.')+' Tables show absolute scores and the effect of switching backward.';
+ const keys=['mm','mn','nm','nn'],points=rows.flatMap(r=>keys.map(k=>r[k]-r.mm));
+ const lo=Math.min(...points),hi=Math.max(...points),span=hi-lo||1,y=v=>26+176*(hi-v)/span;
+ by('cards').innerHTML=rows.map(r=>{
+  const el=[];
+  for(let i=0;i<5;i++){
+   const v=lo+i*span/4;
+   el.push(`<path stroke="#e2ebeb" d="M85 ${y(v)}H422"/><text text-anchor="end" x="78" y="${y(v)+5}">${signed(v)}</text>`);
+  }
+  el.push(`<path stroke="#627a82" stroke-dasharray="4 4" d="M85 ${y(0)}H422"/>`);
+  for(const [k,color] of [['m','#006e65'],['n','#b44909']]){
+   const a=y(r[k+'m']-r.mm),b=y(r[k+'n']-r.mm);
+   el.push(`<path stroke="${color}" stroke-width="3" fill="none" d="M151 ${a}L357 ${b}"/>`);
+   for(const [x,h] of [[151,a],[357,b]])el.push(k==='m'?`<circle cx="${x}" cy="${h}" r="6" fill="${color}"/>`:`<path fill="${color}" d="M${x} ${h-7}l7 7 -7 7 -7 -7z"/>`);
+  }
+  return `<section><h2>${r.opt==='muon'?'Muon + AdamW':'AdamW'}</h2>
+  <svg viewBox="0 0 435 250" aria-hidden="true">${el.join('')}<g text-anchor="middle"><text x="151" y="235">MXFP8 backward</text><text x="357" y="235">NVFP4 backward</text></g></svg>
+  <table><tr><th>Forward</th><th>MX bwd</th><th>NV bwd</th><th>Δ bwd</th></tr>
+  <tr><td>MXFP8</td><td>${fmt(r.mm)}</td><td>${fmt(r.mn)}</td><td>${signed(r.mn-r.mm)}</td></tr>
+  <tr><td>NVFP4</td><td>${fmt(r.nm)}</td><td>${fmt(r.nn)}</td><td>${signed(r.nn-r.nm)}</td></tr></table></section>`;
+ }).join('');
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=draw);draw();
+</script></html>

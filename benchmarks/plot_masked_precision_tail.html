@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
+<title>When does MXFP8 matter? · RTX</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;margin:0;color:#172b38;background:#f3f6f6}
+main{max-width:1180px;margin:auto;padding:32px 20px}h1,h2,p{margin:.35em 0}h1{font-size:clamp(28px,4vw,42px);letter-spacing:-.045em}h2{font-size:22px}
+small,label,p{color:#445965}header{margin-bottom:24px}.controls,.legend{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center}
+select{display:block;background:white;border:1px solid #b5c8d1;border-radius:6px;padding:8px;font:inherit;color:#162735}
+label{font-size:14px}section{margin:20px 0;padding:18px;background:white;border:1px solid #d4e1e6;border-radius:12px}
+.legend span{font-weight:600}svg{width:100%;min-width:660px;display:block}text{font:14px system-ui;fill:#304653}
+.scroll{overflow-x:auto}table{font-variant-numeric:tabular-nums;border-collapse:collapse;text-align:right;width:100%;white-space:nowrap}
+th,td{font-size:14px;padding:6px 10px;border-bottom:1px solid #dde8ec}th:first-child,td:first-child{text-align:left}
+a{color:#006661}details{margin-top:10px}summary{cursor:pointer;font-weight:600}
+</style>
+<main>
+<header><small>RTX · BIDIRECTIONAL MASKED BYTES · D512 · 8,192 POSITIONS PER UPDATE</small>
+<h1>When does MXFP8 matter?</h1>
+<p>Each pair spends the same number of updates in MXFP8. One starts there and switches to NVFP4. The other ends there. Every model sees the same 1,500 batches within its seed.</p></header>
+<div class=controls>
+<label>Validation window<select id=split><option value=extra>Additional · 157,696 targets</option><option value=held>Original · 19,712 targets</option></select></label>
+<label>Evaluation precision<select id=readout><option value=mx>MXFP8 for all</option><option value=nv>NVFP4 for all</option><option value=native>Final training precision</option></select></label>
+<label>Metric<select id=metric><option value=loss>Loss · nats per byte</option><option value=acc>Accuracy · percentage points</option></select></label>
+<label>Seed<select id=seed><option value=all>Three-seed mean</option><option>741</option><option>742</option><option>743</option></select></label>
+</div>
+<section><div class=legend><span style="color:#007368">● MXFP8 first</span><span style="color:#ac4b09">◆ MXFP8 last</span><span style="color:#586981">┄ All NVFP4</span></div>
+<p id=help></p><div id=charts></div></section>
+<p>Use common evaluation precision to compare learned weights. The final-precision option includes rounding during evaluation. The schedules use the same number of tokens and optimizer updates. Wall time varies with precision.</p>
+<p><a href="README.md">Study notes</a> · <a href="d512_scores.csv">Checkpoint scores</a> · <a href="d512_paired.csv">Seed comparisons</a></p>
+</main>
+<script>
+const rows=__DATA__;
+const by=id=>document.getElementById(id);
+const counts=[12,93,372,1128,1407,1488];
+const fmt=(x,m)=> (x>0?'+':'')+x.toFixed(m==='loss'?5:3);
+function draw(){
+ const split=by('split').value,ro=by('readout').value,m=by('metric').value,seed=by('seed').value;
+ const chosen=rows.filter(r=>r.split===split&&r.readout===(ro==='native'?r.finish:ro)&&(seed==='all'||String(r.seed)===seed));
+ const scale=m==='loss'?1:100;
+ by('help').textContent='Each value is the difference from all-MXFP8 training. '+(m==='loss'?'Lower loss is better.':'Higher accuracy is better.')+' The horizontal spacing follows the tested schedules.';
+ const data=['adamw','muon'].map(opt=>{
+  function score(n,dest){
+   const values=chosen.filter(r=>r.opt===opt&&r.tail_steps===n&&r.finish===dest);
+   if(values.length!==(seed==='all'?3:1))throw Error('Incomplete score pair');
+   return scale*values.reduce((s,r)=>s+r[m],0)/values.length;
+  }
+  const ref=score(0,'mx');
+  return {name:opt==='adamw'?'AdamW':'Muon + AdamW',ref,base:score(0,'nv')-ref,points:counts.map(n=>[score(1500-n,'nv')-ref,score(n,'mx')-ref])};
+ });
+ const values=[0,...data.flatMap(d=>[d.base,...d.points.flat()])];
+ const span=Math.max(...values)-Math.min(...values)||1;
+ const top=Math.max(...values)+span*.09,low=Math.min(...values)-span*.09;
+ const y=v=>22+184*(top-v)/(top-low);
+ by('charts').innerHTML=data.map(d=>{
+  const parts=[];
+  for(let j=0;j<=4;j++){
+   const v=low+(top-low)*j/4;
+   parts.push('<text text-anchor="end" x="81" y="'+(y(v)+5)+'">'+fmt(v,m)+'</text><path d="M90 '+y(v)+'H970" stroke="#e2ebee"/>');
+  }
+  parts.push('<path d="M90 '+y(0)+'H970" stroke="#344555"/><path d="M90 '+y(d.base)+'H970" stroke="#586981" stroke-width="2" stroke-dasharray="5 5"/>');
+  d.points.forEach(([a,b],i)=>{
+   const x=157+i*147;
+   parts.push('<path stroke="#95abb6" stroke-width="2" d="M'+(x-6)+' '+y(a)+' L'+(x+6)+' '+y(b)+'"/><circle fill="#007368" cx="'+(x-6)+'" cy="'+y(a)+'" r="6"><title>First '+fmt(a,m)+'</title></circle><path transform="translate('+(x+6)+' '+y(b)+')" fill="#ac4b09" d="M0 -7L7 0 0 7 -7 0Z"><title>Last '+fmt(b,m)+'</title></path><text text-anchor="middle" x="'+x+'" y="235">'+counts[i]+'</text>');
+  });
+  return '<h2>'+d.name+'</h2><small>All MXFP8 '+d.ref.toFixed(m==='loss'?5:3)+' · All NVFP4 '+(d.ref+d.base).toFixed(m==='loss'?5:3)+'</small><div class="scroll"><svg viewBox="0 0 1000 272" aria-label="Differences by MXFP8 update count">'+parts.join('')+'<text text-anchor="middle" x="528" y="262">Updates in MXFP8 out of 1,500</text></svg></div><details><summary>Paired differences</summary><div class="scroll"><table><thead><tr><th>MXFP8 updates</th><th>First</th><th>Last</th><th>First − last</th></tr></thead><tbody>'+d.points.map(([a,b],i)=>'<tr><td>'+counts[i]+'</td><td>'+fmt(a,m)+'</td><td>'+fmt(b,m)+'</td><td>'+fmt(a-b,m)+'</td></tr>').join('')+'</tbody></table></div></details>';
+ }).join('');
+}
+document.querySelectorAll('select').forEach(el=>el.addEventListener('change',draw));draw();
+</script></html>

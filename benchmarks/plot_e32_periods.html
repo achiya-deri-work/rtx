@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E32 · Backward precision</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#192d39;background:#f5f7f8}
+body{margin:2rem auto;padding:0 1rem;max-width:1040px}
+h1,h2{line-height:1.18;letter-spacing:-.03em;margin-bottom:.3em}
+p{margin:.5em 0;color:#465e6b;max-width:85ch}
+section{background:white;border:1px solid #d6dfe3;padding:1.25rem;margin:1.4rem 0;border-radius:.7rem;overflow:auto}
+h2{margin-top:0}
+select{font:inherit;background:white;color:#183e4f;border:1px solid #a3b8c1;padding:.3em;border-radius:.3em;margin:.3em .7em .3em .3em}
+table{width:100%;border-collapse:collapse;margin:1em 0;font-size:.91rem;font-variant-numeric:tabular-nums}
+th,td{font-weight:400;text-align:right;padding:.45em .55em;border-bottom:1px solid #dde7eb;white-space:nowrap}
+th{font-weight:600;color:#475d69}
+th:first-child,td:first-child{text-align:left}
+tr:hover{background:#f2f6fa}
+a{color:#155b80}
+.good{color:#00604d;background:#e3f5ef}
+.bad{color:#993c17;background:#fff1e7}
+svg{width:100%;min-width:570px;display:block}
+</style>
+<h1>E32 · Backward precision</h1>
+<p>Six bidirectional blocks · D512 · 32 experts · top four · 8,192 positions per update · three seeds</p>
+<a href="README.md">Findings</a> · <a href="protocol.md">Protocol</a> · <a href="../gradients/index.html">Gradient and routing probes</a>
+<section>
+<h2>Which interventions improve learning?</h2>
+<p>Loss changes in nats per masked byte relative to NVFP4. Lower is better. Each column uses the same initialization and masks across rows.</p>
+<label>Optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Evaluation<select id="read"><option value="delta">Training precision</option><option value="common_delta">Common MXFP8</option><option value="late_delta">Original window, last two checks</option></select></label>
+<div id="results"></div>
+<p>Only the MXFP8 control changes forward precision. The last row keeps NVFP4 throughout and uses a fixed half threshold for backward scales. Early covers steps 1–64. Late begins at 65.</p>
+</section>
+<section>
+<h2>Where does Muon amplify the difference?</h2>
+<p>The same weights, batch and optimizer state receive either NVFP4 or MXFP8 derivatives. The five iterations run in FP32 for diagnosis. The measured column uses the actual optimizer with decay removed.</p>
+<label>Step<select id="step"><option value="late">384–1,500</option></select></label>
+<label>Seed<select id="seed"><option value="all">All three</option><option>741</option><option>742</option><option>743</option></select></label>
+<div id="plot"></div>
+<div id="stages"></div>
+<p>Values are medians of relative L2 differences. The final column shows the share of squared update discrepancy outside the modes that carry 99% of the MXFP8 Nesterov input energy.</p>
+</section>
+<script>
+const data=__DATA__;
+const el=k=>document.getElementById(k), value=k=>el(k).value;
+const roles={v:'V heads',o:'O projection',shared:'Shared SiTU',routed_gu:'Routed gate and up',routed_down:'Routed down'};
+const colors=['#007966','#265fb7','#aa3a7e','#bb580e','#545669'];
+const labels={mx:'MXFP8 control',nv:'NVFP4 control',all:'All backward',early:'All backward, early',late:'All backward, late',attention:'QKV and O',experts:'Both expert branches',early_out_dx:'O input, early',early_routed_dw:'Routed weights, early',half:'Nearest scales'};
+const stages=['look','unit','ns1','ns2','ns3','ns4','ns5','actual'];
+const names=['Nesterov','Unit','1','2','3','4','5','Measured'];
+const percent=x=>(x*100).toFixed(1)+'%';
+const td=x=>'<td>'+x+'</td>';
+const change=x=>'<td class="'+(x<0?'good':x>0?'bad':'')+'">'+(x>0?'+':'')+x.toFixed(5)+'</td>';
+const table=(header,body)=>'<table><thead><tr>'+header.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r+'</tr>').join('')+'</tbody></table>';
+function median(a){a.sort((x,y)=>x-y);const j=Math.floor(a.length/2);return a.length%2?a[j]:(a[j-1]+a[j])/2}
+function update(){
+ const field=value('read');
+ el('results').innerHTML=table(['Backward change','741','742','743','Mean Δ','Wins'],Object.keys(labels).map(k=>{
+  const deltas=data.seeds.filter(d=>d.opt===value('opt')&&d.key===k).map(d=>d[field]);
+  return td(labels[k])+deltas.map(change).join('')+change(deltas.reduce((x,y)=>x+y,0)/3)+td(k==='nv'?'—':deltas.filter(v=>v<0).length+'/3');
+ }));
+ const rows=data.spectrum.filter(d=>(value('step')==='late'?d.step>=384:d.step===+value('step'))&&(value('seed')==='all'||d.seed===+value('seed')));
+ const series=Object.keys(roles).map(k=>stages.map(s=>median(rows.filter(d=>d.group===k&&d.stage===s).map(d=>d.relative))));
+ const top=Math.ceil(Math.max(...series.flat())*5)/5;
+ const x=i=>65+112*i,y=v=>239-220*v/top;
+ let svg='<svg viewBox="0 0 930 285" role="img" aria-label="Relative L2 disagreement through Muon">';
+ for(let i=0;i<=4;i++){
+  const v=i*top/4;
+  svg+='<path stroke="#dde7eb" d="M65 '+y(v)+'H870"/><text text-anchor="end" x="56" y="'+(y(v)+5)+'">'+Math.round(100*v)+'%</text>';
+ }
+ names.forEach((s,i)=>svg+='<text text-anchor="middle" x="'+x(i)+'" y="265">'+s+'</text>');
+ const body=Object.keys(roles).map((k,j)=>{
+  const a=series[j];
+  svg+='<polyline fill="none" stroke="'+colors[j]+'" stroke-width="2.5" points="'+a.map((v,i)=>x(i)+','+y(v)).join(' ')+'"/>';
+  a.forEach((v,i)=>svg+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="4" fill="'+colors[j]+'"><title>'+roles[k]+' · '+names[i]+' · '+percent(v)+'</title></circle>');
+  const weak=median(rows.filter(d=>d.group===k&&d.stage==='actual').map(d=>d.weak_share));
+  return td('<b style="color:'+colors[j]+'">'+roles[k]+'</b>')+a.map(v=>td(percent(v))).join('')+td(percent(weak));
+ });
+ el('plot').innerHTML=svg+'</svg>';
+ el('stages').innerHTML=table(['Matrix',...names,'Outside 99%'],body);
+}
+for(const step of new Set(data.spectrum.map(r=>r.step)))el('step').insertAdjacentHTML('beforeend','<option>'+step+'</option>');
+for(const key of ['step','seed','opt','read'])el(key).onchange=update;
+update();
+</script>
+</html>

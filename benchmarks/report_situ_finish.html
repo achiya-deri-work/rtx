@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E128 · Final 64 updates</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:3% 4%;font:16px/1.45 system-ui,sans-serif;background:#f5f7f8;color:#18364b}
+h1{margin:.25em 0;font-size:clamp(1.65rem,4vw,2.4rem);letter-spacing:-.035em;line-height:1.15}
+header{letter-spacing:.1em;color:#186761;font-weight:700;font-size:.84em}p{max-width:84ch}
+nav{display:flex;gap:1.2em;flex-wrap:wrap}label{display:grid;gap:5px;font-weight:600;font-size:.9em}
+select{padding:.5em .8em;font:inherit;color:inherit;border-radius:6px;border:1px solid #b8c9cd;background:white}
+section{border-radius:12px;padding:1em;margin:1.4em 0;background:white;border:1px solid #d5dfe2}
+#summary{font-weight:600;padding:.65em;background:#eaf3f2;color:#215359}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.91em;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{border-bottom:1px solid #dae2e9;text-align:right;padding:.65em}td:first-child,th:first-child{text-align:left}
+svg{display:block;width:100%;min-width:650px}footer{color:#455c70;font-size:.9em}a{color:#136273}
+</style>
+<header>RTX 5090 &nbsp; / &nbsp; E128 · 32K TARGETS PER UPDATE</header>
+<h1>Does switching the last 64 updates help?</h1>
+<p>Each group is an independent finish from the NVFP4 run. Compare the orange and teal points to isolate training from the effect of using MXFP8 for evaluation. Under equal GPU time, the switch also changes the number of updates.</p>
+<nav>
+<label>Optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Budget<select id="basis"><option value="data">Equal targets</option><option value="time">Equal GPU time</option></select></label>
+<label>Metric<select id="metric"><option value="loss">Loss</option><option value="accuracy">Accuracy</option><option value="bf16_loss">BF16 loss</option><option value="bf16_accuracy">BF16 accuracy</option></select></label>
+<label>Seed<select id="seed"><option value="all">Mean of three</option><option>711</option><option>712</option><option>713</option></select></label>
+</nav>
+<section>
+<div id="summary" aria-live="polite"></div>
+<div id="chart" class="scroll"></div>
+<div class="scroll"><table><thead><tr><th>Recipe</th><th>Late mean</th><th>Δ vs MXFP8</th><th>3,000 budget</th><th>Mean final step</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+<footer>Dots give differences from full MXFP8 at each budget. The table gives absolute scores and the mean difference over the five budgets. Common BF16 evaluation uses FP32 routing. It scores the same NVFP4 weights for the first two recipes, so only one appears in that view. GPU time includes the state transfer and excludes setup and validation. <p><a href="README.md">Study</a> · <a href="points.csv">All budgets</a> · <a href="seeds.csv">Paired effects</a> · <a href="summary.csv">Endpoint bounds</a> · <a href="performance.csv">Time and memory</a></p></footer>
+<script>
+const {points}=__DATA__;
+const $=id=>document.getElementById(id), avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const labels={nv:'NVFP4',readout:'NVFP4, MXFP8 evaluation',finish:'MXFP8 finish',mx:'Full MXFP8'};
+const colors={nv:'#6c578f',readout:'#b35612',finish:'#007268',mx:'#364659'};
+const steps=[2600,2700,2800,2900,3000];
+function draw(){
+ const m=$('metric').value,acc=m.endsWith('accuracy'),bf=m.startsWith('bf16'),k=acc?4:6;
+ const delta=v=>(v>0?'+':'')+v.toFixed(k)+(acc?' pp':'');
+ const rows=points.filter(p=>p.opt===$('opt').value&&p.basis===$('basis').value&&($('seed').value==='all'||p.seed===+$('seed').value));
+ const scores=Object.keys(labels).filter(key=>!bf||key!=='readout').map(key=>{
+   const v=steps.map(t=>avg(rows.filter(p=>p.refstep===t).map(p=>p[key+'_'+m])));
+   const gaps=steps.map(t=>avg(rows.filter(p=>p.refstep===t).map(p=>p[key+'_'+m]-p['mx_'+m])));
+   const end=avg(rows.filter(p=>p.refstep===3000).map(p=>p[key==='mx'?'refstep':key==='finish'?'finish_step':'nv_step']));
+   return {key,v,gaps,end};
+ });
+ const value=key=>avg(scores.find(r=>r.key===key).v);
+ const base=bf?'nv':'readout',difference=value('finish')-value(base);
+ $('summary').textContent='Finish vs '+labels[base]+' · '+delta(difference)+' on average. '+(acc?'Higher':'Lower')+' is better.';
+ const lim=Math.max(1e-5,...scores.flatMap(r=>r.gaps.map(Math.abs)))*1.12;
+ const x=i=>164+153*i,y=v=>142-100*v/lim;
+ let svg='<svg viewBox="0 0 880 315" role="img" aria-label="Score differences by budget" font-size="13" fill="#455e70"><text x="100" y="20">Change vs MXFP8'+(acc?' (pp)':' (nats per byte)')+'</text>';
+ for(const a of [-1,-.5,0,.5,1]){
+   const v=a*lim;
+   svg+='<path d="M100 '+y(v)+' h737" stroke="'+(a?'#e4eaee':'#8a9ca6')+'"/><text x="92" y="'+(y(v)+4)+'" text-anchor="end">'+v.toFixed(acc?3:5)+'</text>';
+ }
+ steps.forEach((s,i)=>{
+   svg+='<text x="'+x(i)+'" y="268" text-anchor="middle">'+s+'</text>';
+   scores.slice(0,-1).forEach((r,j)=>{
+     svg+='<circle cx="'+(x(i)+18*(j-(scores.length-2)/2))+'" cy="'+y(r.gaps[i])+'" r="6" fill="'+colors[r.key]+'"><title>'+labels[r.key]+' · '+delta(r.gaps[i])+'</title></circle>';
+   });
+ });
+ $('chart').innerHTML=svg+'<text x="470" y="300" text-anchor="middle">MXFP8 reference update</text></svg>';
+ $('rows').innerHTML=scores.map(r=>'<tr><td><span style="color:'+colors[r.key]+'">●</span> '+labels[r.key]+'</td><td>'+avg(r.v).toFixed(k)+'</td><td>'+delta(avg(r.gaps))+'</td><td>'+r.v[4].toFixed(k)+'</td><td>'+r.end.toFixed(1)+'</td></tr>').join('');
+}
+document.querySelectorAll('select').forEach(el=>el.onchange=draw);
+draw();
+</script>
+</html>

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RTX · 3,000-step precision comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1240px;background:#0d151d;color:#ecf1f5;font:15px/1.5 system-ui;padding:32px 4vw;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.03em;line-height:1.17;margin:.35em 0}h2{font-size:17px;margin:0}
+h3{font-size:13px;font-weight:500;margin:14px 0 0;color:#b2c6d3}
+p,footer,small{color:#adbfce}header{color:#73dbbc;font-weight:650;font-size:12px;letter-spacing:.13em}
+nav,.legend{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center}
+button,select,article{background:#14212c;color:inherit;border:1px solid #2c4050;border-radius:9px}
+label{font-size:13px}select{font:inherit;padding:7px;margin-left:4px}
+nav{margin:22px 0 12px}.legend{font-size:13px;margin:15px 0}b{font-weight:600}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:15px}
+article{padding:16px}svg{display:block;width:100%;font:11px system-ui;fill:#b4c4d1;overflow:visible;touch-action:pan-y}
+.info{min-height:45px;font-size:13px;color:#e2ecf4}
+.wrap{overflow:auto;margin:18px 0 26px}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px}
+th,td{border-bottom:1px solid #273b4a;text-align:right;padding:9px}th{color:#a2b8c8;font-weight:500}
+td:first-child,th:first-child{text-align:left}a{color:#7cdbbd}footer{font-size:13px;margin-top:22px}
+</style>
+<header>RTX &nbsp; / &nbsp; TINYSTORIES &nbsp; / &nbsp; SM120</header>
+<h1>How does the precision gap change with training?</h1>
+<p>Each run covers 24.58 million training targets. Validation uses 131,072 held-out byte targets at every checkpoint. Each row averages three paired seeds.</p>
+<div class="wrap"><table>
+<thead><tr><th>Model and optimizer</th><th>Loss gap at 600</th><th>Loss gap at 3,000</th><th>Accuracy gap, pp</th><th>Training speed</th><th>Peak GiB, MX → NV</th></tr></thead>
+<tbody id="summary"></tbody></table></div>
+<nav>
+<label>Measure <select id="metric">
+<option value="loss">Native validation loss</option><option value="common_loss">BF16 validation loss</option>
+<option value="accuracy_pp">Native accuracy (%)</option><option value="common_accuracy_pp">BF16 accuracy (%)</option>
+<option value="rate">Thousands of tokens/s</option><option value="memory">Peak GiB</option><option value="grad">Mean gradient norm</option><option value="clipped">Clipped steps (%)</option>
+</select></label>
+<label>Seed <select id="seed"><option value="all">Paired mean</option><option>711</option><option>712</option><option>713</option></select></label>
+<label>From step <select id="start"><option>200</option><option>600</option><option>1500</option><option>2500</option></select></label>
+</nav>
+<div class="legend"><b style="color:#6fc5ff">● MXFP8</b><b style="color:#ffb559">● NVFP4</b><b style="color:#90e8ce">● NVFP4 minus MXFP8</b><span>Move over either plot or use arrow keys to inspect a step.</span></div>
+<main></main>
+<footer>Positive loss gaps favor MXFP8. Positive accuracy gaps favor NVFP4. The upper plots use each arm’s own values and the lower plots show paired differences. Gradient norms precede clipping. Throughput excludes the first 100 steps and evaluation. Training speed includes optimizer work.
+<br><a href="README.md">Analysis</a> · <a href="summary.csv">Summary</a> · <a href="pairs.csv">Per-seed comparisons</a> · <a href="trajectory.csv">All validation results</a></footer>
+<script>
+const data=__STUDIES__, el=id=>document.getElementById(id);
+const name=s=>(s.model==='dense32'?'32M dense':'82M MoE')+' · '+(s.optimizer==='muon'?'Muon + AdamW':'AdamW');
+const fmt=(v,k=4)=>(v>0?'+':'')+v.toFixed(k);
+el('summary').innerHTML=data.map(({stats:s})=>'<tr>'+[name(s),fmt(s.early_delta_loss),fmt(s.delta_loss),fmt(s.delta_accuracy_pp,3),s.speedup.toFixed(3)+'×',s.mx_peak_gib.toFixed(2)+' → '+s.nv_peak_gib.toFixed(2)].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('');
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length, W=470, left=64, span=386;
+function plot(points,delta){
+ const bottom=delta?98:169, fields=delta?['gap']:['mx','nv'], v=points.flatMap(p=>fields.map(k=>p[k]));
+ if(delta)v.push(0);
+ const lo=Math.min(...v),hi=Math.max(...v),pad=(hi-lo||1)*.09,
+ x=i=>left+span*i/(points.length-1),y=z=>bottom-(bottom-14)*(z-lo+pad)/(hi-lo+2*pad);
+ let svg='<svg role="img" aria-label="'+(delta?'Paired difference':'Precision curves')+'" viewBox="0 0 '+W+' '+(bottom+25)+'">';
+ for(let i=0;i<=4;i++){
+  const a=lo+i*(hi-lo)/4,ix=Math.round(i*(points.length-1)/4);
+  if(hi!==lo||!i)svg+='<path d="M64 '+y(a)+'h386" stroke="#2a4050"/><text x="56" text-anchor="end" y="'+(y(a)+4)+'">'+a.toFixed(hi-lo<.15?4:hi>10?1:3)+'</text>';
+  svg+='<text text-anchor="middle" x="'+x(ix)+'" y="'+(bottom+18)+'">'+points[ix].step+'</text>';
+ }
+ if(delta)svg+='<path d="M64 '+y(0)+'h386" stroke="#99b3c4" stroke-dasharray="4 3"/>';
+ for(const key of fields)svg+='<polyline fill="none" stroke="'+({mx:'#6fc5ff',nv:'#ffb559',gap:'#90e8ce'})[key]+'" stroke-width="2.1" points="'+points.map((p,i)=>x(i)+','+y(p[key])).join(' ')+'"/>';
+ return svg+'<path class="cursor" d="M0 8V'+bottom+'" stroke="#d9e6ed" opacity=".55"/></svg>';
+}
+let index=0;
+function draw(){
+ const metric=el('metric').value,seed=el('seed').value, first=Number(el('start').value)/100, root=document.querySelector('main');
+ root.replaceChildren();index=30-first;
+ const render=data.map(({stats,runs})=>{
+  const list=seed==='all'?Object.values(runs):[runs[seed]];
+  const points=list[0].mx.map((p,i)=>{
+   const mx=mean(list.map(r=>r.mx[i][metric])),nv=mean(list.map(r=>r.fixed[i][metric]));
+   return {step:p.step,mx,nv,gap:nv-mx};
+  }).slice(first);
+  const card=document.createElement('article');root.append(card);card.tabIndex=0;
+  card.innerHTML='<h2>'+name(stats)+'</h2>'+plot(points,false)+'<h3>Paired difference</h3>'+plot(points,true)+'<div class="info"></div>';
+  for(const s of card.querySelectorAll('svg'))s.onpointermove=e=>{
+   const b=s.getBoundingClientRect();select(Math.round((((e.clientX-b.left)/b.width)*W-left)/span*(points.length-1)));
+  };
+  card.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();select(index+(e.key==='ArrowLeft'?-1:1))}};
+  return i=>{
+   const p=points[i],digits=metric==='rate'?1:4;
+   for(const path of card.querySelectorAll('.cursor'))path.setAttribute('transform','translate('+(left+span*i/(points.length-1))+' 0)');
+   card.querySelector('.info').textContent='Step '+p.step+'    ·    MX '+p.mx.toFixed(digits)+'    ·    NV '+p.nv.toFixed(digits)+'    ·    Δ '+fmt(p.gap,digits);
+  };
+ });
+ function select(i){index=Math.max(0,Math.min(30-first,i));render.forEach(f=>f(index))}
+ select(index);
+}
+document.querySelectorAll('select').forEach(e=>e.onchange=draw);draw();
+</script>
+</html>

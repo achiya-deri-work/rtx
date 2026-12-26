@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Muon · Weight gradients and propagated error</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#192d41;background:#f4f7fa}
+body{max-width:1024px;margin:2rem auto;padding:0 1rem}
+h1,h2{line-height:1.15;margin:.5rem 0}
+h2{font-size:1.2rem}p{color:#475f72;margin:.6rem 0;max-width:90ch}
+section{border-radius:12px;background:white;border:1px solid #dee6ec;margin:1.1rem 0;padding:1rem;overflow:auto}
+select{font:inherit;border:1px solid #96a9b7;border-radius:5px;background:white;color:inherit;padding:4px;margin:.4rem .75rem .4rem .25rem}
+table{border-collapse:collapse;width:100%;font-size:.92rem;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid #dee6ec;padding:6px 10px;text-align:right;white-space:nowrap}
+td:first-child,th:first-child{text-align:left}
+th{color:#466176}svg{min-width:710px;width:100%;display:block}
+a{color:#115d94}.tag{color:#126a7a;font-weight:700;font-size:.83rem;letter-spacing:.1rem}
+#legend span{display:inline-block;margin-right:1em;font-weight:600}
+</style>
+<header><div class="tag">E32 &nbsp; / &nbsp; SAME WEIGHTS, INPUTS AND OPTIMIZER STATE</div>
+<h1>Where does the gradient error grow?</h1>
+<p>All arms use NVFP4 forward. The <b>dW</b> intervention switches all linear weight gradients to MXFP8. The <b>dX</b> intervention switches all linear input gradients and routing-score gradients to MXFP8. The reference uses MXFP8 for both sets of derivatives.</p>
+<label>Projection <select id="role"><option value="v">V heads</option><option value="o">O projection</option></select></label>
+<label>Window <select id="win"><option value="late">Steps 384–1,500</option><option value="early">Steps 1–64</option></select></label>
+</header>
+<section>
+<h2>Muon disagreement through the five iterations</h2>
+<p>Median relative L2 error. The FP32 replay starts from the measured BF16 Nesterov input. The last column shows the actual optimizer result with weight decay and the learning rate factored out.</p>
+<div id="legend"></div><div id="graph"></div>
+<div id="stages"></div>
+</section>
+<section><h2>Which part of the incoming error matters?</h2>
+<p>The leading singular directions contain at least 99% of the squared reference input norm. We kept only one part of the input error and repeated the FP32 solve. The last two columns show how much of the original squared solver error remains. They can interact.</p>
+<div id="parts"></div>
+</section>
+<section><h2>Before and after the optimizer</h2>
+<p>Median relative L2 error under each intervention. The update includes weight decay here. The early window uses ten steps per seed in this table and four in the solver analysis above. The late window uses the same eleven steps per seed throughout.</p>
+<div id="paths"></div></section>
+<section><h2>Muon by block</h2>
+<p>Relative L2 error of the FP32 master update. Block 1 is closest to the embeddings. Block 6 feeds the final norm.</p>
+<div id="depth"></div></section>
+<p><a href="index.html">Projection training results</a> · <a href="protocol.md">Methods</a></p>
+<script>
+const D=__E32_SOLVER__;
+const el=k=>document.getElementById(k),pc=x=>(x*100).toFixed(2)+'%';
+const names={nv:'NVFP4',dw:'MXFP8 dW',dx:'MXFP8 dX',look:'Nesterov',unit:'Unit norm',actual:'Measured',raw:'Raw',clip:'Clipped',moment:'Moment',update:'Update',visible:'BF16 change'};
+const label=s=>names[s]||s.toUpperCase(),arms=['nv','dw','dx'],colors=['#465568','#08776d','#bc581f'];
+function table(h,rows){return '<table><thead><tr>'+h.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+function render(){
+ const match=r=>r.role===el('role').value&&r.window===el('win').value;
+ const rows=D.solver.filter(match);
+ const x=i=>72+i*112,limit=Math.ceil(Math.max(...rows.flatMap(r=>arms.map(k=>r[k])))*10)/10,y=t=>256-223*t/limit;
+ let svg='<svg viewBox="0 0 930 306" role="img" aria-label="Relative disagreement at each stage of the solver">';
+ for(let i=0;i<=4;i++){
+  const u=i*limit/4;
+  svg+='<path d="M54 '+y(u)+'h830" stroke="#d9e0e9"/><text x="47" y="'+(y(u)+4)+'" font-size="13" text-anchor="end">'+(100*u).toFixed(1)+'%</text>';
+ }
+ svg+='<path d="M800 20v245" stroke="#9daabc" stroke-dasharray="4,4"/>';
+ rows.forEach((r,i)=>{svg+='<text x="'+x(i)+'" y="284" text-anchor="middle" font-size="14">'+label(r.stage)+'</text>'});
+ el('legend').innerHTML=arms.map((k,j)=>'<span style="color:'+colors[j]+'">● '+label(k)+'</span>').join('');
+ arms.forEach((k,j)=>{
+   svg+='<polyline stroke="'+colors[j]+'" fill="none" stroke-width="2.5" points="'+rows.slice(0,7).map((r,i)=>x(i)+','+y(r[k])).join(' ')+'"/>';
+   rows.forEach((r,i)=>{svg+='<circle cx="'+x(i)+'" cy="'+y(r[k])+'" r="5" fill="'+colors[j]+'" stroke="white"><title>'+label(k)+' · '+label(r.stage)+' · '+pc(r[k])+'</title></circle>'});
+ });
+ el('graph').innerHTML=svg+'</svg>';
+ el('depth').innerHTML=table(['Block',...arms.map(label),'dW closer than dX'],D.depth.filter(r=>match(r)&&r.opt==='muon'&&r.stage==='update').map(r=>[r.block,...arms.map(k=>pc(r[k])),r.dw_closer+'/'+r.states]));
+ const info=r=>[label(r.stage),...arms.map(k=>pc(r[k])),r.dw_closer+'/'+r.states];
+ el('stages').innerHTML=table(['Stage',...arms.map(label),'dW closer than dX'],rows.map(info));
+ el('parts').innerHTML=table(['Intervention','Input error in low modes','Leading error only','Low error only'],D.subspaces.filter(match).map(r=>[label(r.key),pc(r.low_in),pc(r.leading_only),pc(r.low_only)]));
+ el('paths').innerHTML=table(['Optimizer','Stage',...arms.map(label),'dW closer than dX'],D.paths.filter(match).map(r=>[r.opt==='muon'?'Muon':'AdamW',...info(r)]));
+}
+el('role').onchange=el('win').onchange=render;render();
+</script>
+</html>

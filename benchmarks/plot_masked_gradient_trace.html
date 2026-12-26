@@ -1,0 +1,54 @@
+<!doctype html><html lang=en>
+<meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
+<title>D512 gradient diagnostics · RTX</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#182e3a;background:#f4f6f6}
+main{max-width:1100px;margin:auto;padding:34px 18px}h1{font-size:clamp(26px,4vw,42px);letter-spacing:-.04em;margin:6px 0}
+small,label,p{color:#415865}p{margin:8px 0 14px}
+nav{display:flex;gap:12px 18px;flex-wrap:wrap;margin:24px 0}
+select{display:block;padding:7px;background:white;border:1px solid #adbdc4;border-radius:6px;font:inherit;color:#182e3a}
+label{font-size:14px}section{padding:16px;border:1px solid #d2dddd;border-radius:12px;background:white;overflow-x:auto}
+table{width:100%;min-width:740px;font-variant-numeric:tabular-nums;table-layout:fixed}
+td,th{padding:12px 3px;text-align:center;font-weight:600}th{font-size:14px}a{color:#006358}
+</style>
+<main>
+<small>RTX · 18.2M BIDIRECTIONAL ENCODER · THREE SEEDS</small>
+<h1>Where do the updates diverge?</h1>
+<p>Block 1 is closest to the embedding. Each Q, K and V cell pools eight separately optimized heads. Each SiTU column represents a distinct weight matrix.</p>
+<nav>
+<label>Optimizer<select id=opt><option value=muon>Muon + AdamW</option><option value=adamw>AdamW</option></select></label>
+<label>Comparison<select id=pair><option value=backward>Same state · backward</option><option value=local>Same state · local dW</option><option value=propagation>Same state · propagated dX</option><option value=trajectory>Separate runs · backward</option><option value=full>Separate runs · both passes</option></select></label>
+<label>Updates<select id=window><option value=late>384–1,500</option><option value=first>First update</option><option value=early>1–32</option><option value=peak>128–256</option></select></label>
+<label>Stage<select id=stage></select></label>
+<label>Measure<select id=metric><option value=1>Relative L2 difference</option><option value=0>Norm ratio</option><option value=2>Cosine similarity</option><option value=3>Share of squared difference</option><option value=4>Comparison RMS</option></select></label>
+</nav>
+<p id=info></p>
+<section><table><thead><tr><th>Block</th><th>Q</th><th>K</th><th>V</th><th>O</th><th>Gate</th><th>Up</th><th>Down</th></tr></thead><tbody id=body></tbody></table></section>
+<p id=scale></p>
+<p>Shares are means over sampled updates and seeds. Other cells show medians. Changes in update direction do not directly measure a change in validation loss.</p>
+<a href="README.md">Findings</a> · <a href="curve.csv">Sampled updates</a> · <a href="roles.csv">Projection statistics</a> · <a href="layers.csv">Block statistics</a>
+</main>
+<script>
+const data=__VIEWS__,by=id=>document.getElementById(id);
+const labels={weight:'FP32 weights before step',raw:'Raw gradient',clip:'Clipped gradient',moment:'First moment',look:'Nesterov input to solver',solve:'Newton–Schulz output',update:'FP32 master update',visible:'BF16 model update'};
+const notes={backward:'All NVFP4 gradients compared with all MXFP8 gradients at the same NVFP4 weights, optimizer state and batch.',local:'NVFP4 dW compared with MXFP8 dW. Both use NVFP4 dX, keeping the local incoming gradients identical.',propagation:'NVFP4 dX compared with MXFP8 dX. Both use MXFP8 dW. Changes in earlier weight gradients include downstream propagation.',trajectory:'Independently trained all-NVFP4 model compared with NVFP4 forward and MXFP8 backward. Both see the same data.',full:'Independently trained all-NVFP4 model compared with all MXFP8. Differences include training history.'};
+function draw(){
+ const subset=data.filter(r=>['opt','pair','window'].every(k=>r[k]===by(k).value));
+ const prev=by('stage').value;
+ by('stage').innerHTML=subset.map(r=>'<option value="'+r.stage+'">'+labels[r.stage]+'</option>').join('');
+ by('stage').value=subset.some(r=>r.stage===prev)?prev:'update';
+ const k=+by('metric').value,m=subset.find(r=>r.stage===by('stage').value).map[k];
+ by('info').textContent=notes[by('pair').value];
+ const mag=v=>k===0?Math.abs(v-1):k===2?1-v:v;
+ const lim=[.15,.60,.20,.10,Math.max(...m.flat())][k]||1;
+ function cell(v){
+  const intensity=Math.min(1,mag(v)/lim);
+  const color=(k===0&&v<1)?'16,109,133':'168,65,12';
+  const value=k===1||k===3?(100*v).toFixed(2)+'%':k===4?v.toExponential(2):v.toFixed(4);
+  return '<td style="background:rgba('+color+','+(.03+.97*intensity)+');color:'+(intensity>.68?'white':'#152834')+'">'+value+'</td>';
+ }
+ by('body').innerHTML=m.map((row,i)=>'<tr><th>'+(i+1)+'</th>'+row.map(cell).join('')+'</tr>').join('');
+ by('scale').textContent=['Blue is below parity and orange above. Color saturates at ±15%.','Darker means a larger relative difference. Color saturates at 60%.','Darker means less alignment. Color saturates at 0.80 cosine.','Darker means a larger fraction of the total squared difference. Color saturates at 10%.','Color scales to the largest RMS in this view.'][k];
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=draw);draw();
+</script></html>

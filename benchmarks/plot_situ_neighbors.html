@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E128 · __TITLE__</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:3rem 4%;max-width:1150px;background:#f7f8fa;color:#172d3f;font:16px/1.5 system-ui,sans-serif}
+header{font-size:.85rem;letter-spacing:.09em;color:#38646a;font-weight:650}
+h1{font-size:clamp(1.65rem,4vw,2.45rem);letter-spacing:-.04em;margin:.3rem 0}
+h2{font-size:1.08rem;margin:.2rem 0 .6rem}
+p{margin:.45rem 0 1.2rem;max-width:87ch}
+.controls{display:flex;gap:1rem;flex-wrap:wrap;margin-bottom:1.4rem}
+label{display:flex;flex-direction:column;gap:.25rem;font-size:.85rem;font-weight:600}
+select{background:white;color:inherit;font:inherit;border:1px solid #bdcbd5;padding:.55rem;border-radius:6px}
+article{background:white;border:1px solid #dbe2e8;border-radius:12px;padding:1.2rem;margin:1rem 0}
+svg{width:100%;display:block;overflow:visible}
+.chart{min-width:620px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.92rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{padding:.55rem .7rem;border-bottom:1px solid #e2eaef;text-align:right}
+th:first-child,td:first-child{text-align:left}
+small,footer{font-size:.87rem;color:#466071}
+a{color:#22586d}
+#key{display:flex;gap:1.4rem;flex-wrap:wrap;font-weight:650}
+input{width:100%;accent-color:#376f85}
+</style>
+<header>RTX / E128 &nbsp; · &nbsp; 165.6M PARAMETERS &nbsp; · &nbsp; 32,768 TARGETS PER UPDATE</header>
+<h1>__HEADLINE__</h1>
+<p>__DESCRIPTION__</p>
+<div class="controls">
+<label>Optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Budget<select id="basis"><option value="late">Equal tokens · late</option><option value="time">Equal GPU time</option><option value="data">Equal tokens · all</option></select></label>
+<label>Validation<select id="view"><option value="native">Native</option><option value="bf16">Common BF16</option></select></label>
+<label>Seed<select id="seed"><option value="all">Mean of 3</option><option>711</option><option>712</option><option>713</option></select></label>
+<label>Display<select id="mode"><option value="delta">Difference from MXFP8</option><option value="raw">Absolute</option><option value="effect">__EFFECT__</option></select></label>
+</div>
+<div id="key"></div>
+<article><h2 id="lh"></h2><div class="scroll"><div class="chart" id="loss"></div></div>
+<h2 id="ah"></h2><div class="scroll"><div class="chart" id="accuracy"></div></div>
+<small id="caption"></small></article>
+<article><h2 id="reading"></h2>
+<label>Move through validation checkpoints<input type="range" min="0" max="4" value="4" id="point"></label>
+<div class="scroll"><table><thead><tr><th>Recipe</th><th>Update</th><th>GPU seconds</th><th>Loss</th><th>Accuracy</th><th>Δ loss vs MX</th><th>Δ pp vs MX</th></tr></thead><tbody id="details"></tbody></table></div>
+</article>
+<footer>Training time starts after 100 updates and excludes validation, logging, compilation and tuning. The two optimizers ran on different RTX 5090s. Common BF16 evaluation also changes the router to FP32. Points in each line are repeated measurements of the same runs.
+<p><a href="protocol.md">Protocol</a> · <a href="points.csv">All readings</a> · <a href="change.csv">Paired changes</a></p></footer>
+<script>
+const points=__POINTS__;
+const el=id=>document.getElementById(id);
+const labels=['MXFP8','__CONTROL__','__CANDIDATE__'], colors=['#576776','#246ab3','#a44513'];
+const mean=v=>v.reduce((x,y)=>x+y,0)/v.length;
+function draw(reset){
+  const [opt,basis,view,seed,mode]=['opt','basis','view','seed','mode'].map(k=>el(k).value);
+  const subset=points.filter(r=>r.opt===opt && (seed==='all'||r.seed===+seed) && r.basis===(basis==='time'?'time':'data') && (basis==='data'||r.mx_step>=2600));
+  const steps=[...new Set(subset.map(r=>r.mx_step))].sort((a,b)=>a-b);
+  const rows=steps.map(step=>['mx','__FIRST__','__SECOND__'].map(recipe=>{
+    const arm=recipe==='mx'?'mx':'nv';
+    const ss=subset.filter(r=>r.mx_step===step && r.recipe===(recipe==='mx'?'__FIRST__':recipe));
+    const avg=field=>mean(ss.map(r=>r[field+'_'+arm]));
+    return {step:mean(ss.map(r=>r[arm+'_step'])),seconds:mean(ss.map(r=>r[arm+'_ms']))/1000,loss:avg(view+'_loss'),accuracy:avg(view+'_accuracy')};
+  }));
+  el('point').max=steps.length-1;
+  if(reset)el('point').value=steps.length-1;
+  const idx=+el('point').value;
+  const visible=mode==='effect'?[2]:mode==='delta'?[1,2]:[0,1,2];
+  el('key').innerHTML=visible.map(i=>'<span style="color:'+colors[i]+'">━ '+(mode==='effect'?'__EFFECT__':labels[i])+'</span>').join('');
+  function chart(field,dp){
+    const v=(r,i)=>r[i][field]-(mode==='raw'?0:r[mode==='effect'?1:0][field]);
+    const values=rows.flatMap(r=>visible.map(i=>v(r,i)));
+    if(mode!=='raw')values.push(0);
+    const pad=Math.max(.000001,(Math.max(...values)-Math.min(...values))*.1);
+    const lo=Math.min(...values)-pad,hi=Math.max(...values)+pad;
+    const x=i=>84+806*i/(rows.length-1),y=a=>12+155*(hi-a)/(hi-lo);
+    let s='<svg role="img" aria-label="'+field+' by MXFP8 checkpoint" viewBox="0 0 920 201" fill="#466071" font-size="13">';
+    for(let i=0;i<=4;i++){
+      const a=lo+(hi-lo)*i/4;
+      s+='<path stroke="#dce4ea" d="M84 '+y(a)+'h806"/><text x="75" y="'+(y(a)+4)+'" text-anchor="end">'+a.toFixed(dp)+'</text>';
+    }
+    if(lo<0&&hi>0)s+='<path stroke="#64798a" stroke-dasharray="4 4" d="M84 '+y(0)+'h806"/>';
+    s+='<path stroke="#819ba9" d="M'+x(idx)+' 12v155"/>';
+    steps.forEach((step,i)=>{if(steps.length<=5||step%500===0||i===0)s+='<text x="'+x(i)+'" y="192" text-anchor="middle">'+step+'</text>';});
+    for(const i of visible){
+      s+='<polyline fill="none" stroke="'+colors[i]+'" stroke-width="2.4" points="'+rows.map((r,j)=>x(j)+','+y(v(r,i))).join(' ')+'"/>';
+      rows.forEach((r,j)=>s+='<circle fill="'+colors[i]+'" cx="'+x(j)+'" cy="'+y(v(r,i))+'" r="'+(idx===j?5:3)+'"><title>'+steps[j]+' · '+v(r,i).toFixed(dp+1)+'</title></circle>');
+    }
+    el(field).innerHTML=s+'</svg>';
+  }
+  chart('loss',5);chart('accuracy',3);
+  el('lh').textContent=(mode==='raw'?'Loss':'Δ loss')+' · lower is better';
+  el('ah').textContent=(mode==='raw'?'Accuracy (%)':'Δ accuracy (percentage points)')+' · higher is better';
+  el('caption').textContent=basis==='time'?'Each point matches the GPU budget of the MXFP8 update on the horizontal axis. NVFP4 processes additional tokens.':'The horizontal axis shows optimizer updates. All three runs consume the same targets within each seed.';
+  el('reading').textContent='MXFP8 update '+steps[idx]+(seed==='all'?' · mean over three seeds':' · seed '+seed);
+  el('details').innerHTML=rows[idx].map((r,i)=>'<tr><td style="color:'+colors[i]+'">'+labels[i]+'</td><td>'+r.step.toFixed(Number(!Number.isInteger(r.step)))+'</td><td>'+r.seconds.toFixed(2)+'</td><td>'+r.loss.toFixed(5)+'</td><td>'+r.accuracy.toFixed(3)+'%</td><td>'+(r.loss-rows[idx][0].loss).toFixed(5)+'</td><td>'+(r.accuracy-rows[idx][0].accuracy).toFixed(3)+'</td></tr>').join('');
+}
+document.querySelectorAll('select').forEach(node=>node.onchange=()=>draw(true));
+el('point').oninput=()=>draw(false);
+draw(true);
+</script>
+</html>

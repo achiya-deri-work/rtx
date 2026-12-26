@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where does NVFP4 correction help Muon?</title>
+<style>
+*{box-sizing:border-box}
+body{margin:34px auto;padding:0 20px;max-width:1100px;background:#f6f7f5;color:#162e40;font:15px/1.5 system-ui,sans-serif}
+header{border-top:4px solid #1c6075;padding-top:14px}
+h1{font-size:clamp(24px,4vw,34px);margin:8px 0;line-height:1.2}
+h2{font-size:20px;margin:22px 0 4px}
+p{margin:6px 0 12px}
+aside,.hint{color:#435b68;font-size:14px}
+nav{display:flex;flex-wrap:wrap;gap:14px;padding:12px 0}
+label{font-size:13px;font-weight:650}
+select{display:block;color:inherit;background:white;border:1px solid #a7b7bc;padding:8px;border-radius:5px;font:15px system-ui;margin-top:4px}
+section{background:white;border:1px solid #d8e1e3;border-radius:9px;padding:14px 18px;margin:9px 0}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;text-align:right;border-bottom:1px solid #e5e8e9}
+th:first-child,td:first-child{text-align:left}
+th{font-size:13px}
+td:first-child{font-weight:600}
+td.avg{font-weight:700}
+tr:last-child td{border-bottom:0}
+.good{color:#055044;background:#e0f3e9}
+.bad{color:#843805;background:#fbeadc}
+a{color:#146584}
+#plot svg{width:100%;height:auto;min-width:590px}
+#plot text{font:14px system-ui;fill:#394f59}
+.legend{font-size:14px;font-weight:600;display:flex;gap:20px;flex-wrap:wrap}
+@media(max-width:600px){body{padding:0 10px;margin:14px auto}section{padding:10px}}
+</style>
+<header>
+<aside>RTX / NVFP4 &nbsp;·&nbsp; 18.23M decoder &nbsp;·&nbsp; 4 initializations &nbsp;·&nbsp; 12.288M training targets per run</aside>
+<h1>Where does forward correction help Muon?</h1>
+<p>Choose which projections get both NVFP4 error terms. Every run retains RMS prenorm, QK RMSNorm, NVFP4 SiTU and five Muon iterations. The MXFP8 reference changes the forward and backward projection arithmetic.</p>
+</header>
+<nav>
+<label>Metric<select id="metric"><option value="loss">Loss</option><option value="accuracy_pp">Accuracy</option></select></label>
+<label>Evaluation<select id="readout"><option value="">Native</option><option value="common_">Common BF16</option></select></label>
+<label>Table window<select id="window"><option value="5">Steps 2,600–3,000</option><option value="1">Final step</option><option value="600">Step 600</option></select></label>
+<label>Reference<select id="ref"></select></label>
+</nav>
+<section>
+<h2 style="margin-top:0">Paired validation differences</h2>
+<p id="note" class="hint"></p>
+<div class="scroll"><table>
+<thead><tr><th>Corrected</th><th>GEMM work</th><th id="level"></th><th>Δ mean</th><th>Δ 711</th><th>Δ 712</th><th>Δ 713</th><th>Δ 714</th><th>Wins</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+<p class="hint">GEMM work compares forward projection arithmetic with plain NVFP4. Each corrected D512 matrix adds two D512 products. Packing, attention, SiTU and backward are excluded. The values do not predict wall time.</p>
+</section>
+<section>
+<label>Focus<select id="focus"></select></label>
+<h2 id="title"></h2>
+<div id="legend" class="legend"></div>
+<div id="plot" class="scroll"></div>
+<p class="hint">Each point averages the four paired seed differences at one evaluation. The chart omits initialization. The shaded region covers the final five evaluations.</p>
+</section>
+<footer>Inspect the <a href="trajectory.csv">raw trajectories</a>, <a href="paired.csv">uncertainty estimates</a>, <a href="effects.csv">interactions and attribution</a> or <a href="protocol.md">protocol</a>. Four seeds on one token stream give limited evidence of equivalence.</footer>
+<script>
+const data=__TRACES__;
+const names={base:"None",v:"V",o:"O",vo:"V + O",qk:"QK",qkv:"QKV",qko:"QK + O",both:"QKV + O",mx:"MXFP8"};
+const work=__WORK__;
+const seeds=[711,712,713,714];
+const get=id=>document.getElementById(id);
+const average=xs=>xs.reduce((a,b)=>a+b,0)/xs.length;
+const delta=(x,n)=>Math.abs(x)<0.5*10**(-n)?"0":(x>0?"+":"−")+Math.abs(x).toFixed(n);
+const trace={};
+for(const r of data) (trace[r.arm]??={})[r.seed]??=[];
+for(const r of data) trace[r.arm][r.seed].push(r);
+for(const id of ["ref","focus"]) {
+ get(id).innerHTML=Object.entries(names).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("");
+}
+get("focus").value="v";
+function render(){
+ const ref=get("ref").value, focus=get("focus").value, window=get("window").value;
+ const k=get("readout").value+get("metric").value, loss=k.endsWith("loss"), n=loss?5:3;
+ const units=loss?"loss":"accuracy (pp)";
+ const better=x=>loss?x<0:x>0;
+ const value=(arm,s)=>{let a=trace[arm][s];return window==="600"?a[6][k]:average(a.slice(-Number(window)).map(x=>x[k]));};
+ get("level").textContent=loss?"Loss":"Acc. %";
+ get("note").textContent="Differences are relative to "+names[ref]+". Green cells favor the row. "+(loss?"Lower loss is better.":"Higher accuracy is better. Differences are in percentage points.");
+ const color=x=>!x?"":better(x)?"good":"bad";
+ const diffCell=(x,cls="")=>'<td class="'+cls+' '+color(x)+'">'+delta(x,n)+'</td>';
+ get("rows").innerHTML=Object.keys(names).map(arm=>{
+   let xs=seeds.map(s=>value(arm,s)), ds=xs.map((x,i)=>x-value(ref,seeds[i]));
+   return '<tr><td>'+names[arm]+'</td><td>'+(arm==="mx"?"—":work[arm].toFixed(1)+"×")+'</td><td>'+average(xs).toFixed(n)+'</td>'+diffCell(average(ds),"avg")+ds.map(x=>diffCell(x)).join("")+'<td>'+(arm===ref?"—":ds.filter(better).length+"/4")+'</td></tr>';
+ }).join("");
+ get("title").textContent="Change in "+units+" relative to "+names[ref];
+ const arms=[...new Set([focus,"base","both","mx"])].filter(x=>x!==ref);
+ const series=arms.map(arm=>trace[arm][711].slice(1).map((r,i)=>average(seeds.map(s=>trace[arm][s][i+1][k]-trace[ref][s][i+1][k]))));
+ const colors=["#126a97","#a84614","#147059","#9b468d"];
+ get("legend").innerHTML=arms.map((arm,i)=>'<span style="color:'+colors[i]+'">● '+names[arm]+'</span>').join("");
+ let bound=Math.max(...series.flat().map(Math.abs),1e-5);
+ const x=i=>89+865*i/29,y=d=>132-105*d/bound;
+ let svg='<svg viewBox="0 0 985 283" role="img" aria-label="Validation differences over 3,000 updates"><rect x="'+x(25)+'" y="19" width="'+(956-x(25))+'" height="222" fill="#edf3f4"/>';
+ for(const v of [-1,-.5,0,.5,1]){
+   let h=y(v*bound);
+   svg+='<path d="M89 '+h+'H954" stroke="'+(v?"#cfdbe0":"#667986")+'"/><text x="77" y="'+(h+5)+'" text-anchor="end">'+delta(bound*v,n)+'</text>';
+ }
+ for(const i of [0,4,9,14,19,24,29])svg+='<text text-anchor="middle" x="'+x(i)+'" y="267">'+(i+1)*100+'</text>';
+ series.forEach((values,j)=>{
+   svg+='<polyline fill="none" stroke="'+colors[j]+'" stroke-width="2.5" points="'+values.map((v,i)=>x(i)+","+y(v)).join(" ")+'"/>';
+   values.forEach((v,i)=>{svg+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3.5" fill="'+colors[j]+'"><title>'+names[arms[j]]+" · step "+(i+1)*100+" · "+delta(v,n)+'</title></circle>';});
+ });
+ get("plot").innerHTML=svg+"</svg>";
+}
+document.querySelectorAll("select").forEach(node=>node.addEventListener("change",render));
+render();
+</script>
+</html>

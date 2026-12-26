@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E32 · Selective NVFP4 gradient packing</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#192d41;background:#f4f7fa}
+body{max-width:1080px;margin:2rem auto;padding:0 1rem}
+h1,h2{line-height:1.15;margin:.5rem 0}
+h2{font-size:1.2rem}p{color:#475f72;margin:.6rem 0;max-width:92ch}
+section{border-radius:12px;background:white;border:1px solid #dee6ec;margin:1.1rem 0;padding:1rem;overflow:auto}
+select{font:inherit;border:1px solid #96a9b7;border-radius:5px;background:white;color:inherit;padding:4px;margin:.4rem .75rem .4rem .25rem}
+table{border-collapse:collapse;width:100%;font-size:.92rem;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid #dee6ec;padding:6px 10px;text-align:right;white-space:nowrap}
+td:first-child,th:first-child{text-align:left}
+th{color:#466176}svg{min-width:775px;width:100%;display:block}
+a{color:#115d94}.tag{color:#126a7a;font-weight:700;font-size:.83rem;letter-spacing:.1rem}
+</style>
+<header><div class="tag">E32 &nbsp; / &nbsp; BIDIRECTIONAL &nbsp; / &nbsp; 8,192 TOKENS PER UPDATE</div>
+<h1>Where should the gradient packer try two scales?</h1>
+<p>Each policy changes the representation of the gradient entering the indicated projections. It keeps the standard NVFP4 forward pass and SiTU arithmetic. The MXFP8 control uses MXFP8 throughout the linear layers.</p>
+<label>Optimizer <select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Validation <select id="metric"><option value="delta">Native · 128 batches</option><option value="common_delta">Common MXFP8 · 128 batches</option><option value="late_delta">Native · 16 batches at two steps</option></select></label>
+</header>
+<section><h2>Paired validation loss change from NVFP4</h2>
+<p>Lower is better. Dots show the individual seeds, diamonds show means. Hover for the exact change in nats per hidden byte. The smaller window averages updates 1,128 and 1,500.</p>
+<div id="plot"></div><div id="loss"></div></section>
+<section><h2>Complete updates on RTX 5090</h2>
+<p>Times in milliseconds. The update includes optimizer and readback. Phase events sample the last update of each interval. Speeds compare directly paired groups. Peak is incremental allocated memory in MiB during the first setup.</p>
+<div id="speed"></div>
+</section>
+<section><h2>Operand errors on identical states</h2>
+<p>The reference uses the recorded BF16 tensors with FP32 products. Each column isolates which operand is quantized. For dX the partner is the weight. For dW it is the forward input. The last column compares the actual kernel to FP32 multiplication of the same decoded operands.</p>
+<label>Samples <select id="win"><option value="late">Steps 384–1,500</option><option value="early">Steps 16 and 64</option></select></label>
+<label>Policy <select id="variant"><option value="nv">Standard NVFP4</option><option value="qko">QK + O</option><option value="dy">QKV + O</option><option value="qko_three">QK + O, three choices</option></select></label>
+<div id="errors"></div>
+<p id="coupling"></p>
+<h2 id="detail"></h2><div id="solve"></div>
+</section>
+<section><h2>Standard NVFP4 by block</h2>
+<p>This table always uses standard NVFP4. Select a projection and the sample window above. The last column counts states where quantizing the forward input X alone caused more error than quantizing dY alone.</p>
+<label>Projection <select id="proj"><option value="v">V</option><option value="o">O</option><option value="q">Q</option><option value="k">K</option></select></label>
+<div id="depth"></div></section>
+<p><a href="README.md">Analysis</a> · <a href="protocol.md">Measurement details</a> · <a href="../v_weight/solver.html">Earlier solver intervention</a></p>
+<script>
+const data=__SELECTIVE_DATA__;
+const el=id=>document.getElementById(id),pc=x=>(100*x).toFixed(2)+'%',sign=x=>(x>0?'+':'')+x.toFixed(5),rate=x=>x.toFixed(4)+'×';
+const names={mx:'MXFP8',nv:'Standard NVFP4',dy:'QKV + O',o:'O only',qk:'QK only',qko:'QK + O',qko_dx:'QK + O, dX only',qko_dw:'QK + O, dW only',qko_three:'QK + O, three choices'};
+function table(h,rows){return '<table><thead><tr>'+h.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+function render(){
+ const opt=el('opt').value,metric=el('metric').value,sel=el('variant').value;
+ const seeds=data.seeds.filter(r=>r.opt===opt),summary=data.summary.filter(r=>r.opt===opt);
+ const bound=Math.max(...seeds.map(r=>Math.abs(r[metric])))*1.05;
+ const x=t=>530+255*t/bound;
+ let svg='<svg viewBox="0 0 920 364" role="img" aria-label="Paired change in held-out loss">';
+ for(const t of [-1,-.5,0,.5,1]){
+  const u=t*bound;
+  svg+='<path d="M'+x(u)+' 33v320" stroke="'+(t?'#dbe2ea':'#62798d')+'"/><text x="'+x(u)+'" y="20" font-size="13" text-anchor="middle">'+sign(u)+'</text>';
+ }
+ summary.forEach((r,i)=>{
+  const y=51+35*i;
+  svg+='<text x="8" y="'+(y+5)+'">'+names[r.key]+'</text>';
+  seeds.filter(s=>s.key===r.key).forEach((s,j)=>{
+   svg+='<circle cx="'+x(s[metric])+'" cy="'+(y+9*(j-1))+'" r="4.75" fill="'+(s[metric]>0?'#ba521c':'#007771')+'"><title>'+names[r.key]+' · '+s.seed+' · '+sign(s[metric])+'</title></circle>';
+  });
+  svg+='<path d="M'+x(r[metric])+' '+(y-7)+'l7 7 -7 7 -7 -7Z" fill="#20334a" stroke="white"/><text x="907" y="'+(y+5)+'" text-anchor="end">'+sign(r[metric])+'</text>';
+ });
+ el('plot').innerHTML=svg+'</svg>';
+ el('loss').innerHTML=table(['Policy','741','742','743','Mean change','Wins','Paired SD'],summary.map(r=>[names[r.key],...seeds.filter(s=>s.key===r.key).map(s=>sign(s[metric])),sign(r[metric]),r.key==='nv'?'—':r[metric+'_wins']+'/3',r[metric+'_sd'].toFixed(5)]));
+ el('speed').innerHTML=table(['Policy','Update','Forward','Backward','vs MXFP8','vs NVFP4','Peak'],summary.map(r=>[names[r.key],...[r.wall,r.fwd,r.bwd].map(v=>v.toFixed(3)),rate(r.wall_vs_mx),rate(r.wall_vs_nv),r.setup_peak_mib.toFixed()]));
+ const obs=data.operands.filter(r=>r.opt===opt&&r.window===el('win').value);
+ const find=(p,d,f)=>obs.find(r=>r.role===p&&r.direction===d&&r.key===(p==='o'&&sel==='dy'?'qko':sel)&&r.field===f);
+ const methods=['dy_only','partner_only','both','kernel'];
+ const labels=['dY only','Partner only','Both decoded','Kernel'];
+ el('errors').innerHTML=table(['Derivative',...labels,'Kernel vs decoded'],['qkv','o'].flatMap(p=>['dx','dw'].map(d=>[p.toUpperCase()+' '+(d==='dx'?'dX':'dW'),...[...methods,'accum'].map(f=>pc(find(p,d,f).relative))])));
+ el('coupling').textContent='Decoded V differs from standard NVFP4 in '+['dx','dw'].map(d=>{const r=find('qkv',d,'v_change');return r.v_changed+'/'+r.layers+' '+(d==='dx'?'dX':'dW')+' samples'}).join(' and ')+'.';
+ const stages=opt==='muon'?['dw','ns']:['dw'];
+ const depth=data.depth.filter(r=>r.opt===opt&&r.window===el('win').value&&r.projection===el('proj').value);
+ el('depth').innerHTML=table(['Block','Stage','dY only','X only','Both decoded','Kernel','X larger'],depth.map(r=>[r.block,r.stage==='dw'?'Raw dW':'Muon',...methods.map(m=>pc(r[m])),r.x_larger+'/'+r.states]));
+ el('detail').textContent=opt==='muon'?'Weight gradients and local FP32 Muon replay':'Weight gradients by projection';
+ el('solve').innerHTML=table(['Projection',...labels],stages.flatMap(stage=>['q','k','v','o'].map(r=>[r.toUpperCase()+(stage==='dw'?' dW':' Muon'),...methods.map(m=>pc(find(r==='o'?'o':'qkv','dw',stage+'_'+r+'_'+m).relative))])));
+}
+for(const k of ['opt','metric','variant','win','proj'])el(k).onchange=render;
+render();
+</script>
+</html>

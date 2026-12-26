@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E32 · V and O gradient isolation</title>
+<style>
+:root{font:16px/1.55 system-ui,sans-serif;color:#192d41;background:#f4f7fa}
+body{max-width:1040px;margin:2rem auto;padding:0 1rem}
+h1,h2{line-height:1.2;margin:.5rem 0}
+h2{font-size:1.22rem}
+p{color:#475f72;margin:.5rem 0;max-width:90ch}
+section{border-radius:12px;background:white;border:1px solid #dee6ec;margin:1.1rem 0;padding:1rem;overflow:auto}
+select{font:inherit;border:1px solid #96a9b7;border-radius:5px;background:white;color:inherit;padding:4px;margin:.4rem .75rem .4rem .25rem}
+table{border-collapse:collapse;width:100%;font-size:.92rem;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid #dee6ec;padding:6px 10px;text-align:right;white-space:nowrap}
+td:first-child,th:first-child{text-align:left}
+th,small{color:#466176}svg{min-width:710px;width:100%;display:block}
+a{color:#115d94}.tag{color:#126a7a;font-weight:700;font-size:.83rem;letter-spacing:.1rem}
+</style>
+<header><div class="tag">BIDIRECTIONAL E32 &nbsp; / &nbsp; 8,192 TOKENS PER UPDATE</div>
+<h1>Which weight gradients affect learning?</h1>
+<p>Every row starts with NVFP4 forward and backward. The named projections use MXFP8 for dW alone. Q and K switch together. Attention uses BF16 and QK RMSNorm throughout.</p>
+<label>Optimizer <select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Validation <select id="metric"><option value="delta">Native · 128 batches</option><option value="common_delta">Common MXFP8 · 128 batches</option><option value="late_delta">Native · 16 batches at two steps</option></select></label>
+</header>
+<section><h2>Validation loss change from standard NVFP4</h2>
+<p>Lower is better. Each dot is one paired seed, the diamond is the mean. Hover to see the value in nats per masked byte.</p>
+<div id="plot"></div></section>
+<section><h2>Effect of adding one MXFP8 weight gradient</h2>
+<label>Add <select id="site"><option value="v">V</option><option value="o">O</option><option value="qk">Q + K</option></select></label>
+<p>Each row holds the other weight gradients fixed. The last row averages the four comparisons within each seed.</p>
+<div id="pairs"></div></section>
+<section><h2>Disagreement with full MXFP8 backward at identical states</h2>
+<label>Window <select id="window"><option value="late">Steps 384–1,500</option><option value="early">Steps 1–64</option></select></label>
+<label>Stage <select id="stage"><option value="update">FP32 master update</option><option value="raw">Raw gradient</option><option value="clip">Clipped gradient</option><option value="moment">First moment</option><option value="visible">BF16 weight change</option></select></label>
+<p>Median relative L2 difference on the same NVFP4 trajectory. The projection column pools Q, K, V and O. The hidden column also includes the shared and routed experts.</p>
+<div id="state"></div></section>
+<p>Three matched seeds, 1,500 updates each. The two-step validation averages steps 1,128 and 1,500. The diagnostic computes both backward paths. <a href="solver.html">Inspect Muon amplification</a> · <a href="README.md">Analysis and reproducibility</a></p>
+<script>
+const data=__E32_RESULTS__;
+const get=k=>document.getElementById(k),keys=['nv','qk','v','qkv','o','qko','vo','qkvo'];
+const title=k=>k==='nv'?'None':k==='mean'?'Average':k.toUpperCase().split('').join(' + ');
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const signed=x=>(x>0?'+':'')+x.toFixed(5);
+const table=(labels,rows)=>'<table><thead><tr>'+labels.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+function draw(){
+ const opt=get('opt').value, f=get('metric').value;
+ const rows=data.seeds.filter(r=>r.opt===opt&&keys.includes(r.key));
+ const extent=Math.max(.001,...rows.map(r=>Math.abs(r[f])))*1.05;
+ const x=v=>460+v/extent*295;
+ let s='<svg viewBox="0 0 910 338" role="img" aria-label="Held-out loss by seed and projection">';
+ for(const z of [-1,-.5,0,.5,1]){
+  const u=z*extent;
+  s+='<path d="M'+x(u)+' 33v295" stroke="'+(z?'#dce5eb':'#556c79')+'"/><text x="'+x(u)+'" y="20" text-anchor="middle" font-size="13">'+signed(u)+'</text>';
+ }
+ keys.forEach((k,i)=>{
+  const y=53+i*36, vals=rows.filter(r=>r.key===k),m=avg(vals.map(r=>r[f])),u=x(m);
+  s+='<text x="9" y="'+(y+5)+'">'+title(k)+'</text><text x="890" y="'+(y+5)+'" text-anchor="end">'+signed(m)+'</text>';
+  vals.forEach((r,j)=>{s+='<circle cx="'+x(r[f])+'" cy="'+(y+(j-1)*9)+'" r="4.7" fill="'+(r[f]>0?'#b74929':'#027a74')+'"><title>'+title(k)+' · '+r.seed+' · '+signed(r[f])+'</title></circle>'});
+  s+='<path d="M'+u+' '+(y-7)+'l7 7 -7 7 -7 -7Z" stroke="white" fill="#192d41"><title>Mean '+signed(m)+'</title></path>';
+ });
+ get('plot').innerHTML=s+'</svg>';
+ const pairs=data.contrasts.filter(r=>r.opt===opt&&r.site===get('site').value);
+ get('pairs').innerHTML=table(['Already MXFP8','741','742','743','Mean','Improved'],Array.from(new Set(pairs.map(r=>r.background))).map(k=>{
+  const a=pairs.filter(r=>r.background===k).map(r=>r[f]);
+  return [title(k),...a.map(signed),signed(avg(a)),a.filter(v=>v<0).length+'/3'];
+ }));
+ const stage=data.stages.filter(r=>r.opt===opt&&r.stage===get('stage').value&&r.window===get('window').value);
+ get('state').innerHTML=table(['MXFP8 dW','Q','K','V','O','Projections','Hidden'],keys.map(k=>[title(k),...['q','k','v','o','attention','hidden'].map(role=>(100*stage.find(r=>r.key===k&&r.role===role).relative).toFixed(2)+'%')]));
+}
+for(const k of ['opt','metric','site','window','stage'])get(k).onchange=draw;
+draw();
+</script>
+</html>

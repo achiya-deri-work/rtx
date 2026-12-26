@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E128 · __TITLE__</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;color:#1b3241;background:#f2f4f5;margin:auto;max-width:1120px;padding:3% 4%;font-variant-numeric:tabular-nums}
+h1{letter-spacing:-.04em;font-size:clamp(26px,4vw,40px);margin:.1em 0}h2{font-size:1.15rem;margin:0}
+header{font-size:.8rem;letter-spacing:.12em;color:#007660;font-weight:750}
+p{margin:.4rem 0 .9rem;max-width:80ch}
+nav{display:flex;flex-wrap:wrap;gap:.8em;align-items:center;margin-bottom:1rem}
+label{font-size:.85rem;font-weight:600}select{display:block;color:inherit;font:inherit;font-size:.95rem;background:white;border:1px solid #b8c5cb;border-radius:6px;padding:.5em}
+article{background:white;border:1px solid #d7dfe3;border-radius:12px;padding:1.1rem;margin:.8rem 0}
+svg{display:block;max-width:100%;font-size:14px;fill:#435764}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.89rem;white-space:nowrap}th,td{padding:.43rem .7rem;border-bottom:1px solid #e0e7ea;text-align:right}th:first-child,td:first-child{text-align:left}
+tfoot{font-weight:700}.better{color:#007660}.worse{color:#a54113}
+small{display:block;color:#52646e}a{color:#006b61}
+@media(max-width:680px){article{padding:.65rem}svg{min-width:630px}body{font-size:15px}}
+</style>
+<header>RTX &nbsp; / &nbsp; E128 &nbsp; / &nbsp; 32K TOKENS</header>
+<h1>__QUESTION__</h1>
+<p>__DESCRIPTION__ Compare the two NVFP4 runs with the full MXFP8 reference on each seed.</p>
+<nav>
+<label>Optimizer<select id="opt"><option value="muon">Muon</option><option value="adamw">AdamW</option></select></label>
+<label>Readout<select id="view"><option value="native">Native</option><option value="bf16">Common BF16</option></select></label>
+<label>Metric<select id="metric"><option value="loss">Loss · nats per byte</option><option value="accuracy">Accuracy · %</option></select></label>
+<label>Match by<select id="basis"><option value="data">Training tokens</option><option value="time">Training GPU time</option></select></label>
+</nav>
+<article>
+<h2>__TREATMENT__ minus ordinary NVFP4</h2>
+<small id="caption"></small>
+<div class="scroll"><svg id="plot" viewBox="0 0 945 283" role="img" aria-label="Paired differences by seed and evaluation window"></svg></div>
+<small>Individual seeds in gray, mean in dark blue. Hover a point for the exact change. <span class="better">Green shading</span> marks improvements.</small>
+</article>
+<article>
+<h2>Late window</h2>
+<small>Mean of five validation points at MXFP8 steps 2,600 through 3,000 or their matched GPU times.</small>
+<div class="scroll"><table><thead><tr><th>Seed</th><th>MXFP8</th><th>NVFP4</th><th>__SHORT__</th><th>__SHORT__ − NV</th><th>__SHORT__ − MX</th></tr></thead><tbody id="body"></tbody><tfoot id="foot"></tfoot></table></div>
+</article>
+<p>Each update uses 64 sequences of 512 tokens. GPU budgets exclude validation, logging and the first 100 updates. Common BF16 also uses FP32 routing. The three seeds are paired across precision arms.</p>
+<a href="effects.csv">Paired changes</a> · <a href="curves.csv">Every point</a> · <a href="summary.csv">Endpoint tests</a> · <a href="protocol.md">Protocol</a>
+<script>
+const rows=__POINTS__;
+const get=id=>document.getElementById(id);
+const avg=a=>a.reduce((s,v)=>s+v,0)/a.length;
+function draw(){
+ const [opt,v,m,b]=['opt','view','metric','basis'].map(k=>get(k).value);
+ const a=rows.filter(r=>r.opt===opt&&r.basis===b);
+ const seeds=[711,712,713], greater=m==='accuracy', digits=greater?4:6;
+ const value=(seed,k,which='nv',end=3000)=>avg(a.filter(r=>r.seed===seed&&r.recipe===k&&(b==='time'?r.mx_step===end:r.mx_step>end-500&&r.mx_step<=end)).map(r=>r[v+'_'+m+'_'+which]));
+ const x=b==='time'?[2600,2700,2800,2900,3000]:[500,1000,1500,2000,2500,3000];
+ const data=seeds.map(seed=>x.map(n=>value(seed,'__RECIPE__','nv',n)-value(seed,'ordinary','nv',n)));
+ data.push(x.map((n,i)=>avg(data.map(row=>row[i]))));
+ const limit=Math.max(1e-6,...data.flat().map(Math.abs))*1.12;
+ const px=i=>108+i*790/(x.length-1),py=y=>130-y/limit*105;
+ const fmt=t=>(t>0?'+':'')+t.toFixed(digits);
+ get('caption').textContent=(greater?'Higher is better · percentage points':'Lower is better · nats per byte')+(b==='time'?' · One observation per matched budget':' · Five observations per 500-step window');
+ let html='<rect x="95" width="820" height="105" y="'+(greater?25:130)+'" fill="#ebf7f2"/>';
+ for(let n of [-1,-.5,0,.5,1]){
+  const y=py(n*limit);
+  html+='<path d="M95 '+y+'h820" stroke="'+(n===0?'#8e9da4':'#dce5e9')+'"/><text text-anchor="end" x="88" y="'+(y+5)+'">'+fmt(n*limit)+'</text>';
+ }
+ x.forEach((n,i)=>html+='<text text-anchor="middle" x="'+px(i)+'" y="258">'+n+'</text>');
+ html+='<text x="500" y="281" text-anchor="middle">'+(b==='time'?'MXFP8 update at matched time':'Last update in window')+'</text>';
+ data.forEach((series,j)=>{
+  const color=j===3?'#083b61':'#adb9bf';
+  html+='<polyline fill="none" stroke="'+color+'" stroke-width="'+(j===3?3:1.6)+'" points="'+series.map((y,i)=>px(i)+','+py(y)).join(' ')+'"/>';
+  series.forEach((y,i)=>html+='<circle cx="'+px(i)+'" cy="'+py(y)+'" r="4.5" fill="'+color+'"><title>'+(seeds[j]||'Mean')+' · '+x[i]+' · '+fmt(y)+'</title></circle>');
+ });
+ get('plot').innerHTML=html;
+ const table=seeds.map(seed=>[value(seed,'ordinary','mx'),value(seed,'ordinary'),value(seed,'__RECIPE__')]);
+ const cell=y=>'<td class="'+(y===0?'':((y>0)===greater?'better':'worse'))+'">'+fmt(y)+'</td>';
+ const row=(label,t)=>'<tr><td>'+label+'</td>'+t.map(y=>'<td>'+y.toFixed(digits)+'</td>').join('')+cell(t[2]-t[1])+cell(t[2]-t[0])+'</tr>';
+ const late=b==='time'?seeds.map(seed=>['ordinary','ordinary','__RECIPE__'].map((k,i)=>avg(x.map(n=>value(seed,k,i?'nv':'mx',n))))):table;
+ get('body').innerHTML=late.map((t,i)=>row(seeds[i],t)).join('');
+ get('foot').innerHTML=row('Mean',late[0].map((_,i)=>avg(late.map(t=>t[i]))));
+}
+document.querySelectorAll('select').forEach(e=>e.onchange=draw);draw();
+</script>
+</html>

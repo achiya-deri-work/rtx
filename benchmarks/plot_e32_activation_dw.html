@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E32 · Which dW operand matters for learning?</title>
+<style>
+:root{font:16px/1.45 system-ui,sans-serif;color:#18344a;background:#f2f6fa}
+body{max-width:1100px;padding:1rem;margin:auto}h1,h2{line-height:1.15;margin:.6rem 0}h2{font-size:1.25rem}
+p{max-width:90ch;color:#435a70}header>strong{color:#126a72;letter-spacing:.09em;font-size:.85rem}
+section{background:white;border:1px solid #d7e1ea;border-radius:14px;overflow:auto;margin:1.2rem 0;padding:1rem}
+select{border:1px solid #94aabb;border-radius:5px;padding:5px;font:inherit;color:#152f44;background:white;margin:.35rem .75rem}
+table{width:100%;border-collapse:collapse;font-size:.94rem;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid #dce5ed;padding:7px 10px;text-align:right;white-space:nowrap}
+td:first-child,th:first-child{text-align:left}th{font-weight:600;color:#466176}svg{min-width:780px;width:100%}
+a{color:#125e91}small{color:#54697b}
+</style>
+<header>
+<strong>BIDIRECTIONAL E32 &nbsp; / &nbsp; 8,192 POSITIONS PER UPDATE</strong>
+<h1>Which dW operand matters for learning?</h1>
+<p>We changed only the weight gradients of V and O in blocks 1 and 2. For dW = dYᵀ X, X is the input to that projection and dY is its incoming gradient. The intervention rows restore the named tensors to their recorded BF16 values and use the same FP32 multiplication.</p>
+<label>Optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+</header>
+<section>
+<h2>Validation loss after 1,500 updates</h2>
+<label>Window<select id="score"><option value="loss">New · 315,392 targets</option><option value="common">New · common MXFP8</option><option value="prior">Previous · 157,696 targets</option><option value="prior_common">Previous · common MXFP8</option><option value="late">Smaller · two late checks</option></select></label>
+<label>Reference<select id="ref"><option value="decoded">Decoded control</option><option value="nv">Standard NVFP4</option><option value="mx">Full MXFP8</option></select></label>
+<p>Loss change in nats per hidden byte. Lower is better. Each dot is one seed, the diamond is the mean. The decoded control multiplies both decoded NVFP4 operands in FP32. The dX alternative changes a different derivative across all six blocks.</p>
+<div id="plot"></div>
+<div id="scores"></div></section>
+<section>
+<h2>Stability over the training run</h2>
+<p>Each column covers the updates since the preceding endpoint. Values average three runs after computing the statistic within each seed. Loss changes here always use standard NVFP4 as the reference.</p>
+<label>Measurement<select id="training"><option value="delta">Mean training loss change</option><option value="mean_abs_delta">Mean absolute loss difference</option><option value="median_norm">Median gradient norm</option><option value="p95_norm">95th percentile gradient norm</option><option value="clip_rate">Clipping frequency</option></select></label>
+<div id="stability"></div></section>
+<section>
+<h2>One optimizer step from identical weights and momentum</h2>
+<p>The reference restores both operands at V and O. The optimizer uses the resulting global clip factor in each trial. Errors are relative L2 differences, pooled across the selected matrices before taking the median across samples. An observation is a single seed at a single step.</p>
+<label>Projection<select id="proj"><option value="v">V</option><option value="o">O</option></select></label>
+<label>Block<select id="block"><option value="0">1 and 2</option><option value="1">1</option><option value="2">2</option></select></label>
+<label>Window<select id="period"><option value="late">384–1,500</option><option value="early">1–64</option></select></label>
+<div id="errors"></div>
+<h2>How the master update changes over training</h2>
+<p>Median relative difference across three seeds at each sampled step. Each row uses a separate matched replay.</p>
+<div id="timeline"></div></section>
+<footer><a href="README.md">Study</a> · <a href="protocol.md">Reproduction</a> · <a href="seeds.csv">Seeds</a> · <a href="states.csv">Matched states</a> · <a href="../selective_dy/index.html">Previous local solve</a></footer>
+<script>
+const data=__ACTIVATION_DATA__;
+const get=id=>document.getElementById(id), val=id=>get(id).value, fmt=x=>x.toFixed(5),sign=x=>(x>0?'+':'')+fmt(x),pct=x=>(x*100).toFixed(2)+'%';
+const labels={mx:'Full MXFP8',nv:'Standard NVFP4',decoded:'Decoded control',v:'Restore V input',o:'Restore O input',vo:'Restore both inputs',dy:'Restore both dY',both:'Restore X and dY',qko_dx:'Two choices for dX'};
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+function table(h,rows){return '<table><thead><tr>'+h.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+function render(){
+ const opt=val('opt'),ref=val('ref'),score=val('score'),period=val('period'),site=val('proj'),block=Number(val('block'));
+ const trials=data.seeds.filter(r=>r.opt===opt),keys=Object.keys(labels);
+ const scores=k=>trials.filter(r=>r.key===k).map(r=>r[score]);
+ const base=scores(ref), deltas=keys.map(k=>scores(k).map((v,i)=>v-base[i]));
+ const bound=1.08*Math.max(...deltas.flat().map(Math.abs)),x=v=>526+255*v/bound;
+ let plot='<svg viewBox="0 0 920 366" role="img" aria-label="Paired loss change by seed">';
+ for(const t of [-1,-.5,0,.5,1]){
+  const u=t*bound;
+  plot+='<path d="M'+x(u)+' 30v320" stroke="'+(t?'#dbe2ea':'#62798d')+'"/><text x="'+x(u)+'" y="20" font-size="13" text-anchor="middle">'+sign(u)+'</text>';
+ }
+ keys.forEach((k,i)=>{
+  const y=49+i*35,m=avg(deltas[i]);
+  plot+='<text x="8" y="'+(y+5)+'">'+labels[k]+'</text>';
+  deltas[i].forEach((v,j)=>{plot+='<circle cx="'+x(v)+'" cy="'+(y+9*(j-1))+'" r="4.7" fill="'+(v>0?'#ba521c':'#007771')+'"><title>'+labels[k]+' · '+(741+j)+' · '+sign(v)+'</title></circle>'});
+  plot+='<path d="M'+x(m)+' '+(y-7)+'l7 7 -7 7 -7 -7Z" fill="#20334a" stroke="white"/><text x="908" y="'+(y+5)+'" text-anchor="end">'+sign(m)+'</text>';
+ });
+ get('plot').innerHTML=plot+'</svg>';
+ get('scores').innerHTML=table(['Policy','Mean loss','Δ 741','Δ 742','Δ 743','Mean Δ','Wins'],keys.map((k,i)=>[labels[k],fmt(avg(scores(k))),...deltas[i].map(sign),sign(avg(deltas[i])),ref===k?'—':deltas[i].filter(v=>v<0).length+'/3']));
+ const metric=val('training'),ends=[12,64,192,384,756,1128,1500];
+ const format=metric==='clip_rate'?pct:metric==='delta'?sign:fmt;
+ const train=data.training.filter(r=>r.opt===opt);
+ get('stability').innerHTML=table(['Policy',...ends],keys.map(k=>[labels[k],...ends.map(t=>format(avg(train.filter(r=>r.key===k&&r.last===t).map(r=>r[metric]))))]));
+ const select=r=>r.opt===opt&&r.site===site&&r.layer===block;
+ const local=data.stages.filter(r=>select(r)&&r.window===period);
+ const lookup=(k,f)=>local.find(r=>r.key===k&&r.stage===f);
+ const fields=opt==='muon'?['raw','moment','look','update']:['raw','moment','update'];
+ const tests=['nv','decoded','vo','dy'];
+ get('errors').innerHTML=table(['Policy','Raw dW','First moment',...(opt==='muon'?['Nesterov']:[]),'Master Δ','Master norm ratio','Master cosine'],tests.map(k=>[labels[k],...fields.map(f=>pct(lookup(k,f).relative)),fmt(lookup(k,'update').norm_ratio),fmt(lookup(k,'update').cosine)]));
+ const updates=data.states.filter(select),steps=[1,16,64,384,756,1128,1500];
+ const med=(k,t)=>updates.filter(r=>r.step===t&&r.key===k).map(r=>r.relative).sort((a,b)=>a-b)[1];
+ get('timeline').innerHTML=table(['Policy',...steps],tests.map(k=>[labels[k],...steps.map(t=>pct(med(k,t)))]));
+}
+for(const id of ['opt','ref','score','period','proj','block','training'])get(id).onchange=render;
+render();
+</script>
+</html>

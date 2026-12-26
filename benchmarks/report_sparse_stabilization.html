@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SiTU stabilization · HOME</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f5f7f9;color:#192f42;margin:32px auto;padding:0 20px;max-width:1250px;font:15px/1.5 system-ui}
+header{color:#126159;font-weight:bold;letter-spacing:.08em;font-size:13px}
+h1{font-size:clamp(24px,4vw,36px);margin:5px 0} h2{font-size:18px}
+section{background:white;border:1px solid #dae2e8;border-radius:12px;padding:16px;margin:16px 0}
+progress{width:100%;accent-color:#147567}p{margin:8px 0}small{color:#415d72}
+nav{display:flex;flex-wrap:wrap;gap:12px}
+label{display:grid;font-size:13px;font-weight:600}
+select{font:15px system-ui;color:inherit;padding:7px;border:1px solid #adbecb;border-radius:6px;background:white}
+.scroll{overflow:auto}
+table{width:100%;white-space:nowrap;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{padding:7px 12px;border-bottom:1px solid #e4eaf0;text-align:right}
+th:first-child,td:first-child{text-align:left}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(450px,100%),1fr));gap:16px}
+.grid section{margin:0}svg{width:100%;font:14px system-ui;fill:#465e70}
+.good{color:#146057;background:#e3f6f1}.bad{color:#924600;background:#fff0dc}
+strong{margin-right:15px}h3{font-size:14px;margin:0}
+</style>
+<header>RTX &nbsp; / &nbsp; HOME 5090 &nbsp; / &nbsp; 81.9M SPARSE SiTU</header>
+<h1>Which changes help NVFP4 training?</h1>
+<p id="status"></p><progress id="bar"></progress><small id="timestamp"></small>
+<section>
+<nav>
+<label>Architecture<select id="variant"></select></label>
+<label>Seed<select id="seed"><option value="all">Three-seed mean</option><option>711</option><option>712</option><option>713</option></select></label>
+<label>Metric<select id="metric"><option value="loss">Held-out loss</option><option value="accuracy">Accuracy %</option><option value="common">BF16 readout loss</option><option value="train_loss">Training loss</option><option value="clipped">Clipped steps %</option><option value="grad_norm_mean">Mean gradient norm</option><option value="tokens_per_second">k tokens/s</option><option value="peak_allocated">Peak GiB</option></select></label>
+<label>Reference<select id="ref"><option value="mx">MXFP8</option><option value="bf16">BF16</option></select></label>
+<label>Show<select id="mode"><option value="raw">Absolute values</option><option value="gap">Gap to reference</option></select></label>
+</nav>
+<p id="legend"></p><small>Each point requires the selected seeds at that step. Timing excludes compilation, evaluation and the first 100 updates. Hover for values.</small>
+</section>
+<main class="grid"></main>
+<section><h2>Final held-out loss by setting</h2>
+<p>Gap = NVFP4 minus reference. Change = that gap minus the RMSNorm gap on the same seeds. Negative change means the NVFP4 loss penalty shrank. Check absolute loss alongside it.</p>
+<div id="results" class="scroll"></div>
+<small>Only complete matched sets of all three precisions are shown. Color indicates direction, not statistical significance. Three seeds provide limited precision.</small>
+</section>
+<section><h2>Completed runs</h2><div class="scroll" id="coverage"></div>
+<p>Each cell counts completed seeds out of three. Each run covers 600 updates of 8192 TinyStories bytes with a fixed 131,072-byte validation set. The attention core stays BF16. Precision varies on QKV, O, shared and routed SiTU. Each optimizer runs on one board.</p></section>
+<script>
+const data=__DATA__;
+const el=id=>document.getElementById(id);
+const names={rms:"RMSNorm",tanhnorm:"TanhNorm",dyt:"DyT",derf:"Derf","rms-noqk":"RMS, no QK norm","rms-sink":"RMS + sink",affine:"Affine only"};
+const arms={bf16:"BF16",mx:"MXFP8",fixed:"NVFP4"},color={bf16:"#486383",mx:"#087966",fixed:"#bc4b14"};
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const fmt=x=>x.toFixed(5);
+el("status").textContent=data.done+" / "+data.total+" training runs complete";
+el("bar").max=data.total;el("bar").value=data.done;
+el("timestamp").textContent="Results as of "+data.updated+". Refreshes every 30 seconds during the study.";
+el("variant").innerHTML=data.variants.map(k=>'<option value="'+k+'">'+names[k]+'</option>').join("");
+el("legend").innerHTML=Object.keys(arms).map(k=>'<strong style="color:'+color[k]+'">● '+arms[k]+'</strong>').join('');
+function table(cols,rows){return '<table><tr>'+cols.map(c=>'<th>'+c+'</th>').join("")+'</tr>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join("")+'</table>'}
+function plot(opt,v,metric,seed){
+ const seeds=seed==="all"?[711,712,713]:[Number(seed)];
+ const start=metric==="tokens_per_second"?2:1;
+ const points=Object.keys(arms).map(a=>{
+   const all=data.curves.filter(c=>c.opt===opt&&c.variant===v&&seeds.includes(c.seed)&&c.arm===a);
+   let line=[];
+   for(let i=start;i<=6;i++){
+     if(all.length!==seeds.length||!all.every(c=>c.records[i]))break;
+     const value=mean(all.map(c=>{
+       const r=c.records[i];
+       if(metric==="loss")return r.native.loss;
+       if(metric==="common")return r.common.loss;
+       if(metric==="accuracy")return 100*r.native.accuracy;
+       return r[metric]/(metric==="peak_allocated"?2**30:metric==="tokens_per_second"?1000:1);
+     }));
+     line.push([i,value]);
+   }
+   return [a,line];
+ });
+ if(el('mode').value==="gap"){
+   const ref=points.find(p=>p[0]===el("ref").value)[1];
+   const baseline=new Map(ref);
+   for(const p of points)p[1]=p[1].filter(([i])=>baseline.has(i)).map(([i,t])=>[i,t-baseline.get(i)]);
+ }
+ const values=points.flatMap(([a,line])=>line.map(p=>p[1]));
+ const head='<section><h3>'+opt+' · '+names[v]+'</h3>';
+ if(!values.length)return head+'<p>Waiting for selected seeds</p></section>';
+ let l=Math.min(...values),h=Math.max(...values),pad=(h-l)*.1||.1;l-=pad;h+=pad;
+ const x=i=>78+(i-start)*405/(6-start),y=t=>228-207*(t-l)/(h-l);
+ let svg='<svg viewBox="0 0 515 268" aria-label="'+metric+' per 100 updates" role="img">';
+ for(let j=0;j<=4;j++){
+   const t=l+(h-l)*j/4;
+   svg+='<path stroke="#dae4ea" d="M75 '+y(t)+'H490"/><text text-anchor="end" x="69" y="'+(4+y(t))+'">'+t.toFixed(3)+'</text>';
+ }
+ for(let i=start;i<=6;i++)svg+='<text x="'+x(i)+'" y="253" text-anchor="middle">'+100*i+'</text>';
+ for(const [a,line] of points){
+   svg+='<polyline fill="none" stroke-width="2.5" stroke="'+color[a]+'" points="'+line.map(([i,t])=>x(i)+','+y(t)).join(" ")+'"/>';
+   for(const [i,t] of line)svg+='<circle cx="'+x(i)+'" cy="'+y(t)+'" r="4" fill="'+color[a]+'"><title>'+arms[a]+' at '+100*i+' = '+fmt(t)+'</title></circle>';
+ }
+ return head+svg+'</svg></section>';
+}
+function render(){
+ const v=el('variant').value,s=el('seed').value,m=el('metric').value,ref=el('ref').value;
+ document.querySelector('main').innerHTML=data.optimizers.map(o=>plot(o,v,m,s)).join('');
+ const rows=s==="all"?data.summary:data.pairs.filter(r=>r.seed===Number(s));
+ el('results').innerHTML=rows.length?table(['Optimizer','Architecture','BF16','MXFP8','NVFP4','Gap','Change','NV accuracy','NV clip %'],rows.map(r=>{
+    const t=r['interaction_'+ref+'_loss'];
+    return [r.optimizer,names[r.variant],fmt(r.bf16_loss),fmt(r.mx_loss),fmt(r.fixed_loss),fmt(r['gap_'+ref+'_loss']),'<span class="'+(t<0?'good':t>0?'bad':'')+'">'+fmt(t)+'</span>',r.fixed_accuracy_pct.toFixed(2)+'%',r.fixed_clip_pct.toFixed(1)];
+ })):'Waiting for paired runs and RMSNorm controls';
+}
+el('coverage').innerHTML=table(['Architecture',...data.optimizers.flatMap(o=>Object.values(arms).map(a=>o+' '+a))],data.variants.map(v=>[names[v],...data.optimizers.flatMap(o=>Object.keys(arms).map(a=>data.curves.filter(c=>c.opt===o&&c.arm===a&&c.variant===v&&c.records.at(-1).step===600).length))]));
+const params=new URLSearchParams(location.hash.slice(1));
+document.querySelectorAll("select").forEach(t=>{
+ if(Array.from(t.options).some(o=>o.value===params.get(t.id)))t.value=params.get(t.id);
+ t.onchange=()=>{params.set(t.id,t.value);location.hash=params.toString();render()};
+});
+render();
+if(data.done<data.total)setTimeout(()=>location.reload(),30000);
+</script></html>

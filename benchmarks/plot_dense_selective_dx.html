@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Selective gradient packing · Dense encoders</title>
+<style>
+body{font:16px/1.5 system-ui;background:#f5f7fb;color:#172d44;margin:2rem auto;max-width:1040px;padding:0 1rem}
+h1,h2{line-height:1.2;margin-bottom:.45em}p{max-width:78ch}select{font:inherit;color:inherit;padding:.35em;border:1px solid #aabbce;background:white}label{display:inline-block;margin:0 1em .6em 0}
+section{overflow:auto;background:white;border-radius:10px;border:1px solid #d6e0ed;padding:.8rem}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{text-align:right;padding:.45rem .5rem;border-bottom:1px solid #dfe7ef}th:first-child,td:first-child{text-align:left}th{color:#456078;font-size:.9rem}tr:last-child td{border:0}svg{display:block;min-width:660px;width:100%;font-size:14px}a{color:#0064a8}small{color:#475e78}.good{color:#007054}.bad{color:#b64123}
+</style>
+<nav><a href="README.md">Findings</a> · <a href="protocol.md">Methods</a> · <a href="seeds.csv">All seeds</a> · <a href="norms.csv">Gradient norms</a></nav>
+<h1>Which gradient packing changes learning?</h1>
+<p>Four training runs per seed share initialization and masks. Each uses 1,500 updates of 8,192 positions. The broad policy changes the gradient entering both products of QKV and O. The selective policy changes only the input derivative for QK and O.</p>
+<label>Model <select id="model"><option>D512</option><option>D1024</option></select></label>
+<label>Optimizer <select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Loss measure <select id="metric"><option value="delta">315,392 targets</option><option value="common_delta">Common MXFP8 evaluation</option><option value="earlier_delta">157,696 targets</option><option value="late_delta">Last two checks</option></select></label>
+<h2>Loss change from NVFP4</h2>
+<p>Lower is better. The numbers are nats per masked byte. Each dot shows one of three new seeds. A diamond shows the mean. Seed 741 is a separate replication.</p>
+<section><div id="plot"></div><table id="loss"></table></section>
+<h2>When does validation loss separate?</h2>
+<p>Each cell averages the paired loss difference from MXFP8 on the same 19,712 targets at each checkpoint. All three NVFP4 policies use the same forward computation at fixed weights.</p>
+<section><table id="timeline"></table></section>
+<h2>Whole training updates</h2>
+<p>Median wall time and paired throughput across 12 timing groups. Each group contains four measurements of 93 consecutive updates per policy. Memory comes from the first graph capture.</p>
+<section><table id="speed"></table></section>
+<h2>Global gradient before clipping</h2>
+<label>Update range <select id="end"><option value="1500">1,251–1,500</option><option value="1250">385–1,250</option><option value="384">65–384</option><option value="64">1–64</option></select></label>
+<section><table id="norm"></table></section>
+<p>Each column reports the median across seeds 744–746. Training Δ is the average training loss difference from MXFP8 in the selected interval before taking the median across seeds. These trajectories have different learned weights. A similar magnitude can hide a change in direction. See the <a href="../masked_e32/periods/README.md">matched-state E32 solver analysis</a>.</p>
+<script>
+const data=__DATA__,get=id=>document.getElementById(id),fields=["model","opt","metric","end"];
+const labels={mx:"MXFP8",nv:"NVFP4",dy:"Broad",dx:"Selective"};
+const num=(x,n=3)=>x.toFixed(n),diff=v=>'<span class="'+(v<0?'good':v>0?'bad':'')+'">'+(v>0?'+':'')+num(v,5)+'</span>';
+function table(id,cols,rows){
+ get(id).innerHTML="<tr>"+cols.map(v=>"<th>"+v+"</th>").join("")+"</tr>"+rows.map(row=>"<tr>"+row.map(v=>"<td>"+v+"</td>").join("")+"</tr>").join("");
+}
+function draw(){
+ const [model,opt,f,end]=fields.map(id=>get(id).value),select=r=>r.model===model&&r.opt===opt;
+ const summary=data.summary.filter(select),all=data.seeds.filter(select),seeds=all.filter(r=>r.seed!==741);
+ const width=Math.max(.001,...seeds.map(r=>Math.abs(r[f])))*1.08,x=v=>495+350*v/width;
+ let svg='<svg viewBox="0 0 900 232" role="img" aria-label="Paired loss changes by training policy">';
+ for(let t=-2;t<=2;t++){
+  let v=width*t/2,p=x(v);
+  svg+='<path d="M'+p+' 8v188" stroke="'+(t?'#d9e3ec':'#2d455b')+'"/><text text-anchor="middle" x="'+p+'" y="221">'+num(v,4)+'</text>';
+ }
+ let loss=[],speed=[],norm=[],timeline=[];
+ const checks=data.checks.filter(t=>select(t)&&t.seed!==741),steps=[12,384,756,1128,1500];
+ const average=(k,step)=>checks.filter(t=>t.key===k&&t.step===step).reduce((s,t)=>s+t.loss,0)/3;
+ for(const [i,r] of summary.entries()){
+  const key=r.key,label=labels[key],same=t=>t.key===key,s=seeds.filter(same),y=29+47*i,m=x(r[f]);
+  svg+='<text x="8" y="'+(y+4)+'">'+label+'</text>';
+  for(const [j,t] of s.entries())svg+='<circle cx="'+x(t[f])+'" cy="'+(y+11*(j-1))+'" r="5" fill="'+(t[f]<0?'#008e77':'#cd5830')+'"><title>'+t.seed+' · '+num(t[f],6)+'</title></circle>';
+  svg+='<path d="M'+m+' '+(y-7)+'l7 7 -7 7 -7 -7Z" fill="#132b46" stroke="white"/>';
+  loss.push([label,...s.map(t=>diff(t[f])),diff(r[f]),diff(all.find(t=>same(t)&&t.seed===741)[f])]);
+  timeline.push([label,...steps.map(step=>diff(average(key,step)-average("mx",step)))]);
+  speed.push([label,num(r.wall),num(r.wall_vs_mx)+'×',num(r.wall_vs_nv)+'×',r.pass_groups+'/12',num(r.setup_peak_mib,0)]);
+  let values=data.norms.filter(t=>select(t)&&same(t)&&t.seed!==741&&t.end===Number(end)),med=k=>values.map(t=>t[k]).sort((a,b)=>a-b)[1];
+  norm.push([label,...["p50","p95","p99","maximum"].map(k=>num(med(k))),num(med("relative_median"))+'×',num(med("clip_rate")*100,1)+'%',diff(med("train_gap"))]);
+ }
+ get("plot").innerHTML=svg+"</svg>";
+ table("loss",["Policy","744","745","746","Mean","741 replay"],loss);
+ table("timeline",["Update",...steps],timeline);
+ table("speed",["Policy","ms/update","vs MX","vs NV","≥1.30× MX","Setup MiB"],speed);
+ table("norm",["Policy","p50","p95","p99","Maximum","p50 / MX","Clipped","Training Δ"],norm);
+}
+for(const id of fields)get(id).onchange=draw;
+draw();
+</script>
+</html>

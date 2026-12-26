@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E128 · Eight-snapshot weight averaging</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px/1.5 system-ui,sans-serif;background:#f5f6f4;color:#1c3340;max-width:1130px;margin:auto;padding:3% 4%;font-variant-numeric:tabular-nums}
+header{font-weight:700;color:#25615d;letter-spacing:.09em;font-size:.8em}
+h1{font-size:clamp(1.6em,4vw,2.4em);letter-spacing:-.036em;margin:.18em 0;line-height:1.17}
+h2{font-size:1.15em;margin:.3em 0}
+p{max-width:85ch}
+nav,.legend{display:flex;flex-wrap:wrap;gap:12px 24px}
+label{display:grid;gap:5px;font-weight:600;font-size:.9em}
+select{font:inherit;color:inherit;border:1px solid #b8c9cd;padding:.5em .8em;background:white;border-radius:6px}
+section{border:1px solid #d5dfe2;border-radius:12px;padding:1em;margin:1.4em 0;background:white}
+.legend{font-size:.89em;margin:.7em 0}
+.legend span:before{content:"";display:inline-block;vertical-align:middle;margin-right:.5em;width:22px;border-top:3px solid var(--ink)}
+.legend .original:before{border-top-style:dashed}
+.scroll{overflow-x:auto}svg{width:100%;min-width:570px;display:block}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:.91em}
+td,th{text-align:right;padding:.6em;border-bottom:1px solid #dae2e9}
+td:first-child,th:first-child{text-align:left}
+tfoot{font-weight:bold;background:#eef6f4}
+#effect{font-weight:600;color:#215359}
+footer,small{color:#486069}a{color:#126460}
+</style>
+<header>RTX 5090 &nbsp; / &nbsp; E128 &nbsp; / &nbsp; 32,768 TRAINING TARGETS PER UPDATE</header>
+<h1>Does averaging close the precision gap?</h1>
+<p>At each stopping point, compare the live weights with the mean of eight FP32 master snapshots taken eight updates apart. Each point uses the same 524,288 held-out targets. Training continues from the original weights.</p>
+<nav>
+<label>Optimizer<select id="opt"><option value="muon">Muon + AdamW</option><option value="adamw">AdamW</option></select></label>
+<label>Metric<select id="metric"><option value="loss">Loss</option><option value="accuracy_pp">Accuracy (%)</option></select></label>
+<label>Evaluation<select id="view"><option value="native">Native</option><option value="bf16">Common BF16</option></select></label>
+<label>Seed<select id="seed"><option value="all">All three</option><option value="repeat">712 and 713</option><option>711</option><option>712</option><option>713</option></select></label>
+</nav>
+<section>
+<h2 id="title"></h2>
+<div class="legend" id="legend"></div>
+<div id="chart" class="scroll"></div>
+<div id="effect" aria-live="polite"></div>
+</section>
+<section>
+<h2>NVFP4 minus MXFP8</h2>
+<p id="direction"></p>
+<div class="scroll"><table>
+<thead><tr><th>Update</th><th>Original gap</th><th>Averaged gap</th><th>Gap change</th><th>NVFP4 change</th><th>MXFP8 change</th></tr></thead>
+<tbody id="rows"></tbody><tfoot id="mean"></tfoot>
+</table></div>
+</section>
+<footer>Seed 711 was the pilot. The other two seeds repeat the comparison. The five stopping points within a seed share one training run. This compares equal data consumption. <a href="README.md">Study</a> · <a href="points.csv">Data</a> · <a href="endpoints.csv">Endpoint tests</a></footer>
+<script>
+const points = __POINTS__;
+const el = id => document.getElementById(id);
+const series = [
+ ['mx_original','MXFP8 original','#12716f'],['mx_average','MXFP8 averaged','#12716f'],
+ ['nv_original','NVFP4 original','#b24424'],['nv_average','NVFP4 averaged','#b24424']];
+const fields = ['gap_original','gap_average','gap_change','nv_effect','mx_effect'];
+const mean = (rows,k) => rows.reduce((s,r)=>s+r[k],0)/rows.length;
+function draw(){
+ const opt=el('opt').value, metric=el('metric').value, view=el('view').value, seed=el('seed').value;
+ const rows=points.filter(p=>p.opt===opt && p.metric===metric && p.view===view &&
+   (seed==='all'||(seed==='repeat'?p.seed!==711:String(p.seed)===seed)));
+ const loss=metric==='loss', digits=loss?5:3, units=loss?'':' pp';
+ const fmt=n=>(n>0?'+':'')+n.toFixed(digits);
+ const stops=[2600,2700,2800,2900,3000], groups=stops.map(step=>rows.filter(r=>r.step===step));
+ el('title').textContent=loss?'Held-out loss · lower is better':'Held-out accuracy (%) · higher is better';
+ el('legend').innerHTML=series.map(([k,label,c])=>'<span class="'+k.split('_')[1]+'" style="--ink:'+c+'">'+label+'</span>').join('');
+ const lines=series.map(([k])=>groups.map(g=>mean(g,k)));
+ const lo=Math.min(...lines.flat()),hi=Math.max(...lines.flat()),span=hi-lo||1;
+ const x=i=>92+194*i,y=v=>255-222*(v-lo)/span;
+ let svg='<svg role="img" aria-label="Held-out results by stopping point" viewBox="0 0 936 310" xmlns="http://www.w3.org/2000/svg"><g font-size="15" fill="#475c69">';
+ for(let i=0;i<=4;i++){
+  const v=lo+i*span/4;
+  svg+='<path stroke="#dce4e7" d="M83 '+y(v)+'H895"/><text x="72" text-anchor="end" y="'+(y(v)+5)+'">'+v.toFixed(loss?4:2)+'</text>';
+  svg+='<text x="'+x(i)+'" text-anchor="middle" y="289">'+stops[i]+'</text>';
+ }
+ lines.forEach((values,j)=>{
+  const [,label,c]=series[j];
+  svg+='<polyline fill="none" stroke="'+c+'" stroke-width="3" '+(j%2?'':'stroke-dasharray="7 5"')+' points="'+values.map((v,i)=>x(i)+','+y(v)).join(' ')+'"/>';
+  values.forEach((v,i)=>{svg+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="4.5" stroke="'+c+'" stroke-width="2" fill="'+(j%2?c:'white')+'"><title>'+label+' · '+stops[i]+' · '+v.toFixed(digits)+'</title></circle>';});
+ });
+ el('chart').innerHTML=svg+'</g></svg>';
+ el('direction').textContent=loss?'A positive gap means higher NVFP4 loss. A negative change lowers the gap.':'A negative gap means lower NVFP4 accuracy. A positive change raises the gap toward parity. Changes are in percentage points.';
+ el('effect').textContent='Across five stops, the gap moved from '+fmt(mean(rows,'gap_original'))+units+' to '+fmt(mean(rows,'gap_average'))+units+'.';
+ const row=(name,subset)=>'<tr><th scope="row">'+name+'</th>'+fields.map(k=>'<td>'+fmt(mean(subset,k))+'</td>').join('')+'</tr>';
+ el('rows').innerHTML=groups.map((g,i)=>row(stops[i],g)).join('');
+ el('mean').innerHTML=row('Mean',rows);
+}
+document.querySelectorAll('select').forEach(s=>s.addEventListener('change',draw));
+draw();
+</script>
+</html>

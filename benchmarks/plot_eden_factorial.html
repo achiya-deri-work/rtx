@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RTX · __TITLE__</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1240px;background:#0d151d;color:#ecf1f5;font:15px/1.5 system-ui;padding:32px 4vw;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.03em;line-height:1.17;margin:.35em 0}h2{font-size:17px;margin:0}
+h3{font-size:13px;font-weight:500;margin:14px 0 0;color:#b2c6d3}
+p,footer,small{color:#adbfce}header{color:#73dbbc;font-weight:650;font-size:12px;letter-spacing:.13em}
+nav,.legend{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center}
+button,select,article{background:#14212c;color:inherit;border:1px solid #2c4050;border-radius:9px}
+label{font-size:13px}select{font:inherit;padding:7px;margin-left:4px}
+nav{margin:22px 0 12px}.legend{font-size:13px;margin:15px 0}b{font-weight:600}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:15px}
+article{padding:16px}svg{display:block;width:100%;font:11px system-ui;fill:#b4c4d1;overflow:visible;touch-action:pan-y}
+.info{min-height:45px;font-size:13px;color:#e2ecf4}
+.wrap{overflow:auto;margin:18px 0 26px}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px}
+th,td{border-bottom:1px solid #273b4a;text-align:right;padding:9px}th{color:#a2b8c8;font-weight:500}
+td:first-child,th:first-child{text-align:left}a{color:#7cdbbd}footer{font-size:13px;margin-top:22px}
+</style>
+<header>RTX &nbsp; / &nbsp; TINYSTORIES &nbsp; / &nbsp; SM120</header>
+<h1>__HEADING__</h1>
+<p>Each curve changes one or both layer families from MXFP8 to NVFP4. __DESCRIPTION__ The attention core stays in BF16. Each panel compares four recipes with the same initial weights and byte stream per seed. __NOTE__</p>
+<nav>
+<label>Comparison <select id="view">
+<option value="delta">Change from MXFP8</option><option value="raw">Absolute values</option>
+<option value="projection">__P_TITLE__</option>
+<option value="situ">__S_TITLE__</option>
+<option value="interaction">Interaction</option></select></label>
+<label>Measure <select id="metric">
+<option value="loss">Native validation loss</option><option value="common_loss">BF16 validation loss</option>
+<option value="accuracy_pp">Native accuracy (%)</option><option value="common_accuracy_pp">BF16 accuracy (%)</option>
+<option value="rate">Thousands of tokens/s</option><option value="memory">Peak GiB</option><option value="grad">Mean gradient norm</option><option value="clipped">Clipped steps (%)</option>
+</select></label>
+<label>Seed <select id="seed"><option value="all">Paired mean</option><option>711</option><option>712</option><option>713</option></select></label>
+<label>From step <select id="start">__START__</select></label>
+</nav>
+<div class="legend" id="legend"></div>
+<small>Move over a curve or focus a chart and use ← and →. The same step is highlighted in all charts.</small>
+<main></main>
+<p id="explanation"></p>
+<footer>Lower loss and higher accuracy are better. Accuracy changes are in percentage points. Every 100 steps, each model uses __TARGETS__ fixed held-out byte targets for validation. Throughput includes the optimizer and excludes validation. GPU assignments differ by cohort. Compare speeds within a chart.
+<br><a href="README.md">Analysis</a> · <a href="summary.csv">Endpoints</a> · <a href="seeds.csv">Seeds</a> · <a href="effects.csv">Effects and dispersion</a> · <a href="trajectory.csv">Trajectories</a></footer>
+<script>
+const data=__STUDIES__, el=id=>document.getElementById(id);
+const name=s=>s.label+' · '+(s.optimizer==='muon'?'Muon + AdamW':'AdamW');
+const fmt=(v,k=4)=>(v>0?'+':'')+v.toFixed(k);
+const labels={mx:'Both MXFP8',p:'__P_LABEL__',s:'__S_LABEL__',f:'Both NV',a:'Other family in MXFP8',b:'Other family in NVFP4',i:'Interaction'};
+const colors={mx:'#a7bfce',p:'#65c7ff',s:'#75dfb1',f:'#ffae5a',a:'#65c7ff',b:'#ffae5a',i:'#ed91d8'};
+const views={raw:['mx','p','s','f'],delta:['p','s','f'],projection:['a','b'],situ:['a','b'],interaction:['i']};
+const hints={
+ raw:'The four training recipes use the same held-out samples. Common BF16 validation scores their weights with the same forward precision.',
+ delta:'Each curve subtracts the corresponding MXFP8 control at the same step and seed.',
+ projection:'__P_HINT__',
+ situ:'__S_HINT__',
+ interaction:'Joint change minus the sum of both individual changes. Zero means the two switches add exactly for the selected measure.'
+};
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length, W=470, left=64, span=386;
+function plot(points,fields,delta){
+ const bottom=190, v=points.flatMap(p=>fields.map(k=>p[k]));
+ if(delta)v.push(0);
+ const lo=Math.min(...v),hi=Math.max(...v),pad=(hi-lo||1)*.09,
+ x=i=>left+span*i/(points.length-1),y=z=>bottom-(bottom-14)*(z-lo+pad)/(hi-lo+2*pad);
+ let svg='<svg role="img" aria-label="'+(delta?'Paired difference':'Precision curves')+'" viewBox="0 0 '+W+' '+(bottom+25)+'">';
+ for(let i=0;i<=4;i++){
+  const a=lo+i*(hi-lo)/4,ix=Math.round(i*(points.length-1)/4);
+  if(hi!==lo||!i)svg+='<path d="M64 '+y(a)+'h386" stroke="#2a4050"/><text x="56" text-anchor="end" y="'+(y(a)+4)+'">'+a.toFixed(hi-lo<.15?4:hi>10?1:3)+'</text>';
+  if(!i||ix!==Math.round((i-1)*(points.length-1)/4))svg+='<text text-anchor="middle" x="'+x(ix)+'" y="'+(bottom+18)+'">'+points[ix].step+'</text>';
+ }
+ if(delta)svg+='<path d="M64 '+y(0)+'h386" stroke="#99b3c4" stroke-dasharray="4 3"/>';
+ for(const key of fields)svg+='<polyline fill="none" stroke="'+colors[key]+'" stroke-width="2.1" points="'+points.map((p,i)=>x(i)+','+y(p[key])).join(' ')+'"/>';
+ return svg+'<path class="cursor" d="M0 8V'+bottom+'" stroke="#d9e6ed" opacity=".55"/></svg>';
+}
+let index=0;
+function draw(){
+ const metric=el('metric').value,seed=el('seed').value, first=Number(el('start').value)/100, root=document.querySelector('main');
+ const last=Object.values(data[0].runs)[0].mx.length-1-first;
+ root.replaceChildren();index=last;
+ const mode=el('view').value,fields=views[mode];
+ el('legend').innerHTML=fields.map(k=>'<b style="color:'+colors[k]+'">● '+labels[k]+'</b>').join('');
+ el('explanation').textContent=hints[mode];
+ const render=data.map(stats=>{
+  const runs=stats.runs;
+  const list=seed==='all'?Object.values(runs):[runs[seed]];
+  const points=list[0].mx.map((entry,i)=>{
+   const [mx,p,s,f]=['mx','projection','situ','fixed'].map(k=>mean(list.map(r=>r[k][i][metric])));
+   const step=entry.step;
+   if(mode==='raw')return {step,mx,p,s,f};
+   if(mode==='delta')return {step,p:p-mx,s:s-mx,f:f-mx};
+   if(mode==='projection')return {step,a:p-mx,b:f-s};
+   if(mode==='situ')return {step,a:s-mx,b:f-p};
+   return {step,i:(f-s)-(p-mx)};
+  }).slice(first);
+  const card=document.createElement('article');root.append(card);card.tabIndex=0;
+  card.innerHTML='<h2>'+name(stats)+'</h2>'+plot(points,fields,mode!=='raw')+'<div class="info"></div>';
+  for(const s of card.querySelectorAll('svg'))s.onpointermove=e=>{
+   const b=s.getBoundingClientRect();select(Math.round((((e.clientX-b.left)/b.width)*W-left)/span*(points.length-1)));
+  };
+  card.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();select(index+(e.key==='ArrowLeft'?-1:1))}};
+  return i=>{
+   const p=points[i],digits=metric==='rate'?1:4;
+   for(const path of card.querySelectorAll('.cursor'))path.setAttribute('transform','translate('+(left+span*i/(points.length-1))+' 0)');
+   card.querySelector('.info').innerHTML='<strong>Step '+p.step+'</strong> &nbsp; '+fields.map(k=>'<span style="color:'+colors[k]+'">'+labels[k]+' '+(mode==='raw'?p[k].toFixed(digits):fmt(p[k],digits))+'</span>').join(' &nbsp; ');
+  };
+ });
+ function select(i){index=Math.max(0,Math.min(last,i));render.forEach(f=>f(index))}
+ select(index);
+}
+document.querySelectorAll('select').forEach(e=>e.onchange=draw);draw();
+</script>
+</html>

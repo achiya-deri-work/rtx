@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Output projection gradients · D512</title>
+<style>
+*{box-sizing:border-box}body{background:#f0f5f7;color:#182938;font:16px/1.45 system-ui,sans-serif;max-width:1080px;margin:auto;padding:30px 16px}header,section{margin:0 0 18px}section{border:1px solid #d5dfe4;background:white;padding:20px;border-radius:12px}h1,h2,p{margin:0 0 10px}h1{font-size:clamp(24px,4vw,36px);letter-spacing:-.03em}h2{font-size:20px}p{color:#435a6b}select{color:inherit;background:white;border:1px solid #b2c2ca;border-radius:6px;padding:7px;font:inherit}nav{display:flex;flex-wrap:wrap;gap:14px}label,small{font-size:14px;color:#3a5362}small{font-weight:650;letter-spacing:.05em}table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}td,th{padding:7px;text-align:right;border-bottom:1px solid #ebedef;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{font-weight:600;color:#455d70}tr:last-child td{border:0}.scroll{overflow:auto}.track{width:55%;position:relative;background:linear-gradient(90deg,transparent 49.9%,#b2c2ca 49.9%,#b2c2ca 50.1%,transparent 50.1%)}.bar{position:absolute;height:52%;top:24%;border-radius:3px}tr.focus{background:#f0faf7}.intro{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}a{color:#0b6e65}
+</style>
+<header><small>RTX &nbsp; / &nbsp; BIDIRECTIONAL D512 &nbsp; / &nbsp; 8,192 TOKENS PER UPDATE</small>
+<h1>Which gradients slow early learning?</h1>
+<p>All interventions keep the NVFP4 forward. The output projection sends its input gradient, O dX, back into attention.</p>
+<nav><label>Optimizer <select id="opt"><option value="adamw">AdamW</option><option value="muon">Muon + AdamW</option></select></label>
+<label>Seed <select id="seed"><option value="all">Mean of three</option><option>751</option><option>752</option><option>753</option></select></label></nav></header>
+<section><div class="intro"><h2>Change in validation loss from standard NVFP4</h2>
+<label>Update <select id="step"><option>64</option><option>100</option><option>150</option><option selected>160</option></select></label></div>
+<p>Only the indicated gradients use MXFP8 from update 13. Green bars to the left mean lower loss. Each checkpoint uses 19,712 hidden bytes.</p>
+<div class="scroll"><table><thead><tr><th>MXFP8 gradients</th><th style="text-align:center">Lower ← &nbsp; 0 &nbsp; → Higher</th><th>Δ nats</th><th>Δ accuracy, pp</th></tr></thead><tbody id="bars"></tbody></table></div></section>
+<section><h2>At 1,500 updates</h2><p>Each model was evaluated on the same 315,392 hidden bytes. Common loss uses the MXFP8 evaluator on every set of weights.</p>
+<div class="scroll"><table><thead><tr><th>Training</th><th>Loss</th><th>Accuracy</th><th>Common loss</th><th>Speed vs MXFP8</th><th>Groups ≥1.25×</th></tr></thead><tbody id="final"></tbody></table></div>
+<p style="margin-top:10px">Speed uses paired median wall times, with four groups per seed. A pass requires both wall and GPU clocks. Both O dX runs share updates 13–160. Timing excludes setup, evaluation and state transfer.</p>
+<a href="README.md">Read the protocol</a> · <a href="seeds.csv">Per-seed results</a> · <a href="groups.csv">Timing groups</a></section>
+<script>
+const data=__RESULTS__, find=id=>document.getElementById(id);
+const names={all:"All eight",attention:"All projection gradients",situ:"All SiTU gradients",dx:"All input gradients",dw:"All weight gradients",qkv_dx:"QKV dX",out_dx:"O dX",situ_dx:"SiTU dX",qk_dw:"QK dW",v_dw:"V dW",out_dw:"O dW",gu_dw:"Gate/up dW",down_dw:"Down dW",mx:"MXFP8",s16:"Standard NVFP4",early:"MXFP8 O dX 13–160",long:"MXFP8 O dX 13–1,500"};
+const delta=(x,k)=>(x>0?"+":"")+x.toFixed(k);
+function draw(){
+ const opt=find("opt").value,seed=find("seed").value,n=find("step").value;
+ const pick=(rows,k)=>rows.filter(r=>r.optimizer===opt&&r.arm===k&&(seed==="all"||String(r.seed)===seed));
+ const avg=(rows,field)=>rows.reduce((v,r)=>v+r[field],0)/rows.length;
+ const bars=Object.keys(names).slice(0,13).map(k=>{let rows=pick(data.screen,k);return [k,avg(rows,"delta_"+n),avg(rows,"acc_delta_"+n)]}).sort((a,b)=>a[1]-b[1]);
+ const lim=Math.max(...bars.map(r=>Math.abs(r[1])),.00001);
+ find("bars").innerHTML=bars.map(([k,v,acc])=>{
+ let w=Math.abs(v)/lim*49,left=v<0?50-w:50;
+ return '<tr class="'+(k==="out_dx"?"focus":"")+'"><td>'+names[k]+'</td><td class="track"><div class="bar" style="left:'+left+'%;width:'+w+'%;background:'+(v<0?"#087d6b":"#b95026")+'"></div></td><td>'+delta(v,5)+'</td><td>'+delta(acc,3)+'</td></tr>'}).join("");
+ find("final").innerHTML=["mx","s16","early","long"].map(k=>{
+ const rows=pick(data.seeds,k),g=pick(data.groups,k),inv=g.map(v=>1/v.wall_ms_vs_mx).sort((a,b)=>a-b);
+ const speed=2/(inv[g.length/2-1]+inv[g.length/2]),good=g.filter(v=>Math.min(v.wall_ms_vs_mx,v.gpu_ms_vs_mx)>=1.25).length;
+ return '<tr><td>'+names[k]+'</td><td>'+avg(rows,"native_loss").toFixed(5)+'</td><td>'+avg(rows,"native_accuracy").toFixed(3)+'%</td><td>'+avg(rows,"common_loss").toFixed(5)+'</td><td>'+speed.toFixed(3)+'×</td><td>'+(k==="mx"?"—":good+"/"+g.length)+'</td></tr>'}).join("");
+}
+for(const id of ["opt","step","seed"])find(id).onchange=draw;draw();
+</script></html>

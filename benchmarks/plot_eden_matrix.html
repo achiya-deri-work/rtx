@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RTX · SiTU training matrix</title>
+<style>
+*{box-sizing:border-box}body{background:#0b1219;color:#e2ebf1;margin:0 auto;max-width:1280px;padding:30px 4vw;font:15px/1.5 system-ui,sans-serif}
+h1,h2,h3{margin:5px 0;line-height:1.25}h1{font-size:clamp(24px,3vw,36px)}h2{font-size:19px;margin-top:26px}h3{font-size:16px}
+#top,header,nav,#legend{display:flex;flex-wrap:wrap;gap:14px;align-items:center}header,#top{justify-content:space-between}
+small,p,footer{color:#a9bbca}p{margin:9px 0 16px}#count{font-variant-numeric:tabular-nums;font-weight:650}
+progress{width:100%;accent-color:#6be4ba;height:11px;margin:12px 0 6px}
+select,article,.wrap{border:1px solid #273b49;border-radius:10px;background:#101e29;color:inherit}
+select{padding:7px 9px;font:inherit;margin-left:4px}nav{margin:16px 0}label{font-size:13px}
+#charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr));gap:14px}
+article{padding:15px}svg{display:block;width:100%;font:11px system-ui;fill:#abc1d2;overflow:visible}#legend{font-size:14px;margin:8px 0 12px}
+.wrap{overflow:auto;margin-top:10px}table{font-size:13px;font-variant-numeric:tabular-nums;border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}
+td,th{padding:9px 10px;border-bottom:1px solid #263947}th,footer{font-size:12px;color:#a9bbca}td:first-child,th:first-child{text-align:left}
+tr.selected{background:#123442}button{color:#8be0cd;cursor:pointer;background:none;border:none;font:inherit;padding:0}button:hover{text-decoration:underline}
+a{color:#8be0cd}footer{margin-top:22px}.empty{color:#98adbd;padding:20px 0}#summary{margin-top:14px}
+</style>
+<header><small>RTX / NVFP4 · HOME 5090</small><small id="updated"></small></header>
+<div id="top"><h1>SiTU training matrix</h1><span id="count"></span></div>
+<progress id="bar"></progress>
+<p>Five causal byte models · Three initializations · 600 steps per run. Select a row to inspect a model.</p>
+<div class="wrap"><table><thead><tr><th>Model</th><th>Optimizer</th><th>Done / 9</th><th>BF16 loss</th><th>MXFP8 loss</th><th>NVFP4 loss</th><th>Δ loss</th><th>Δ acc, pp</th><th>Δ loss at equal time</th><th>NV / MX rate</th></tr></thead><tbody id="table"></tbody></table></div>
+<small>Only completed three-seed comparisons have means. Deltas are NVFP4 minus MXFP8. A negative loss delta favors NVFP4. The 32M and 82M rows include earlier runs.</small>
+<h2>Training curves</h2>
+<nav>
+<label>Model <select id="model"></select></label>
+<label>Metric <select id="metric"><option value="loss">Validation loss</option><option value="accuracy">Accuracy (%)</option><option value="common">BF16 readout loss</option><option value="grad">Mean gradient norm</option><option value="clipped">Clipped steps (%)</option><option value="memory">Peak allocated GiB</option><option value="tps">k targets/s</option></select></label>
+<label>Axis <select id="axis"><option value="step">Optimizer steps</option><option value="time">Training seconds</option></select></label>
+<label>Seed <select id="seed"><option value="all">All</option><option>711</option><option>712</option><option>713</option></select></label>
+<label><input type="checkbox" id="zero"> Include step zero</label>
+</nav>
+<div id="legend"></div><div id="charts"></div>
+<p id="summary"></p>
+<footer>Steady training seconds start at step 100 and exclude validation. Equal-time estimates interpolate the held-out curves at the shorter measured duration of each pair. Lines track individual seeds. Hover over a point for the run and value. Unfinished runs end at the latest evaluation.<br>
+<a href="status.csv">Run status</a> · <a href="pairs.csv">Paired comparisons</a> · <a href="summary.csv">Three-seed results and limits</a> · <a href="README.md">Protocol</a></footer>
+<script>
+const D=__DATA__, $=id=>document.getElementById(id), colors={bf16:'#bbc9db',mx:'#5eb8ff',fixed:'#ffb44d'}, names={bf16:'BF16',mx:'MXFP8',fixed:'NVFP4'}, labels={dense32:'Dense 32M',dense1024:'Dense 96.8M',moe82:'MoE 82M',moe307:'MoE 307M',moe1b:'MoE 1B'};
+const opts={adamw:'AdamW',muon:'Muon + AdamW'}, fmt=(v,p=4)=>v==null?'—':Number(v).toFixed(p);
+$('updated').textContent=D.updated.replace('T',' ').replace('+00:00',' UTC');
+$('bar').max=D.total*600;$('bar').value=D.steps;
+$('count').textContent=D.done+' / '+D.total+' runs · '+D.steps.toLocaleString()+' steps';
+$('legend').innerHTML=Object.keys(names).map(k=>'<strong style="color:'+colors[k]+'">● '+names[k]+'</strong>').join('');
+$('model').innerHTML=D.models.map(k=>'<option value="'+k+'">'+labels[k]+'</option>').join('');
+const params=new URLSearchParams(location.hash.slice(1)), controls=['model','metric','seed','axis'];
+for(let k of controls)if(params.has(k)&&Array.from($(k).options).some(o=>o.value===params.get(k)))$(k).value=params.get(k);
+$('zero').checked=params.get('zero')==='1';
+function chart(opt,series,metric,axis){
+ let points=series.flatMap(s=>s.points), head='<h3>'+opts[opt]+'</h3>';
+ if(!points.length)return head+'<p class="empty">No evaluations for this selection yet.</p>';
+ let vals=points.map(p=>p[metric]),lo=Math.min(...vals),hi=Math.max(...vals),pad=(hi-lo)*.09||.01;lo-=pad;hi+=pad;
+ let end=axis==='step'?600:Math.max(1,...points.map(p=>p.time)),X=p=>58+418*p[axis]/end,Y=p=>212-188*(p[metric]-lo)/(hi-lo);
+ let plot='<svg viewBox="0 0 500 252" role="img" aria-label="'+opts[opt]+' curves">';
+ for(let i=0;i<=4;i++){
+  let y=24+i*47,v=hi-i*(hi-lo)/4;
+  plot+='<path stroke="#28404f" d="M58 '+y+'H476"/><text x="52" y="'+(y+4)+'" text-anchor="end">'+fmt(v,hi-lo<.1?4:2)+'</text>';
+  plot+='<text x="'+(58+i*104.5)+'" y="234" text-anchor="middle">'+fmt(end*i/4,axis==='step'?0:1)+'</text>';
+ }
+ for(let s of series){
+  let color=colors[s.arm],a=s.points;
+  plot+='<polyline fill="none" stroke="'+color+'" opacity=".8" stroke-width="1.9" points="'+a.map(p=>X(p)+','+Y(p)).join(' ')+'"/>';
+  for(let p of a)plot+='<circle cx="'+X(p)+'" cy="'+Y(p)+'" r="3.3" fill="'+color+'"><title>'+names[s.arm]+' · seed '+s.seed+' · step '+p.step+' · '+fmt(p[metric],5)+'</title></circle>';
+ }
+ return head+plot+'</svg>';
+}
+function draw(){
+ let model=$('model').value,axis=$('axis').value,metric=$('metric').value,seed=$('seed').value,html='',fig='',notes=[];
+ $('zero').disabled=axis==='time';
+ for(let m of D.models)for(let opt of Object.keys(opts)){
+  let r=D.summary.find(x=>x.model===m&&x.optimizer===opt),series=D.curves.filter(x=>x.model===m&&x.optimizer===opt),done=series.filter(x=>x.points.at(-1)?.step===600).length;
+  let cells=[opts[opt],done+' / 9',fmt(r?.bf16_loss),fmt(r?.mx_loss),fmt(r?.nv_loss),fmt(r?.loss_gap,5),fmt(r?.accuracy_gap_pp,3),fmt(r?.loss_gap_at_equal_time,5),r?fmt(r.speedup,3)+'×':'—'];
+  html+='<tr class="'+(m===model?'selected':'')+'"><td><button data-m="'+m+'">'+labels[m]+'</button></td>'+cells.map(t=>'<td>'+t+'</td>').join('')+'</tr>';
+  if(m===model){
+   let lines=series.filter(x=>seed==='all'||x.seed===seed).map(s=>({...s,points:s.points.filter(p=>p[metric]!=null&&p[axis]!=null&&($('zero').checked||p.step>0))}));
+   fig+='<article>'+chart(opt,lines,metric,axis)+'</article>';
+   if(r)notes.push(opts[opt]+' · '+r.resolution+' · '+fmt(r.mx_peak_gib,2)+' GiB MXFP8 / '+fmt(r.nv_peak_gib,2)+' GiB NVFP4');
+  }
+ }
+ $('table').innerHTML=html;$('charts').innerHTML=fig;$('summary').textContent=notes.join('   •   ');
+ for(let b of document.querySelectorAll('[data-m]'))b.onclick=()=>{$('model').value=b.dataset.m;save()};
+}
+function save(){let p=new URLSearchParams();for(let k of controls)p.set(k,$(k).value);p.set('zero',$('zero').checked?'1':'0');location.hash=p.toString();draw()}
+for(let k of [...controls,'zero'])$(k).onchange=save;
+draw();if(D.done<D.total)setTimeout(()=>location.reload(),30000);
+</script>
+</html>
