@@ -109,6 +109,7 @@ GLU and MLP tuning is opt-in. MoE has its own search policy. Attention defaults 
 | Do other architectures behave similarly? | [TinyStories masked encoders and causal MHA/GQA decoders](docs/byte_attention/long/README.md) across two seeds and two model sizes |
 | What happens if I change precision after training? | [TinyLlama 1.1B](docs/tinyllama_attention/README.md) with frozen weights, including cached decoding and a Q/K ablation |
 | Where do the linear, MLP and MoE paths win or lose? | [Workload-level BF16 comparisons](docs/mxfp8_bf16_broad_20261120.md) |
+| How does experimental NVFP4 training compare with MXFP8? | [Bidirectional encoder results and limitations](docs/nvfp4_goal/summary.md) for SiTU and attention projections with NVFP4 forward and backward. Includes startup costs and validation at equal time and equal data. |
 
 Projected MXFP8 training is an explicit opt-in. Its square scales and backward arithmetic differ from the row-scaled Q/K path. [Choose the attention contract](docs/flash_attention.md#projected-mxfp8-training).
 

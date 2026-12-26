@@ -1,5 +1,7 @@
 # NVFP4 speed and training qualification
 
+[Goal summary and limits](summary.md) · [Tuned encoder results](tuned_encoders/README.md)
+
 [Current bidirectional checklist](checklist.md) · [Active full-update scorecard](bidi_active.csv) · [Earlier scorecard including E32](bidi_targets.csv) · [D1024 Muon qualification](masked_dense/refresh/confirm1024/README.md)
 
 The full training target is **1.25× matched MXFP8**. All 96 timing groups cleared it across four active bidirectional models, two optimizers and three seeds. The minimum was 1.2533×. E32 is deferred. [D512 with overlapping backward products](masked_dense/refresh/overlap/README.md) reached 1.257× with Muon and 1.359× with AdamW. The kernel thresholds remain separate.
