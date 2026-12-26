@@ -1,5 +1,7 @@
 # First-hit autotuning: use and current evidence
 
+[Kernel search space design](kernel_search_design.md) remains open to challenge. Prioritize measured candidates while keeping alternatives available.
+
 See [joint mutations and the 100-model cohort](interaction_cohort.md) for grouped search, how to disable it and the measurement schema.
 
 The first real input can tune a new workload, persist the winner, and reuse it

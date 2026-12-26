@@ -3,12 +3,13 @@
 No online model fitting, CUDA imports, or Cartesian search. The caller owns
 the semantic contract and supplies complete, potentially transferable schedules.
 """
-from dataclasses import dataclass
 import math
-from pathlib import Path
 import time
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
 
-from .core import ComposableTuningResult, Proposal, TuningBudget, stable_id
+from .core import ComposableTuningResult, Proposal, TuningBudget
 from .orchestrator import AutotuneOrchestrator, ConfirmationPolicy, SequentialScheduler
 from .pretrained import ContextRankingModel, portable_features
 
@@ -45,6 +46,7 @@ class FirstHitPolicy:
     pool_size: int = 128
     confirmation_repeats: int = 1
     challenger_stride: int = 3
+    retry_drift: bool = False
 
     def __post_init__(self):
         if min(self.max_trials, self.pool_size, self.challenger_stride) < 1 or self.seconds <= 0:
@@ -84,6 +86,7 @@ class XGBRankerModel:
     """Optional offline comparator; JSON serialization, no pickle execution."""
     def __init__(self):
         from xgboost import XGBRanker
+
         from .cost_model import SparseFeatureVectorizer
         self.model=XGBRanker(n_estimators=64,max_depth=4,learning_rate=.08,
                              objective="rank:pairwise",n_jobs=2,random_state=0)
@@ -91,6 +94,7 @@ class XGBRankerModel:
 
     def fit(self, observations):
         from collections import defaultdict
+
         import numpy as np
         groups=defaultdict(list)
         for row in observations:
@@ -151,9 +155,8 @@ def retrieve_candidates(adapter, records, limit=8, max_records=4096, per_context
         return []
     target=adapter.context.features()
     def semantic_features(features):
-        return {k:v for k,v in features.items() if k.startswith("context.tags.")
-                or k.startswith("context.regime=")
-                or k.startswith("context.environment.")
+        return {k:v for k,v in features.items() if k.startswith(
+                    ("context.tags.", "context.regime=", "context.environment."))
                 or k.startswith("context.workload.") and "=" in k
                 or k.startswith("context.device.") and any(
                     k.startswith("context.device." + field + "=") for field in _TOOLCHAIN_FIELDS)}
@@ -228,11 +231,45 @@ def retrieve_candidates(adapter, records, limit=8, max_records=4096, per_context
     return candidates
 
 
+def _drift_retry(history):
+    """Nominate one missed contender for a fresh trial, never reuse its score."""
+    from .outcomes import TrialOutcome
+
+    best = history.best
+    if best is None or not history.retryable_config_ids:
+        return None
+    rows = [row for row in history.current if row.config_id in history.retryable_config_ids]
+    counts = Counter(row.config_id for row in rows)
+    contenders = []
+    for row in rows:
+        # Repeated instability should not monopolize successive budget extensions.
+        if counts[row.config_id] != 1:
+            continue
+        check = row.metadata.get("confirmation")
+        if not isinstance(check, dict) or not check.get("outcomes"):
+            continue
+        try:
+            runs = [
+                TrialOutcome.from_dict(item)
+                for item in (check["screen_outcome"], *check["outcomes"])
+            ]
+            if all(
+                run.timing_eligible and run.median_ms < best.score
+                and run.metadata["sampling"]["collection"]["stationary"] is True
+                for run in runs
+            ):
+                contenders.append((max(run.median_ms for run in runs), row.config_id))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return min(contenders)[1] if contenders else None
+
+
 class PortfolioSearch:
     name = "first_hit"
 
-    def __init__(self, candidates, ranker=None, challenger_stride=3):
+    def __init__(self, candidates, ranker=None, challenger_stride=3, *, retry_drift=False):
         self.candidates = candidates
+        self.retry_drift = retry_drift
         self.ranker = ranker
         self.challenger_stride = challenger_stride
         self.order = None
@@ -250,6 +287,10 @@ class PortfolioSearch:
                     index = next(i for i in source if i not in used)
                     used.add(index); indexes.append(index)
                 ordered = [ordered[i] for i in indexes]
+            if self.retry_drift:
+                retry = _drift_retry(history)
+                if retry is not None:
+                    ordered.sort(key=lambda c: adapter.config_id(c) != retry)
             self.order = ordered
         return [Proposal(c, self.name, metadata={"frozen_ranker": self.ranker is not None})
                 for c in self.order if adapter.config_id(c) not in history.seen_ids][:limit]
@@ -258,13 +299,8 @@ class PortfolioSearch:
         pass
 
 
-def tune_first_hit(adapter, store, candidates, *, policy=FirstHitPolicy(), ranker=None, progress=print,
-                   candidate_group=None, refine=False, retrieval_per_context=1):
-    """Select a measured winner; exact compatible cache hits do no evaluation.
-
-    A single compiler invocation is not preemptible here. Campaign supervisors
-    must isolate workers to enforce hard deadlines. Do not call during capture.
-    """
+def cached_first_hit(adapter, store, *, progress=None):
+    """Return the best eligible exact-context measurement, or None on a miss."""
     started = time.monotonic()
     successful = []
     for record in store.records(adapter.context):
@@ -285,12 +321,26 @@ def tune_first_hit(adapter, store, candidates, *, policy=FirstHitPolicy(), ranke
                 successful.append((latency, config))
         except (KeyError, ValueError, TypeError):
             continue
-    if successful and not refine:
+    if successful:
         score, config = min(successful, key=lambda pair: pair[0])
         if progress:
             progress(f"FIRST_HIT cache {adapter.config_id(config)} {score*1000:.3f}us")
         return ComposableTuningResult(config, score, "cache", adapter.context.identifier,
                                       0, time.monotonic()-started, {}, str(store.path))
+    return None
+
+
+def tune_first_hit(adapter, store, candidates, *, policy=FirstHitPolicy(), ranker=None, progress=print,
+                   candidate_group=None, refine=False, retrieval_per_context=1):
+    """Select a measured winner; exact compatible cache hits do no evaluation.
+
+    A single compiler invocation is not preemptible here. Campaign supervisors
+    must isolate workers to enforce hard deadlines. Do not call during capture.
+    """
+    if not refine:
+        cached = cached_first_hit(adapter, store, progress=progress)
+        if cached is not None:
+            return cached
     retrieved=retrieve_candidates(adapter,store.records(None),per_context=retrieval_per_context)
     combined = [*retrieved, *candidates]
     pool = bounded_candidates(adapter, combined,
@@ -299,7 +349,8 @@ def tune_first_hit(adapter, store, candidates, *, policy=FirstHitPolicy(), ranke
         from .preparation import preparation_portfolio
         pool = preparation_portfolio(pool, plan_of=candidate_group,
                                      score=lambda _: 0, limit=policy.pool_size)
-    strategy = PortfolioSearch(pool, ranker, policy.challenger_stride)
+    strategy = PortfolioSearch(pool, ranker, policy.challenger_stride,
+                               retry_drift=refine and policy.retry_drift)
     if progress:
         progress(f"FIRST_HIT pool={len(pool)} trials<={policy.max_trials} learned={ranker is not None}")
     return AutotuneOrchestrator(
