@@ -420,6 +420,23 @@ def quantize_(
             and config.weight_calibration is None and not calibration_overrides):
         raise ValueError("calibration_moments requires weight_calibration or calibration_overrides")
     selected = _selected_linears(model, filter_fn, require_cuda=True)
+    replacements, outputs = _pack_selected_linears(
+        selected, config, calibration_moments, calibration_overrides
+    )
+    # Standalone quantizers remain asynchronous and retain their inputs. PTQ
+    # is a one-shot ownership transition: wait once after the complete batch
+    # and ensure packed buffers do not keep the BF16 masters resident.
+    _release_async_packing_sources(outputs)
+    return _install_replacements(model, selected, replacements)
+
+
+def _pack_selected_linears(
+    selected: list[tuple[nn.Linear, list[ModuleReference]]],
+    config: MXFP8WeightOnlyConfig | NVFP4WeightOnlyConfig,
+    calibration_moments: Mapping[str, torch.Tensor] | None = None,
+    calibration_overrides: Mapping[str, NVFP4CalibrationConfig] | None = None,
+) -> tuple[dict[int, nn.Module], list[torch.Tensor]]:
+    """Build replacements without installing them. Caller releases sources once."""
     calibration_plan = (_nvfp4_calibration_plan(selected, config, calibration_moments, calibration_overrides)
                         if isinstance(config, NVFP4WeightOnlyConfig) else {})
     replacements: dict[int, nn.Module] = {}
@@ -492,11 +509,7 @@ def quantize_(
                 fully_prequant_config=config.fully_prequant_config,
                 packed_weight=packed,
             )
-    # Standalone quantizers remain asynchronous and retain their inputs. PTQ
-    # is a one-shot ownership transition: wait once after the complete batch
-    # and ensure packed buffers do not keep the BF16 masters resident.
-    _release_async_packing_sources(packing_outputs)
-    return _install_replacements(model, selected, replacements)
+    return replacements, packing_outputs
 
 
 __all__ = [

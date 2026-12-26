@@ -4,6 +4,7 @@ from ._version import __version__
 
 
 _LAZY_EXPORTS = {
+    "inference": ("_inference", "inference"),
     "MXFP8Attention": ("self_attention", "MXFP8Attention"),
     "mxfp8_attention": ("self_attention", "mxfp8_attention"),
     "MXFP8CrossAttention": ("self_attention", "MXFP8CrossAttention"),

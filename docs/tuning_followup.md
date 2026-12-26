@@ -34,7 +34,7 @@ On the six-sequence packed MoE control-first comparison, the shared MLP stopped 
 
 Set `RTX_CUTE_OBJECT_CACHE_DIR` before warming to enable the broader static cache on POSIX. Use a trusted private directory owned by your account with permissions 0700. These files execute native code. A checksum detects damage but cannot authenticate a writer. The directory has no eviction policy. The earlier `RTX_EXPERT_CUTE_CACHE_DIR` switch still covers just packed expert GEMMs and takes precedence for those kernels.
 
-The broader switch covers selected static MXFP8 GEMMs, GLUs, MLPs, quantization, reduction, Sinkhorn and routing metadata factories. The key includes specialization arguments, the loading convention for optional capacity, compiler options, source, toolchain and device identity. Reuse is disabled by default. Enabling it for an entire search can save objects for losing proposals too.
+The broader switch covers selected static MXFP8 GEMMs, GLUs, MLPs, quantization, reduction, Sinkhorn and routing metadata factories. It also covers [D512 encoder kernels](nvfp4_goal/tuned_encoders/deployment/objects/README.md) including NVFP4 projections, fused SiTU, selected backward products and selected saved-operand launchers in both precisions. The key includes specialization arguments, the loading convention for optional capacity, compiler options, source, toolchain and device identity. Reuse is disabled by default. Enabling it for an entire search can save objects for losing proposals too.
 
 Four fresh processes reused the same Quick component winners. Times include preparation, warmup and graph capture. The last control is the conservative comparison since the first process also warms compiler caches.
 
