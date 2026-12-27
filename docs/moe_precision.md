@@ -69,8 +69,38 @@ X and gate/up weights. Down always uses the default amax rule.
 Backward retains BF16 preactivations, gated products and expert outputs
 and uses independently packed MXFP8 dX and dW with a straight-through
 derivative. This path can cost
-more memory than the prepared MXFP8 layer. Its expert schedule is fixed.
-Saved-product and MXFP8 routed configuration overrides are unsupported.
+more memory than the prepared MXFP8 layer. The normal path has a fixed
+schedule. MXFP8 routed configuration overrides are unsupported.
+
+### Explicit NVFP4 expert training preflight
+
+For AMAX SwiGLU on the [three measured full top-4 panels](model_panel_profile/expert_dataflow.md),
+`BalancedMoE.autotune_experts_` can compare the current implementation with
+two single-read weight packing schedules. Run this on a representative input
+before compilation. Router and shared layers have separate tuning controls.
+
+```python
+policy = rtx.AutotunePolicy.preset(
+    "quick", allow_saved_moe=True, max_extra_saved_bytes=64 << 20,
+)
+result = layer.autotune_experts_(x, tuning_policy=policy, output_dir="autotune_results")
+print(result.config, result.timings_ms, result.extra_saved_bytes)
+```
+
+The budget is the increase in saved tensor bytes **per layer**, relative to
+the BF16 product baseline. It excludes transient graph pools and scratch.
+Zero allows a net saving. Both candidates keep transposed MXFP8 weights.
+`recompute` reconstructs the BF16 product inside the derivative. `packed`
+retains the transposed MXFP8 product. The preflight measures joint compiled
+training graphs against the current path and checks the FP32 output and
+four gradients for equality. A cache hit reinstalls the plan when the method
+is called again. Unsupported shapes, disabled permission and forward-only
+calls keep the current path. No plan is stored in the state dict.
+
+For an explicit functional selection, pass
+`training_plan="recompute"` or `training_plan="packed"` to
+`nvfp4_routed_experts` on a supported training panel. This bypasses the
+preflight memory budget. Inference always uses the normal schedule.
 
 `rtx.nvfp4_routed_experts(x, gate_up, down, route)` accepts BalancedRouter
 metadata and produces the FP32 routed sum before shared addition. Its
