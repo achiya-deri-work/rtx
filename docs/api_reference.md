@@ -1561,6 +1561,7 @@ class NVFP4DynamicConfig:
     regional_rescale_warps: Literal[4, 8, 16] = 16
     regional_rescale_waves: Literal[1, 2, 3, 4, 6, 8] = 8
     def jit_row_region(self)
+    def can_cache_region(self, k: int)
     def rejection(self, problem: NVFP4Problem)
 ```
 

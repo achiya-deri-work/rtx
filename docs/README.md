@@ -47,6 +47,13 @@ constraints, not every PyTorch/distributed configuration. Calling eval() does
 not pack weights. Operand state, numerical policy, backend and tuning effort
 are separate choices.
 
+## Training and profiling
+
+- [Packed optimizer API](packed_training.md) and [qualification](packed_training_qualification.md)
+- [1B encoder precision study](packed_1b_overnight.md) and [batch-size curves](packed_1b_results/loads/learning.png)
+- [Five training profiles](model_panel_profile/README.md) and [expert preparation](model_panel_profile/expert_dataflow.md)
+- [303M optimizer coverage](sparse_optimizer_study.md) and [encoder interface results](sparse_interface_results.md)
+
 ## Feature APIs
 
 - [MXFP8GLU](mxfp8_glu.md) supports BF16 or MXFP8 outputs and opt-in saved gate/up training.
@@ -66,16 +73,22 @@ are separate choices.
 - [303M backward schedules](sparse_sequence_backward.md) and the [kernel profile](sparse_sequence_reprofile.md) cover matched training and GPU counters.
 - [Expert panels and MXFP8 attention](sparse_sequence_panels.md) and [residual gradients and routing repair](sparse_sequence_repair.md) include a [direct comparison of the complete series](sparse_sequence_repair.md#direct-comparison-of-the-complete-series).
 - [Sparse encoder profiling](sparse_encoder_cycles.md) compares AdamW and exact expert Muon over three optimization passes.
+- [2× and 4× Sequence GPU profile](sparse_sequence_profile.md) and [kernel optimization results](sparse_sequence_optimizations.md) cover expert backward, attention and residual fusion.
+- [Sparse 4× batch routing](sparse_sequence_routing.md) compares sustained throughput and held-out quality for global and per-sequence Sinkhorn.
 - [Sparse 303M byte MLM](sparse_mlm.md) compares SiTU and SwiGLU with NVFP4 routed experts.
 - [Sparse precision study](sparse_precision.md) compares BF16, MXFP8 and NVFP4 training across three matched seeds.
 - [Sparse MoE step time and memory](sparse_speed.md) compares five optimizations and BF16 expert optimizer state.
 - [303M sparse training on 8 GB laptops](sparse_laptop.md) covers MXFP8 attention, NVFP4 experts, throughput and memory on the RTX 5060 and 5070.
 - [Hybrid NVFP4 outer scales](sparse_outer_training.md) covers RMSNorm bounds, optimizer-side weight scaling and paired full-step timings.
 - [Fused NVFP4 SwiGLU](sparse_swiglu.md) compares row scaling, gradient changes and three paired hybrid training seeds.
+- [NVFP4 forward and MXFP8 saved SwiGLU](sparse_dual_pack.md) compares isolated packing, complete experts and full steps.
 - [NVFP4 weight packing during AdamW](sparse_writeback.md) covers step time, memory and learning on the 303M sparse encoder.
 - [NVFP4 input packing and MXFP8 backward](sparse_packing.md) compares RMSNorm packing, weight transposes and residual gradient precision.
+- [NVFP4 priorities](nvfp4_goal/priorities.md) guide training and inference work. The [study index](nvfp4_goal/README.md) tracks matched MXFP8 comparisons and open qualification work.
+- [SiTU-EDEN experts](situ_experts.md) covers grouped NVFP4 backward, shared experts, paired timings and three short training comparisons.
 - [NVFP4 gate/up epilogue](sparse_gate_epilogue.md) measures on-chip SwiGLU, SiTU and direct FP4 output against compiled experts.
 - [Full 303M training profile](sparse_stack.md) covers the GPU timeline, backend, hardware counters and [interactive explorer](sparse_stack.html).
+- [Arm D reprofile](sparse_stack_arm_d.md) measures the vector QKV and warp RMSNorm recipe with an [interactive operation breakdown](sparse_stack_arm_d.html).
 - [QKV and RMSNorm training](sparse_qkv_long.md) compares three seeds over 12,000 steps, with [interactive curves](sparse_qkv_long.html).
 - [Autotuning for CUDA graphs](sparse_graph_timing.md) covers replay timing, shared expert selection and dynamic MXFP8 linear.
 - [BalancedMoE](balanced_moe.md): experimental MXFP8 routed/shared SwiGLU,
