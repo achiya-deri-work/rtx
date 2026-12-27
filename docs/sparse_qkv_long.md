@@ -3,7 +3,7 @@
 [Interactive curves](sparse_qkv_long.html) · [Paired measurements](sparse_qkv_long.json) · [2,048-step pilot](sparse_qkv_norm.md)
 
 **Use arm D as the throughput baseline for the 303M sparse encoder.**
-Select it with `--qkv vector --warp-norm` on the hybrid NVFP4 recipe below.
+Use the [single-run recipe](sparse_recipe.md) with `--qkv vector --warp-norm`.
 Arm A remains the BF16 QKV control for matched precision comparisons.
 The trainer retains the original defaults so earlier runs can be reproduced.
 

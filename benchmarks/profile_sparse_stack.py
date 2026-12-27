@@ -65,7 +65,13 @@ def run(args):
     batch = batches[-1]
     plans = []
     original = HardRoutingPlan.launch_into
-    target = json.loads(args.reference.read_text())["route"] if args.reference else None
+    arm = "D" if args.arm_d else "A"
+    target = None
+    if args.reference:
+        reference = json.loads(args.reference.read_text())
+        if reference.get("arm", "A") != arm:
+            raise ValueError("expected a timing reference for the same recipe")
+        target = reference["route"]
 
     def launch(plan, scores, out):
         if all(plan is not x for x in plans):
@@ -86,17 +92,26 @@ def run(args):
 
     with patch.object(HardRoutingPlan, "launch_into", launch):
         trainer = make(
-            state, batch, "compact", "nvfp4", attention="mxfp8", outer_scales="hybrid"
+            state,
+            batch,
+            "compact",
+            "nvfp4",
+            attention="mxfp8",
+            outer_scales="hybrid",
+            qkv="vector" if args.arm_d else "bf16",
+            warp_norm=args.arm_d,
         )
     graph, _, (loss, hit) = next(iter(trainer.graphs.values()))
     update = trainer.update_graph
     assert len(plans) == 8 and float(trainer.lr) == 0
-    for _ in range(12):
+    for _ in range(args.warmup):
         graph.replay()
         update.replay()
     torch.cuda.synchronize()
     trainer.outer.check()
     result = {
+        "arm": arm,
+        "warmup": args.warmup,
         "route": signature(plans, loss),
         "torch": str(torch.__version__),
         "device": torch.cuda.get_device_name(),
@@ -108,7 +123,24 @@ def run(args):
     if not math.isfinite(result["norm"]) or not math.isfinite(result["route"]["loss"]):
         raise ValueError("nonfinite graph")
     print(result, flush=True)
-    if target is not None:
+    if args.timeline:
+        torch.cuda.cudart().cudaProfilerStart()
+        try:
+            if args.timeline_series:
+                result["model_update_step_ms"] = samples(
+                    [graph.replay, update.replay], args.timeline_series
+                )
+            else:
+                for _ in range(5):
+                    graph.replay()
+                    update.replay()
+                torch.cuda.synchronize()
+        finally:
+            torch.cuda.cudart().cudaProfilerStop()
+        if signature(plans, loss) != result["route"]:
+            raise ValueError("timeline changed assignments or loss")
+        trainer.outer.check()
+    elif target is not None:
         if target != result["route"]:
             raise ValueError(
                 "counter run did not reproduce the timed assignments and loss"
@@ -155,6 +187,8 @@ def run(args):
             loss, hit = trainer.replay(draw)
             update.replay()
             values = torch.stack([loss, trainer.norm, hit]).tolist()
+            if not all(math.isfinite(v) for v in values):
+                raise ValueError("nonfinite changing-window replay")
             end = time.perf_counter()
             result["windows"].append(
                 {
@@ -167,6 +201,7 @@ def run(args):
             )
         trainer.outer.check()
         result["after"] = torch.cuda.memory_allocated()
+        result["window_digest"] = h.hexdigest()
         print(np.percentile(result["model_update_step_ms"], [50, 95, 99], axis=0))
     args.output.write_text(json.dumps(result, allow_nan=False))
 
@@ -178,7 +213,25 @@ if __name__ == "__main__":
         "--corpus", type=Path, default=Path("training_data/byte150/fineweb.npy")
     )
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--reference", type=Path)
+    p.add_argument(
+        "--arm-d", action="store_true", help="Vector MXFP8 QKV and warp RMSNorm"
+    )
+    p.add_argument("--warmup", type=int, default=12)
+    capture = p.add_mutually_exclusive_group()
+    capture.add_argument("--reference", type=Path)
+    capture.add_argument(
+        "--timeline", action="store_true", help="Five ordinary steps for Nsight Systems"
+    )
+    p.add_argument(
+        "--timeline-series",
+        type=int,
+        default=0,
+        help="Trace this many event-timed steps instead of five uninstrumented steps",
+    )
     args = p.parse_args()
+    if args.warmup < 1:
+        p.error("--warmup must be positive")
+    if args.timeline_series < 0 or (args.timeline_series and not args.timeline):
+        p.error("--timeline-series requires --timeline and a positive count")
     with torch.cuda.stream(torch.cuda.Stream()):
         run(args)

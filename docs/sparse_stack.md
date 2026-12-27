@@ -1,5 +1,7 @@
 # Where the 303M sparse encoder spends a training step
 
+For the current vector QKV recipe, see the [arm D reprofile](sparse_stack_arm_d.md).
+
 20 December 2026 · [Interactive operation explorer](sparse_stack.html) · [Operations and counters](sparse_stack.csv) · [Launch records and samples](sparse_stack.json.gz)
 
 Follow-up measurements cover [routing and backward](sparse_stack_optimizations.md)

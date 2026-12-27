@@ -10,7 +10,12 @@ import torch
 
 from benchmarks.profile_sparse_moe import build, compiled, load, measure
 from benchmarks.sparse_update import configure_study
-from benchmarks.train_sparse_mlm import QKV_MODES, configure_qkv, configure_swiglu_pack
+from benchmarks.train_sparse_mlm import (
+    QKV_MODES,
+    SWIGLU_PACKS,
+    configure_qkv,
+    configure_swiglu_pack,
+)
 
 ARMS = (
     "reference",
@@ -178,7 +183,7 @@ if __name__ == "__main__":
     p.add_argument(
         "--swiglu-pack",
         nargs=2,
-        choices=("separate", "power2", "exact"),
+        choices=SWIGLU_PACKS,
         default=["separate", "separate"],
     )
     p.add_argument(

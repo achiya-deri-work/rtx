@@ -52,6 +52,23 @@ def capture(args):
                 recompute_backend="prequant",
             ),
         }
+    if args.variant in ("separate", "paired", "both"):
+        from rtx._saved_mlp import down_pack_eligible, gate_transposes_eligible
+        from rtx.autotune.pingpong import saved_vector_pack
+        from rtx.mlp import MXFP8MLPConfig
+
+        if args.winner is None:
+            raise ValueError("Pass the saved graph winner JSON with --winner")
+        cfg = MXFP8MLPConfig.from_dict(json.loads(args.winner.read_text())["config"])
+        if not gate_transposes_eligible(cfg, x.size(0), x.size(1), down.size(-1)):
+            raise ValueError(
+                "The winner must use the fused derivative and native gate operands"
+            )
+        mode = {"separate": "none", "paired": "gate", "both": "both"}[args.variant]
+        cfg = saved_vector_pack(cfg, mode)
+        if mode == "both" and not down_pack_eligible(cfg, x.size(0), *down[0].shape):
+            raise ValueError("The winner cannot use joint down preparation")
+        opts = {"shared_backward_state": "mxfp8", "shared_config": cfg}
     if args.variant == "vector":
         from rtx.autotune.pingpong import narrow_saved_mlp
 
@@ -130,6 +147,8 @@ def capture(args):
 def run(args):
     pairs = {
         "pair": ("bf16", "quick"),
+        "pack_pair": ("separate", "both"),
+        "transpose_pair": ("separate", "paired"),
         "vector_pair": ("quick", "vector"),
         "bf16_pair": ("bf16", "vector"),
         "saved_pair": ("saved_quick", "vector"),
@@ -143,6 +162,7 @@ def run(args):
             capture(
                 argparse.Namespace(
                     fixture=args.fixture,
+                    winner=getattr(args, "winner", None),
                     variant=mode,
                     cache=args.cache,
                     trials=args.trials,
@@ -158,6 +178,9 @@ def run(args):
         records = {}
         left, right = pairs[args.variant]
         labels = {"bf16": "BF16", "quick": "MXFP8 quick", "vector": "MXFP8 vector"}
+        labels["separate"] = "Separate gate transposes"
+        labels["both"] = "Paired gate transposes and joint down preparation"
+        labels["paired"] = "Paired gate transposes"
         labels["saved_quick"] = "MXFP8 quick with saved activations"
         labels["graph_quick"] = "MXFP8 outer capture with saved activations"
         labels["outer_quick"] = "MXFP8 first-hit outer capture with saved activations"
@@ -169,10 +192,15 @@ def run(args):
             for x, y in zip((a[3][3], *a[3][4]), (b[3][3], *b[3][4]), strict=True)
         ]
 
-        for key, fa, fbfn in [
+        phases = [
             ("forward", a[1].replay, b[1].replay),
             ("training", lambda: fb(a), lambda: fb(b)),
-        ]:
+        ]
+        if args.variant in ("transpose_pair", "pack_pair"):
+            phases.insert(1, ("backward", a[2].replay, b[2].replay))
+            for t, u in zip((a[3][3], *a[3][4]), (b[3][3], *b[3][4]), strict=True):
+                torch.testing.assert_close(t, u, atol=0, rtol=0)
+        for key, fa, fbfn in phases:
             records[key] = measure(
                 fa,
                 fbfn,
@@ -181,6 +209,7 @@ def run(args):
                     "B": labels[right],
                     "rel_l2_output_and_grads": rel_l2,
                     "device": a[0]["device"],
+                    "torch": str(torch.__version__),
                 },
                 repeats=128,
             )
@@ -203,6 +232,11 @@ if __name__ == "__main__":
         "--variant",
         choices=(
             "fixed",
+            "separate",
+            "paired",
+            "transpose_pair",
+            "pack_pair",
+            "both",
             "saved",
             "quick",
             "bf16",
@@ -211,12 +245,14 @@ if __name__ == "__main__":
             "vector_pair",
             "bf16_pair",
             "saved_quick",
+            "outer_quick",
             "saved_pair",
             "graph_pair",
             "runtime_pair",
         ),
         default="fixed",
     )
+    parser.add_argument("--winner", type=Path)
     parser.add_argument("--cache", type=Path)
     parser.add_argument(
         "--trials",
