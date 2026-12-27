@@ -371,6 +371,7 @@ class MXFP8MoEConfig:
     training_state: str = 'recompute'
     save_expert_output: bool = False
     fuse_saved_route: bool = False
+    backward_panels: tuple[int, int] | None = None
     def saves_product(self)
     def gate_up_state(self)
     def to_dict(self)

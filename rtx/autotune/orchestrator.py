@@ -200,6 +200,7 @@ class AutotuneOrchestrator(Generic[ConfigT]):
         self.admission_reason: Callable[[], str | None] | None = None
         self.nearby_seed = None
         self.retain_block_candidates = False
+        self.paired_proposal: Callable[[ConfigT], Proposal[ConfigT] | None] | None = None
         self.effort_contract = None
         self.final_proposal: Callable[[ConfigT], Proposal[ConfigT] | None] | None = None
 
@@ -697,6 +698,15 @@ class AutotuneOrchestrator(Generic[ConfigT]):
             if stop_search(adaptive=True):
                 break
             trial_index = resumed_native + evaluated
+            # An optional whole-component mutation of the measured winner.
+            # Charge it to the native budget, keeping the terminal slot intact.
+            if self.paired_proposal is not None and trial_index % 8 == 6 and history.best is not None:
+                paired = self.paired_proposal(history.best.config)
+                if (paired is not None
+                        and self.adapter.config_id(paired.config) not in history.seen_ids | abandoned_ids
+                        and within_budget(paired.config) and self.adapter.rejection(paired.config) is None):
+                    run(paired)
+                    continue
             arm_name = self.scheduler.select(names, statistics, trial_index)
             if arm_name is None:
                 break

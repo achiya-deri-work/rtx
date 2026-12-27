@@ -789,6 +789,8 @@ def make_mlp_adapter(x,gu,down,*,activation="silu",phase="train",initial=DEFAULT
                                     "measurement_mode":measurement_mode,"execution_contract_revision":2,
                                     "graph_warmup_ms":200. if measurement_mode=='outer_capture' else None,
                                     "structural_seed_revision":17,
+                                    **({"shared_down_revision":1} if phase=="train" and not saved
+                                       and precision=="mxfp8" and shared_down_search(m,k,h,o) else {}),
                                     "skip_discarded_pool_generation":True,
                                     "recompute_pipeline_search_revision":1,
                                     **({'bf16_dw_final_trial':1} if _bf16_dw_final else {}),
@@ -1338,6 +1340,23 @@ def _narrow_training_opening(adapter, proposals):
     return proposals
 
 
+def shared_down_search(m, k, h, o):
+    """Square shared experts with enough token rows for a tall, narrow CTA."""
+    return k == h == o and k % 128 == 0 and m >= 1024
+
+
+def shared_down_candidate(c):
+    """Change just hidden consumption and weight packing. Keep both adjoints."""
+    return replace(c, down_backend="prequant",
+        down_quant=replace(c.down_quant, quant_vec=8, load_bits=128, quant_store_bits=32,
+                           num_warps=8, persistent_waves=4, scale_layout="row_major",
+                           native_scale_store="scalar"),
+        down_gemm=replace(DEFAULT_MLP_CONFIG.down_gemm, tile_m=384, tile_n=64, tile_k=128,
+                          atom_layout_m=8, atom_layout_n=2, a_swizzle="32b", b_swizzle="none",
+                          stages=1, epilogue="direct", store_vec=1, epilogue_stages=1,
+                          grid_swizzle=2, scale_role="producer", scale_layout="row_major"))
+
+
 def make_mlp_tuner(adapter,store,policy,*,progress=None,candidates=(),started_at=None):
     """Shared engine, with complete output-transport recipes before local moves."""
     from .compile_ahead import start_initial
@@ -1348,6 +1367,9 @@ def make_mlp_tuner(adapter,store,policy,*,progress=None,candidates=(),started_at
     tuner=make_effort_autotuner(adapter,store,policy,progress=progress,
                               candidates=candidates,started_at=started_at)
     tuner.retain_block_candidates = adapter.context.workload.get("phase") == "train"
+    if adapter.context.tags.get("shared_down_revision"):
+        tuner.paired_proposal = lambda c: Proposal(shared_down_candidate(c), "structural",
+            parent_config_id=adapter.config_id(c), metadata={"component": "shared_down"})
     if policy.allow_bf16_dw and adapter.context.tags.get('bf16_dw_final_trial'):
         tuner.final_proposal = lambda c: Proposal(_mlp_bf16_dw_challenger(c), 'final_challenger')
     ranked=any(name=='frozen_ranker' or name.startswith('portable_') for name in tuner.strategies)

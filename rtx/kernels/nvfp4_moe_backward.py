@@ -1,4 +1,4 @@
-"""MXFP8 backward scheduling for NVFP4 routed experts."""
+"""Shared MXFP8 backward scheduling for NVFP4 and MXFP8 routed experts."""
 
 from dataclasses import dataclass
 
@@ -128,13 +128,25 @@ def compile_backward_groups(e, c, d, h, group, config, product_mode="dense"):
     dd_op = gemm(d, h, c, config.down_dw, down_dw)
     dx_op = gemm(c, d, 2 * h, config.gate_dx, gate_dx)
     dg_op = gemm(2 * h, d, c, config.gate_dw, gate_dw)
-    if product_mode not in ("dense", "packed", "recompute"):
-        raise ValueError("Unknown expert product mode")
     saved = product_mode == "packed"
-    derivative = compile_derivative(
-        group, c, h, False, True, prepared_product=saved,
-        recompute_product=product_mode == "recompute",
-    )
+    if product_mode == "saved_product":
+        from .mxfp8_moe_buffers import compile_saved_derivative
+        from .mxfp8_saved_dw import compile_expert_reblock
+
+        derivative = compile_saved_derivative(
+            group, MXFP8Problem(c, 2*h, d), config.recompute, config.quant,
+            config.joint_recompute_engine != "legacy",
+        )
+        reblock = compile_expert_reblock(group, c, h)
+    elif product_mode in ("gate_up_bf16", "gate_up_mxfp8"):
+        derivative = compile_derivative(group, c, h, product_mode == "gate_up_mxfp8")
+    elif product_mode in ("dense", "packed", "recompute"):
+        derivative = compile_derivative(
+            group, c, h, False, True, prepared_product=saved,
+            recompute_product=product_mode == "recompute",
+        )
+    else:
+        raise ValueError("Unknown expert product mode")
 
     groups = e // group
 
@@ -152,9 +164,16 @@ def compile_backward_groups(e, c, d, h, group, config, product_mode="dense"):
                 return select(values[0]), select(values[1])
 
             mm(dh_op, pair(qdy), pair(qdt), dh)
-            gate, prod = part(pre), part(product)
             ht = pair(qht) if saved else qht
-            derivative(dh, gate, gate, prod, prod, *qp, *qpt, *ht)
+            if product_mode == "saved_product":
+                (x, sx), (w, sw) = map(pair, pre)
+                derivative(x, w, sx, sw, dh, (dh, *qp, *qpt))
+                reblock(*pair(product), *ht)
+            elif product_mode in ("gate_up_bf16", "gate_up_mxfp8"):
+                derivative(dh, *pair(pre), *pair(product), *qp, *qpt, *ht)
+            else:
+                gate, prod = part(pre), part(product)
+                derivative(dh, gate, gate, prod, prod, *qp, *qpt, *ht)
             mm(dd_op, pair(qdyt), ht, part(dd))
             mm(dx_op, qp, pair(qgut), part(dxg))
             mm(dg_op, qpt, pair(qxt), part(dgu))

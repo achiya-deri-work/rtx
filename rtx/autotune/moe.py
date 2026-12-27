@@ -44,7 +44,7 @@ def source_revision():
            'kernels/mxfp8_moe_dy.py','kernels/mxfp8_moe_backward_quant.py','kernels/mxfp8_moe_recompute.py',
            'kernels/mxfp8_moe_active.py','kernels/mxfp8_moe_short_dw.py',
            'configs/moe_backward.py','kernels/mxfp8_moe_indexed_dw.py','kernels/mxfp8_moe_persistent_dw.py')
-    names=(*names,'kernels/mxfp8_moe_recompute_split.py','kernels/mxfp8_moe_glu_epilogue.py',
+    names=(*names,'kernels/nvfp4_moe_backward.py','kernels/pingpong.py','kernels/mxfp8_moe_recompute_split.py','kernels/mxfp8_moe_glu_epilogue.py',
            'kernels/mxfp8_moe_weight_quant.py','kernels/mxfp8_moe_token_reduce.py',
            '_moe_compact_layout.py','kernels/mxfp8_moe_compact.py')
     digest=hashlib.sha256()
@@ -172,7 +172,7 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
     n,d,e,c,k,h=shape
     pinned_storage=phase=='train' and initial.saves_product
     if phase=='forward' and initial.saves_product:
-        initial=replace(initial,training_state='recompute',save_expert_output=False,fuse_saved_route=False)
+        initial=replace(initial,training_state='recompute',save_expert_output=False,fuse_saved_route=False,backward_panels=None)
     shape_problems=problems(shape)
     stages=('gate_up','down') if phase=='forward' else tuple(shape_problems)
     def changed(value,**fields):
@@ -382,7 +382,7 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
         for name in ('down_dw_splits','gate_dw_splits'):axes['prepared.'+name]=(1,2,4,8,16)
         axes['prepared.dw_reduce_threads']=(64,128,256,512)
         axes['prepared.dw_reduce_vector']=(1,2,4,8)
-        if initial.gate_up_state and initial.save_expert_output:
+        if initial.gate_up_state and initial.save_expert_output and not initial.backward_panels:
             axes['fuse_saved_route']=(False,True)
         else:
             axes['prepared.route_gradient_epilogue']=('separate','fused')
@@ -606,6 +606,8 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
                 changes=dict(tile_m=m,tile_n=n,tile_k=k,atom_layout_m=am,atom_layout_n=an)
             prepared=replace(config.prepared,**{stage:replace(getattr(config.prepared,stage),**changes)})
             return normalize(replace(config,prepared=prepared))
+        if name=='fuse_saved_route' and value and config.backward_panels:
+            return normalize(replace(config, backward_panels=None, fuse_saved_route=True))
         if '.' not in name:return normalize(replace(config,**{name:value}))
         stage,field=name.split('.')
         changes={field:value}
@@ -629,7 +631,11 @@ def make_moe_adapter(shape,evaluator,*,initial=DEFAULT_MOE_CONFIG,phase='train',
                 return ('implementation_rejected','Training requires the requested saved product')
         elif c.training_state!='recompute':
             state=(tags or {}).get('saved_expert_trial')
-            if c.gate_up_state or c.save_expert_output or not state or (c.training_state=='saved_bf16_dw' and state!='mx_and_blas'):
+            if c.backward_panels:
+                if (not state or c.training_state != "saved_product" or
+                        panel_saved_bytes(shape) > (tags or {}).get("panel_saved_limit", 0)):
+                    return ("implementation_rejected", "Expert panel storage exceeds the training contract")
+            elif c.gate_up_state or c.save_expert_output or not state or (c.training_state=='saved_bf16_dw' and state!='mx_and_blas'):
                 return ('implementation_rejected','Saved state or BF16 dW not enabled for this tuning context')
         why=rejection(c,shape,phase)
         return ('implementation_rejected',why) if why else None
@@ -1134,6 +1140,7 @@ def _contract(operands,spec,training):
     variant=dict(shape=shape,train=training,source=source_revision(),initial=spec['initial'],
                  measurement=MEASUREMENT_CONTRACT,effort=policy.evidence_contract())
     if training and policy.allow_saved_moe:
+        variant['panel_saved_limit']=policy.max_extra_saved_bytes
         variant['saved_expert_trial']='mx_and_blas' if policy.allow_bf16_dw else 'mx_only'
     if 'batch_contract' in spec:variant['batch_contract']=spec['batch_contract']
     key=runtime_winner_key('mxfp8_balanced_experts',MXFP8Problem(shape[0],shape[1],shape[5]),
@@ -1431,6 +1438,40 @@ def structural_seeds(shape,initial=DEFAULT_MOE_CONFIG,*,training=True):
             if rejection(c,shape,'train' if training else 'forward') is None:yield c
 
 
+def panel_saved_bytes(shape):
+    """Unique bytes of the immutable routed output and row-quantized product."""
+    _,d,e,c,_,h = shape
+    return e*c*(2*d + h*33//32)
+
+
+def panel_candidates(shape, initial=DEFAULT_MOE_CONFIG):
+    """Couple route panel size and expert group scratch with four packed GEMMs."""
+    from .pingpong import experts
+    n,d,e,c,k,h = shape
+    if (k != 4 or n*k != e*c or min(c,h,d) < 128 or c%128 or d%128 or h%128
+            or initial.family != "grouped_prepared" or initial.fuse_saved_route
+            or (initial.saves_product and not initial.save_expert_output)):
+        return
+    # Each group's dH and four packed derivative planes should fit comfortably
+    # in the cache. Keep a full-group control and let measurements decide.
+    groups = [g for g in range(1,e+1) if e%g == 0]
+    group = min(groups, key=lambda g: abs(g*c*h - (6 << 20)))
+    rows = min((r for r in (128,256,512) if c%r==0), key=lambda r: abs(r*e*d - (12 << 20)))
+    state = initial.training_state if initial.saves_product else "saved_product"
+    p = DEFAULT_PREPARED_MOE_CONFIG
+    p = replace(p, input_preparation="quantize_once", backward_preparation="joint",
+                recompute=replace(p.recompute, glu_grad_store="exchange", tile_n=64,
+                                  stages=1, scale_role="producer", glu_grad_load="interleaved"),
+                joint_recompute_engine="operand_reuse",
+                quant=replace(p.quant, num_warps=8, transposed_tile_rows=64))
+    anchor = replace(initial, prepared=p, training_state=state, save_expert_output=True,
+                     combine_reduce_engine="token", dx_reduce_engine="token")
+    for r,g,gate in ((rows,group,True), (rows,group,False), (128,e,True)):
+        candidate = experts(replace(anchor, backward_panels=(r,g)), gate=gate)
+        if rejection(candidate, shape) is None:
+            yield candidate
+
+
 def make_moe_tuner(adapter,store,policy,*,progress=None):
     """Keep complete families in the existing UCB exploration arm.
 
@@ -1695,7 +1736,9 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
             and not adapter.initial_config.saves_product):
         def saved_proposal(anchor,kind):
             for config in (anchor,indexed,base):
-                candidate=replace(config,training_state=kind)
+                # The vendor dW control has its own forward state ABI.
+                candidate=replace(config,training_state=kind,backward_panels=None,
+                                  save_expert_output=False,fuse_saved_route=False)
                 if adapter.rejection(candidate) is None:return Proposal(candidate,'saved_expert')
             return None
         coverage=list(tuner.coverage_proposals)
@@ -1709,6 +1752,14 @@ def make_moe_tuner(adapter,store,policy,*,progress=None):
         product=saved_proposal(anchor,'saved_product')
         if product is not None:coverage.insert(1,product)
         tuner.coverage_proposals=coverage[:6]
+    if adapter.context.workload['phase']=='train' and (adapter.initial_config.saves_product
+            or (state and policy.allow_saved_moe and panel_saved_bytes(shape)<=policy.max_extra_saved_bytes)):
+        coverage=list(tuner.coverage_proposals)
+        original_coverage = len(coverage)
+        for index,candidate in enumerate(panel_candidates(shape,adapter.initial_config)):
+            if adapter.rejection(candidate) is None:
+                coverage.insert(1+index*2,Proposal(candidate,"saved_expert",metadata={"component":"panels"}))
+        tuner.coverage_proposals=coverage[:max(original_coverage,6)]
     return tuner
 
 
@@ -1759,6 +1810,7 @@ def tune_moe(operands,spec,*,training=True,progress=None):
     tags=dict(source=source_revision(),initial=spec['initial'],measurement=MEASUREMENT_CONTRACT,
               effort=policy.evidence_contract(),skip_discarded_pool_generation=True)
     if training and policy.allow_saved_moe:
+        tags['panel_saved_limit']=policy.max_extra_saved_bytes
         tags['saved_expert_trial']='mx_and_blas' if policy.allow_bf16_dw else 'mx_only'
     if initial_rejection:tags['initial_rejection']=initial_rejection
     if 'batch_contract' in spec:tags['batch_contract']=spec['batch_contract']

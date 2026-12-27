@@ -345,6 +345,20 @@ class Builder:
                     self.buffers[ref]=replace(self.buffers[ref],output=True)
                 self.outputs.extend(state)
             return self
+        if self.product and self.config.backward_panels is not None:
+            if self.situ_product or self.reuse_situ:
+                raise ValueError("Backward panels require ordinary SwiGLU experts")
+            operands = ((-3,e,d,h,'transpose',False,False),(-2,e,2*h,d,'transpose',False,False))
+            if self.gate_up_state:
+                qdt,qgut = self.prepare(operands)
+                pre = (-10,-11 if self.gate_up_state=='mxfp8' else -9)
+            else:
+                # Preserve the FP32 gate/up derivative when only the product was saved.
+                qdt,qgut,x,qgu = self.prepare((*operands,(-1,1,n,d,'row',False,True),
+                                              (-2,e,2*h,d,'row',True,False)))
+                pre = (self.gather_packed(x,-1,False),qgu)
+            return self.panel_backward(*self.config.backward_panels,qdt,qgut,self.saved_output_ref(),
+                                       pre,(-8,-9),self.config.training_state)
         if self.gate_up_state:
             from ._moe_saved import gate_up_backward
             return gate_up_backward(self)
@@ -428,6 +442,36 @@ class Builder:
         self.legacy_linear(dp,gathered,dgu,(2*h,d,c),config.gate_dw,'transpose','transpose')
         dx=self.tensor((n,d),output=True);self.movement(dxg,dx,'dx')
         self.outputs=[dx,dgu,ddown,dw_route];return self
+
+    def panel_backward(self, rows, group, qdt, qgut, saved_out, pre, product, product_mode):
+        """Process contiguous expert groups with group-sized derivative scratch."""
+        n, d, e, c, _, h = self.shape
+        p = self.config.prepared
+        index = self.tensor((e * c, 1), torch.int32)
+        dr = self.tensor((e, c), torch.float32, output=True)
+        qdy, qdyt, qxt = self.pair(c, d), self.pair(d, c), self.pair(d, c)
+        self.step("nvfp4_moe_backward", "compile_route_panels", (*self.shape[:5], rows),
+                  (-1, -7, -4, -6, -5, index, saved_out, dr, *qdy, *qdyt, *qxt))
+        # One group owns the transient derivative and three packed matrices.
+        # Keep the whole input adjoint until its token reduction.
+        dh = self.tensor((group * c, h))
+
+        def pair(rows, cols):
+            return (self.tensor((group * rows, cols), torch.float8_e4m3fn),
+                    self.tensor((group * rows, cols // 32), torch.uint8))
+
+        qp = pair(c, 2 * h)
+        qpt = pair(2 * h, c)
+        qht = (-15, -16) if product_mode == "packed" else pair(h, c)
+        dxg = self.tensor((e * c, d))
+        dgu = self.tensor((e * 2 * h, d), output=True)
+        dd = self.tensor((e * d, h), output=True)
+        self.step("nvfp4_moe_backward", "compile_backward_groups", (e, c, d, h, group, p, product_mode),
+                  (qdy, qdt, qgut, qdyt, qxt, pre, product, dh, qp, qpt, qht, dxg, dgu, dd))
+        dx = self.tensor((n, d), output=True)
+        self.movement(dxg, dx, "dx")
+        self.outputs = [dx, dgu, dd, dr]
+        return self
 
     def joint_backward(self):
         from .kernels.mxfp8 import MXFP8Problem

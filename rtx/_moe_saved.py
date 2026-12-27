@@ -12,6 +12,16 @@ def product_rejection(config, shape):
             or p.forward_row_layout!='original' or p.active_prefix or p.quant.scale_layout!='row_major'
             or shape[1]%32 or shape[5]%32 or p.quant.scale_rounding!='infinity'):
         return "Saved products require original static packed expert rows and block32 row-major MXFP8"
+    if config.backward_panels is not None:
+        n,d,e,c,k,h=shape
+        rows,group=config.backward_panels
+        if (k!=4 or n*k!=e*c or c%rows or e%group or d%128 or h%128 or p.physical_capacity(c)!=c
+                or p.down_dw_splits!=1 or p.gate_dw_splits!=1 or p.down_dw_engine!='packed'
+                or p.gate_dw_engine!='packed' or p.quant.quant_math!='fp32'
+                or p.backward_preparation!='joint' or p.weight_preparation!='separate'
+                or p.route_gradient_epilogue!='separate' or p.dy_preparation!='materialized'
+                or p.input_preparation=='gather_bf16' or p.forward_glu_engine!='legacy'):
+            return "Backward panels require full top-4, aligned expert groups and unsplit packed gradients"
     if config.gate_up_state and p.gate_up.mma_schedule=="pingpong":
         return "ping-pong GLU cannot save gate/up preactivations"
     if config.gate_up_state and p.physical_capacity(shape[3])//32>65535:

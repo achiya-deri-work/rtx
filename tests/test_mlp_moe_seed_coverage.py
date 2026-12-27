@@ -227,7 +227,9 @@ def test_cold_narrow_opening_compares_independent_splits_same_stores(monkeypatch
     ((16384,384,192,384),'train',True),
     ((12288,384,256,384),'train',True),
     ((40000,128,256,128),'train',True),
-    ((16384,512,512,512),'train',False),
+    ((16384,512,512,512),'train',True),
+    ((16384,512,512,512),'forward',False),
+    ((512,512,512,512),'train',False),
     ((128,384,256,384),'train',False),
     ((12288,384,256,384),'forward',False)])
 def test_shared_runtime_revision_only_changes_affected_training(monkeypatch,shape,phase,changed):
@@ -240,7 +242,8 @@ def test_shared_runtime_revision_only_changes_affected_training(monkeypatch,shap
     base=adapter.initial_config.to_dict();train=phase=='train'
     value=_mlp_runtime_winner_key(MXFP8Problem(m,2*h,k),o,'silu',train,base,False,None,device='meta')
     assert (value['variant']!=_runtime_variant(o,'silu',train,base,False))==changed
-    assert ('independent_dw_opening_revision' in adapter.context.tags)==changed
+    assert ('independent_dw_opening_revision' in adapter.context.tags)==(changed and h!=k)
+    assert ('shared_down_revision' in adapter.context.tags)==(changed and h==k)
 
 
 def test_independent_dw_opening_rejects_excess_partial_workspace(monkeypatch):

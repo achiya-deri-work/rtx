@@ -53,6 +53,7 @@ class MXFP8MoEConfig:
     training_state: str = 'recompute'
     save_expert_output: bool = False
     fuse_saved_route: bool = False
+    backward_panels: tuple[int, int] | None = None
 
     @property
     def saves_product(self):
@@ -63,6 +64,12 @@ class MXFP8MoEConfig:
         return self.training_state.removeprefix('gate_up_') if self.training_state.startswith('gate_up_') else ''
 
     def __post_init__(self):
+        if self.backward_panels is not None:
+            if (not isinstance(self.backward_panels, tuple) or len(self.backward_panels) != 2
+                    or not all(type(v) is int and v > 0 for v in self.backward_panels)
+                    or self.backward_panels[0] not in (128, 256, 512)
+                    or not self.save_expert_output or self.fuse_saved_route):
+                raise ValueError("Backward panels require (rows, experts) and a saved expert output")
         if type(self.save_expert_output) is not bool or (self.save_expert_output and not self.saves_product):
             raise ValueError('save_expert_output requires saved products or gate/up state')
         if type(self.fuse_saved_route) is not bool or (self.fuse_saved_route and
@@ -102,6 +109,8 @@ class MXFP8MoEConfig:
             values.pop("training_state")
         if not self.save_expert_output:
             values.pop("save_expert_output")
+        if self.backward_panels is None:
+            values.pop("backward_panels")
         if not self.fuse_saved_route:
             values.pop("fuse_saved_route")
         return values
@@ -109,6 +118,8 @@ class MXFP8MoEConfig:
     @classmethod
     def from_dict(cls, values):
         values = dict(values)
+        if values.get("backward_panels") is not None:
+            values["backward_panels"] = tuple(values["backward_panels"])
         if 'prepared' in values:values['prepared']=MXFP8PreparedMoEConfig.from_dict(values['prepared'])
         for name in ('gate_up','recompute'):
             values[name] = glu_config_from_dict(values[name])

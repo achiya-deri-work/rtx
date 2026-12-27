@@ -47,31 +47,7 @@ class NVBuilder(Builder):
                 (-3, e, d, h, "transpose", False, False),
                 (-2, e, 2 * h, d, "transpose", False, False),
             ))
-        index = self.tensor((e * c, 1), torch.int32)
-        dr = self.tensor((e, c), torch.float32, output=True)
-        qdy, qdyt, qxt = self.pair(c, d), self.pair(d, c), self.pair(d, c)
-        self.step("nvfp4_moe_backward", "compile_route_panels", (*self.shape[:5], rows),
-                  (-1, -7, -4, -6, -5, index, -10, dr, *qdy, *qdyt, *qxt))
-        # One group owns the transient derivative and three packed matrices.
-        # Keep the whole input adjoint until its token reduction.
-        dh = self.tensor((group * c, h))
-
-        def pair(rows, cols):
-            return (self.tensor((group * rows, cols), torch.float8_e4m3fn),
-                    self.tensor((group * rows, cols // 32), torch.uint8))
-
-        qp = pair(c, 2 * h)
-        qpt = pair(2 * h, c)
-        qht = (-15, -16) if product_mode == "packed" else pair(h, c)
-        dxg = self.tensor((e * c, d))
-        dgu = self.tensor((e * 2 * h, d), output=True)
-        dd = self.tensor((e * d, h), output=True)
-        self.step("nvfp4_moe_backward", "compile_backward_groups", (e, c, d, h, group, p, product_mode),
-                  (qdy, qdt, qgut, qdyt, qxt, -8, -9, dh, qp, qpt, qht, dxg, dgu, dd))
-        dx = self.tensor((n, d), output=True)
-        self.movement(dxg, dx, "dx")
-        self.outputs = [dx, dgu, dd, dr]
-        return self
+        return self.panel_backward(rows, group, qdt, qgut, -10, -8, -9, product_mode)
 
     def movement(self, source, out, kind, extra=None, auxiliary=None):
         if kind == "route_grad" and self.phase.endswith(("_fast", "_local")):

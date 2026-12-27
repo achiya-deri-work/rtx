@@ -85,7 +85,7 @@ def _mlp_runtime_winner_key(problem, out_features, activation, training, initial
     """Scope the new search identity to potentially affected training plans."""
     from .mlp import MXFP8MLPConfig
     from .autotune.mlp import (MLP_AUTOTUNE_REVISION, MLP_INDEPENDENT_DW_OPENING_REVISION,
-                               _mlp_hardware, mlp_independent_dw_opening)
+                               _mlp_hardware, mlp_independent_dw_opening, shared_down_search)
     from .autotune.winners import runtime_winner_key
 
     revision=None
@@ -93,6 +93,9 @@ def _mlp_runtime_winner_key(problem, out_features, activation, training, initial
             MXFP8MLPConfig.from_dict(initial), problem.m, problem.k, problem.n//2, out_features,
             _mlp_hardware(str(device)).get('multiprocessor_count')):
         revision=MLP_INDEPENDENT_DW_OPENING_REVISION
+    if training and backward_state == "recompute" and shared_down_search(
+            problem.m, problem.k, problem.n // 2, out_features):
+        revision = (revision, "shared_down_v1")
     return runtime_winner_key('mxfp8_recompute_mlp',problem,device=device,
         kernel_revision=MLP_AUTOTUNE_REVISION,
         variant=_runtime_variant(out_features,activation,training,initial,replay,mix,dw_opening=revision,
