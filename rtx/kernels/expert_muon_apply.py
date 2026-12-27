@@ -57,10 +57,10 @@ class BF16Apply:
     collect_peaks: bool = True
 
     def __post_init__(self):
-        if (self.hidden, self.width) not in ((256, 768), (128, 512), (128, 768), (128, 1024)):
+        if self.hidden not in (128, 256) or self.width not in (512, 768, 1024):
             raise ValueError("Unsupported expert geometry")
-        if self.hidden != 256 and self.pair_mode:
-            raise ValueError("Paired transforms require H256")
+        if (self.hidden, self.width) != (256, 768) and self.pair_mode:
+            raise ValueError("Paired transforms require H256 D768")
         if self.pair_mode not in ("", "cast", "apply") or (
             self.pair_mode == "cast" and self.publish_unroll
         ):

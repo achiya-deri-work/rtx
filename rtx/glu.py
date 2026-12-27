@@ -200,6 +200,8 @@ class MXFP8GLU(torch.nn.Module):
         torch.nn.init.trunc_normal_(self.weight,mean=0.,std=.02,a=-.04,b=.04)
 
     def forward(self, x):
+        if hasattr(self, '_rtx_owned'):
+            return self._rtx_owned(x)
         config=self.config if self._first_hit_config is None else self._first_hit_config
         if self.packed_output:
             return mxfp8_glu_packed(x,self.weight,activation=self.activation,config=config)

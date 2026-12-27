@@ -93,6 +93,7 @@ class PingPongGemm:
     tma_load_warp_id = 8
     threads_per_cta = 384
     order_depth = order_length = 2
+    collect_norm = False
     defer_store_tail = False
     buffer_align_bytes = 1024
     acc_dtype = cutlass.Float32
@@ -459,6 +460,8 @@ class PingPongGemm:
 
         if cutlass.const_expr(self.side_warps):
             factor, side_args = factor
+        if cutlass.const_expr(self.collect_norm):
+            factor, norm_partials = factor
 
         if warp_idx >= self.tma_load_warp_id:
             if cutlass.const_expr(not self.static_registers):
@@ -878,6 +881,9 @@ class PingPongGemm:
                                 accumulators[i] = accumulators[i] * (sx * sw)
                             else:
                                 accumulators[i] = (accumulators[i] * sx) * sw
+                    if cutlass.const_expr(self.collect_norm):
+                        sums = cute.make_rmem_tensor(4, cutlass.Float32)
+                        sums.fill(0.0)
                     for epi_m in cutlass.range_constexpr(epi_rest_m):
                         for epi_n in cutlass.range_constexpr(epi_rest_n):
                             MmaMPerEpiM = epi_tile_m // mma_tile_m
@@ -915,6 +921,10 @@ class PingPongGemm:
                                     )
                                 acc_vec = acc_vec * scale
                             tRS_rD_out.store(acc_vec.to(self.c_dtype))
+                            if cutlass.const_expr(self.collect_norm):
+                                for j in cutlass.range_constexpr(cute.size(tRS_rD_out)):
+                                    val = cutlass.Float32(tRS_rD_out[j])
+                                    sums[j % 4] += val * val
 
                             if warp_group_idx == 0:
                                 tma_store_pipe_wg0.acquire_sync()
@@ -955,6 +965,12 @@ class PingPongGemm:
                                     )
                                 tma_store_pipe_wg1.release_advance()
 
+                    if cutlass.const_expr(self.collect_norm):
+                        energy = sums[0] + sums[1] + sums[2] + sums[3]
+                        for j in cutlass.range_constexpr(5):
+                            energy += cute.arch.shuffle_sync_bfly(energy, 16 >> j)
+                        if cute.arch.lane_idx() == 0:
+                            norm_partials[4 * tile + tidx % 128 // 32] = energy
                     if cutlass.const_expr(not self.defer_store_tail):
                         if warp_group_idx == 0:
                             tma_store_pipe_wg0.tail()

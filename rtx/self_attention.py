@@ -107,7 +107,7 @@ def _validate_pack(x, sin, cos, cu, bound, d, hq, hk):
         raise ValueError("pass both compact sin and cos [T, head_dim/2] or neither")
 
 
-def _validate(tensors, cu, bound, d, causal, eps, config):
+def _validate(tensors, cu, bound, d, causal, eps, config, *, prepared=False):
     _validate_options(d, causal, eps, config)
     x, wq, wk, wv, wo, affine, gain, sin, cos, *context = tensors
     memory = context[0] if context else x
@@ -149,8 +149,9 @@ def _validate(tensors, cu, bound, d, causal, eps, config):
         raise ValueError("expected BF16 activations and projection weights")
     if any(t is not None and t.dtype != torch.float32 for t in (*tensors[5:9], *tensors[10:])):
         raise ValueError("expected FP32 Q/K parameters and RoPE tables")
-    if not x.is_cuda or any(t is not None and (t.device != x.device or not t.is_contiguous())
-                            for t in (*tensors, cu)):
+    checked = (x, *tensors[5:], cu) if prepared else (*tensors, cu)
+    if (not x.is_cuda or any(p.device != x.device for p in tensors[1:5]) or
+            any(t is not None and (t.device != x.device or not t.is_contiguous()) for t in checked)):
         raise ValueError("expected contiguous inputs on the same CUDA device")
     if config.qkv_projection == "combined" and not _can_combine(tensors, config):
         raise ValueError("combined QKV requires Q/K normalization, output state and fixed position tables")
@@ -275,7 +276,7 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
                               kv=(sin_k, cos_k, cu_k, bound_k) if context else None)
 
 
-def _packed_args(tensors, memory, cu, bound, sin_k, cos_k, cu_k, bound_k, d, causal, eps, config):
+def _packed_args(tensors, memory, cu, bound, sin_k, cos_k, cu_k, bound_k, d, causal, eps, config, *, prepared=False):
     if memory is None:
         if any(t is not None for t in (sin_k, cos_k, cu_k, bound_k)):
             raise ValueError("KV metadata requires memory")
@@ -285,7 +286,7 @@ def _packed_args(tensors, memory, cu, bound, sin_k, cos_k, cu_k, bound_k, d, cau
         tensors = (*tensors, memory, sin_k, cos_k)
         cu, bound = (cu, cu_k), (bound, bound_k)
     args = (tensors, cu, bound, d, causal, eps, config)
-    _validate(*args)
+    _validate(*args, prepared=prepared)
     return args
 
 
@@ -537,7 +538,7 @@ class MXFP8Attention(nn.Module):
         tensors = (x, self.q_proj.weight, self.k_proj.weight, self.v_proj.weight,
                    self.out_proj.weight, self.qk_weight, self.log_gain, sin, cos)
         args = _packed_args(tensors, memory, cu, bound, sin_k, cos_k, cu_k, bound_k,
-                            self.head_dim, self.causal, self.eps, self.config)
+                            self.head_dim, self.causal, self.eps, self.config, prepared=hasattr(self, '_rtx_owned'))
         _validate_residual(x, residual)
         norms = checkpoint_norm
         if memory is not None and (checkpoint_norm is not None or checkpoint_norm_kv is not None):
@@ -581,6 +582,10 @@ class MXFP8Attention(nn.Module):
         """Return a BF16 result shaped like x. The _k arguments describe memory only."""
         args, norms = self._prepare(x, memory, sin, cos, cu_seqlens, max_seqlen, sin_k, cos_k,
                                     cu_seqlens_k, max_seqlen_k, checkpoint_norm, checkpoint_norm_kv, residual)
+        if hasattr(self, '_rtx_owned'):
+            if plan is not None:
+                raise ValueError('Use the packed optimizer tuning path for owned projections')
+            return self._rtx_owned(args, norms, residual)
         if plan is not None:
             plan = _checked_index(plan, args, norms, residual)
         elif self.autotune == "off":

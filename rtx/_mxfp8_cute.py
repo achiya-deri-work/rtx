@@ -606,10 +606,24 @@ def _backward(
     bound_k: int = 0,
 ) -> list[Tensor]:
     plan = _check_backward(dy, cu, state, tables, bound, mode, plan, cu_k=cu_k, bound_k=bound_k)
-    if cu_k is not None and tables:
-        raise ValueError("independent RoPE requires projected backward")
     with torch.cuda.device(dy.device):
         dq, dk, dv = _grad(dy, cu, state, bound, mode, causal, plan, cu_k=cu_k, bound_k=bound_k)
+        if tables and cu_k is not None:
+            from ._mxfp8_cute_projected import _cross_inverse
+
+            if not plan.inverse:
+                raise ValueError("Cross-attention requires a native inverse schedule")
+            dxq, dxk, partial = _cross_inverse(dq, dk, tables, state, plan.inverse, False)
+            w, gain = tables[:2]
+            t, h, d = dq.shape
+            hk = dk.size(1)
+            rows = ROWS[plan.inverse].rows
+            cut = ((t + rows - 1) // rows) * h
+            q = partial[:cut].view(-1, h, d).sum(0) * gain.flatten().exp()[:, None]
+            k = partial[cut:].view(-1, hk, d).sum(0)
+            dw = torch.stack((q.sum(0), k.sum(0))).view_as(w)
+            dg = (q * w[0]).sum(1).view_as(gain)
+            return [dxq, dxk, dv, dw, dg]
         if tables:
             dxq, dxk, dw, dg = _inverse(dq, dk, tables, state, plan.inverse)
             return [dxq, dxk, dv, dw, dg]
@@ -647,7 +661,7 @@ class _Study(torch.autograd.Function):
             None,
             None,
             *grads[3:],
-            *((None, None) if ctx.nt else ()),
+            *((None,) * max(ctx.nt - 2, 0)),
         )
 
 

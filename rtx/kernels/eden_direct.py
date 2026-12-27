@@ -225,3 +225,27 @@ class RoundAxes(SaveBoth):
                 self.column(
                     w, wt, wa, Float32(1 / 1024), w.shape[0] // k, k, b - split, scratch
                 )
+
+
+@dataclass(frozen=True)
+class SaveOne(SaveBoth):
+    """Publish the two orientations of a single operand at its producer."""
+    weight: bool = False
+
+    @cute.jit
+    def __call__(self, x, args, m: Int32, k: Int32, stream):
+        self.single(x, args, m, k).launch(
+            grid=(m * k // 4096, 1, 1), block=(256, 1, 1), stream=stream
+        )
+
+    @cute.kernel
+    def single(self, x, args, m: Int32, k: Int32):
+        q, s, qt, st, f = args
+        block = cute.arch.block_idx()[0]
+        scratch = cutlass.memory.SmemAllocator().allocate_tensor(
+            Float32, cute.make_layout((32, 128), stride=(128, 1))
+        )
+        if (block == 0) & (cute.arch.thread_idx()[0] == 0):
+            f[0], f[1] = Float32(1 / 128), Float32(1 / 1024)
+        outer = Float32(1 / 1024) if cutlass.const_expr(self.weight) else Float32(1 / 128)
+        self.tile(x, q, s, qt, st, outer, m, k, block, scratch)

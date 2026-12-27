@@ -6,8 +6,9 @@ from test_situ_eden import gpu
 
 from benchmarks.prefill_e128_row import decode
 from benchmarks.reference_ms_eden import fp4_rne
-from benchmarks.situ_directional import Directional
+from benchmarks.situ_directional import Directional as ReferenceDirectional
 from rtx.experimental_situ_eden import _alloc
+from rtx.kernels.expert_publication import Directional
 from rtx.kernels.mxfp8_saved import launch
 
 
@@ -35,12 +36,16 @@ def verify(src, pair, outer):
 @pytest.mark.parametrize(
     "gate,panel", [(True, 0), (False, 384), (True, 256), (False, 0)]
 )
-def test_both_axes(gate, panel):
+@pytest.mark.parametrize(
+    "hidden,writer",
+    [(128, ReferenceDirectional), (128, Directional), (256, Directional)],
+)
+def test_both_axes(gate, panel, hidden, writer):
     e = 3
-    m, k = (256, 768) if gate else (768, 128)
+    m, k = (2 * hidden, 768) if gate else (768, hidden)
     x = torch.empty(e, m, k, dtype=torch.bfloat16, device="cuda")
     outer = torch.empty(1, device="cuda")
-    op = Directional(m, k, gate, True, panel)
+    op = writer(m, k, gate, True, panel)
     a, b = _alloc(x, e * m, k), _alloc(x, e * k, m)
 
     def invoke():
@@ -67,5 +72,7 @@ def test_both_axes(gate, panel):
                     t.reshape(e, -1, panel, t.shape[-1]).transpose(0, 1) if panel else t
                 )
 
-            verify(x.view(e, 2, 128, k).transpose(1, 2) if gate else perm(x), a, outer)
+            verify(
+                x.view(e, 2, hidden, k).transpose(1, 2) if gate else perm(x), a, outer
+            )
             verify(perm(x.mT) if gate else x.mT, b, outer)

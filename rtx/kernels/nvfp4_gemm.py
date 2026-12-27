@@ -515,6 +515,7 @@ def compile_nvfp4_grouped_gemm(
     gate_activation: str | None = None,
     pack_product: bool = False,
     wide_panel: bool = False,
+    collect_norm: bool = False,
 ):
     """Compile equal-capacity experts with optional gate/up fusion."""
     if type(experts) is not int or experts < 1 or config.mma_schedule != "pingpong":
@@ -523,7 +524,7 @@ def compile_nvfp4_grouped_gemm(
         raise ValueError("Grouped NVFP4 requires paired or per-row factors")
     return _compile_nvfp4_gemm(
         problem, config, outer_factor_mode, experts, gate_activation, pack_product,
-        wide_panel=wide_panel,
+        wide_panel=wide_panel, collect_norm=collect_norm,
     )
 
 
@@ -549,6 +550,7 @@ def compile_handoff_projection(
 def _compile_nvfp4_gemm(
     problem, config, outer_factor_mode, experts, gate_activation, pack_product, *,
     wide_store=False, wide_panel=False, handoff_stages=None, wait_for_pack=True,
+    collect_norm=False,
 ):
     if wide_panel and (gate_activation is not None or wide_store):
         raise ValueError("Wide panel stores require a plain projection")
@@ -612,6 +614,14 @@ def _compile_nvfp4_gemm(
         stride=(1,),
         assumed_align=4,
     )
+    if collect_norm:
+        if (outer_factor_mode != "pair" or gate_activation is not None or wide_panel
+                or config.mma_schedule != "pingpong" or kernel.split_k != 1):
+            raise ValueError("Norm partials need plain 128x128 pingpong tiles")
+        kernel.collect_norm = True
+        output_scale = (output_scale, cute.runtime.make_fake_tensor(
+            cutlass.Float32, (kernel.count * 4,), stride=(1,), assumed_align=4,
+        ))
     if gate_activation is not None:
         if pack_product:
             from .nvfp4_quant import _fake_packed, _fake_tensor_scale
@@ -631,7 +641,8 @@ def _compile_nvfp4_gemm(
     from ._expert_cache import compile_static
 
     signature = (
-        "nvfp4_gemm", problem, config, outer_factor_mode, experts, gate_activation,
+        "nvfp4_gemm_norm" if collect_norm else "nvfp4_gemm",
+        problem, config, outer_factor_mode, experts, gate_activation,
         pack_product, wide_store, wide_panel, handoff_stages, wait_for_pack,
     )
     return compile_static(

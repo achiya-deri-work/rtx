@@ -419,6 +419,15 @@ class NVFP4DynamicConfig:
     def jit_row_region(self) -> bool:
         return bool(self.x_scale_region_rows or self.weight_scale_region_rows)
 
+    def can_cache_region(self, k: int) -> bool:
+        """Whether one CTA can retain the entire region in registers."""
+        blocks = max(self.x_scale_region_rows, self.weight_scale_region_rows) * (
+            nvfp4_storage_k(k) // NVFP4_SF_VEC_SIZE
+        )
+        per_pass = self.quant.blocks_per_warp * self.quant.num_warps
+        passes = (blocks + per_pass - 1) // per_pass
+        return passes * self.quant.values_per_lane <= 64
+
     def rejection(self, problem: NVFP4Problem) -> str | None:
         if self.quant_launches not in ("dual", "independent", "concurrent"):
             return "quant_launches must be dual, independent, or concurrent"
@@ -455,24 +464,7 @@ class NVFP4DynamicConfig:
                     "region_ownership must be warp, cta, or cta_cached"
                 )
             if self.region_ownership == "cta_cached":
-                blocks_per_row = problem.storage_k // NVFP4_SF_VEC_SIZE
-                region_blocks = (
-                    max(
-                        self.x_scale_region_rows,
-                        self.weight_scale_region_rows,
-                    )
-                    * blocks_per_row
-                )
-                task_groups = (
-                    region_blocks + self.quant.blocks_per_warp - 1
-                ) // self.quant.blocks_per_warp
-                iterations = (
-                    task_groups + self.quant.num_warps - 1
-                ) // self.quant.num_warps
-                cached_values_per_thread = (
-                    iterations * self.quant.values_per_lane
-                )
-                if cached_values_per_thread > 64:
+                if not self.can_cache_region(problem.k):
                     return (
                         "register-cached JIT region exceeds 64 BF16 values "
                         "per thread"

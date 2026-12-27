@@ -958,7 +958,9 @@ def _resolve_bwd_context(
         )
     grad_output_c = grad_output if grad_output.is_contiguous() else grad_output.contiguous()
     x_c = x if x.is_contiguous() else x.contiguous()
-    weight_c = weight if weight.is_contiguous() else weight.contiguous()
+    # The dW-only launch reads X and dY. A packed optimizer can supply
+    # a zero-stride shape carrier here without allocating a BF16 copy.
+    weight_c = weight if phase == "dw" or weight.is_contiguous() else weight.contiguous()
     return problem, config_key, config, grad_output_c, x_c, weight_c
 
 

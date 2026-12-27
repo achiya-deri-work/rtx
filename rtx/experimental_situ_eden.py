@@ -665,6 +665,11 @@ def _run_product(
     _aligned(m, n, k)
     if m % (128 * experts) or b.numel() * 2 >= 2**31:
         raise ValueError("Invalid grouped SiTU extent")
+    collect_norm = mode == "plain_norm"
+    if collect_norm:
+        if experts < 2:
+            raise ValueError("Gradient norm fusion requires grouped experts")
+        mode = "plain"
     panel_rows = 0
     half_panels = mode == "adjoint_paired_half"
     if half_panels:
@@ -768,9 +773,11 @@ def _run_product(
         spec.extend([((m, n // 2), torch.uint8), ((m, n // 16), torch.float8_e4m3fn)])
     _check_buffers(a.device, [a, b, sa, sb, factors, *aux], spec)
     if reuse_gate and (
-        not mode.startswith("adjoint") or n != 128 or rotation_size != 16
+        not mode.startswith("adjoint")
+        or rotation_size != 16
+        or not (n == 128 or (n == 256 and mode in ("adjoint_strips", "adjoint_strips_wide")))
     ):
-        raise ValueError("Expected H128 square-weight adjoint")
+        raise ValueError("Expected compatible packed-weight adjoint")
     if mode in ("adjoint_paired", "adjoint_paired_wide") and (
         rotation_size != 16 or (route_dot and n != 128)
     ):
@@ -796,7 +803,8 @@ def _run_product(
     if not save_pre and mode not in _NATIVE_GATES:
         raise ValueError("Only native inference gates can omit saved preactivations")
     out = _product_fake(
-        a, b, sa, sb, factors, aux, mode, warps, experts=experts, save_pre=save_pre
+        a, b, sa, sb, factors, aux, "plain_norm" if collect_norm else mode,
+        warps, experts=experts, save_pre=save_pre
     )
     with torch.cuda.device(a.device):
         if panel_rows and not aux[1].data_ptr() % 32 and not aux[2].data_ptr() % 16:
@@ -940,12 +948,17 @@ def _run_product(
                     cfg,
                     experts=experts,
                     outer_factor_mode="expert_row" if mode == "row_restore" else "pair",
+                    collect_norm=collect_norm,
                 )
             else:
                 fn = compile_nvfp4_gemm(
                     NVFP4Problem(m, n, k), cfg, outer_factor_mode="pair"
                 )
-            fn(*operands, out[0], factors)
+            if collect_norm:
+                grad, partials = _split_gradient(out[0], m, n)
+                fn(*operands, grad, (factors, partials))
+            else:
+                fn(*operands, out[0], factors)
         else:
             if mode in _NATIVE_GATES:
                 operands = (
@@ -982,6 +995,13 @@ def _run_product(
     return out
 
 
+def _split_gradient(storage, rows, cols):
+    # Keep both views of one functional output through AOTAutograd. Copies
+    # and gradient accumulation break this association and disable reuse.
+    size = rows * cols
+    return storage[:size].view(rows, cols), storage[size:].view(torch.float32)
+
+
 @_product.register_fake
 def _product_fake(
     a,
@@ -999,6 +1019,9 @@ def _product_fake(
     save_pre=True,
 ):
     m, n = a.shape[0], b.shape[0] // experts
+    if mode == "plain_norm":
+        # Four FP32 warp sums per 128 x 128 BF16 output tile.
+        return [a.new_empty(m * n + 2 * (m * n // 4096), dtype=torch.bfloat16)]
     if mode.startswith("adjoint"):
         out = [
             *_alloc(a, m, n * 2, True),
@@ -1562,7 +1585,7 @@ def _backward_mm(
     prepared=None,
 ):
     cols, vpl = _geometry(tile, plan.transpose_cols)
-    k128 = plan.dw_k128 if mode == "plain" else mode == "row_restore" and plan.dx_k128
+    k128 = plan.dw_k128 if mode in ("plain", "plain_norm") else mode == "row_restore" and plan.dx_k128
     q, tmp, *partial = grad
     if plan.joint_round:
         uniforms = (
@@ -1692,10 +1715,15 @@ class _SiTU(torch.autograd.Function):
         route_gradient="output",
         dx_panel=0,
         reverse_x=False,
+        norm_gu=None,
+        norm_down=None,
         *weight_pack,
     ):
         ctx.grouped = gu.ndim == 3
         ctx.hidden = route_gradient == "hidden"
+        ctx.collect_norm = norm_gu is not None and norm_down is not None
+        if ctx.collect_norm:
+            ctx.norm_shape = down.shape
         ctx.dx_panel = dx_panel
         ctx.reverse_x = reverse_x
         experts = ctx.experts = gu.shape[0] if ctx.grouped else 1
@@ -1706,7 +1734,11 @@ class _SiTU(torch.autograd.Function):
         factors = None
         shared_input = None
         gate_result = None
-        if not ctx.grouped and len(weight_pack) in (3, 5):
+        if not ctx.grouped and len(weight_pack) in (6, 8):
+            r, factors, gq, gs, wq, ws = weight_pack[:6]
+            shared_input = weight_pack[6:] or None
+            rg = rd = None
+        elif not ctx.grouped and len(weight_pack) in (3, 5):
             # The routed branch computed the same detached equalizers.
             # A full scatter can also emit the dense token-order operand.
             if square or not plan.linear_pack or plan.gate_path == "standard":
@@ -1728,6 +1760,12 @@ class _SiTU(torch.autograd.Function):
             # Both bank orientations and the token scatter were prepared
             # together using the optimizer's current weight summaries.
             r, factors, gq, gs, gt, gst, wq, ws, wt, wst = weight_pack[:10]
+            rg = rd = None
+        elif len(weight_pack) == 5:
+            from ._frozen_situ import _input_factors
+
+            outer, gq, gs, wq, ws = weight_pack
+            r, factors = _input_factors(x, outer, torch.compiler.is_compiling())
             rg = rd = None
         elif weight_pack:
             from ._frozen_situ import _input_factors
@@ -1822,7 +1860,7 @@ class _SiTU(torch.autograd.Function):
                     aq, sa, r, index = _scatter(x, fx, r, inverse, plan.grouped_scales)
             else:
                 a = (*_prepare(x, [fx, r], x_mode), fx)
-            if not square_weights:
+            if not square_weights and not weight_pack:
                 gq, gs = _prepare(gu, [fg, rg], "linear_gu_row", experts=experts)
                 wq, ws = _prepare(down, [fd, rd], "linear_down_row")
             elif not weight_pack:
@@ -1837,6 +1875,10 @@ class _SiTU(torch.autograd.Function):
                 elif plan.weights_first:
                     aq, sa, r, index = _scatter(x, fx, r, inverse, plan.grouped_scales)
                 a = (aq, sa, fx)
+            b, w = (gq, gs, fg), (wq, ws, fd)
+        elif (not ctx.grouped and len(weight_pack) in (6, 8)) or (ctx.grouped and len(weight_pack) == 5):
+            fx, fg, fz, fd = factors.split(1)
+            a = (*(shared_input or _prepare(x, [fx, r], x_mode)), fx)
             b, w = (gq, gs, fg), (wq, ws, fd)
         elif shared_input is not None:
             fx, fg, fz, fd = factors.split(1)
@@ -2004,6 +2046,7 @@ class _SiTU(torch.autograd.Function):
                 nd,
                 ctx.needs_input_grad[8],
                 inverse,
+                collect_norm=ctx.collect_norm,
             )
             if nx or ng:
                 qx, tx, qw, tw = buffers
@@ -2223,7 +2266,7 @@ class _SiTU(torch.autograd.Function):
                     rgw,
                     ctx.plan,
                     ctx.plan.x_tile,
-                    ctx.plan.gu_dw_tile or "plain",
+                    "plain_norm" if ctx.collect_norm else ctx.plan.gu_dw_tile or "plain",
                     experts=experts,
                     maximum=mw,
                     prepared=partners[4:] if partners is not None else None,
@@ -2236,6 +2279,13 @@ class _SiTU(torch.autograd.Function):
                 dx = _pad(
                     dx if ctx.dx_panel else _reduce(dx, ids, weights, inverse, False)
                 )
+            norm_gu = norm_down = None
+            if ctx.collect_norm:
+                _, width, hidden = ctx.norm_shape
+                if dg is not None:
+                    dg, norm_gu = _split_gradient(dg, experts * 2 * hidden, width)
+                if dd is not None:
+                    dd, norm_down = _split_gradient(dd, experts * width, hidden)
             if dg is not None:
                 dg = dg.view(experts, -1, dg.shape[1])
             if dd is not None:
@@ -2255,6 +2305,8 @@ class _SiTU(torch.autograd.Function):
                 None,
                 None,
             )
+            if ctx.collect_norm:
+                result += (norm_gu, norm_down)
             return result + (None,) * (len(ctx.needs_input_grad) - len(result))
         return (dx, dg, dd) + (None,) * (len(ctx.needs_input_grad) - 3)
 

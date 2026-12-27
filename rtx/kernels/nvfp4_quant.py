@@ -838,7 +838,7 @@ class NVFP4JITRegionDualQuantKernel(NVFP4DualQuantKernel):
         region_ownership: str,
         use_pdl: bool = False,
     ):
-        super().__init__(x_rows, weight_rows, k, config)
+        super().__init__(x_rows, weight_rows or x_rows, k, config)
         if x_region_rows < 1 or weight_region_rows < 1:
             raise ValueError("JIT NVFP4 region rows must be positive")
         if tensor_scale_mode not in ("power2", "exact", "exact_four_over_six"):
@@ -1829,14 +1829,17 @@ def compile_nvfp4_jit_region_dual_quant(
         stride=(1,),
         assumed_align=4,
     )
+    # In a single-operand launch no region task can enter the weight arm.
+    # Reuse the X descriptors for its unused ABI slots.
+    second = weight_rows or x_rows
     return cute.compile(
         kernel,
         _fake_bf16(x_rows, k),
-        _fake_bf16(weight_rows, k),
+        _fake_bf16(second, k),
         _fake_packed(x_rows, k),
-        _fake_packed(weight_rows, k),
+        _fake_packed(second, k),
         _fake_scales(x_rows, k, config.scale_layout),
-        _fake_scales(weight_rows, k, config.scale_layout),
+        _fake_scales(second, k, config.scale_layout),
         region_scales,
         stream,
         options=(

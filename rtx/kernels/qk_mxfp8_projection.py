@@ -292,3 +292,50 @@ def _zero_fake(grad, weight, out, cu, bound, head_major=False, out_scales=None, 
     return (*_packed_operands(grad, shape, out.shape[-1]),
             grad.new_empty(shape[::-1] if head_major else shape, dtype=torch.float32),
             grad.new_empty(out.shape, dtype=torch.float32))
+
+
+@torch.library.custom_op("rtx::packed_output_dw_dgrad", mutates_args=(), device_types="cuda")
+def packed_output_dw_dgrad(
+    grad: torch.Tensor,
+    weight: torch.Tensor,
+    out: torch.Tensor,
+    scales: torch.Tensor,
+    cu: torch.Tensor,
+    bound: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Use dQ storage for FP32 split-K partials before dgrad initializes it."""
+    from .qk_mxfp8_output import output_linear
+
+    check_output(out, scales, None)
+    d = out.size(2)
+    shape = _projection_shape(grad, weight, d)
+    if out.shape[:-1] != shape or out.device != grad.device or grad.ndim != 2:
+        raise ValueError("packed O and projection shapes must match")
+    payload, codes = _packed_operands(grad, shape, d)
+    delta = grad.new_empty(shape[::-1], dtype=torch.float32)
+    scratch = grad.new_empty(out.shape, dtype=torch.float32)
+    op = None
+    if (
+        weight.size(0) == weight.size(1)
+        and grad.data_ptr() % 16 == 0
+        and out.data_ptr() % 8 == 0
+        and torch.cuda.get_device_capability(grad.device) == (12, 0)
+    ):
+        from ..runtime import load_kernel_symbol
+
+        op = load_kernel_symbol("qk_output_dw", "schedule")(*grad.shape)
+    if op is None:
+        dw = output_linear(out, scales, None, grad, True)
+    else:
+        dw = torch.empty_like(weight)
+        load_kernel_symbol("qk_output_dw", "weight_gradient")(op, grad, out, scales, scratch, dw)
+    _launch_projection_dgrad(
+        grad, weight, None, payload, codes, cu, bound, out=out, delta=delta,
+        head_dim=d, decoded=True, scratch=scratch, head_major=True, out_scales=scales,
+    )
+    return dw, payload, codes, delta, scratch
+
+
+@packed_output_dw_dgrad.register_fake
+def _packed_vjp_fake(grad, weight, out, scales, cu, bound):
+    return (torch.empty_like(weight), *_zero_fake(grad, weight, out, cu, bound, True, scales))

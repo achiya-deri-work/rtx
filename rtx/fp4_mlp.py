@@ -1,5 +1,5 @@
 """Bias-free NVFP4 SiTU MLP with MXFP8 backward."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import json
 
@@ -13,6 +13,15 @@ from ._workspace import persistent_scratch
 
 DEFAULT_NVFP4_MLP_CONFIG = NVFP4MLPConfig()
 _RUNNERS = BoundedCache(32, max_bytes=512*1024**2, sizeof=tensor_storage_bytes)
+
+
+@torch.compiler.assume_constant_result
+def _shape_default(config, hidden):
+    # Preserve the same eight-row scales when a wide down projection cannot
+    # retain its region in registers. Explicit schedules still validate as given.
+    if config is DEFAULT_NVFP4_MLP_CONFIG and not config.down.can_cache_region(hidden):
+        return replace(config, down=replace(config.down, region_ownership="cta"))
+    return config
 
 
 @lru_cache(maxsize=128)
@@ -300,6 +309,8 @@ def nvfp4_mlp(x,gate_up_weight,down_weight,*,activation="situ",config=DEFAULT_NV
     """
     if activation!='situ':
         raise ValueError("NVFP4MLP currently supports activation='situ' only")
+    if down_weight.ndim == 2:
+        config = _shape_default(config, down_weight.shape[1])
     if backward_state != "recompute":
         from ._saved_mlp import check_state, saved_mlp
         check_state(backward_state)
@@ -337,6 +348,7 @@ class NVFP4MLP(torch.nn.Module):
         check_state(backward_state)
         self.backward_state=backward_state
         self.in_features,self.hidden_features,self.out_features=in_features,hidden_features,out_features
+        config = _shape_default(config, hidden_features)
         self.config=config
         self._config_key=_key(config)
         from ._nvfp4_mlp_autotune import deferred_spec
@@ -351,6 +363,8 @@ class NVFP4MLP(torch.nn.Module):
             torch.nn.init.trunc_normal_(w,std=.02,a=-.04,b=.04)
 
     def forward(self,x):
+        if hasattr(self, '_rtx_owned'):
+            return self._rtx_owned(x)
         selected=self._shape_configs.get(self._shape_key(x))
         if selected is None and self._first_hit_spec is not None:
             from ._nvfp4_mlp_autotune import selected_mlp

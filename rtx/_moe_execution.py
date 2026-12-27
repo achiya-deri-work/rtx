@@ -39,7 +39,8 @@ class Builder:
                     or config.prepared.active_prefix):
                 raise ValueError("Slot handoff requires saved full-row SiTU outputs")
             phase = phase.removeprefix('slots_')
-        self.reuse_situ = phase in ('reuse_situ_product_forward', 'reuse_situ_product_backward')
+        self.reuse_situ = phase in ('reuse_situ_product_forward', 'reuse_situ_product_backward',
+                                    'reuse_product_forward', 'reuse_product_backward')
         if self.reuse_situ:
             phase = phase.removeprefix('reuse_')
         self.frozen_situ = phase == 'situ_frozen_forward'

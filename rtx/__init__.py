@@ -186,6 +186,9 @@ _STABLE_EXPORTS = (
 
 
 def __getattr__(name: str):
+    if name == 'optim':
+        from importlib import import_module
+        return import_module('.optim', __name__)
     try:
         module_name, attribute = _LAZY_EXPORTS[name]
     except KeyError as exc:

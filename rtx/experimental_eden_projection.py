@@ -67,7 +67,12 @@ class _Projection(torch.autograd.Function):
         ctx.join = join
         ctx.dw_tile = dw_tile
         ctx.joint_dy = joint_dy
-        if packing == "separate":
+        if isinstance(packing, tuple):
+            from ._frozen_eden import _fixed_operand
+            qx, sx, outer = _fixed_operand(x, False)
+            fixed = True
+            a, b = (qx, sx, outer[:1]), (*packing, outer[1:])
+        elif packing == "separate":
             a, b = _operand(x), _operand(w)
         else:
             fixed = packing == "fixed"

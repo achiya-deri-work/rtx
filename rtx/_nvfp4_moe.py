@@ -106,6 +106,9 @@ class NVBuilder(Builder):
                 -7, self.tensor((n, d), torch.float32, output=True), "combine"
             )
             return self
+        published = self.phase == "nvfp4_backward_dual_published"
+        if published:
+            self.phase = "nvfp4_backward_dual"
         fast = self.phase.endswith("_fast")
         base = self.phase.removesuffix("_striped").removesuffix("_local")
         if base.removesuffix("_fast").removesuffix("_dot") not in (
@@ -122,7 +125,7 @@ class NVBuilder(Builder):
             p = self.config.prepared
             quant = replace(p.quant, num_warps=8, transposed_tile_rows=64)
             self.config = replace(self.config, prepared=replace(p, quant=quant))
-        qdt, qgut = self.prepare(
+        qdt, qgut = ((-12, -13), (-14, -15)) if published else self.prepare(
             (
                 (-3, e, d, h, "transpose", False, False),
                 (-2, e, 2 * h, d, "transpose", False, False),
@@ -589,7 +592,7 @@ def _gate_impl(
         or max(e * m * max(width, d), w.numel(), x.numel(), inverse.numel()) >= 2**31
         or torch.cuda.get_device_capability(x.device) != (12, 0)
         or any(
-            t.dtype != dt or not t.is_contiguous() or x.device != t.device
+            t.dtype != dt or (not t.is_contiguous() and not (t is w and packed is not None)) or x.device != t.device
             for t, dt in (
                 (x, torch.bfloat16),
                 (w, torch.bfloat16),
@@ -646,8 +649,6 @@ def _gate_impl(
                 quant = compile_nvfp4_quant(e * width, d, cfg)
             quant(wf if wf.data_ptr() % 16 == 0 else wf.clone(), aw, sw, factors[1:])
         else:
-            if policy != "amax":
-                raise ValueError("Packed expert weights require AMAX")
             aw, sw = _checked_weights(w, packed, scales)
         out = x.new_empty((e * m, width))
         gemm = pingpong_config(fp4=True, tile_k=256 if d % 256 == 0 else 128)

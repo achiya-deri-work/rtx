@@ -2695,6 +2695,8 @@ class MXFP8Linear(nn.Module):
         )
 
     def forward(self, x: torch.Tensor | MXFP8Tensor) -> torch.Tensor:
+        if hasattr(self, '_rtx_owned'):
+            return self._rtx_owned(x)
         if self.weight_mode == "prequantized":
             packed_weight = self.packed_weight
             assert packed_weight is not None

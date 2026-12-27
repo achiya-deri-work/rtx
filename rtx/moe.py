@@ -225,7 +225,7 @@ def _static_family(key):
     return _parse(key).family
 
 
-def _validate(x, gu, down, ids, weights, inverse, *, variable_routes=False):
+def _validate(x, gu, down, ids, weights, inverse, *, variable_routes=False, prepared=False):
     if (x.ndim!=2 or gu.ndim!=3 or down.ndim!=3 or min(x.shape)<=0
             or min(gu.shape)<=0 or gu.shape[1]%2):
         raise ValueError('Expected X[N,D], gate/up[E,2H,D], down[E,D,H]')
@@ -241,7 +241,8 @@ def _validate(x, gu, down, ids, weights, inverse, *, variable_routes=False):
         raise ValueError('Expected expert IDs/weights [E,C] and inverse [N,K]')
     if not variable_routes and ids.shape[1]*e < n*inverse.shape[1]:
         raise ValueError('Insufficient scheduled expert capacity')
-    if any(t.device!=x.device or not t.is_contiguous() for t in (x,gu,down,ids,weights,inverse)):
+    operands = (x,ids,weights,inverse) if prepared else (x,gu,down,ids,weights,inverse)
+    if gu.device!=x.device or down.device!=x.device or any(t.device!=x.device or not t.is_contiguous() for t in operands):
         raise ValueError('All expert operands and routing metadata must be contiguous on one device')
     if any(t.dtype!=torch.bfloat16 for t in (x,gu,down)):
         raise TypeError('Expert inputs/parameters must be BF16')
@@ -691,6 +692,12 @@ class BalancedMoE(nn.Module):
         original_shape=x.shape
         x,cu_seqlens=self._input_layout(x,cu_seqlens)
         route=self.router(x,cu_seqlens=cu_seqlens)
+        if hasattr(self, '_rtx_routed'):
+            if hasattr(self._rtx_routed, "joint"):
+                joined = self._rtx_routed.joint(x, route)
+                if joined is not None:
+                    return joined.view(original_shape)
+            return self._with_shared(x,self._rtx_routed.routed(x,route),original_shape)
         gu,down=self.gate_up.weight,self.down.weight
         if self.backend in ('torch','bf16'):
             output=torch_routed_experts(x,gu,down,route)
@@ -727,7 +734,9 @@ class BalancedMoE(nn.Module):
 
     def _with_shared(self,x,output,original_shape,*,use_seed=False):
         for gate,down in zip(self.shared_gate_up,self.shared_down):
-            if self.backend in ('torch','bf16'):
+            if hasattr(gate, '_rtx_shared'):
+                shared=gate._rtx_shared(x)
+            elif self.backend in ('torch','bf16'):
                 h=down.weight.shape[1]
                 proj=torch.nn.functional.linear(x,gate.weight).float()
                 hidden=(torch.nn.functional.silu(proj[:,:h])*proj[:,h:]).bfloat16()

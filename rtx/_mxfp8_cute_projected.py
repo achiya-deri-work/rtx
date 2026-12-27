@@ -6,7 +6,7 @@ from torch.library import custom_op
 
 from . import _mxfp8_cute as mx
 from ._qk_mxfp8_projected import _backward_output, _project_dw, _project_output
-from .kernels.qk_mxfp8_projection import dgrad_zero_dq
+from .kernels.qk_mxfp8_projection import dgrad_zero_dq, packed_output_dw_dgrad
 
 
 def _cross_inverse(dq, dk, tables, state, schedule, combined):
@@ -195,15 +195,20 @@ class _Projected(torch.autograd.Function):
         n = 6 if ctx.cross else 4
         tables, state = saved[:n], saved[n:]
         out, codes, _ = _backward_output(state[0], (scales,) if ctx.packed_output else (), ctx.restore)
-        if ctx.fp32_dw and ctx.restore and ctx.packed_output:
-            # FP32 output prevents reduced-precision split-K in the BF16 GEMM.
-            # Share the restored O with the delta kernel and round dW once.
-            dweight = torch.mm(dy.T, out.flatten(1), out_dtype=torch.float32).bfloat16()
+        if codes is not None and ctx.needs_input_grad[3]:
+            dweight, y, ys, delta, scratch = packed_output_dw_dgrad(
+                dy, weight, out, codes, cu, ctx.options[0]
+            )
         else:
-            dweight = _project_dw(out, codes, None, dy) if ctx.needs_input_grad[3] else None
-        y, ys, delta, scratch = dgrad_zero_dq(
-            dy, weight, out, cu, ctx.options[0], head_major=True, out_scales=codes
-        )
+            if ctx.fp32_dw and ctx.restore and ctx.packed_output:
+                # FP32 output prevents reduced-precision split-K in the BF16 GEMM.
+                # Share the restored O with the delta kernel and round dW once.
+                dweight = torch.mm(dy.T, out.flatten(1), out_dtype=torch.float32).bfloat16()
+            else:
+                dweight = _project_dw(out, codes, None, dy) if ctx.needs_input_grad[3] else None
+            y, ys, delta, scratch = dgrad_zero_dq(
+                dy, weight, out, cu, ctx.options[0], head_major=True, out_scales=codes
+            )
         # Match the byte ABI used for the saved Q/K/V payloads.
         grads = _backward(
             y.view(torch.uint8),

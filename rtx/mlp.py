@@ -1044,6 +1044,8 @@ class MXFP8MLP(torch.nn.Module):
         return result.train(gate.training)
 
     def forward(self,x,*,norm_weight=None,norm_policy="standard",norm_eps=1e-5,norm_warps=4,residual=None):
+        if hasattr(self, '_rtx_owned'):
+            return self._rtx_owned(x,norm_weight=norm_weight,norm_eps=norm_eps,norm_policy=norm_policy,residual=residual)
         if residual is not None or norm_weight is not None or norm_policy != "standard" or norm_eps != 1e-5 or norm_warps != 4:
             config,precision=self._shape_configs.get(self._shape_key(x),(self._config,self.precision))
             if self._first_hit_spec is not None:

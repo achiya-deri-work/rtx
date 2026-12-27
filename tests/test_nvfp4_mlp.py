@@ -328,3 +328,15 @@ def test_zero_input():
     gradients=torch.autograd.grad(y,(x,layer.gate_up_weight,layer.down_weight),torch.ones_like(y))
     assert int(y.count_nonzero())==0
     assert all(int(g.count_nonzero())==0 for g in gradients)
+
+
+def test_wide_down_shape_default():
+    narrow=rtx.NVFP4MLP(1024,2048,device="meta")
+    wide=rtx.NVFP4MLP(1024,2560,device="meta")
+    assert narrow.config.down.region_ownership=="cta_cached"
+    assert wide.config==replace(narrow.config,down=replace(narrow.config.down,region_ownership="cta"))
+    assert wide.config.rejection(8192,1024,2560,1024) is None
+    explicit=rtx.NVFP4MLP(1024,2560,device="meta",config=NVFP4MLPConfig())
+    assert "register-cached" in explicit.config.rejection(8192,1024,2560,1024)
+    x=torch.empty((8192,1024),device="meta",dtype=torch.bfloat16)
+    assert rtx.nvfp4_mlp(x,wide.gate_up_weight,wide.down_weight).shape==x.shape

@@ -341,10 +341,11 @@ class NormMomentum:
     parts: int
     unroll: int = 2
     threads: int = 256
+    elements: int = 196608
 
     def __post_init__(self):
         if (
-            self.parts not in (5, 9)
+            (self.elements, self.parts) not in ((196608, 5), (196608, 9), (262144, 3), (262144, 6))
             or self.unroll not in (2, 4, 8)
             or self.threads not in (128, 256)
         ):
@@ -353,7 +354,7 @@ class NormMomentum:
     @cute.jit
     def __call__(self, m, args, n: Int32, d: Int32, stream):
         self.kernel(m, *args).launch(
-            grid=(n // 196608 * self.parts * (512 // self.threads), 1, 1),
+            grid=(n // self.elements * self.parts * (512 // self.threads), 1, 1),
             block=(self.threads, 1, 1),
             stream=stream,
         )
@@ -366,10 +367,10 @@ class NormMomentum:
         base = idx % (self.parts * 512)
         sums = cute.make_rmem_tensor(4, Float32)
         sums.fill(0.0)
-        for k in cutlass.range((96 + self.parts - 1) // self.parts, unroll=self.unroll):
+        for k in cutlass.range((self.elements // 2048 + self.parts - 1) // self.parts, unroll=self.unroll):
             j4 = base + k * self.parts * 512
-            if j4 < 49152:
-                i = mat * 196608 + j4 * 4
+            if j4 < self.elements // 4:
+                i = mat * self.elements + j4 * 4
                 out = _lookahead4(m, grad, clip, i)
                 for j in cutlass.range_constexpr(4):
                     v = Float32(BFloat16(out[j]))
@@ -389,13 +390,13 @@ class FinishNorm:
     parts: int
 
     def __post_init__(self):
-        if self.parts not in (5, 9):
+        if self.parts not in (3, 5, 6, 9):
             raise ValueError("Unsupported norm partition count")
 
     @cute.jit
     def __call__(self, x, args, n: Int32, d: Int32, stream):
         self.kernel(x, args[0]).launch(
-            grid=(n, 1, 1), block=(16 * (self.parts + 1), 1, 1), stream=stream
+            grid=(n, 1, 1), block=(32 * ((self.parts + 1) // 2), 1, 1), stream=stream
         )
 
     @cute.kernel

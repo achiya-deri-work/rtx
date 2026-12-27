@@ -3569,6 +3569,8 @@ class NVFP4Linear(nn.Module):
         )
 
     def forward(self, x: torch.Tensor | NVFP4Tensor) -> torch.Tensor:
+        if hasattr(self, '_rtx_owned'):
+            return self._rtx_owned(x)
         if self.weight_mode == "prequantized":
             if self.scaling == "jit_row_region":
                 raise NotImplementedError(

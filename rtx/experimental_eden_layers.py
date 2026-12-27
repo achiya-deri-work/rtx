@@ -165,6 +165,8 @@ class EdenProjection(_TrainingLayer):
         return tune_eden_projection(x, self.weight, packing="fixed", **options)
 
     def forward(self, x):
+        if hasattr(self, '_rtx_owned'):
+            return self._rtx_owned(x)
         result = self.tuning_result(x)
         if self.gradient_policy == "direct":
             project = direct_projection
@@ -268,6 +270,8 @@ class EdenSiTU(_TrainingLayer):
         )
 
     def forward(self, x):
+        if hasattr(self, '_rtx_owned'):
+            return self._rtx_owned(x)
         result = self.tuning_result(x)
         return situ_eden(
             x,

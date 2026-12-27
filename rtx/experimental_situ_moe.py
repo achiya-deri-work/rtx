@@ -541,6 +541,7 @@ def _routed(
     graph_cast,
     fixed_weight_scale=False,
     weight_pack=(),
+    norm_leaves=(None, None),
 ):
     from .moe import _validate
 
@@ -557,6 +558,7 @@ def _routed(
         weights,
         inverse,
         variable_routes=len(route) == 4,
+        prepared=bool(weight_pack),
     )
     n, d, e, _c, _k, cs = _layout(ids, inverse, x.shape[1])
     h = down_weight.shape[2]
@@ -601,8 +603,18 @@ def _routed(
         raise ValueError(
             "scatter_input requires full balanced slots, H128 square or H256 hidden RHT16, K<=8, N%128=D%256=0"
         )
-    if square_weights and not schedule.pack_scales:
-        raise ValueError("Square weights require packed scales")
+    # The internal square_weights plan bit also denotes ready-to-use dX
+    # panels. Optimizer-published H256 banks have two independent 1x16 fits.
+    directional = h == 256 and len(weight_pack) == 9
+    if directional and (
+        not panel_layout
+        or schedule.adjoint not in ("strips", "strips_wide")
+        or schedule.dx_panel != 128
+        or schedule.down_panel != 128
+    ):
+        raise ValueError("Directional H256 banks require hidden RHT16 strip derivatives and 128 panels")
+    if (square_weights or directional) and not schedule.pack_scales:
+        raise ValueError("Prepacked dX weights require packed scales")
     if schedule.adjoint in _PAIRED and (rotation_size != 16 or h != 128):
         raise ValueError("paired requires H128 and rotation_size=16")
     if schedule.partner_fusion != "none" and h != 128:
@@ -634,7 +646,7 @@ def _routed(
         0.5,
         schedule.plan(
             rotation_size=rotation_size,
-            square_weights=square_weights,
+            square_weights=square_weights or directional,
             graph_cast=graph_cast,
             fixed_weight_scale=fixed_weight_scale,
         ),
@@ -646,6 +658,7 @@ def _routed(
         route_gradient,
         panel,
         schedule.reverse_x,
+        *norm_leaves,
         *weight_pack,
     )
 
@@ -860,7 +873,7 @@ def _down_peaks_fake(x, w, z, weights):
     return x.new_empty(3, dtype=torch.float32)
 
 
-def _hidden_down(dy, index, weights, w, z, r, pre, plan, nx, ng, nd, nr, inverse):
+def _hidden_down(dy, index, weights, w, z, r, pre, plan, nx, ng, nd, nr, inverse, *, collect_norm=False):
     """Use P = G @ W for dRoute and dZ. Apply weights to Z in the dW partner."""
     from .experimental_situ_eden import _geometry, _join, _join_pair, _prepare, _product
 
@@ -992,7 +1005,7 @@ def _hidden_down(dy, index, weights, w, z, r, pre, plan, nx, ng, nd, nr, inverse
             sb,
             factors,
             [],
-            "plain",
+            "plain_norm" if collect_norm else "plain",
             plan.adjoint_warps,
             plan.dw_k128,
             e,

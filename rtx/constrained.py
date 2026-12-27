@@ -453,6 +453,8 @@ class ConstrainedMoE(BalancedMoE):
             )
         x, _ = self._input_layout(x, None)
         route = self.router(x)
+        if hasattr(self, '_rtx_routed'):
+            return self._with_shared(x, self._rtx_routed.routed(x, route), x.shape)
         if self.backend == "nvfp4_situ_eden":
             y = self._situ_routed(x, route, 0)
         elif self.backend == "nvfp4":
