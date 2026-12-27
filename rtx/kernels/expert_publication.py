@@ -285,6 +285,11 @@ class ReadPending(AdamPack):
 class MuonPack(BF16Apply):
     codec: AdamPack | None = None
     fit_unroll: int = 1
+    split_hidden: bool = False
+
+    @property
+    def split_down(self):
+        return self.down and self.split_hidden
 
     def __post_init__(self):
         super().__post_init__()
@@ -294,8 +299,11 @@ class MuonPack(BF16Apply):
             or self.fit_unroll not in (1, 2, 4)
         ):
             raise ValueError("Expected 64x128 publication")
+        if self.split_hidden and (self.hidden, self.width) != (128, 1024):
+            raise ValueError("Split publication requires H128 blocks of an H256 D1024 bank")
+        physical = self.hidden * (2 if self.split_hidden else 1)
         if self.codec.gate == self.down or (self.codec.rows, self.codec.width) != (
-            (self.width, self.hidden) if self.down else (2 * self.hidden, self.width)
+            (self.width, physical) if self.down else (2 * physical, self.width)
         ):
             raise ValueError("Inconsistent Muon bank")
 
@@ -320,6 +328,9 @@ class MuonPack(BF16Apply):
         rows = n // k
         r0 = b * (self.hidden * self.width // k) + r * 64
         c0 = c * 64
+        if cutlass.const_expr(self.split_down):
+            r0 = b // 2 * self.width + r * 64
+            c0 = b % 2 * 128
         # The last peak slot is read-only through this grid. Finalize replaces
         # it after every CTA has packed against the same preceding maximum.
         outer = peaks[n // 1024] * Float32(1 / 768)

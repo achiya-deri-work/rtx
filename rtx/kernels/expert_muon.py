@@ -89,6 +89,12 @@ class FullMomentum:
     """Store the Torch EMA and emit BF16 or scaled FP16 lookahead."""
 
     collect_norm: bool = False
+    # Optional [E,D,256] -> [E,2,D,128] lookahead. Master and EMA stay physical.
+    split_width: int = 0
+
+    def __post_init__(self):
+        if self.split_width and (self.collect_norm or self.split_width != 1024):
+            raise ValueError("Split lookahead requires D1024 and separate block norms")
 
     @cute.jit
     def __call__(self, m, args, n: Int32, d: Int32, stream):
@@ -101,6 +107,10 @@ class FullMomentum:
         grad, clip, direction = args[:3]
         i = (cute.arch.block_idx()[0] * 256 + cute.arch.thread_idx()[0]) * 4
         out = _lookahead4(m, grad, clip, i)
+        if cutlass.const_expr(self.split_width > 0):
+            row = i // 256
+            i = ((row // self.split_width * 2 + i // 128 % 2) * self.split_width
+                 + row % self.split_width) * 128 + i % 128
         if cutlass.const_expr(self.collect_norm):
             energy = Float32(0.0)
             for j in cutlass.range_constexpr(4):

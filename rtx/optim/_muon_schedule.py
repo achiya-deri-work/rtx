@@ -155,19 +155,24 @@ class _MXGroup:
         return self.units
 
 
-def advance(group, clip, rates, plan, worker):
+def advance(group, clip, rates, plan, worker, *, split_hidden=False):
     """Run under graph capture. No optimizer addresses live in a schedule."""
     main = torch.cuda.current_stream(clip.device)
     if plan.chunk and worker == main:
         raise RuntimeError("Muon overlap requires a separate stream")
     e, d, h = group.writers[1][0].shape
     mx = isinstance(group, _MXGroup)
+    if split_hidden:
+        if mx or (h, d) != (256, 1024) or plan.partial or plan.chunk % 2:
+            raise ValueError("Block Muon needs H256 D1024 with whole down matrices per chunk")
+        h = 128
+        e *= 2
     elements = h * d
     parts = norm_parts(clip.device, e, h, d) if plan.partial else (0, 0)
     # Alternating slots are allocated on the stream that joins the work.
     # The worker waits until the previous user of its slot has published.
     work = [
-        torch.empty_like(p.grad).view(-1, d if i else h, p.size(-1))
+        torch.empty_like(p.grad).view(-1, d if i else h, h if i else d)
         for i, (p, _) in enumerate(group.writers[:2])
     ]
     if mx:
@@ -191,7 +196,9 @@ def advance(group, clip, rates, plan, worker):
         x = work[slot]
         m, grad = w.m.view_as(x), p.grad.view_as(x)
         k = parts[slot]
-        op = NormMomentum(k, elements=elements) if k else FullMomentum()
+        op = NormMomentum(k, elements=elements) if k else FullMomentum(
+            split_width=d if split_hidden and slot else 0
+        )
         for j in range(0, len(x), chunk):
             sl = slice(j, j + chunk)
             extra = (partials[slot][sl],) if k else ()
@@ -239,7 +246,11 @@ def advance(group, clip, rates, plan, worker):
                 publish_unroll=8,
             )
         else:
-            writer = replace(w.writer, fit_unroll=plan.fit, stages=plan.publish_stages)
+            writer = replace(w.writer, fit_unroll=plan.fit, stages=plan.publish_stages,
+                             hidden=h, split_hidden=split_hidden)
+        gram = getattr(w, "gram", None)
+        if split_hidden and gram is not None:
+            gram = replace(gram, rows=h)
         _gram.symmetric(
             work[i % 2],
             w.master,
@@ -247,7 +258,7 @@ def advance(group, clip, rates, plan, worker):
             rates,
             writer=writer,
             peaks=None if mx else w.peaks,
-            gram=getattr(w, "gram", None),
+            gram=gram,
             normalized=True,
             segment=e if plan.split else 0,
             apply=op,

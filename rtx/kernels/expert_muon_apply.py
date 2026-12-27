@@ -56,6 +56,10 @@ class BF16Apply:
     width: int = 768
     collect_peaks: bool = True
 
+    @property
+    def split_down(self):
+        return False
+
     def __post_init__(self):
         if self.hidden not in (128, 256) or self.width not in (512, 768, 1024):
             raise ValueError("Unsupported expert geometry")
@@ -166,6 +170,11 @@ class BF16Apply:
                         + c * 64
                         + lane * 4
                     )
+                    if cutlass.const_expr(self.split_down):
+                        # Inverse of FullMomentum's lookahead mapping. Each CTA
+                        # publishes one 64x128 half of the physical down bank.
+                        pos = ((b // 2 * self.width + r * 64 + part * 8 + warp)
+                               * 256 + b % 2 * 128 + lane * 4)
                     raw = stream_read_f4(outputs[0], pos)
                     for j in cutlass.range_constexpr(4):
                         prefetched[part, j] = raw[j]
