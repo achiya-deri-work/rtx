@@ -124,11 +124,11 @@ class Trainer:
             return
         print('warming', slots, flush=True)
         buf = tuple(t.cuda() for t in batch)
-        ids, labels, pos, cu = buf
+        ids, labels, pos, *head_args, cu = buf
 
         def run():
             self.model.zero_grad(set_to_none=True)
-            logits = self.model(ids, pos, cu)
+            logits = self.model(ids, pos, cu, *head_args)
             loss = F.cross_entropy(logits, labels)
             loss.backward()
             # Each graph owns different leaf gradients. Publish into common optimizer storage.

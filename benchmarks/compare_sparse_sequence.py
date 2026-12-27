@@ -28,7 +28,9 @@ def records(path):
     steps = cfg["steps"]
     if (done["steps"] != steps or done["stream"] != history[steps]["stream"]
             or cfg["execution"] != "wide" or cfg["outer_scales"] != "hybrid"
-            or cfg["expert_optimizer"] != "full_split"):
+            or cfg["expert_optimizer"] != (
+                "adamw" if cfg.get("optimizer_study") in ("A", "D") else "full_split"
+            )):
         raise ValueError(f"Unexpected or incomplete study: {path}")
     return cfg, history, done
 
@@ -139,10 +141,13 @@ def evaluate(path, corpus, output, *, measure_qb=False):
         "holdout_stream": fingerprint(t for pair in batches for t in pair),
     }
     batches = [(ids.cuda(), labels.cuda()) for ids, labels in batches]
-    for key in ("residual_k", "moe_group64_k"):
+    for key in ("residual_k", "moe_group64_k", "optimizer_study", "initial_shared",
+                "dense_interfaces", "attention_optimizer", "interface_study", "tied_classifier"):
         if key in cfg:
             result[key] = cfg[key]
     model = Encoder("silu", cfg["forward"], attention=cfg["attention"],
+                    dense_interfaces=cfg.get("dense_interfaces", False),
+                    interface_study=cfg.get("interface_study"),
                     residual_k=cfg.get("residual_k"), moe_group64_k=cfg.get("moe_group64_k"))
     model.load_state_dict(ckpt["model"])
     model.cuda().eval()

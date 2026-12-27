@@ -300,6 +300,9 @@ class ExpertTrainer(ScaleTrainer):
         }:
             raise RuntimeError("AdamW parameter partition mismatch")
 
+    def step_dense(self):
+        self.opt.step()
+
     def update_dense(self):
         small = [m.grad for _, m in self.small]
         large = [p.grad for p, _, _ in self.large]
@@ -309,7 +312,7 @@ class ExpertTrainer(ScaleTrainer):
         norm = torch.linalg.vector_norm(torch.stack(norms))
         clip = (1.0 / (norm + 1e-6)).clamp(max=1.0)
         torch._foreach_mul_(small, clip)
-        self.opt.step()
+        self.step_dense()
         torch._foreach_copy_(*zip(*self.small, strict=True))
         return norm, clip
 

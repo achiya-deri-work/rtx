@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optimizer coverage · RTX 303M</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#16293c;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,.nav{max-width:1300px;margin:auto;padding:0 3vw}header{background:#12273b;color:#fff}
+.nav,.row,.tools,.tabs,.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.nav,.row{justify-content:space-between}.nav{min-height:60px;padding-block:10px}.brand{font-size:13px;letter-spacing:.09em;font-weight:700}.brand svg{width:30px}
+.nav span{color:#b4c5d8;font-weight:500;letter-spacing:0}.status{font-size:13px;color:#9ce5ce}
+h1,h2,p{margin:0}h1{font-size:clamp(26px,3vw,34px);letter-spacing:-.045em;font-weight:700}h2{font-size:18px;letter-spacing:-.025em}p,.note,label{color:#516779}p,.note{font-size:13px}.lead{padding:25px 0 20px}.lead p{font-size:14px}
+button,select{border:1px solid #ced9e3;border-radius:7px;font:inherit;font-size:13px;padding:7px 11px;background:white;color:inherit;cursor:pointer}button:hover,select:hover{border-color:#708499}button:focus-visible,select:focus-visible{outline:3px solid #7cbbfa}
+.tabs{border:1px solid #d6dfe7;gap:0;padding:3px;border-radius:9px;background:#fff}.tabs button{border:0;padding:6px 12px;font-weight:600}.tabs [aria-pressed=true]{background:#1a354e;color:white}
+section,.plot{border:1px solid #dce4eb;background:white;border-radius:13px;box-shadow:0 2px 4px #182e4904;overflow:hidden}
+section{margin-bottom:18px}.pad{padding:17px 20px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}
+td,th{padding:11px 16px;text-align:right;border-bottom:1px solid #e6ecf1}
+th{font-size:12px;font-weight:600;color:#52697d;background:#f7f9fb}
+td:first-child,th:first-child{text-align:left;padding-left:20px}td:first-child{font-weight:600}tr:last-child td{border:0}
+tbody tr:hover{background:#f5f9fd}.letter{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;background:var(--ink);color:white;font-weight:700;margin-right:10px;font-size:13px}
+.best{color:#076a56;font-weight:750;background:#ebf9f4}.foot{padding:11px 20px;background:#f9fafc;border-top:1px solid #e6ecf1}
+#legend{display:flex;gap:6px;flex-wrap:wrap}#legend button{padding:4px 9px;color:var(--ink);border-color:currentColor;font-weight:700}#legend button:before{content:"";display:inline-block;width:16px;margin:0 6px 3px 0;border-top:3px solid currentColor}#legend [aria-pressed=false]{opacity:.38;text-decoration:line-through}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:12px}.plot{padding:14px 14px 6px}.plot select{font-size:15px;font-weight:650;border:0;padding:5px 0;max-width:92%}
+.chart{position:relative}.chart svg{display:block;width:100%;overflow:visible;touch-action:pan-y}.controls{margin:18px 0 12px;gap:10px}
+#tip{display:none;position:fixed;z-index:5;pointer-events:none;background:#10253bf5;color:white;box-shadow:0 5px 24px #12293e30;padding:10px 15px;border-radius:9px;min-width:168px}
+#tip div{display:flex;justify-content:space-between;gap:15px}#tip b{display:block;margin-bottom:4px}
+.details{margin:24px 0 36px}.good{color:#066f58}.bad{color:#ab492f}.meter{display:flex;align-items:center;justify-content:flex-end;gap:9px}.track{width:69px;background:#eaf0f5;border-radius:4px;overflow:hidden}.track div{height:6px;background:var(--ink)}
+#byseed td:nth-child(2){text-align:left}#byseed th:nth-child(2){text-align:left}#byseed td:first-child{padding-block:9px}
+@media(max-width:920px){.grid{grid-template-columns:1fr}.pad{padding:12px 14px}td,th{padding:9px 11px}.brand span{display:none}.lead{padding:16px 0}.track{display:none}.tools{gap:6px}.status{font-size:12px}.nav{gap:5px}.foot{padding:10px 14px}.tabs button{padding-inline:9px}}
+</style>
+<header><div class="nav"><div class="brand"><svg viewBox="0 0 30 24" fill="none" stroke="#73e7c9" stroke-width="3"><path d="M2 20 10 11 16 15 28 3"/><path opacity=".5" d="M1 12 9 3 15 7"/></svg>RTX LAB <span> / &nbsp; Sparse byte encoder</span></div><div class="tools"><div class="status">✓ 15 runs verified</div><button id="csv" style="color:#183047">↓ Results CSV</button></div></div></header>
+<main>
+<div class="row lead"><div><h1>Optimizer coverage</h1><p>303M MoE &nbsp;·&nbsp; 3,000 updates &nbsp;·&nbsp; 92.16M tokens per run &nbsp;·&nbsp; RTX 5090</p></div><div class="tabs" id="seeds" aria-label="Seed"></div></div>
+<section><div class="row pad"><div><h2>Final checkpoint</h2><p id="sample"></p></div><label>Compare with &nbsp;<select id="base"></select></label></div>
+<div class="scroll"><table><thead><tr><th>Optimizer and interfaces</th><th>Held-out loss ↓</th><th>Δ loss</th><th>Held-out acc ↑</th><th>Val loss</th><th>Val acc</th><th>kTok/s ↑</th><th>Peak GiB</th><th>GPU</th></tr></thead><tbody id="scores"></tbody></table></div>
+<div class="foot note">Muon covers gate, up and down per expert. Attention adds separate Q, K, V and O solves. Both identity-initialized interfaces use AdamW, as do the tied embedding, routers and norms.</div>
+</section>
+<div class="row controls"><h2>Learning curves</h2><div id="legend"></div><div class="tools"><select id="axis" aria-label="Horizontal axis"><option value="step">Optimizer steps</option><option value="sec">Training seconds</option></select><select id="start" aria-label="Chart range"><option value="0">Full run</option><option value="500">From 500</option><option value="1500">From 1,500</option><option value="2500">From 2,500</option></select></div></div>
+<div class="grid" id="charts"></div>
+<div class="row"><p>Hover or tap for values. Toggle letters to isolate arms. The insets show the final 1,500 steps when the full run is selected.</p><button id="reset">Reset curves</button></div>
+<section class="details"><div class="pad"><h2>Paired held-out differences</h2><p>All three seeds, first arm minus second. Green favors the first arm. Accuracy changes are percentage points.</p></div>
+<div class="scroll"><table id="byseed"><thead><tr><th>Pair</th><th>Change</th><th>841 Δ loss</th><th>842 Δ loss</th><th>843 Δ loss</th><th>Mean Δ loss</th><th>Mean Δ acc</th><th>Loss wins</th></tr></thead><tbody></tbody></table></div></section>
+<section><div class="row pad"><div><h2>Training diagnostics</h2><p>Layer readings use the fixed validation probe. Matrix statistics use the median across the selected role.</p></div><div class="tools"><select id="layer" aria-label="Layer"></select><select id="role" aria-label="Matrix role"></select></div></div>
+<div class="grid" id="diagnostics"></div></section>
+<section><div class="pad"><h2>Time and memory</h2><p>First recorded validation loss ≤ 0.70 at 500-step intervals. GPU assignments vary by seed. Use the CSV for per-GPU comparisons.</p></div>
+<div class="scroll"><table><thead><tr><th>Arm</th><th>To ≤ 0.70</th><th>Training</th><th>Train kTok/s</th><th>With eval &amp; saves</th><th>Peak allocated</th></tr></thead><tbody id="timing"></tbody></table></div></section>
+<p class="details">60 × 512 tokens per update · NVFP4 expert forward · MXFP8 expert backward and attention · Peak LR 0.00035 · Nesterov 0.95 · 5 Newton–Schulz iterations · Global clip 1. Peak allocated memory includes checkpoint diagnostics. Curves average corresponding updates across selected runs. The last fifth of training uses 15% masking after 30% masking earlier.</p>
+</main><div id="tip"></div>
+<script>
+const data=/*STUDY_DATA*/;
+const $=id=>document.getElementById(id), runs=data.runs, arms=[...'ABCDE'], seeds=[841,842,843];
+const labels=['AdamW','Expert Muon','Expert + attention Muon','AdamW + interfaces','Expert + attention Muon + interfaces'];
+const colors=['#45679d','#c25d18','#087e78','#92509e','#3741ca'];
+const color=a=>colors[arms.indexOf(a)], label=a=>labels[arms.indexOf(a)];
+const avg=arr=>arr.reduce((s,v)=>s+v,0)/arr.length, fixed=(x,n=4)=>x.toFixed(n), pct=x=>fixed(x*100,2)+'%';
+const key=a=>`<span class="letter" style="--ink:${color(a)}">${a}</span>`;
+const delta=(v,n=4,acc=false)=>`<span class="${v===0?'':(acc?v>0:v<0)?'good':'bad'}">${v>0?'+':''}${fixed(v,n)}</span>`;
+const opts=items=>Object.entries(items).map(([v,n])=>`<option value="${v}">${n}</option>`).join('');
+let seed=0,visible=new Set(arms);
+const selected=(a,s=seed)=>runs.filter(r=>r.arm===a&&(!s||r.seed===s));
+const val=(a,k,s=seed)=>avg(selected(a,s).map(r=>r[k]));
+$('base').innerHTML=opts(Object.fromEntries(arms.map(a=>[a,a+' · '+label(a)])));
+$('seeds').innerHTML=[0,...seeds].map(s=>`<button data-seed="${s}">${s||'3-seed mean'}</button>`).join('');
+$('legend').innerHTML=arms.map(a=>`<button style="--ink:${color(a)}" data-arm="${a}" title="${label(a)}">${a}</button>`).join('');
+$('layer').innerHTML='<option value="all">All layers</option>'+Array.from({length:8},(_,i)=>`<option value="${i}">Layer ${i+1}</option>`).join('');
+$('role').innerHTML=opts({q:'Query',k:'Key',v:'Value',out:'Attention out',gate:'Gate',up:'Up',down:'Down',input_proj:'Input interface',output_proj:'Output interface',embed:'Tied embedding','router.projection_weight':'Router projection','router.expert_tokens':'Expert tokens',pre:'Pre-attention norm',mid:'Pre-expert norm',norm:'Final norm'});
+function tables(){
+ document.querySelectorAll('[data-seed]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.seed===seed));
+ $('sample').textContent=(seed?'Seed '+seed:'Mean across three seeds')+' · '+data.documents+' unseen documents · '+data.targets.toLocaleString('en-US')+' masked bytes · Sequence routing';
+ let b=$('base').value, best=Math.min(...arms.map(a=>val(a,'loss'))), hi=Math.max(...arms.map(a=>val(a,'acc')));
+ $('scores').innerHTML=arms.map(a=>{
+  let loss=val(a,'loss'),acc=val(a,'acc');
+  return `<tr><td>${key(a)}${label(a)}</td><td class="${loss===best?'best':''}">${fixed(loss)}</td><td>${a===b?'—':delta(loss-val(b,'loss'))}</td><td class="${acc===hi?'best':''}">${pct(acc)}</td><td>${fixed(val(a,'val'))}</td><td>${pct(val(a,'valAcc'))}</td><td><div class="meter"><div class="track"><div style="--ink:${color(a)};width:${val(a,'speed')/6.5}%"></div></div>${fixed(val(a,'speed'),1)}</div></td><td>${fixed(val(a,'peak'),2)}</td><td>${seed?selected(a)[0].gpu:'Both'}</td></tr>`
+ }).join('');
+ $('timing').innerHTML=arms.map(a=>`<tr><td>${key(a)}${label(a)}</td>${['crossing','seconds','speed','wallSpeed','peak'].map((k,i)=>`<td>${fixed(val(a,k),i===4?2:1)}${i<2?' s':i===4?' GiB':''}</td>`).join('')}</tr>`).join('');
+}
+document.querySelector('#byseed tbody').innerHTML=[['BA','Expert Muon'],['CB','Add attention Muon'],['CA','Both Muon groups'],['DA','Interfaces with AdamW'],['EC','Interfaces with Muon'],['ED','Both Muon groups with interfaces'],['EA','Full recipe vs AdamW']].map(([[a,b],what])=>{
+ let ds=seeds.map(s=>val(a,'loss',s)-val(b,'loss',s));
+ return `<tr><td>${a} − ${b}</td><td>${what}</td>${[...ds,avg(ds)].map(v=>`<td>${delta(v,5)}</td>`).join('')}<td>${delta(100*(val(a,'acc',0)-val(b,'acc',0)),3,true)}</td><td>${ds.filter(v=>v<0).length} / 3</td></tr>`
+}).join('');
+
+const metrics={'val/loss':'Validation loss','val/accuracy':'Validation accuracy','train/loss':'Training loss','train/accuracy':'Training accuracy','train/grad_norm':'Gradient norm','train/clip_fraction':'Clipped steps','train/lr':'Learning rate','speed/tok_s':'Tokens per second','memory/allocated_gib':'Peak allocated GiB','weights/l2':'Model weight norm'};
+const layers={residual_rms:'Residual RMS',router_entropy:'Routing entropy',router_top1:'Top route weight',route_retention:'Route retention',gate_rms:'Gate RMS',up_rms:'Up RMS',product_rms:'SwiGLU output RMS',router_weight_rms:'Router weight RMS'};
+const matrices={update_over_weight:'Update / weight norm',change_over_prior:'Change / prior norm',l2:'Weight norm',rms:'Weight RMS',min:'Minimum weight',median:'Median weight',max:'Maximum weight',grad_l2:'Gradient norm'};
+const specs=[[metrics,'val/loss'],[metrics,'val/accuracy'],[metrics,'train/loss'],[metrics,'train/accuracy'],[layers,'residual_rms'],[matrices,'update_over_weight']];
+specs.forEach(([fields,initial],i)=>{
+ $(i<4?'charts':'diagnostics').insertAdjacentHTML('beforeend',`<div class="plot"><select id="measure${i}" aria-label="Chart ${i+1} metric">${opts(fields)}</select><div class="chart" id="plot${i}"></div></div>`);
+ $('measure'+i).value=initial;$('measure'+i).onchange=draw;
+});
+function pointValue(p,k){
+ if(k in matrices) return p.matrix?.[$('role').value]?.[k];
+ if(Array.isArray(p[k]))return $('layer').value==='all'?avg(p[k]):p[k][+$('layer').value];
+ return p[k]
+}
+function format(v,k,axis=false){
+ if(k.includes('accuracy')||['train/clip_fraction','route_retention','router_top1'].includes(k))return fixed(v*100,axis?1:2)+'%';
+ if(k==='speed/tok_s')return fixed(v/1000,axis?0:1)+'k';
+ if(k==='train/lr'||k==='update_over_weight'||Math.abs(v)>0&&Math.abs(v)<.001)return v.toExponential(axis?1:3);
+ return fixed(v,axis?(Math.abs(v)>10?1:3):5)
+}
+function series(k){
+ return [...visible].sort().map(a=>{
+  let rs=selected(a);
+  return [a,rs[0].points.map((p,i)=>{
+    let ys=rs.map(r=>pointValue(r.points[i],k));
+    return {s:p.step,x:avg(rs.map(r=>r.points[i][$('axis').value])),y:ys.every(Number.isFinite)?avg(ys):null}
+  }).filter(p=>p.s>=+$('start').value&&p.y!==null)]
+ }).filter(([,ps])=>ps.length)
+}
+function plot(container,k,lines,mini=false){
+ const w=Math.max(container.clientWidth,300),h=mini?144:218,L=68,R=w-22,T=14,B=h-31;
+ const all=lines.flatMap(([,ps])=>ps),min=Math.min(...all.map(p=>p.y)),max=Math.max(...all.map(p=>p.y));
+ let pad=(max-min)*.075||Math.abs(max)*.05||.01,low=min-pad,high=max+pad;
+ if(min>=0)low=Math.max(0,low);
+ let time=$('axis').value==='sec',lo=mini?Math.min(...all.map(p=>p.x)):time?Math.min(...all.map(p=>p.x),+$('start').value||0):+$('start').value;
+ let highX=Math.max(...all.map(p=>p.x)),x=v=>L+(R-L)*(v-lo)/(highX-lo||1),y=v=>T+(B-T)*(high-v)/(high-low);
+ let svg=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${({...metrics,...layers,...matrices})[k]} by ${time?'seconds':'step'}" font-size="11" fill="#576c80">`;
+ let n=mini?2:4;
+ for(let i=0;i<=n;i++){
+  let v=low+(high-low)*i/n;
+  svg+=`<path d="M${L} ${y(v)}H${R}" stroke="#e4eaf2"/><text x="${L-9}" y="${y(v)+4}" text-anchor="end">${format(v,k,true)}</text>`;
+ }
+ let dx=time?(highX-lo)/(w<420?3:4):500*(w<420&&!mini&&lo<1000?2:1);
+ for(let v=lo;v<=highX+.00001&&dx>0;v+=dx){
+  svg+=`<text x="${x(v)}" y="${B+20}" text-anchor="middle">${Math.round(v)}${time?'s':''}</text>`;
+ }
+ for(let [a,ps] of lines){
+  svg+=`<polyline points="${ps.map(p=>x(p.x)+','+y(p.y)).join(' ')}" stroke="${color(a)}" stroke-width="${ps.length>10?1.9:2.35}" stroke-linejoin="round" fill="none"/>`;
+  for(let p of ps.length>10?ps.slice(-1):ps) svg+=`<circle cx="${x(p.x)}" cy="${y(p.y)}" r="3.2" stroke="#fff" fill="${color(a)}"/>`;
+ }
+ container.insertAdjacentHTML('beforeend',svg+`<g class="guide"></g></svg>`);
+ let el=container.lastElementChild,guide=el.querySelector('.guide'),tip=$('tip');
+ function hover(e){
+  const bounds=el.getBoundingClientRect(),px=(e.clientX-bounds.left)*w/bounds.width;
+  let focus=all.reduce((a,b)=>Math.abs(x(a.x)-px)<Math.abs(x(b.x)-px)?a:b),picks=lines.map(([a,ps])=>[a,ps.find(p=>p.s===focus.s)]);
+  guide.innerHTML=(time?'':`<path d="M${x(focus.x)} ${T}V${B}" stroke="#94a4b5" stroke-dasharray="3 3"/>`)+picks.map(([a,p])=>`<circle cx="${x(p.x)}" cy="${y(p.y)}" r="5" fill="${color(a)}" stroke="white"/>`).join('');
+  tip.innerHTML=`<b>Step ${focus.s.toLocaleString('en-US')}</b>`+picks.map(([a,p])=>`<div><span>${a} ${time?' · '+fixed(p.x,1)+'s':''}</span><span>${format(p.y,k)}</span></div>`).join('');
+  tip.style.display='block';tip.style.left=Math.max(5,Math.min(innerWidth-tip.offsetWidth-8,e.clientX+14))+'px';tip.style.top=Math.max(6,Math.min(e.clientY+12,innerHeight-tip.offsetHeight-8))+'px';
+ }
+ el.onpointermove=hover;el.onpointerdown=hover;
+ el.onpointerleave=()=>{tip.style.display='none';guide.innerHTML=''};
+}
+function draw(){
+ $('tip').style.display='none';
+ document.querySelectorAll('[data-arm]').forEach(b=>b.setAttribute('aria-pressed',visible.has(b.dataset.arm)));
+ specs.forEach((_,i)=>{
+  let k=$('measure'+i).value,lines=series(k),c=$('plot'+i);c.innerHTML='';
+  if(!lines.length){c.innerHTML='<p class="pad">Select D or E to view the interface weights.</p>';return}
+  plot(c,k,lines);
+  if(i<2&&+$('start').value===0){
+   c.insertAdjacentHTML('beforeend','<div class="note" style="padding:9px 0 0 9px;border-top:1px solid #e7edf4">Final 1,500 steps · expanded scale</div>');
+   plot(c,k,lines.map(([a,ps])=>[a,ps.filter(p=>p.s>=1500)]),true);
+  }
+ })
+}
+$('legend').onclick=e=>{let a=e.target.dataset.arm;if(!a)return;if(visible.has(a)){if(visible.size>1)visible.delete(a)}else visible.add(a);draw()};
+$('seeds').onclick=e=>{if(e.target.dataset.seed==null)return;seed=+e.target.dataset.seed;tables();draw()};
+$('base').onchange=tables;
+for(let id of ['axis','start','role','layer'])$(id).onchange=draw;
+$('reset').onclick=()=>{visible=new Set(arms);for(let id of ['axis','start','role','layer'])$(id).selectedIndex=0;specs.forEach(([,k],i)=>$('measure'+i).value=k);draw()};
+$('csv').onclick=()=>{
+ const fields=Object.keys(runs[0]).filter(k=>k!=='points');
+ let text=[fields.join(','),...runs.map(r=>fields.map(k=>r[k]).join(','))].join('\n');
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download='optimizer-coverage-15-runs.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+window.onresize=draw;window.onscroll=()=>{$('tip').style.display='none'};tables();draw();
+</script>
+</html>

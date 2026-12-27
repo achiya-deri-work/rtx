@@ -1,4 +1,4 @@
-"""Matched 303M study. Only routed SwiGLU matrices receive Muon updates."""
+"""Matched 303M studies of expert and residual projection optimizers."""
 
 import csv
 import math
@@ -59,6 +59,19 @@ def configure(args, cfg):
         raise ValueError("Use Arm D with --execution wide --outer-scales hybrid")
     if args.eval_every != args.save_every or not args.keep_eval_checkpoints:
         raise ValueError("Retain every evaluation checkpoint")
+    study = "C" if getattr(args, "interface_study", None) else getattr(args, "optimizer_study", None)
+    if study:
+        expected = "adamw" if study in "AD" else "full_split"
+        if args.expert_optimizer != expected or getattr(args, "weight_pack", "forward") != "forward":
+            raise ValueError("Optimizer study requires matching expert optimizer and forward packing")
+        cfg.update(attention_optimizer="muon" if study in "CE" else "adamw",
+                   muon_matrices={"A": 0, "B": 1440, "C": 1472, "D": 0, "E": 1472}[study])
+        if expected == "adamw":
+            from benchmarks.sparse_update import FusedTrainer
+
+            cfg.update(expert_optimizer="adamw", muon=None, eval_every=args.eval_every,
+                       save_every=args.save_every, log_every=args.log_every)
+            return FusedTrainer
     cfg.update(
         optimizer="AdamW on non-experts only, FP32 beta=.9/.95 matrix wd=.1, global clip=1",
         expert_optimizer=args.expert_optimizer,
@@ -95,7 +108,12 @@ def configure(args, cfg):
         cfg["solver"] = (
             f"256 rows, five BF16 steps, 60 matrices per solve, EMA in groups of {chunk}"
         )
-        return partial(FullTrainer, symmetry=True, split=True, momentum_chunk=chunk)
+        trainer = FullTrainer
+        if study in ("C", "E"):
+            trainer = ResidualTrainer
+            cfg.update(optimizer="AdamW except experts and Q/K/V/O, FP32 beta=.9/.95 matrix wd=.1, global clip=1",
+                       attention_solver="independent square BF16 NS5, FP32 Nesterov")
+        return partial(trainer, symmetry=True, split=True, momentum_chunk=chunk)
     if args.expert_optimizer in ("full_overlap", "full_pair_overlap"):
         pair, chunk = full_modes()[args.expert_optimizer]
         solver = (
@@ -131,6 +149,66 @@ def configure(args, cfg):
         cfg["solver"] = "64 rows by momentum, single CTA FP16 Gram, 2x selected-row LR"
         return partial(MatrixTrainer, policy=MuonPolicy(fraction_scale=True))
     return MatrixTrainer
+
+
+def attention_masters(model, small):
+    """Use module identity so the router and vocabulary never enter Muon."""
+    masters = {id(p): w for p, w in small}
+    weights = []
+    for block in model.blocks:
+        for p, n in ((block.qkv.weight, 3), (block.out.weight, 1)):
+            w = masters[id(p)]
+            if w.shape != (n * D, D) or not w.is_contiguous():
+                raise ValueError("Expected contiguous QKV and output projections")
+            weights.append(w)
+    if len({id(w) for w in weights}) != 2 * DEPTH:
+        raise ValueError("Expected independent projections per layer")
+    return weights
+
+
+def attention_direction(grad, momentum):
+    """Torch Muon on a batch of independent square matrices in layer/QKVO order."""
+    beta = MUON["momentum"]
+    momentum.lerp_(grad, 1 - beta)
+    x = grad.lerp(momentum, beta).bfloat16()
+    x.div_(x.norm(dim=(-2, -1), keepdim=True).clamp_min_(MUON["eps"]))
+    for _ in range(MUON["ns_steps"]):
+        gram = torch.bmm(x, x.mT)
+        poly = torch.baddbmm(gram, gram, gram, beta=B, alpha=C)
+        x = torch.baddbmm(x, poly, x, beta=A)
+    return x
+
+
+class ResidualTrainer(FullTrainer):
+    """Share the expert clip, LR adjustment and decay for 768-wide projections."""
+
+    def __init__(self, model, **kwargs):
+        super().__init__(model, **kwargs)
+        self.attention = attention_masters(model, self.small)
+        selected = {id(w) for w in self.attention}
+        for group in self.opt.param_groups:
+            group["params"] = [w for w in group["params"] if id(w) not in selected]
+        remaining = {id(w) for g in self.opt.param_groups for w in g["params"]}
+        if remaining != {id(w) for _, w in self.small} - selected:
+            raise RuntimeError("Residual Muon partition mismatch")
+        self.attention_ema = self.lr.new_zeros(4 * DEPTH, D, D)
+
+    def step_dense(self):
+        super().step_dense()
+        grad = torch.cat([w.grad.view(-1, D, D) for w in self.attention])
+        direction = attention_direction(grad, self.attention_ema)
+        for layer, x in enumerate(direction.view(DEPTH, 4, D, D).unbind()):
+            qkv, out = self.attention[2 * layer:2 * layer + 2]
+            qkv.mul_(self.rates[0]).addcmul_(x[:3].view_as(qkv), self.rates[1])
+            out.mul_(self.rates[0]).addcmul_(x[3], self.rates[1])
+
+    def reset_optimizer(self):
+        super().reset_optimizer()
+        self.attention_ema.zero_()
+
+    def expert_state_dict(self):
+        return dict(super().expert_state_dict(), attention_ema=self.attention_ema,
+                    attention_layout="layer_qkvo")
 
 
 def parts(down, n):
@@ -275,6 +353,7 @@ class MatrixLog:
     def __init__(self, model, trainer, path):
         self.tensors = []
         self.path = path
+        self.before = None
         for (name, p), q, w in zip(
             model.named_parameters(), trainer.params, trainer.master, strict=True
         ):
@@ -283,9 +362,13 @@ class MatrixLog:
             self.tensors.append((name, p, w, torch.empty_like(w)))
 
     @torch.no_grad()
+    def before_update(self):
+        self.before = [w.clone() for _, _, w, _ in self.tensors]
+
+    @torch.no_grad()
     def write(self, step):
         rows = []
-        for name, p, w, last in self.tensors:
+        for index, (name, p, w, last) in enumerate(self.tensors):
             names, m = logical(name, w)
             _, published = logical(name, p)
             fields = summary(m)
@@ -299,6 +382,12 @@ class MatrixLog:
                     dim=1
                 ).clamp_min(1e-30)
                 fields.update({"grad_" + k: v for k, v in summary(g).items()})
+                if self.before is not None:
+                    _, prev = logical(name, self.before[index])
+                    fields["update_l2"] = (m - prev).flatten(1).norm(dim=1)
+                    fields["update_over_weight"] = fields["update_l2"] / prev.flatten(1).norm(
+                        dim=1
+                    ).clamp_min(1e-30)
             last.copy_(w)
             values = torch.stack(list(fields.values()), 1).tolist()
             for key, line in zip(names, values, strict=True):
@@ -325,6 +414,7 @@ class MatrixLog:
             writer.writeheader()
             writer.writerows(rows)
         tmp.replace(dest)
+        self.before = None
         out = {
             "weights/l2": math.sqrt(sum(r["l2"] ** 2 for r in rows)),
             "weights/min": min(r["min"] for r in rows),

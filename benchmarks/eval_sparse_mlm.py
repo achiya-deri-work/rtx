@@ -74,7 +74,7 @@ def heldout(data, cfg):
 
 
 def bf16_experts(model, ids):
-    x = model.embed(ids).bfloat16()
+    x = model.token_inputs(ids)
     tables = model.attention_inputs(ids)
     for b in model.blocks:
         x = b.attention(x, *tables)
@@ -90,7 +90,7 @@ def bf16_experts(model, ids):
         y = (out.view(-1, D)[inv].float() * w.flatten()[inv][..., None]).sum(1)
         x = x + b.expert_output(y).bfloat16()
     return F.linear(
-        model.norm(x.float()).bfloat16(), model.embed.weight[:MASK].bfloat16()
+        model.output_proj(model.norm(x.float()).bfloat16()), model.classifier_weight().bfloat16()
     ).float()
 
 
@@ -134,6 +134,8 @@ def evaluate(root, corpus, single=None):
             "situ" if arm == "situ" else "silu",
             recipe["forward"],
             attention=recipe.get("attention", "bf16"),
+            dense_interfaces=recipe.get("dense_interfaces", False),
+            interface_study=recipe.get("interface_study"),
             residual_k=recipe.get("residual_k"),
             moe_group64_k=recipe.get("moe_group64_k"),
         )

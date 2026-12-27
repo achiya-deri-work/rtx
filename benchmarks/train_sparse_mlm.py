@@ -356,8 +356,19 @@ class Block(nn.Module):
         return (x, y) if defer else x + y.bfloat16()
 
 
+class IdentityProjection(nn.Linear):
+    """Trainable change of basis without drawing from the initialization RNG."""
+
+    def __init__(self):
+        super().__init__(D, D, bias=False, dtype=torch.bfloat16)
+
+    def reset_parameters(self):
+        nn.init.eye_(self.weight)
+
+
 class Encoder(nn.Module):
-    def __init__(self, activation, precision="nvfp4", *, attention="bf16", residual_k=None, moe_group64_k=None):
+    def __init__(self, activation, precision="nvfp4", *, attention="bf16", residual_k=None,
+                 moe_group64_k=None, dense_interfaces=False, interface_study=None, interface_seed=0):
         super().__init__()
         self.embed = nn.Embedding(MASK + 1, D)
         nn.init.trunc_normal_(self.embed.weight, std=0.02, a=-0.04, b=0.04)
@@ -373,6 +384,32 @@ class Encoder(nn.Module):
             for _ in range(DEPTH)
         )
         self.norm = nn.RMSNorm(D, eps=1e-5)
+        self.interface_study = interface_study
+        self.untied = None
+        if interface_study:
+            from benchmarks.sparse_interfaces import ARMS, projections
+
+            self.input_proj, self.output_proj = projections(interface_study, D, interface_seed, IdentityProjection)
+            if not ARMS[interface_study][2]:
+                self.untied = nn.Parameter(self.embed.weight[:MASK].detach().clone())
+        else:
+            self.input_proj = IdentityProjection() if dense_interfaces else nn.Identity()
+            self.output_proj = IdentityProjection() if dense_interfaces else nn.Identity()
+
+    def input_table(self):
+        table = self.embed.weight
+        if isinstance(self.input_proj, nn.Linear):
+            table = table.bfloat16()
+        return self.input_proj(table)
+
+    def token_inputs(self, ids):
+        if self.interface_study:
+            # Scatter repeated token gradients in FP32 before the table GEMM backward.
+            return F.embedding(ids, self.input_table().float()).bfloat16()
+        return self.input_proj(self.embed(ids).bfloat16())
+
+    def classifier_weight(self):
+        return self.embed.weight[:MASK] if self.untied is None else self.untied
 
     def attention_inputs(self, ids, pos=None, cu=None):
         if self.attention_mode == "bf16":
@@ -385,8 +422,7 @@ class Encoder(nn.Module):
             )
         return self.sin[pos], self.cos[pos], cu
 
-    def forward(self, ids, pos, cu):
-        x = self.embed(ids).bfloat16()
+    def encode(self, x, ids, pos, cu):
         tables = self.attention_inputs(ids, pos, cu)
         if self.warp_norm:
             # The next norm owns both residual inputs. Its backward returns
@@ -407,9 +443,14 @@ class Encoder(nn.Module):
         else:
             for layer in self.blocks:
                 x = layer(x, *tables)
-        return F.linear(
-            self.norm(x.float()).bfloat16(), self.embed.weight[:MASK].bfloat16()
-        ).float()
+        return x
+
+    def forward(self, ids, pos, cu, supervised=None):
+        x = self.encode(self.token_inputs(ids), ids, pos, cu)
+        if supervised is not None:
+            x = x.index_select(0, supervised)
+        x = self.output_proj(self.norm(x.float()).bfloat16())
+        return F.linear(x, self.classifier_weight().bfloat16()).float()
 
 
 def configure_wide_qb(model):
@@ -454,7 +495,7 @@ def diagnostics(model, ids, previous):
 
     stats = {}
     ids = ids.cuda()
-    x = model.embed(ids).bfloat16()
+    x = model.token_inputs(ids)
     tables = model.attention_inputs(ids)
     for i, b in enumerate(model.blocks):
         z = b.mid(b.attention(x, *tables).float()).bfloat16()
@@ -624,8 +665,17 @@ def _run(args, writer):
     moe_group64_k = getattr(args, "moe_group64_k", None)
     if (residual_k is not None or moe_group64_k is not None) and getattr(args, "combine_norm", False):
         raise ValueError("Branch damping cannot be combined with --combine-norm")
+    interface = getattr(args, "interface_study", None)
+    study = interface or getattr(args, "optimizer_study", None)
+    interfaces = study in ("D", "E", "F", "G", "H", "I")
+    if interface:
+        from benchmarks.sparse_interfaces import ARMS, HEAD_ROWS, probe as interface_probe, supervised_batch
+
+        if windows_per_update != 4 or getattr(args, "randomized_groups", None):
+            raise ValueError("Use four windows with fixed routing for interface studies")
     model = Encoder(act, precision, attention=getattr(args, "attention", "bf16"),
-                    residual_k=residual_k, moe_group64_k=moe_group64_k).cuda()
+                    residual_k=residual_k, moe_group64_k=moe_group64_k,
+                    dense_interfaces=interfaces, interface_study=interface, interface_seed=args.seed).cuda()
     count = sum(p.numel() for p in model.parameters())
     cfg = {
         "arm": args.arm,
@@ -749,10 +799,21 @@ def _run(args, writer):
     if trim_warmup:
         cfg["trim_warmup"] = True
     comparison = getattr(args, "expert_optimizer", "adamw") != "adamw"
-    if comparison:
+    if comparison or study:
         from benchmarks.sparse_muon_study import MatrixLog, configure
 
         trainer_type = configure(args, cfg)
+        if study:
+            cfg.update(optimizer_study=study, dense_interfaces=interfaces,
+                       initial_shared=fingerprint(
+                           p for name, p in model.named_parameters()
+                           if not name.startswith(("input_proj.", "output_proj.", "untied"))
+                       ) if interfaces or interface else cfg["initial"])
+            if interface:
+                incoming, outgoing, tied = ARMS[interface]
+                cfg.update(interface_study=interface, input_interface=incoming,
+                           output_interface=outgoing, tied_classifier=tied,
+                           supervised_rows=HEAD_ROWS, interface_gemm="torch_bf16")
     windows_to_save = getattr(args, "capture_muon_windows", ())
     if windows_to_save:
         if args.expert_optimizer != "full_overlap" or any(
@@ -786,7 +847,7 @@ def _run(args, writer):
         if randomized:
             schedule = Schedule(model, args.seed, args.steps, wide=randomized == "wide")
             _atomic_json(path / "groups.json", schedule.entries)
-        trainer.capture(example, trim_warmup=trim_warmup)
+        trainer.capture(supervised_batch(example) if interface else example, trim_warmup=trim_warmup)
         if randomized:
             schedule.check(trainer, example)
     else:
@@ -805,7 +866,7 @@ def _run(args, writer):
     trainer.reset_optimizer()
     if fingerprint(model.parameters()) != cfg["initial"]:
         raise RuntimeError("warmup changed model")
-    if comparison:
+    if comparison or study:
         trainer.check_peaks()
         matrix_log = MatrixLog(model, trainer, path)
     if trim_warmup:
@@ -830,7 +891,7 @@ def _run(args, writer):
     def emit(row):
         line = json.dumps(row, allow_nan=False)
         print(
-            {k: v for k, v in row.items() if not k.startswith(("layer", "experts/"))},
+            {k: v for k, v in row.items() if not k.startswith(("layer", "experts/", "interface/singular"))},
             flush=True,
         )
         log.write(line + "\n")
@@ -838,7 +899,7 @@ def _run(args, writer):
     def validate(step):
         nonlocal best
         extra = {}
-        if comparison:
+        if comparison or study:
             # Record the last training gradients before any validation replay.
             trainer.check_peaks()
             extra = matrix_log.write(step)
@@ -850,6 +911,8 @@ def _run(args, writer):
         bits = float(values[:, 0] @ np.array(targets) / sum(targets) / math.log(2))
         acc = float(values[:, 1].sum() / sum(targets))
         probe = diagnostics(model, valid[0][0], prev)
+        if interface:
+            probe.update(interface_probe(model, valid[0]))
         if outer_scales == "hybrid":
             trainer.outer.check()
             if any(v for k, v in probe.items() if k.endswith("/x_above_range")):
@@ -887,7 +950,7 @@ def _run(args, writer):
                 "optimizer": trainer.opt.state_dict(),
                 **(
                     {
-                        "expert_optimizer": trainer.expert_state_dict(),
+                        "expert_optimizer": trainer.expert_state_dict() if comparison else {"layout": "adamw"},
                         "master_names": [
                             name for name, _ in model.named_parameters()
                         ],
@@ -897,7 +960,7 @@ def _run(args, writer):
                         "val_bits": bits,
                         "val_accuracy": acc,
                     }
-                    if comparison
+                    if comparison or study
                     else {}
                 ),
                 "stream": stream.hexdigest(),
@@ -924,7 +987,9 @@ def _run(args, writer):
         trainer.lr.fill_(lr)
         if randomized:
             schedule.step(i)
-        loss, hit = trainer.replay(draw)
+        loss, hit = trainer.replay(supervised_batch(draw) if interface else draw)
+        if study and (i % args.eval_every == 0 or i == args.steps):
+            matrix_log.before_update()
         if comparison:
             trainer.optimizer_step(lr)
             if i in capture_steps:
@@ -1081,6 +1146,13 @@ if __name__ == "__main__":
         help="Release unused eager buffers before capture and before training",
     )
     p.add_argument("--seed", type=int, default=841)
+    p.add_argument("--interface-study", choices=list("CEFGHIJ"),
+                   help="Matched residual Muon study with BF16 boundary projections")
+    p.add_argument(
+        "--optimizer-study", choices=list("ABCDE"),
+        help="A/D AdamW, B expert Muon, C/E expert and Q/K/V/O Muon. "
+             "D/E add two identity-initialized AdamW projections.",
+    )
     p.add_argument(
         "--expert-optimizer",
         choices=(
@@ -1101,7 +1173,7 @@ if __name__ == "__main__":
             "full_pair_overlap",
             "gram_sym",
         ),
-        default="adamw",
+        default=None,
     )
     p.add_argument(
         "--torch-muon-streams",
@@ -1141,6 +1213,17 @@ if __name__ == "__main__":
     )
     p.add_argument("--val-batches", type=int, default=32)
     args = p.parse_args()
+    if args.interface_study:
+        if args.optimizer_study or args.expert_optimizer not in (None, "full_split"):
+            p.error("Interface studies require residual Muon without --optimizer-study")
+        args.expert_optimizer = "full_split"
+    if args.optimizer_study:
+        expected = "adamw" if args.optimizer_study in "AD" else "full_split"
+        if args.expert_optimizer not in (None, expected):
+            p.error("Conflicting optimizer study and expert optimizer")
+        args.expert_optimizer = expected
+    elif args.expert_optimizer is None:
+        args.expert_optimizer = "adamw"
     resolve_execution(args)
     if args.checkpoint_archive and not args.keep_eval_checkpoints:
         p.error("--checkpoint-archive requires --keep-eval-checkpoints")
@@ -1152,7 +1235,7 @@ if __name__ == "__main__":
         p.error(
             "--torch-muon-streams requires --expert-optimizer torch and 1 to 32 streams"
         )
-    if args.expert_optimizer != "adamw":
+    if args.expert_optimizer != "adamw" or args.optimizer_study:
         torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = False
         torch.backends.cuda.matmul.allow_fp16_accumulation = False
     if (
