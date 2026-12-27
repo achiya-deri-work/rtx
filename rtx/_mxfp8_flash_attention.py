@@ -143,7 +143,7 @@ def mxfp8_flash_attention(
     metadata arguments for independent packs. Omitting both shares Q's
     offsets and bound. Each int32 CUDA prefix sum starts at zero, ends
     at its token count and is nondecreasing. Empty slots are allowed.
-    Supply 1–64 slots and a host upper bound of 1–8192 on each side.
+    Supply 1–256 slots (up to 64 for custom scales) and a host upper bound of 1–8192 on each side.
     Offset values and length bounds must be valid on every replay.
 
     Use rtx.autotune.tune_mxfp8_flash_attention before compilation for
@@ -171,7 +171,7 @@ def mxfp8_flash_attention(
     if (max_seqlen_q > 8192 or max_seqlen_k > 8192
             or not projected_layout(q, k, batch, mq, mk, independent=True, cute=True)):
         raise ValueError("expected nonempty packs, 4/8/12/16/24/32 query heads with divisible grouping, "
-                         "1–64 slots and bounds in [1,8192]")
+                         "1–256 slots and bounds in [1,8192]")
     if any(t.stride(2) != 1 or t.stride(1) != t.size(2)
            or t.stride(0) < t.size(1) * t.size(2) for t in (q, k, v)):
         raise ValueError("expected contiguous head rows, including views split from packed QKV")
@@ -186,7 +186,7 @@ def mxfp8_flash_attention(
                              or plan.signature != _signature(q, k, v, batch, max_seqlen_q, causal,
                                                               None if shared else max_seqlen_k)):
         raise ValueError("MXFP8 flash plan does not match the packed training call")
-    extended = q.size(1) != 8 or k.size(1) not in (2, 8)
+    extended = batch > 64 or q.size(1) != 8 or k.size(1) not in (2, 8)
     if extended and not standard:
         raise ValueError("this head geometry requires the standard score scale")
     if standard and (shared or plan is not None or extended):

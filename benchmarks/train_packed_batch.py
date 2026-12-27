@@ -19,6 +19,7 @@ import json
 import math
 import shutil
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from types import MethodType
 
@@ -26,6 +27,7 @@ import torch
 
 from rtx import _mxfp8_cute as mx
 from rtx.optim._prenorm import rmsnorm_linear
+from rtx.routing_workspace import serial_routing_workspace
 
 from . import train_packed_1b as base
 
@@ -64,11 +66,17 @@ def wide_attention(self, x, cu, sin, cos):
     results = []
     for start in range(0, len(x), 50 * 512):
         chunk = qkv[start : start + 50 * 512]
+        # The ragged smoke workload also ends each group at a known
+        # token boundary, but positions and offsets vary within each group.
+        offsets = cu[: len(chunk) // 512 + 1]
+        bound = getattr(self, "ragged_bound", 512)
+        if bound != 512:
+            offsets = cu[start // 512 : (start + len(chunk)) // 512 + 1] - start
         results.append(
             mx._apply(
                 *(t.view(len(chunk), -1, 64) for t in chunk.chunk(3, -1)),
-                cu[: len(chunk) // 512 + 1],
-                512,
+                offsets,
+                bound,
                 0,
                 False,
                 a.eps,
@@ -77,11 +85,25 @@ def wide_attention(self, x, cu, sin, cos):
                 0,
                 a.qk_weight,
                 a.log_gain,
-                sin[: len(chunk)],
-                cos[: len(chunk)],
+                sin[start : start + len(chunk)],
+                cos[start : start + len(chunk)],
             )
         )
     out = results[0] if len(results) == 1 else torch.cat(results, dim=0)
+    return a.out_proj(out.flatten(1))
+
+
+def joint_attention(self, x, cu, sin, cos):
+    """One QKV adjoint allocation across complete 50-sequence groups."""
+    from rtx._mxfp8_cute_batch import grouped_qkv
+
+    group = 50 * 512
+    if len(x) < group or len(x) % group:
+        return wide_attention(self, x, cu, sin, cos)
+    a = self.attn
+    qkv = rmsnorm_linear(x, a, self.pre.weight, self.pre.eps)
+    out = grouped_qkv(qkv.view(len(x), -1, 64), a.qk_weight, a.log_gain,
+                      sin[:group], cos[:group], cu[:51], 512, a.eps, self.plan)
     return a.out_proj(out.flatten(1))
 
 
@@ -93,7 +115,13 @@ def tables(size):
     return cu, angle.sin(), angle.cos()
 
 
-def train(work, root, load, revision):
+def train(work, root, load, revision, *, stage_inputs=False, serial_routing=False, save_tokens=False,
+          sinkhorn_history="full"):
+    with serial_routing_workspace() if serial_routing else nullcontext():
+        _train(work, root, load, revision, stage_inputs, serial_routing, save_tokens, sinkhorn_history)
+
+
+def _train(work, root, load, revision, stage_inputs, serial_routing, save_tokens, sinkhorn_history):
     folder = root / str(load)
     folder.mkdir(parents=True)
     meta = json.loads((work / "common.json").read_text())
@@ -113,11 +141,17 @@ def train(work, root, load, revision):
         "train": meta["train"],
         "val": meta["val"],
         "revision": revision,
+        "stage_inputs": stage_inputs,
+        "serial_routing": serial_routing,
+        "save_tokens": save_tokens,
+        "sinkhorn_history": sinkhorn_history,
         "torch": str(torch.__version__),
         "device": str(torch.cuda.get_device_properties(0).uuid),
     }
     base.write(folder / "manifest.json", manifest)
     model = base.build(ARM)
+    for layer in model.layers:
+        layer.ffn.router.sinkhorn_history = sinkhorn_history
     state = torch.load(
         work / "init.pt", map_location="cpu", weights_only=True, mmap=True
     )
@@ -126,12 +160,18 @@ def train(work, root, load, revision):
     del state
     if size > 64 * 512:
         for layer in model.layers:
-            layer.attention = MethodType(wide_attention, layer)
-    data = rebatch(base.inputs(work, meta, "train"), load)
+            if size == 100 * 512:
+                # The core sees 50 complete sequences per launch even though
+                # the optimizer and projection operate on the full batch.
+                layer.plan = tuple(mx.native_plan(64, True, hk=16, hq=16, bound=512, batch=50))
+                layer.attention = MethodType(joint_attention, layer)
+            else:
+                layer.attention = MethodType(wide_attention, layer)
+    data = rebatch(base.inputs(work, meta, "train", host=stage_inputs), load)
     val = base.inputs(work, meta, "val")
     tab, valtab = tables(size), base.tables()
     base.log(folder, event="verified", **manifest)
-    opt = base.bind(model, ARM, root)
+    opt = base.bind(model, ARM, root, saved_input="token" if save_tokens else "slot")
     x = torch.randn(
         size, base.D, device="cuda", dtype=torch.bfloat16, requires_grad=True
     )
@@ -259,9 +299,19 @@ if __name__ == "__main__":
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--stage-inputs", action="store_true")
+    parser.add_argument("--serial-routing", action="store_true")
+    parser.add_argument("--save-tokens", action="store_true")
+    parser.add_argument("--sinkhorn-history", choices=("full", "factors"), default="full")
     args = parser.parse_args()
     torch._dynamo.config.recompile_limit = 128
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(stream):
-        train(args.work, args.root, args.load, args.revision)
+        train(
+            args.work, args.root, args.load, args.revision,
+            stage_inputs=args.stage_inputs,
+            serial_routing=args.serial_routing,
+            save_tokens=args.save_tokens,
+            sinkhorn_history=args.sinkhorn_history,
+        )

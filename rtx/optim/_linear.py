@@ -179,6 +179,15 @@ class _Direct(torch.autograd.Function):
         return (dx, dw) + (None,) * 5
 
 
+def _direct_input(a, width):
+    """Pad only the projection rows. Slicing its output zero-extends dY for dW."""
+    m, k = a.shape
+    tail = -m % 128
+    if not m or (m + tail) * max(k, width) >= 2**31:
+        raise ValueError("Direct projection requires nonempty rows and 32-bit addressing")
+    return torch.nn.functional.pad(a, (0, 0, 0, tail)) if tail else a
+
+
 class Matrix:
     def __init__(self, weight, kind, tuning):
         self.kind, self.edge = kind, weight
@@ -259,14 +268,19 @@ class Matrix:
         if x.shape[-1] != edge.shape[1] or x.dtype != torch.bfloat16 or x.device != edge.device:
             raise ValueError("Packed training needs matching BF16 activations on the weight device")
         a = x.reshape(-1, x.shape[-1]).contiguous()
+        m = a.size(0)
         if self.kind == "direct":
+            a = _direct_input(a, edge.size(0))
             seed = self.tiles
         elif self.kind == "rht16":
             seed = (True, "", False, False)
         else:
             seed = (self.region, (self.mx, self.mx, False))
         opt = self.search.select(self, a, seed, self._apply)
-        return self._apply(a, opt, None).view(*x.shape[:-1], -1)
+        out = self._apply(a, opt, None)
+        if a.size(0) != m:
+            out = out[:m]
+        return out.view(*x.shape[:-1], -1)
 
     def _apply(self, a, opt, route):
         edge = self.edge
@@ -361,11 +375,15 @@ class Stack(Matrix):
         )
         if self.kind == "direct":
 
+            m = a.size(0)
+            a = _direct_input(a, edge.size(0))
+
             def project_direct(value, option, route):
                 return _Direct.apply(value, trial_edge, q, s, tq, ts, option)
 
             schedule = self.search.select(self, a, self.tiles, project_direct, joined=trial_edge)
-            return _Direct.apply(a, edge, q, s, tq, ts, schedule).view(*x.shape[:-1], edge.size(0))
+            out = _Direct.apply(a, edge, q, s, tq, ts, schedule)
+            return (out[:m] if m != a.size(0) else out).view(*x.shape[:-1], edge.size(0))
         dw = self.search.dw(a, edge, self.dw, transpose=(tq, ts) if a.requires_grad else None)
 
         def run(value, option, route):

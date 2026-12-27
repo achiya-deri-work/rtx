@@ -37,6 +37,8 @@ def _proposals(args, mask, base):
     if current in (20, 21) and batch % 4:
         current -= 2
     b = seed.backward
+    if b == 40 and not full:
+        b = 29
     if b == 33 and not full:
         b = 32
     if b == 30 and full:

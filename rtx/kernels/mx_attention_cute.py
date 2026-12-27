@@ -158,13 +158,16 @@ def launch(op, tokens, bound, batch, *args):
                 and not op.cross
                 and not op.causal
                 and op.mode == 0
-                and (op.hq, op.hk, op.d, op.group, op.warps, op.stages) == (12, 12, 64, 1, 8, 2)
+                and (op.d, op.group, op.warps, op.stages) == (64, 1, 8, 2)
                 and bound == 512
-                and batch in (30, 60)
+                and (op.hq, op.hk, batch) in ((12, 12, 30), (12, 12, 60), (16, 16, 50))
                 and tokens == batch * bound
                 and all(args[i].data_ptr() % 16 == 0 for i in (7, 8, 11))
             ):
-                op = replace(op, stage_stats=False, reload_mask=1)
+                if op.hq == 16:
+                    op = replace(op, stage_stats=False, reload_mask=1, raster=0, compiler=0)
+                else:
+                    op = replace(op, stage_stats=False, reload_mask=1)
     with torch.cuda.device(args[0].device):
         fn = _compile(op, tuple(_DTYPES[x.dtype] for x in args), args[0].device.index)
         n = _strided_inputs(op)

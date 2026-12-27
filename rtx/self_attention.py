@@ -123,7 +123,8 @@ def _validate(tensors, cu, bound, d, causal, eps, config, *, prepared=False):
             or wv.shape != wk.shape or wo.shape != (width, hq*d)
             or hq not in QUERY_HEADS or hk < 1 or hq % hk):
         raise ValueError("invalid projection shapes or query/KV head grouping")
-    if hq != 8 or hk not in (2, 8):
+    wide_pack = (cu[0] if context else cu).numel() > 65
+    if wide_pack or hq != 8 or hk not in (2, 8):
         if not _cute_output(config) or not _can_combine(tensors, config):
             raise ValueError("this head geometry requires Q/K normalization, fixed tables, output state "
                              "and BF16 or row-scaled MXFP8 O with BF16 projection backward")
@@ -242,7 +243,7 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
             if context and sin_k is None:
                 sin_k = affine.new_zeros((memory.size(0), d // 2))
                 cos_k = torch.ones_like(sin_k)
-        if choice.cute or wq.size(0) != 8*d or wk.size(0) not in (2*d, 8*d):
+        if choice.cute or cu.numel() > 65 or wq.size(0) != 8*d or wk.size(0) not in (2*d, 8*d):
             from ._mxfp8_cute_projected import projected_cute
 
             if combined and context:
@@ -366,13 +367,16 @@ def _checked_index(plan, args, checkpoint_norm, residual):
 def _core_axes(args, mask, panel):
     tensors, cu, bound, d, causal, _, _ = args
     hq, hk = tensors[1].size(0) // d, tensors[2].size(0) // d
-    native = panel == 0 and (hq != 8 or hk not in (2, 8))
+    native = panel == 0 and (hq != 8 or hk not in (2, 8) or (cu[0] if len(tensors) > 9 else cu).numel() > 65)
     if not (PLANS[panel].cute or native):
         return (), ()
     if len(tensors) > 9:
         cu, bound = cu[0], max(bound)
     batch = cu.numel() - 1
     forward, backward = core_axes(d, hq, hk, causal, batch, any(mask))
+    if (backward and not causal and len(tensors) == 9 and (d, hq, hk, batch, bound) == (64, 16, 16, 50)
+            and tensors[0].size(0) == batch * bound):
+        backward = (40, *backward)
     if backward and causal and batch >= 16 and bound <= 1024 and hq == 4 * hk:
         # native_plan writes dK/dV directly here. Keep ownership local so
         # tuning cannot introduce a pair of global FP32 accumulation buffers.
@@ -554,6 +558,13 @@ class MXFP8Attention(nn.Module):
             raise ValueError("construct with autotune='balanced' or 'cache' to warm attention plans")
         args, norms = self._prepare(x, memory, sin, cos, cu_seqlens, max_seqlen, sin_k, cos_k,
                                     cu_seqlens_k, max_seqlen_k, checkpoint_norm, checkpoint_norm_kv, residual)
+        if hasattr(self, "_rtx_owned"):
+            if compile_options is not None:
+                raise ValueError("Optimizer-owned attention tunes native schedules only")
+            self._rtx_owned.autotune(args, norms, workload_samples,
+                                     self.tuning_policy if tuning_policy is None else tuning_policy,
+                                     self.autotune_cache_dir, self.autotune == "cache")
+            return self
         self._plan(args, workload_samples, tuning_policy,
                    explicit=workload_samples is not None or tuning_policy is not None or compile_options is not None,
                    compile_options=compile_options,

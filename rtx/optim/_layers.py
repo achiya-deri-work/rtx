@@ -80,14 +80,14 @@ class Dense:
 class Attention:
     def __init__(self, products):
         self.products = products
+        self.plans = {}
 
-    def __call__(self, args, norms, residual):
-        from .. import _mxfp8_cute as mx
+    def _inputs(self, args, norms):
         from ..self_attention import _normalize
 
-        tensors, cu, bound, d, causal, eps, _ = args
+        tensors, cu, bound, d, _, _, _ = args
         x, _, _, _, _, affine, gain, sin, cos, *context = tensors
-        q_proj, k_proj, v_proj, o_proj = self.products
+        q_proj, k_proj, v_proj, _ = self.products
         cu_k, bound_k = None, 0
         if context:
             source, sk, ck = context
@@ -127,17 +127,76 @@ class Attention:
                     sk = affine.new_zeros((source.size(0), d // 2))
                     ck = torch.ones_like(sk)
                 tables += (sk, ck)
-        plan = mx.native_plan(
-            d,
+        return q, k, v, cu, bound, cu_k, bound_k, tables
+
+    @staticmethod
+    def _key(q, k, v, cu, bound, cu_k, bound_k, tables):
+        return (
+            q.device.index,
+            cu.numel(),
+            bound,
+            bound_k,
+            cu_k is not None,
             bool(tables),
-            hk=k.size(1),
-            hq=q.size(1),
-            causal=causal,
-            bound=max(bound, bound_k),
-            batch=cu.numel() - 1,
+            *((tuple(t.shape), tuple(t.stride())) for t in (q, k, v)),
         )
-        cu, plan = mx._validate(q, k, v, cu, bound, 0, causal, tables, eps, plan, cu_k, bound_k)
-        o = mx._apply(q, k, v, cu, bound, 0, causal, eps, tuple(plan), cu_k, bound_k, *tables)
+
+    def autotune(self, args, norms, samples, policy, root, cache_only):
+        from ..autotune._cute_panels import tune
+
+        if torch.compiler.is_compiling() or torch.cuda.is_current_stream_capturing():
+            raise RuntimeError("Warm optimizer-owned attention before capture")
+        # Packed projections are tuned by the optimizer. Prepare the actual
+        # QKV layout once and time the rotary attention adjoint separately.
+        with torch.no_grad():
+            inputs = self._inputs(args, norms)
+        q, k, v, cu, bound, cu_k, bound_k, tables = inputs
+        plan = tune(
+            q,
+            k,
+            v,
+            cu,
+            bound,
+            cu_k=cu_k,
+            bound_k=bound_k,
+            causal=args[4],
+            tables=tables,
+            eps=args[5],
+            workload_samples=samples,
+            tuning_policy=policy,
+            autotune_cache_dir=root,
+            cache_only=cache_only,
+        )
+        key = self._key(*inputs)
+        if len(self.plans) >= 64 and key not in self.plans:
+            self.plans.pop(next(iter(self.plans)))
+        self.plans[key] = plan
+        return plan
+
+    def __call__(self, args, norms, residual):
+        from .. import _mxfp8_cute as mx
+
+        inputs = self._inputs(args, norms)
+        q, k, v, cu, bound, cu_k, bound_k, tables = inputs
+        d, causal, eps = args[3:6]
+        o_proj = self.products[3]
+        plan = self.plans.get(self._key(*inputs)) if self.plans else None
+        if plan is None:
+            plan = mx.native_plan(
+                d,
+                bool(tables),
+                hk=k.size(1),
+                hq=q.size(1),
+                causal=causal,
+                bound=max(bound, bound_k),
+                batch=cu.numel() - 1,
+            )
+        cu, plan = mx._validate(
+            q, k, v, cu, bound, 0, causal, tables, eps, plan, cu_k, bound_k
+        )
+        o = mx._apply(
+            q, k, v, cu, bound, 0, causal, eps, tuple(plan), cu_k, bound_k, *tables
+        )
         y = o_proj(o.flatten(1))
         return y if residual is None else y + residual
 

@@ -143,6 +143,7 @@ BWD = (
     Bwd(8, 2, 3, 1, raster=1, group=2, vector_kv=True),
     Bwd(8, 2, 3, compiler=2),
     Bwd(8, 2, 1, raster=4, prefetch_stats=True),
+    Bwd(8, 2, 6, compiler=2, raster=2, prefetch_stats=True, stage_stats=True),
 )
 ROWS = (
     None,
@@ -164,6 +165,8 @@ def native_plan(d, rotary=True, *, hk=8, hq=8, causal=False, bound=0, batch=1):
             return Plan(2, 18 if d == 128 else 19, 2, 20 if d == 128 else 19, int(rotary))
         return Plan(2, 20 if d == 128 else 19, 2, 24 if d == 128 else 21, int(rotary))
     if hk == hq and not causal:
+        if d == 64 and hk == 16 and bound == 512 and batch == 50:
+            return Plan(2, 9, 2, 40, 2 if rotary else 0)
         if d == 64 and hk == 12 and bound == 512 and batch in (30, 60):
             return Plan(2, 9, 2, 33, int(rotary))
         return Plan(2, 8, 2, 30, int(rotary)) if d == 128 else Plan(2, 9, 2, 29, int(rotary))
@@ -338,6 +341,8 @@ def _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k=None, bo
     if cu_k is not None:
         _validate_cross(cu, cu_k, bound_k, plan, mode)
     cu = control._validate(q, k, v, cu, bound, causal, cute=True, cu_k=cu_k, bound_k=bound_k)
+    if cu.numel() > 65 and (not all(plan[:4]) or (tables and not plan.inverse)):
+        raise ValueError("More than 64 slots require native CuTe schedules")
     _check_heads(q, k, plan, mode, tables)
     return cu, plan
 
@@ -423,7 +428,8 @@ def _prepare(dy, cu, state, bound, schedule):
     return y, ys, delta, dq
 
 
-def _grad(dy, cu, state, bound, mode, causal, plan, *, prepared=None, combined=False, cu_k=None, bound_k=0):
+def _grad(dy, cu, state, bound, mode, causal, plan, *, prepared=None, combined=False, cu_k=None, bound_k=0,
+          destination=None):
     out, mx, inv, q, qs, k, ks, v, vs = state[:9]
     gains = state[9 : 9 + mode]
     gk = gains[0] if mode else None
@@ -476,8 +482,16 @@ def _grad(dy, cu, state, bound, mode, causal, plan, *, prepared=None, combined=F
         )
 
     prefix = 0 if cross else q.size(1)
+    if destination is not None and (
+        not combined or not direct or cross or destination.shape != (t, prefix + 2 * k.size(1), d)
+        or destination.device != q.device or destination.dtype != torch.bfloat16
+        or not destination.is_contiguous()
+    ):
+        raise ValueError("Expected a contiguous combined QKV gradient destination")
     if combined and direct:
-        dk = dv = q.new_empty((k.size(0), prefix + 2 * k.size(1), d), dtype=torch.bfloat16)
+        dk = dv = destination if destination is not None else q.new_empty(
+            (k.size(0), prefix + 2 * k.size(1), d), dtype=torch.bfloat16
+        )
     else:
         dk, dv = write(), write()
     launch(
@@ -584,6 +598,8 @@ def _check_backward(dy, cu, state, tables, bound, mode, plan, *, prepared=False,
         )
     ):
         raise ValueError("invalid saved CuTe state")
+    if cu.numel() > 65 and (not all(plan[:4]) or (tables and not plan.inverse)):
+        raise ValueError("More than 64 slots require native CuTe schedules")
     _check_heads(q, k, plan, mode, tables)
     if tables:
         _tables(q, k, tables, 1.0, cu_k is not None)

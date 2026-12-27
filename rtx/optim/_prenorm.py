@@ -519,8 +519,12 @@ def rmsnorm_linear(x, projection, norm_weight, eps=1e-5, *, start=0, count=None,
     if m == 0 or max(m * k, m * n, n * k) >= 2**31:
         raise ValueError("RMSNorm projection requires nonempty operands with 32-bit indexing")
     nv = unit.kind == "direct"
-    if nv and m % 128:
-        raise ValueError("Direct NVFP4 RMSNorm projection needs a token count divisible by 128")
+    real_rows = m
+    if nv:
+        from ._linear import _direct_input
+
+        a = _direct_input(a, n)
+        m = a.size(0)
     tuning = _tuning_args(unit, autotune)
     schedule = unit.tiles if nv else (unit.mx, unit.mx, unit.mode)
 
@@ -553,7 +557,7 @@ def rmsnorm_linear(x, projection, norm_weight, eps=1e-5, *, start=0, count=None,
                 joined=leaf,
             )
     y = project(a, edge, schedule)
-    return y.view(*x.shape[:-1], n)
+    return (y[:real_rows] if real_rows != m else y).view(*x.shape[:-1], n)
 
 
 class RMSNormLinear(nn.Module):

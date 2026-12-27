@@ -17,8 +17,8 @@ QUERY_HEADS = (4, 8, 12, 16, 24, 32)
 
 def supports_cute(heads, kv_heads, width, batch, bound, tokens):
     return (heads in QUERY_HEADS and kv_heads > 0 and heads % kv_heads == 0
-            and width in (64, 128) and 1 <= batch <= 64 and 1 <= bound <= 8192
-            and 0 < tokens <= batch * bound)
+            and width in (64, 128) and 1 <= batch <= 256 and 1 <= bound <= 8192
+            and 0 < tokens <= batch * bound and tokens * heads * width < 2**31)
 
 
 def supports_panels(heads, kv_heads, width, batch, bound, tokens):
@@ -152,7 +152,7 @@ def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, 
                 and (not plan.long_first or cute_long)
                 and (not plan.rows or small))
 
-    if hq != 8 or hk not in (2, 8):
+    if batch > 64 or hq != 8 or hk not in (2, 8):
         # Plan zero is native CuTe. Avoid duplicate separate projections.
         return (0, *(i for i, p in enumerate(PLANS) if p.cute and eligible(p)
                      and (p.combined or p.long_first or p.rows or p.restore_o)))

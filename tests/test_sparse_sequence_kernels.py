@@ -60,40 +60,40 @@ def test_training_schedules():
 
 
 @gpu
-@pytest.mark.parametrize("batch", [30, 60])
-def test_staged_statistics(batch, monkeypatch):
+@pytest.mark.parametrize("batch,heads", [(30,12), (60,12), (50,16)])
+def test_staged_statistics(batch, heads, monkeypatch):
     from rtx import _mxfp8_cute as mx
     from rtx.kernels import mx_attention_cute as kernel
     from rtx.kernels.qk_mxfp8_projection import dgrad_zero_dq
 
     torch.manual_seed(844)
     n = batch * 512
-    plan = mx.native_plan(64, hq=12, hk=12, bound=512, batch=batch)
+    plan = mx.native_plan(64, hq=heads, hk=heads, bound=512, batch=batch)
     cu = torch.arange(0, n + 1, 512, dtype=torch.int32, device="cuda")
 
     def bf(*shape):
         return torch.randn(*shape, device="cuda", dtype=torch.bfloat16)
 
-    q, k, v = bf(n, 36, 64).chunk(3, 1)
+    q, k, v = bf(n, 3 * heads, 64).chunk(3, 1)
     angle = torch.randn(n, 32, device="cuda")
     tables = [
         torch.ones(2, 1, 64, device="cuda"),
-        torch.zeros(12, 1, 1, device="cuda"),
+        torch.zeros(heads, 1, 1, device="cuda"),
         angle.sin(),
         angle.cos(),
     ]
     o, mxs, inv, scales, *pack = mx._forward(
         q, k, v, cu, 512, 0, False, tables, 1e-5, list(plan), None, 0, True
     )
-    y, ys, delta, dq = dgrad_zero_dq(bf(n, 768), bf(768, 768) * 0.02, o, cu, 512, True, scales)
+    y, ys, delta, dq = dgrad_zero_dq(bf(n, heads * 64), bf(heads * 64, heads * 64) * 0.02, o, cu, 512, True, scales)
     args = [*pack[:6], cu, mxs, inv, y.view(torch.uint8), ys, delta, dq]
 
     def run(index):
         dq.zero_()
-        kv = torch.empty(n, 36, 64, dtype=torch.bfloat16, device="cuda")
-        op = kernel.Backward(12, 64, False, 0, hq=12, combined=True, **mx.BWD[index]._asdict())
+        kv = torch.empty(n, 3 * heads, 64, dtype=torch.bfloat16, device="cuda")
+        op = kernel.Backward(heads, 64, False, 0, hq=heads, combined=True, **mx.BWD[index]._asdict())
         kernel.launch(op, n, 512, batch, *args, kv, kv)
-        return dq.clone(), kv[:, 12:]
+        return dq.clone(), kv[:, heads:]
 
     ref, kv = run(32)
     grad, got = run(plan.backward)
@@ -105,7 +105,7 @@ def test_staged_statistics(batch, monkeypatch):
     # normalized inputs often give adjacent 32-token squares the same code.
     tile = torch.arange(n // 32, device="cuda")[:, None, None]
     for scale, offsets in ((args[1], (0, 1)), (args[10], (2, 3))):
-        codes = scale.view(torch.uint8).view(n // 32, 32, 12, 2)
+        codes = scale.view(torch.uint8).view(n // 32, 32, heads, 2)
         shift = (tile + torch.tensor(offsets, device="cuda")) % 4
         codes.copy_(codes[:, :1].int() - shift[:, None])
     ref, kv = run(32)
@@ -120,7 +120,7 @@ def test_staged_statistics(batch, monkeypatch):
         return lambda *args: None
 
     monkeypatch.setattr(kernel, "_compile", record)
-    op = kernel.Backward(12, 64, False, 0, hq=12, **mx.BWD[plan.backward]._asdict())
+    op = kernel.Backward(heads, 64, False, 0, hq=heads, **mx.BWD[plan.backward]._asdict())
     kernel.launch(op, n, 512, batch, *args)
     assert seen[-1].stage_stats
     kernel.launch(op, n - 1, 512, batch, *args)

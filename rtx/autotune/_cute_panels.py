@@ -24,6 +24,7 @@ def _sources():
     digest = hashlib.sha256(_revision("qk").encode())
     for f in (
         Path(__file__),
+        root / "autotune/packed_profiles.py",
         root / "_mxfp8_cute.py",
         root / "kernels/mx_attention_cute.py",
         root / "_mxfp8_gain.py",
@@ -36,6 +37,9 @@ def _sources():
 def _opening(d, rotary, hk, causal, batch, bound, hq=8):
     seed = mx.native_plan(d, rotary, hq=hq, hk=hk, causal=causal, batch=batch, bound=bound)
     normal = mx.native_plan(d, rotary, hq=hq, hk=hk, causal=causal)
+    if seed.backward == 40:
+        return (seed, normal, seed._replace(backward=31), seed._replace(inverse=int(rotary)),
+                seed._replace(forward=8), seed._replace(forward=12), seed._replace(backward=8))
     if seed.backward == 33:
         return (
             seed, seed._replace(backward=32), seed._replace(backward=31), normal,
@@ -138,6 +142,8 @@ def _distinct_trials(order, plans, full_d128, batch=4, *, pack_active=True, stag
             plan = plan._replace(backward=9)
         # Ragged batches, cross attention and gain correction use the
         # previous stats loader even if the seed requests staged copies.
+        if not staged and plan.backward == 40:
+            plan = plan._replace(backward=29)
         if not staged and plan.backward == 33:
             plan = plan._replace(backward=32)
         if batch % 3 and plan.backward == 32:
@@ -234,6 +240,10 @@ def _search(
     # A tie, failed validation or timeout preserves public dispatch.
     if quick:
         order = _quick_order(plans, d, causal, hint)
+        if batch > 64 and rotary:
+            paired = plans[0]._replace(inverse=2)
+            if paired in plans:
+                order = (0, plans.index(paired), *order)
     else:
         # Wider layouts have no Triton control. Counting a missing control
         # would accidentally promote the first neighbor to an opening seed.
@@ -304,7 +314,7 @@ def tune(
     if k.ndim != 3 or k.size(1) < 1:
         raise ValueError("expected packed K")
     hk = k.size(1)
-    native_only = h != 8 or hk not in (2, 8)
+    native_only = batch > 64 or h != 8 or hk not in (2, 8)
     if (cross or native_only) and allow_mixed:
         raise ValueError("mixed schedules require 8:8 or 8:2 self-attention")
     # Admit two- and four-head CTAs only within one KV head.
@@ -332,6 +342,9 @@ def tune(
     layout = tuple((tuple(x.shape), tuple(x.stride()), x.data_ptr() % 16) for x in inputs)
     pack_tables = (*tables[:1], *tables[2:])  # affine and rotary tables use vector loads
     pack_active = any(mx._can_pack(x, pack_tables) for x in (q, k)) or mx._can_pack(v)
+    from .packed_profiles import histogram
+
+    identity = histogram(profile, paired=True) if batch > 64 else profile
     context = (
         layout,
         bound_k,
@@ -341,7 +354,7 @@ def tune(
         causal,
         eps,
         plans,
-        profile,
+        identity,
         cutlass.__version__,
         tuple(c.options() for c in mx.COMPILERS),
         allow_mixed,
@@ -368,6 +381,12 @@ def tune(
             memory = cu_k if sample is None or not cross else offsets_for(sample[1])
 
             def run(i):
+                if cross and tables:
+                    # The projected path accepts separate rotary tables. The
+                    # ordinary projection-free helper has no cross RoPE ABI.
+                    y = mx._apply(*params[:3], offsets, bound, mode, causal, eps,
+                                  tuple(plans[i]), memory, bound_k, *params[3:])
+                    return (y.detach(), *torch.autograd.grad(y, leaves, dy))
                 y = mx.attention(
                     *params[:3],
                     offsets,
@@ -419,7 +438,7 @@ def tune(
             autotune_cache_dir,
             evaluate,
             cache_only=cache_only,
-            profile=profile,
+            profile=identity,
         )
     if index and hint_key:
         _HINTS[hint_key] = plans[index]

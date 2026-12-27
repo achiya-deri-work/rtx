@@ -31,7 +31,7 @@ def _revision():
     source = hashlib.sha256(version("nvidia-cutlass-dsl").encode())
     for path in sorted([Path(__file__), root / "self_attention.py", root / "_attention_projection.py",
                         root / "qk_prologue.py", root / "autotune/attention_projection.py",
-                        root / "autotune/attention_core.py",
+                        root / "autotune/attention_core.py", root / "autotune/packed_profiles.py",
                         root / "autotune/pingpong.py", root / "configs/pingpong.py",
                         root / "configs/mxfp8.py", root / "fp8.py", root / "fp8_bwd.py",
                         root / "kernels/mxfp8_fwd.py", root / "kernels/mxfp8_bwd.py",
@@ -228,13 +228,17 @@ def select_plan(args, key, mask, root, policy, samples, cache_only, *, checkpoin
     policy = attention_plans.effort(policy, any(mask))
     choices = _plan_choices(args, mask)
     options = _compiler_options(compile_options)
+    from .packed_profiles import histogram
+    identity = histogram(profile, paired=cross) if batch > 64 else profile
     context = key[1:] if options is None else (*key[1:], "inductor", tuple(sorted(options.items())))
+    if batch > 64:
+        context = (*context, identity)
     with torch.cuda.device(x.device):
         return attention_plans.select(
             "mxfp8_cross_attention" if cross else "mxfp8_self_attention",
             (capacity, tensors[1].size(0), x.size(1)), context, _revision(),
             choices, policy, root, lambda: _measure(args, mask, profile, choices, policy, checkpoint_norm, residual, options),
-            cache_only=cache_only, profile=profile, shortlist=shortlist,
+            cache_only=cache_only, profile=identity, shortlist=shortlist,
             valid_plan=lambda i: _valid_plan(i, choices, args[-1], mask, args[0][1:4], capacity, args),
         )
 

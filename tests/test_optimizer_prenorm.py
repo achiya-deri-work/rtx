@@ -219,3 +219,35 @@ def test_qkv_stack_keeps_separate_gradient_edges(kind):
     grads = torch.autograd.grad(joined, (x, gain, *weights), torch.randn_like(joined))
     assert tuple(t.shape for t in grads) == (x.shape, gain.shape, *(w.shape for w in weights))
     assert all(t.isfinite().all() and t.count_nonzero() for t in grads)
+
+
+@gpu
+@pytest.mark.parametrize("tokens", [127,129,2049])
+def test_nvfp4_attention_tail(tokens):
+    import rtx
+    import rtx.optim
+
+    torch.manual_seed(902)
+    a = rtx.MXFP8Attention(512,8,device="cuda")
+    owner = rtx.optim.Muon(a, weight_storage="nvfp4", qkv_mode="head", lr=3e-4, autotune="off")
+    x = torch.randn(tokens,512,device="cuda",dtype=torch.bfloat16,requires_grad=True)
+    w = torch.randn(512,device="cuda",requires_grad=True)
+    stack = a.q_proj.product.stack
+    assert stack.kind == a.out_proj.product.kind == "direct"
+    for mode in ("qkv","o","norm"):
+        dy = torch.randn(tokens,512 if mode=="o" else 1536,device="cuda",dtype=x.dtype)
+        def run(value, mode=mode, dy=dy):
+            torch.cuda.manual_seed(76)
+            if mode=="o":
+                y = a.out_proj(value)
+                params = (a.out_proj.weight,)
+            else:
+                y = rmsnorm_linear(value,a,w) if mode=="norm" else stack.project(value,0,3)
+                params = (*stack.edges,w) if mode=="norm" else stack.edges
+            return y[:tokens], *torch.autograd.grad(y[:tokens], (x,*params),dy)
+        actual = run(x)
+        expected = run(torch.nn.functional.pad(x,(0,0,0,-tokens%128)))
+        for u,v in zip(actual,expected,strict=True):
+            assert torch.isfinite(u).all()
+            torch.testing.assert_close(u,v,rtol=0,atol=0)
+    assert owner is not None

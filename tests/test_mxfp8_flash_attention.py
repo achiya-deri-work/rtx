@@ -243,3 +243,31 @@ def test_cute_default_against_independent_packs(hk, d, causal):
     shared = dict(cu_seqlens_q=cu, max_seqlen_q=127, causal=causal)
     separate = dict(shared, cu_seqlens_k=cu.clone(), max_seqlen_k=127)
     _check(_run(attention, inputs, dy, shared), _run(attention, inputs, dy, separate), (.003,) * 4)
+
+
+@cuda
+@pytest.mark.parametrize("slots,h,hk,d,cross", [
+    (65,8,8,64,False), (100,16,16,64,False), (128,8,2,128,True),
+    (256,4,2,64,True), (256,8,8,128,False),
+])
+def test_many_slots(slots,h,hk,d,cross):
+    # Put real work at both sides of slot 64 and in the final slot.
+    q = [0]*slots
+    q[1:6] = [1,31,32,33,127]
+    q[62:65] = [128,129,63]
+    q[-1] = 513
+    k = list(reversed(q)) if cross else q
+    if cross:
+        k[-1] = 511
+    case = Case(True, tuple(q), tuple(k), h, hk, d, False)
+    leaves, dy, kw = input_data(case, 816)
+    got = _run(attention, leaves, dy, kw)
+    _check(got, oracle(case, leaves, dy), (.08,.12,.12,.12))
+
+
+def test_slot_limits_and_indexing():
+    from rtx._qk_mxfp8_schedule import supports_cute, supports_panels
+    assert supports_cute(8,8,64,256,8192,65536)
+    assert not supports_cute(8,8,64,257,512,65536)
+    assert not supports_cute(32,8,128,256,8192,2**19)
+    assert not supports_panels(8,8,64,65,512,8192)
