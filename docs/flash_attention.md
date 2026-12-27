@@ -61,7 +61,7 @@ o = rtx.mxfp8_flash_attention(
   64 or 128. The head and channel axes must
   be contiguous. Token strides from a split QKV projection work directly.
   The BF16 output has Q's shape.
-* Each pack has 1–64 slots and at least one token overall. CUDA int32
+* Each pack has 1–256 slots and at least one token overall. CUDA int32
   offsets start at zero, never decrease and end at the token count.
   Repeated offsets mark empty slots. Supply host length bounds in
   1–8192. Keep offsets and bounds valid on every replay. The function
@@ -69,9 +69,9 @@ o = rtx.mxfp8_flash_attention(
 * Set `causal=True` for a bottom-right causal mask. Fully masked rows
   return zero. The score multiplier `scale` defaults to `1 / sqrt(D)`.
 * Shared offsets and bounds with the default scale use CuTe self-attention
-  without K gain. With 8:8 or 8:2 heads, independent packs default to
+  without K gain. With 8:8 or 8:2 heads and up to 64 slots, independent packs default to
   Triton and accept a calibrated CuTe plan. Only these two layouts accept
-  a custom score scale, which uses Triton. All additional head layouts
+  a custom score scale up to 64 slots, which uses Triton. Larger packs and additional head layouts
   use CuTe at the standard scale for both self- and cross-attention.
   Both paths pack Q, K and V in sequence-local 32×32 blocks.
   Autograd takes the caller's dO, computes all three gradients together,

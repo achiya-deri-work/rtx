@@ -51,6 +51,8 @@ are separate choices.
 
 - [Packed optimizer API](packed_training.md) and [qualification](packed_training_qualification.md)
 - [1B encoder precision study](packed_1b_overnight.md) and [batch-size curves](packed_1b_results/loads/learning.png)
+- [1B profiling](packed_1b_results/profile_2048/README.md), [split Muon](packed_1b_results/split_muon/README.md) and [activation memory](packed_1b_results/vram/README.md)
+- [Packed TinyStories training](varlen_training/text/README.md) compares matched fixed and variable-length runs with [interactive learning curves](varlen_training/text/index.html).
 - [Five training profiles](model_panel_profile/README.md) and [expert preparation](model_panel_profile/expert_dataflow.md)
 - [303M optimizer coverage](sparse_optimizer_study.md) and [encoder interface results](sparse_interface_results.md)
 
@@ -91,6 +93,9 @@ are separate choices.
 - [Arm D reprofile](sparse_stack_arm_d.md) measures the vector QKV and warp RMSNorm recipe with an [interactive operation breakdown](sparse_stack_arm_d.html).
 - [QKV and RMSNorm training](sparse_qkv_long.md) compares three seeds over 12,000 steps, with [interactive curves](sparse_qkv_long.html).
 - [Autotuning for CUDA graphs](sparse_graph_timing.md) covers replay timing, shared expert selection and dynamic MXFP8 linear.
+- [Variable-length training review](varlen_training/README.md) covers packed routing, SiTU expert storage, MXFP8 attention and the 1B trainer.
+- [Wide packed training](varlen_training/wide/README.md) covers CuTe attention through 256 slots, NVFP4 tails and tuning by length distribution.
+- [Pooled MoE training](varlen_training/pooled/README.md) gives the API, retained mass, timing and memory measurements for per-sample Sinkhorn with shared quotas.
 - [BalancedMoE](balanced_moe.md): experimental MXFP8 routed/shared SwiGLU,
   prepared, staged and on-chip expert families and [activation storage tradeoffs](transformer_stack/saved_moe.md#gate-and-up-storage).
 

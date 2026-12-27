@@ -22,8 +22,9 @@ optimizer.step()
 ```
 
 Choose `weight_storage="nvfp4"` for the optimizer's direct NVFP4 policy. MXFP8
-supports ragged token counts. Direct NVFP4 needs the flattened token count to be
-divisible by 128. Both modes use the optimizer's existing 128-wide matrix
+and direct NVFP4 support ragged token counts. The direct path zero-pads to a
+128-row panel internally, trims before attention and zero-extends the upstream
+gradient for the adjoint. Both modes use the optimizer's existing 128-wide matrix
 alignment. Input must be contiguous BF16 on the projection device. The result
 is BF16 with the input's leading dimensions and the projection's output width.
 

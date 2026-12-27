@@ -12,6 +12,12 @@ forward-only wins do not establish a complete training-step speedup.
 
 ## Start here
 
+For bidirectional packs with per-sample Sinkhorn and one hard assignment
+pool, set `routing_scope="sequence_sinkhorn_pooled"` and pass
+`moe(x, cu_seqlens=cu)` with real rows in `x[T,D]`. Dense `[B,L,D]`
+inputs generate regular offsets. The default keeps samples independent.
+[See the policy, tuning limits and tests](varlen_training/pooled/README.md).
+
 Use one layer. Default first-hit tuning, persistent cache reuse, scratch and
 execution plans are automatic. Parameters and input/output are BF16; the
 kernels perform MXFP8 quantization internally.

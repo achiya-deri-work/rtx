@@ -73,6 +73,28 @@ The hard choices for a sample can change when another sample changes. The
 helper requires complete samples, integral batch quotas and an explicit
 CUDA schedule. Ordinary flat and packed calls retain their existing scopes.
 
+## Per-sequence Sinkhorn with a shared hard quota
+
+```python
+router = rtx.BalancedRouter(512, 32, top_k=4, device="cuda",
+                            routing_scope="sequence_sinkhorn_pooled")
+cu = torch.tensor([0, 513, 513, 544, 1056, 2049], device="cuda", dtype=torch.int32)
+route = router(x, cu_seqlens=cu)  # x.shape == (2049, 512)
+```
+
+Use this policy for bidirectional training where samples may compete for
+expert slots. Each nonempty sample of length L targets LK/E per expert
+in its own soft solve. QB and repair share a single pool. The example
+has 257 slots per expert and seven neutral dummy tokens in the hard
+solve only. With `padding="error"` only the aggregate must be integral.
+`router.transport(x, cu_seqlens=cu)` returns differentiable log mass
+for real rows before selection. Supply the scope again on restore.
+
+The segmented solver defaults to a fixed CuTe schedule with compact FP32
+factors. Use [explicit calibration](varlen_training/wide/README.md) to tune
+the transport over representative packs before compiling.
+See [validation, limits and mass measurements](varlen_training/pooled/README.md).
+
 ## Packed independent sequences
 
 ```python
@@ -331,7 +353,7 @@ Long flat pools can expose too few column-owning CTAs to occupy an RTX GPU.
   selection and the expert-major store. A second kernel selects the column
   statistic from contiguous FP32 scores. Each round uses a compiler-visible
   workspace of `4 * tokens * experts` bytes. Flat pools with 32–128 experts
-  and 4,096–32,768 tokens or exactly 65,536 tokens are eligible. Other flat
+  and 4,096–65,536 tokens are eligible. Other flat
   pools use the wide or ordinary warp selector. Packed pools retain their
   independent warp selection. The [paired measurements](nvfp4_goal/price_layout/library/README.md)
   separate this stage from whole-model throughput.
