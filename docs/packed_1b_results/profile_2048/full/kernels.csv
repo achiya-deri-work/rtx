@@ -1,0 +1,247 @@
+phase,component,operation,kernel,backend,grid_x,grid_y,grid_z,block_x,block_y,block_z,registers_per_thread,smem_bytes,launches_per_step,mean_ms_per_step
+Backward,Attention,MXFP8 attention,Backwardhk16_d64_causalFalse_mode0_warps8_stages2_compiler0_fullTrue_raster0_vector_kvFalse_group1_reload_mask1_prefetch_statsTrue_combinedFalse_crossFalse_hq16_stag_0,RTX CuTe,4,16,100,256,1,1,248,20528,12.0,12.303535
+Optimizer,Optimizer,Apply polynomial,BF16ApplydownFalse_columns2_stages4_publish_unroll0_min_blocks0_single_barrierTrue_pair_mode_hidden256_width1024_collect_peaksTrue_tensorptri32_gmem_o_1_tensorptri32_0,RTX CuTe,32,100,1,256,1,1,80,49152,96.0,7.032374
+Backward,Attention,Inverse RoPE and QK norm,Inversehk16_d64_rows8_compiler0_interleaveFalse_unroll2_combinedFalse_hq16_crossFalse_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_0,RTX CuTe,1600,32,1,128,1,1,40,0,12.0,6.464004
+Backward,Routed experts,Gate/up input gradient,PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o204851210051211048576_tensorptrf4E2M1FNgmemalign16o128512100512165536_tensorptrf8E4M3FNgmemali_0,RTX CuTe,170,1,1,384,1,1,168,91168,96.0,6.062322
+Optimizer,Optimizer,Gram and polynomial,SymGramwidth1024_tallFalse_stages3_warps4_polyFalse_bf16True_diagonalFalse_denseFalse_k_step64_single_barrierTrue_pair_stage_fitcurrent_mirrorFalse_upperFalse_rows25_0,RTX CuTe,10,100,1,128,1,1,98,49152,120.0,5.511794
+Backward,Attention,Join QKV gradients,triton_poi_fused_cat_direct_axes_slice_view_22,Inductor Triton,153600,1,1,128,1,1,26,0,12.0,4.941466
+Optimizer,Optimizer,Expert update and publication,MuonPackdownFalse_columns2_stages3_publish_unroll8_min_blocks0_single_barrierTrue_pair_mode_hidden256_width1024_collect_peaksTrue_codecAdamPackrows512_width1024_gate_0,RTX CuTe,32,200,1,256,1,1,126,36864,12.0,4.853036
+Optimizer,Optimizer,Momentum,FullMomentumcollect_normFalse_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_0,RTX CuTe,512,1,1,256,1,1,22,0,1712.0,4.65844
+Backward,Attention,QKV projection GEMMs,PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o3072512001512001157286400_tensorptrf4E2M1FNgmemalign16o102451200151200152428800_tensorptrf8E4M_0,RTX CuTe,170,1,1,384,1,1,168,91168,12.0,4.632675
+Backward,Attention,QKV projection GEMMs,PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o512003072130721157286400_tensorptrf4E2M1FNgmemalign16o102430721307213145728_tensorptrf8E4M3FNg_0,RTX CuTe,170,1,1,384,1,1,168,91168,12.0,4.479761
+Backward,Norm and residual,FFN pre-norm and residual,triton_per_fused__fused_rms_norm__fused_rms_norm_backward__to_copy_add_25,Inductor Triton,1600,1,1,128,1,1,64,24600,11.0,4.430823
+Forward,Routed experts,Gate/up and SiTU,Fused_object_at__tensorptrf4E2M1FNgmemalign16o20481024100102412097152_tensorptrf4E2M1FNgmemalign16o512102410010241524288_tensorptrf8E4M3FNgmemalig_0,RTX CuTe,64,1,100,544,1,1,72,89088,12.0,4.289019
+Backward,Attention,QKV gradient packing,DualGradientpartialsTrue_rotatedFalse_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptri8_gmem_0,RTX CuTe,38400,1,1,256,1,1,40,16448,12.0,4.225754
+Forward,Routed experts,Down projection,PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o20482561002561524288_tensorptrf4E2M1FNgmemalign16o128256100256132768_tensorptrf8E4M3FNgmemalig_0,RTX CuTe,170,1,1,384,1,1,168,91168,96.0,4.034554
+Backward,Routed experts,SiTU derivative and route gradient,Derivativedirectionx_width16_threads128_vpl16_capacity2048_route_dotTrue_refineTrue_rotation_size16_reuse_gateTrue_wide_loadsFalse_stream_readsFalse_rotate_dwTrue_te_0,RTX CuTe,25600,1,1,128,1,1,71,0,12.0,3.888271
+Forward,Attention,MXFP8 attention,Forwardhk16_d64_causalFalse_mode0_warps4_stages2_rows32_compiler0_fullTrue_defer_valueTrue_prefetchTrue_raster0_crossFalse_hq16_packed_outputFalse_persistent0_infere_0,RTX CuTe,4,16,100,128,1,1,248,16384,12.0,3.793365
+Backward,Routed experts,SiTU derivative and route gradient,Derivativedirectionw_width8_threads128_vpl8_capacity2048_route_dotFalse_refineFalse_rotation_size16_reuse_gateTrue_wide_loadsFalse_stream_readsFalse_rotate_dwTrue_te_0,RTX CuTe,51200,1,1,128,1,1,48,9212,12.0,3.769416
+Optimizer,Optimizer,Apply polynomial,BF16ApplydownTrue_columns2_stages4_publish_unroll0_min_blocks0_single_barrierTrue_pair_mode_hidden256_width1024_collect_peaksTrue_tensorptri32_gmem_o_1_tensorptri32__0,RTX CuTe,32,100,1,256,1,1,80,49152,48.0,3.55417
+Backward,Attention,Attention gradient preparation,Packheads16_d64_stride1024_warps8_fitFalse_rotaryFalse_queryFalse_eps1e06_gradTrue_compiler0_interleaveFalse_bf16_decodeFalse_native_encodeFalse_inferenceFalse_dense_0,RTX CuTe,16,16,100,256,1,1,36,64,12.0,3.538126
+Forward,Norm and residual,Expert and residual addition,triton_poi_fused__to_copy_add_11,Inductor Triton,102400,1,1,256,1,1,20,1024,11.0,3.352924
+Backward,Routed experts,SiTU gradient scales and packing,ReusePackpartnerrtxkernelssitu_edenPrepare_object_at_gradrtxkernelssitu_edenPrepare_object_at__tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1_tensor_0,RTX CuTe,53248,1,1,128,1,1,48,16892,12.0,3.300111
+Forward,Attention,QKV projection,PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o51200102411024152428800_tensorptrf4E2M1FNgmemalign16o307210241102413145728_tensorptrf8E4M3FNgm_0,RTX CuTe,170,1,1,384,1,1,168,91168,12.0,3.273384
+Forward,Router,Quota repair,QuotaKernel_object_at__tensorptri64_gmem_o_2048001_tensorptri64_gmem_o_2048001_tensorptrf32_gmem_o_2048001_tensorptri64_gmem_o_1001_tensor_0,RTX CuTe,1600,1,1,128,1,1,16,0,312.8,3.1639
+Backward,Routed experts,Hidden gradient,Hidden_object_at__tensorptrf4E2M1FNgmemalign16o20481024100102412097152_tensorptrf4E2M1FNgmemalign16o256102410010241262144_tensorptrf8E4M3F_0,RTX CuTe,170,1,1,384,1,1,168,78864,12.0,2.847241
+Forward,Norm and residual,FFN pre-norm and residual,triton_per_fused__fused_rms_norm__to_copy_add_12,Inductor Triton,51200,1,1,32,1,1,89,0,11.0,2.828137
+Forward,Routed experts,Weighted combine,TokenReduce_object_at__tensorptrbf16_gmem_align8_o_2048001281281_tensorptri64_gmem_o_51200441_tensorptrf32_gmem_o_100204820481_tensor_0,RTX CuTe,12800,1,1,128,1,1,26,0,96.0,2.672771
+Optimizer,Optimizer,Gram and polynomial,SymGramwidth256_tallFalse_stages3_warps4_polyTrue_bf16True_diagonalFalse_denseFalse_k_step64_single_barrierTrue_pair_stage_fitcurrent_mirrorFalse_upperFalse_rows256__0,RTX CuTe,10,100,1,128,1,1,118,49152,180.0,2.562307
+Backward,Attention,QKV pre-norm gradients,norm_dgain_part,RTX Triton,400,32,1,128,1,1,48,512,12.0,2.464432
+Backward,Router,Per-sequence Sinkhorn,FixedColumns_object_at__tensorptrf32_gmem_o_51200001_tensorptrf32_gmem_o_11_tensorptrf32_gmem_o_11_tensorptrf32_gmem_o_512000001_tensorptrf_0,RTX CuTe,2500,1,1,128,1,1,34,64,60.0,2.386794
+Forward,Router,Quota repair,SelectRows_object_at__tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri64_gmem_o_1____0,RTX CuTe,12800,1,1,128,1,1,38,512,78.2,2.368414
+Optimizer,Optimizer,Gram and polynomial,SymGramwidth1024_tallTrue_stages3_warps4_polyFalse_bf16True_diagonalFalse_denseFalse_k_step32_single_barrierTrue_pair_stage_fitcurrent_mirrorFalse_upperFalse_rows256_0,RTX CuTe,10,100,1,128,1,1,80,24576,60.0,2.342282
+Optimizer,Optimizer,Expert update and publication,MuonPackdownTrue_columns2_stages3_publish_unroll8_min_blocks0_single_barrierTrue_pair_mode_hidden256_width1024_collect_peaksTrue_codecAdamPackrows1024_width256_gateF_0,RTX CuTe,32,100,1,256,1,1,130,36864,12.0,2.279391
+Backward,Routed experts,Gate/up weight gradient,PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o5122048100204811048576_tensorptrf4E2M1FNgmemalign16o10242048100204812097152_tensorptrf8E4M3FNg_0,RTX CuTe,170,1,1,384,1,1,168,91168,12.0,2.243453
+Backward,Routed experts,dY preparation and partner packing,TokenTilewidth1024_capacity2048_cols64_threads128_packedTrue_wideTrue_stripe64_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptrbf16_gmem_o_0,RTX CuTe,51200,1,1,128,1,1,40,8192,12.0,2.17503
+Backward,Norm and residual,FFN gradient addition,triton_poi_fused_add_18,Inductor Triton,102400,1,1,256,1,1,16,0,12.0,2.128176
+Backward,Shared expert,"SiTU recompute, packing and gradients",Fused_object_at__tensorptrf4E2M1FNgmemalign16o51200102410241_tensorptrf4E2M1FNgmemalign16o256102410241_tensorptrf8E4M3FNgmemalign16o5120064641_ten_0,RTX CuTe,800,1,1,544,1,1,96,86016,12.0,2.036663
+Backward,Attention,Output projection GEMMs,PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o102451200151200152428800_tensorptrf4E2M1FNgmemalign16o102451200151200152428800_tensorptrf8E4M3_0,RTX CuTe,64,1,1,384,1,1,168,91168,12.0,1.987489
+Backward,Norm and residual,Residual gradients,triton_poi_fused__to_copy_add_23,Inductor Triton,51200,1,1,128,1,1,22,0,11.0,1.889828
+Backward,Attention,QKV pre-norm gradients,norm_dx,RTX Triton,51200,1,1,128,1,1,32,16,12.0,1.884106
+Forward,Router,Per-sequence Sinkhorn,FixedColumns_object_at__tensorptrf32_gmem_o_51200001_tensorptrf32_gmem_o_512001_tensorptrf32_gmem_o_100001_tensorptrf32_gmem_o_512000001_te_0,RTX CuTe,2500,1,1,128,1,1,48,64,60.0,1.88024
+Backward,Router,Affinity and logit gradients,Kernel2,vendor GEMM,1600,1,1,256,1,1,228,73728,12.0,1.78026
+Forward,Routed experts,"Peaks, scatter and packing",Scatterwidth1024_routes4_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri64_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptr_0,RTX CuTe,51200,1,1,128,1,1,37,0,12.0,1.63683
+Forward,Router,QB row quantiles,WarpQuantileKernel_object_at__tensorptrf32_gmem_o_51200001_tensorptrf32_gmem_o_1001_tensorptrf32_gmem_o_51200001_0,RTX CuTe,6400,1,1,256,1,1,26,4128,60.0,1.57614
+Backward,Shared expert,"SiTU recompute, packing and gradients",Prepare_object_at__tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptrbf16_gmem_o_1___0,RTX CuTe,25600,1,1,128,1,1,39,8700,12.0,1.532075
+Backward,Routed experts,dY preparation and partner packing,ReusePackpartnerrtxkernelssitu_edenPrepare_object_at_gradrtxkernelssitu_edenPrepare_object_at__tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1_tensor_0,RTX CuTe,27648,1,1,128,1,1,40,8700,12.0,1.389841
+Backward,Routed experts,Packed gather,PackedGathertokens51200_width1024_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptri32_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_0,RTX CuTe,25600,1,1,128,1,1,22,0,12.0,1.374469
+Forward,Attention,"QK norm, RoPE and QKV packing",Packheads16_d64_stride3072_warps8_fitFalse_rotaryTrue_queryFalse_eps1e05_gradFalse_compiler0_interleaveFalse_bf16_decodeFalse_native_encodeFalse_inferenceFalse_dense_0,RTX CuTe,16,16,100,256,1,1,38,64,12.0,1.335678
+Backward,Routed experts,Down weight gradient,PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o10242048100204812097152_tensorptrf4E2M1FNgmemalign16o256204810020481524288_tensorptrf8E4M3FNgm_0,RTX CuTe,170,1,1,384,1,1,168,91168,12.0,1.335237
+Forward,Router,Quota repair,CachedQuotaSelect_object_at__tensorptri64_gmem_o_2048001_tensorptri64_gmem_o_2048001_tensorptrf32_gmem_o_2048001_tensorptri64_gmem_o_10_0,RTX CuTe,100,1,1,256,1,1,35,80,156.4,1.33194
+Forward,Attention,"QK norm, RoPE and QKV packing",Packheads16_d64_stride3072_warps8_fitFalse_rotaryTrue_queryTrue_eps1e05_gradFalse_compiler0_interleaveFalse_bf16_decodeFalse_native_encodeFalse_inferenceFalse_denseF_0,RTX CuTe,16,16,100,256,1,1,36,64,12.0,1.310155
+Forward,Attention,Output projection and packing,PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o51200102411024152428800_tensorptrf4E2M1FNgmemalign16o102410241102411048576_tensorptrf8E4M3FNgm_0,RTX CuTe,170,1,1,384,1,1,168,91168,12.0,1.305637
+Backward,Attention,Output gradient packing,DualGradientpartialsTrue_rotatedFalse_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptri8_gmem_0,RTX CuTe,12800,1,1,256,1,1,40,16448,12.0,1.292574
+Backward,Routed experts,Input gradient reduction,TokenReduce_object_at__tensorptrbf16_gmem_align8_o_2048001281281_tensorptri64_gmem_o_51200441_tensorptrf32_gmem_o_100204820481_tensor_0,RTX CuTe,12800,1,1,128,1,1,21,0,96.0,1.240785
+Forward,Attention,Pre-norm and dual packing,pack_both,RTX Triton,1600,16,1,128,1,1,80,8192,12.0,1.202091
+Forward,Attention,"QK norm, RoPE and QKV packing",Packheads16_d64_stride3072_warps8_fitFalse_rotaryFalse_queryFalse_eps1e06_gradFalse_compiler0_interleaveFalse_bf16_decodeFalse_native_encodeFalse_inferenceFalse_dens_0,RTX CuTe,16,16,100,256,1,1,36,64,12.0,1.175755
+Backward,Shared expert,"SiTU recompute, packing and gradients",PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o51251200151200126214400_tensorptrf4E2M1FNgmemalign16o102451200151200152428800_tensorptrf8E4M3F_0,RTX CuTe,128,1,1,384,1,1,168,58400,12.0,1.156229
+Backward,Attention,QKV gradient packing,RoundBothoprtxkernelssitu_edenPrepare_object_at_secondrtxkernelssitu_edenPrepare_object_at__tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tenso_0,RTX CuTe,2048,1,1,128,1,1,32,0,12.0,1.149624
+Forward,Attention,Output projection and packing,single_SaveOneweightFalse_tensorptrbf16_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1___0,RTX CuTe,12800,1,1,256,1,1,48,16384,12.0,1.134846
+Backward,Routed experts,dY preparation and partner packing,Prepare_object_at__tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptrbf16_gmem_o_1___0,RTX CuTe,102400,1,1,128,1,1,25,0,12.0,1.07685
+Backward,Attention,Output projection GEMMs,WideProjectionGemm_object_at__tensorptrf4E2M1FNgmemalign16o51200102411024152428800_tensorptrf4E2M1FNgmemalign16o102410241102411048576_tensorptrf8E4_0,RTX CuTe,170,1,1,384,1,1,168,91152,12.0,1.061448
+Backward,Shared expert,"SiTU recompute, packing and gradients",Prepare_object_at__tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_0,RTX CuTe,26624,1,1,128,1,1,40,8700,12.0,1.056177
+Forward,Shared expert,"Gate/up, SiTU and down",Fused_object_at__tensorptrf4E2M1FNgmemalign16o51200102410241_tensorptrf4E2M1FNgmemalign16o512102410241_tensorptrf8E4M3FNgmemalign16o40081024819210_0,RTX CuTe,1600,1,1,544,1,1,72,89088,12.0,1.021918
+Backward,Router,Per-sequence Sinkhorn,FlatRows_object_at__tensorptrf32_gmem_o_51200001_tensorptrf32_gmem_o_11_tensorptrf32_gmem_o_11_tensorptrf32_gmem_o_512000001_tensorptrf32_gmem__0,RTX CuTe,12800,1,1,128,1,1,24,0,60.0,0.99701
+Forward,Shared expert,Activation and weight prep,Prepare_object_at__tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1___0,RTX CuTe,51200,1,1,128,1,1,35,0,12.0,0.985304
+Forward,Router,Quota repair,triton_poi_fused_add_as_strided_bitwise_and_bitwise_not_clamp_min_gt_masked_fill_packed_row_topk_rsub_unsqueeze_view_2,Inductor Triton,5000,1,1,128,1,1,38,4096,78.2,0.96844
+Backward,Shared expert,"SiTU recompute, packing and gradients",Prepare_object_at__tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptrbf16_gmem_o_1___0,RTX CuTe,102400,1,1,128,1,1,25,0,12.0,0.967922
+Forward,Router,Checks and metadata,StableMetadataKernel_object_at__tensorptrf32_gmem_o_51200001_tensorptri64_gmem_o_2048001_tensorptri32_gmem_o_1600001_tensorptri32_gmem_o_20_0,RTX CuTe,1600,100,1,128,1,1,19,16,12.0,0.910988
+Forward,Shared expert,Activation and weight prep,rows_Peaksk1024_h128_o1024_alpha05_compiledTrue_alignedTrue_experts1_fixed_weight_scaleTrue_frozenTrue_publishedFalse_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorpt_0,RTX CuTe,12800,1,1,128,1,1,24,0,12.0,0.904965
+Forward,Router,Affinity and logits,Kernel2,vendor GEMM,800,1,1,128,1,1,88,49152,12.0,0.861656
+Backward,Shared expert,"SiTU recompute, packing and gradients",PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o102451200151200152428800_tensorptrf4E2M1FNgmemalign16o25651200151200113107200_tensorptrf8E4M3F_0,RTX CuTe,64,1,1,384,1,1,168,58400,12.0,0.850072
+Optimizer,Optimizer,Normalization,NormalizeBF16elements262144_tensorptri32_gmem_o_1_tensorptrbf16_gmem_o_1_0,RTX CuTe,256,200,1,128,1,1,23,0,12.0,0.839966
+Backward,Router,Affinity and logit gradients,Kernel2,vendor GEMM,8,2,10,128,1,1,92,81920,12.0,0.831481
+Forward,Router,QB column quantiles,ByteQuantileKernel_object_at__tensorptrf32_gmem_o_51200001_tensorptrf32_gmem_o_1001_1,RTX CuTe,100,1,1,1024,1,1,64,1032,60.0,0.83059
+Forward,Routed experts,"Peaks, scatter and packing",rows_Peaksk1024_h128_o1024_alpha05_compiledTrue_alignedTrue_experts1_fixed_weight_scaleTrue_frozenTrue_publishedFalse_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorpt_0,RTX CuTe,12800,1,1,128,1,1,24,0,12.0,0.781516
+Forward,Shared expert,"Gate/up, SiTU and down",PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o512002561256113107200_tensorptrf4E2M1FNgmemalign16o102425612561262144_tensorptrf8E4M3FNgmemali_0,RTX CuTe,170,1,1,384,1,1,168,91168,12.0,0.738796
+Forward,Router,QB price arithmetic,triton_poi_fused__to_copy_add_arange_fused_prices_into_mul_remainder_unsqueeze_zeros_0,Inductor Triton,5000,1,1,128,1,1,48,0,12.0,0.721362
+Backward,Routed experts,dY preparation and partner packing,triton_poi_fused_rand_24,Inductor Triton,57601,1,1,256,1,1,21,0,11.0,0.712325
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,128,2,12,128,1,1,96,49152,5.0,0.696293
+Backward,Shared expert,"SiTU recompute, packing and gradients",PingPongGemm_object_at__tensorptrf4E2M1FNgmemalign16o512005121512126214400_tensorptrf4E2M1FNgmemalign16o102451215121524288_tensorptrf8E4M3FNgmemali_0,RTX CuTe,170,1,1,384,1,1,168,91168,12.0,0.685862
+Forward,Attention,Pre-norm and dual packing,inverse_rms,RTX Triton,51200,1,1,128,1,1,16,16,12.0,0.640908
+Forward,Router,Per-sequence Sinkhorn,FlatRows_object_at__tensorptrf32_gmem_o_51200001_tensorptrf32_gmem_o_100001_tensorptrf32_gmem_o_512001_tensorptrf32_gmem_o_512000001_tensorptrf_0,RTX CuTe,12800,1,1,128,1,1,25,0,60.0,0.622553
+Optimizer,Optimizer,Normalization,reduce_kernel,ATen CUDA,200,3,1,32,16,1,30,2048,12.0,0.620031
+Optimizer,Optimizer,Normalization,reduce_kernel,ATen CUDA,100,6,1,32,16,1,30,2048,12.0,0.536378
+Forward,Router,Initial assignments,_scatter_gather_elementwise_kernel,ATen CUDA,200,1,1,128,1,1,28,0,12.0,0.516947
+Forward,Router,Checks and metadata,_scatter_gather_elementwise_kernel,ATen CUDA,200,1,1,128,1,1,28,0,12.0,0.511372
+Backward,Attention,QKV gradient packing,triton_poi_fused_rand_21,Inductor Triton,38401,1,1,256,1,1,21,0,12.0,0.483096
+Backward,Attention,Inverse RoPE and QK norm,reduce_kernel,ATen CUDA,16,100,1,32,4,1,54,2048,12.0,0.458304
+Optimizer,Optimizer,Momentum,FullMomentumcollect_normFalse_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_0,RTX CuTe,51200,1,1,256,1,1,22,0,1.0,0.400857
+Forward,Router,Quota repair,triton_per_fused__unsafe_view_clamp_min_clone_gather_index_le_masked_fill_quota_apply_rsub_scatter_slice_sort_sub_view_zeros_like_1,Inductor Triton,1600,1,1,64,1,1,35,1024,78.2,0.396057
+Backward,Norm and residual,FFN pre-norm and residual,triton_per_fused__fused_rms_norm__fused_rms_norm_backward__to_copy_add_19,Inductor Triton,1600,1,1,128,1,1,56,20504,1.0,0.386265
+Forward,Router,Initial assignments,SelectRows_object_at__tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri64_gmem_o_1____0,RTX CuTe,12800,1,1,128,1,1,38,512,12.0,0.375782
+Optimizer,Optimizer,Gram and polynomial,SymGramwidth1024_tallFalse_stages3_warps4_polyFalse_bf16True_diagonalFalse_denseFalse_k_step64_single_barrierTrue_pair_stage_fitcurrent_mirrorFalse_upperFalse_rows10_0,RTX CuTe,136,12,1,128,1,1,98,49152,5.0,0.371187
+Optimizer,Optimizer,Gram and polynomial,SymGramwidth1024_tallFalse_stages3_warps4_polyTrue_bf16True_diagonalFalse_denseFalse_k_step64_single_barrierTrue_pair_stage_fitcurrent_mirrorFalse_upperFalse_rows102_0,RTX CuTe,136,12,1,128,1,1,124,49152,5.0,0.369433
+Backward,Shared expert,"SiTU recompute, packing and gradients",Prepare_object_at__tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_0,RTX CuTe,7424,1,1,128,1,1,40,8700,12.0,0.363763
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,16,4,256,128,1,1,46,5120,10.0,0.357215
+Backward,Shared expert,"SiTU recompute, packing and gradients",triton_poi_fused__to_copy_situ_prepare_situ_token_dw_split_with_sizes_unbind_view_4,Inductor Triton,102400,1,1,256,1,1,16,0,1.0,0.356441
+Backward,Attention,Output gradient packing,RoundBothoprtxkernelssitu_edenPrepare_object_at_secondrtxkernelssitu_edenPrepare_object_at__tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tenso_0,RTX CuTe,2048,1,1,128,1,1,33,0,12.0,0.346316
+Backward,Router,Affinity and logit gradients,Kernel2,vendor GEMM,800,1,1,128,1,1,128,30720,12.0,0.342323
+Optimizer,Optimizer,Momentum,FullMomentumcollect_normFalse_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_0,RTX CuTe,1024,1,1,256,1,1,22,0,48.0,0.323968
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,128,2,24,32,1,1,124,16896,5.0,0.301939
+Backward,Router,Affinity and logit gradients,triton_per_fused_add_exp_expand_log_sigmoid_backward_log_sigmoid_forward_mul_nll_loss_backward_sum_view_12,Inductor Triton,51200,1,1,64,1,1,23,8,12.0,0.29392
+Forward,Router,Affinity and logits,Kernel2,vendor GEMM,800,1,1,128,1,1,130,30720,12.0,0.293491
+Optimizer,Optimizer,Other Muon GEMMs and publish,FullPublishcollect_peaksFalse_compact_peaksFalse_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_0,RTX CuTe,1024,1,1,256,1,1,25,0,48.0,0.270246
+Forward,Norm and residual,FFN pre-norm and residual,triton_per_fused__fused_rms_norm__to_copy_add_1,Inductor Triton,51200,1,1,32,1,1,80,0,1.0,0.254054
+Backward,Routed experts,dY preparation and partner packing,scan_DownPeakscodes3276800_slots204800_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1___0,RTX CuTe,22800,1,1,128,1,1,16,0,12.0,0.248717
+Optimizer,Optimizer,Normalization,reduce_kernel,ATen CUDA,16,1,1,32,16,1,30,2048,36.0,0.246937
+Forward,Router,Quota repair,QuotaKernel_object_at__tensorptri64_gmem_o_2048001_tensorptri64_gmem_o_2048001_tensorptrf32_gmem_o_2048001_tensorptri64_gmem_o_1001_tensor_0,RTX CuTe,1600,1,1,128,1,1,18,0,78.2,0.238733
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,4,1,256,128,1,1,84,33792,10.0,0.232832
+Optimizer,Optimizer,Normalization,NormalizeBF16elements262144_tensorptri32_gmem_o_1_tensorptrbf16_gmem_o_1_0,RTX CuTe,256,100,1,128,1,1,23,0,12.0,0.231917
+Backward,Shared expert,"SiTU recompute, packing and gradients",triton_poi_fused_rand_3,Inductor Triton,9601,1,1,128,1,1,39,0,12.0,0.223885
+Backward,Router,Affinity and logit gradients,Kernel2,vendor GEMM,2,1,85,128,1,1,78,20480,12.0,0.219596
+Optimizer,Optimizer,Global norm and clipping,reduce_kernel,ATen CUDA,1,128,1,512,1,1,30,2048,48.0,0.212595
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,64,4,24,128,1,1,64,9728,5.0,0.200224
+Backward,Routed experts,SiTU gradient scales and packing,scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1__0,RTX CuTe,12800,1,1,128,1,1,16,0,12.0,0.199628
+Forward,Router,Quota repair,triton_poi_fused_scatter_zeros_like_0,Inductor Triton,5000,1,1,128,1,1,16,0,78.2,0.19502
+Backward,Shared expert,"SiTU recompute, packing and gradients",Prepare_object_at__tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_0,RTX CuTe,1152,1,1,128,1,1,40,8700,12.0,0.193465
+Optimizer,Optimizer,Global norm and clipping,reduce_kernel,ATen CUDA,1,1,1,512,1,1,30,2048,24.0,0.181023
+Forward,Router,Initial assignments,triton_poi_fused__to_copy_add_arange_as_strided_mul_packed_row_topk_remainder_sub_unsqueeze_view_2,Inductor Triton,5000,1,1,128,1,1,50,0,12.0,0.173849
+Backward,Router,Metadata gradient,MetadataBackwardKernel_object_at__tensorptrf32_gmem_o_2048001_tensorptrf32_gmem_o_2048001_tensorptri64_gmem_o_2048001_tensorptrf32_gmem_o_5_0,RTX CuTe,12800,1,1,128,1,1,18,0,12.0,0.173696
+Backward,Other,Embedding gradient,triton_poi_fused_add_embedding_dense_backward_27,Inductor Triton,102400,1,1,256,1,1,16,0,1.0,0.166579
+Backward,Attention,QKV gradient packing,finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1,RTX CuTe,2,1,1,256,1,1,20,32,12.0,0.165606
+Backward,Attention,Output gradient packing,triton_poi_fused_rand_20,Inductor Triton,6401,1,1,128,1,1,39,0,12.0,0.148582
+Backward,Router,Affinity and logit gradients,triton_per_fused__to_copy_add_div_expand_mul_pow_sum_17,Inductor Triton,1600,1,1,64,1,1,70,0,12.0,0.11975
+Forward,Router,Checks and metadata,StableMetadataKernel_object_at__tensorptrf32_gmem_o_51200001_tensorptri64_gmem_o_2048001_tensorptri32_gmem_o_1600001_tensorptri32_gmem_o_20_0,RTX CuTe,12800,1,1,128,1,1,22,0,12.0,0.111123
+Backward,Routed experts,dY preparation and partner packing,finish_DownPeakscodes3276800_slots204800_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1___1,RTX CuTe,3,1,1,256,1,1,24,96,12.0,0.110829
+Backward,Shared expert,"SiTU recompute, packing and gradients",Prepare_object_at__tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_0,RTX CuTe,1280,1,1,128,1,1,40,8700,12.0,0.106701
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,4,1,12,128,1,1,230,81920,4.0,0.105875
+Forward,Routed experts,"Peaks, scatter and packing",finish_Peaksk1024_h128_o1024_alpha05_compiledTrue_alignedTrue_experts1_fixed_weight_scaleTrue_frozenTrue_publishedFalse_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__tensorp_1,RTX CuTe,1,1,1,256,1,1,18,32,12.0,0.102464
+Forward,Router,Affinity and logits,triton_poi_fused_add_as_strided_exp_expand_fixed_transport_log_sigmoid_forward_mul_new_zeros_view_4,Inductor Triton,10000,1,1,256,1,1,16,0,12.0,0.099373
+Forward,Shared expert,Activation and weight prep,finish_Peaksk1024_h128_o1024_alpha05_compiledTrue_alignedTrue_experts1_fixed_weight_scaleTrue_frozenTrue_publishedFalse_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__tensorp_1,RTX CuTe,1,1,1,256,1,1,18,32,12.0,0.09895
+Forward,Router,Quota repair,QuotaKernel_object_at__tensorptri64_gmem_o_2048001_tensorptri64_gmem_o_2048001_tensorptrf32_gmem_o_2048001_tensorptri64_gmem_o_1001_tensor_0,RTX CuTe,1,1,1,128,1,1,20,20,156.4,0.09673
+Forward,Router,Quota repair,triton_poi_fused__unsafe_view_clamp_min_clone_gather_index_le_masked_fill_quota_apply_rsub_slice_sort_sub_view_3,Inductor Triton,400,1,1,256,1,1,16,0,78.2,0.093785
+Forward,Router,Quota repair,ConditionKernel_object_at__tensorptri64_gmem_o_1001_tensorptri64_gmem_o_11__0,RTX CuTe,1,1,1,128,1,1,24,16,102.2,0.090029
+Forward,Router,Quota repair,triton_poi_fused__unsafe_view_clamp_min_clone_gather_index_le_masked_fill_quota_apply_rsub_slice_sort_sub_view_4,Inductor Triton,200,1,1,128,1,1,26,0,78.2,0.089062
+Backward,Norm and residual,FFN pre-norm and residual,reduce_kernel,ATen CUDA,8,25,1,32,4,1,54,2048,12.0,0.085632
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,64,4,12,128,1,1,64,9728,4.0,0.082733
+Forward,Router,Affinity and logits,triton_per_fused_add_mean_mul_pow_rsqrt_2,Inductor Triton,1600,1,1,64,1,1,48,128,12.0,0.078291
+Forward,Other,"Final norm, head, loss and metrics",Kernel2,vendor GEMM,244,2,1,128,1,1,160,24576,1.0,0.077491
+Optimizer,Optimizer,Other update kernels,single_SaveOneweightTrue_tensorptrbf16_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1___0,RTX CuTe,768,1,1,256,1,1,48,16384,12.0,0.066182
+Backward,Routed experts,dY preparation and partner packing,triton_poi_fused_rand_8,Inductor Triton,57601,1,1,256,1,1,20,0,1.0,0.062368
+Backward,Attention,QKV pre-norm gradients,norm_dgain_sum,RTX Triton,32,1,1,128,1,1,48,512,12.0,0.061382
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,64,1,24,128,1,1,64,9728,5.0,0.060947
+Optimizer,Optimizer,Other update kernels,CatArrayBatchedCopy_vectorized,ATen CUDA,1024,3,1,128,1,1,18,0,12.0,0.060525
+Backward,Shared expert,"SiTU recompute, packing and gradients",triton_red_fused_amax_5,Inductor Triton,400,1,1,256,1,1,25,32,24.0,0.060051
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,16,1,256,32,1,1,56,2816,10.0,0.058553
+Backward,Routed experts,SiTU gradient scales and packing,finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1,RTX CuTe,2,1,1,256,1,1,20,32,12.0,0.057037
+Forward,Other,"Final norm, head, loss and metrics",triton_per_fused__fused_rms_norm__to_copy_add_index_select_13,Inductor Triton,7700,1,1,32,1,1,120,0,1.0,0.055616
+Forward,Other,Inputs and embedding,triton_poi_fused_embedding_0,Inductor Triton,102400,1,1,256,1,1,24,0,1.0,0.055001
+Optimizer,Optimizer,Other update kernels,elementwise_kernel,ATen CUDA,6144,1,1,128,1,1,18,0,2.0,0.054925
+Backward,Router,Affinity and logit gradients,triton_red_fused_sum_13,Inductor Triton,7,1,1,256,1,1,32,32,24.0,0.052787
+Backward,Other,Head and final norm backward,Kernel2,vendor GEMM,40,1,12,128,1,1,129,24576,1.0,0.052166
+Forward,Router,Finite checks,triton_red_fused_abs_all_eq_mul_ne_6,Inductor Triton,625,1,1,256,1,1,40,8,12.0,0.050611
+Optimizer,Optimizer,Global norm and clipping,reduce_kernel,ATen CUDA,1,64,1,512,1,1,30,2048,12.0,0.050426
+Forward,Router,Quota repair,QuotaKernel_object_at__tensorptri64_gmem_o_2048001_tensorptri64_gmem_o_2048001_tensorptrf32_gmem_o_2048001_tensorptri64_gmem_o_1001_tensor_0,RTX CuTe,1,1,1,128,1,1,16,0,78.2,0.049932
+Optimizer,Optimizer,Global norm and clipping,reduce_kernel,ATen CUDA,1,32,1,512,1,1,30,2048,12.0,0.049856
+Backward,Other,Head and final norm backward,triton_poi_fused_new_zeros_1,Inductor Triton,102400,1,1,256,1,1,16,0,1.0,0.049312
+Optimizer,Optimizer,Normalization,reduce_kernel,ATen CUDA,1,128,1,512,1,1,30,2048,12.0,0.04816
+Optimizer,Optimizer,Other update kernels,elementwise_kernel,ATen CUDA,32768,1,1,128,1,1,21,0,2.0,0.048134
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,16,4,64,128,1,1,46,5120,5.0,0.048128
+Optimizer,Optimizer,AdamW and overflow checks,multi_tensor_apply_kernel,ATen CUDA,102,1,1,512,1,1,38,0,4.0,0.047155
+Forward,Router,Checks and metadata,StableMetadataKernel_object_at__tensorptrf32_gmem_o_51200001_tensorptri64_gmem_o_2048001_tensorptri32_gmem_o_1600001_tensorptri32_gmem_o_20_0,RTX CuTe,100,1,1,128,1,1,19,20,12.0,0.04647
+Optimizer,Optimizer,Other update kernels,single_SaveOneweightTrue_tensorptrbf16_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1___0,RTX CuTe,256,1,1,256,1,1,48,16384,12.0,0.044736
+Backward,Other,Head and final norm backward,triton_per_fused__fused_rms_norm__fused_rms_norm_backward__to_copy_index_add_new_zeros_2,Inductor Triton,482,1,1,128,1,1,55,4096,1.0,0.044077
+Backward,Other,Head and final norm backward,Kernel2,vendor GEMM,968,1,1,128,1,1,158,24576,1.0,0.043238
+Optimizer,Optimizer,Normalization,reduce_kernel,ATen CUDA,2,32,1,256,2,1,30,2048,12.0,0.042637
+Optimizer,Optimizer,Normalization,reduce_kernel,ATen CUDA,1,32,1,512,1,1,30,2048,12.0,0.040633
+Backward,Router,Affinity and logit gradients,splitKreduce_kernel,vendor GEMM,2,7,1,32,16,1,46,0,12.0,0.04023
+Forward,Router,Quota repair,triton_poi_fused__unsafe_view_clamp_min_clone_gather_index_le_masked_fill_quota_apply_rsub_slice_sort_sub_view_5,Inductor Triton,1,1,1,128,1,1,16,0,78.2,0.039187
+Backward,Attention,Output gradient packing,finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1,RTX CuTe,2,1,1,256,1,1,20,32,12.0,0.037273
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,4,1,64,128,1,1,84,33792,5.0,0.03584
+Optimizer,Optimizer,Global norm and clipping,reduce_kernel,ATen CUDA,1,1,1,256,1,1,30,1024,25.0,0.03552
+Optimizer,Optimizer,Other Muon GEMMs and publish,FullPublishcollect_peaksFalse_compact_peaksFalse_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_0,RTX CuTe,512,1,1,256,1,1,25,0,12.0,0.035014
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,64,1,12,128,1,1,64,9728,5.0,0.034349
+Backward,Routed experts,Packed gather,triton_poi_fused_mul_situ_product_split_with_sizes_unbind_view_9,Inductor Triton,400,1,1,256,1,1,16,0,12.0,0.033517
+Optimizer,Optimizer,AdamW and overflow checks,elementwise_kernel,ATen CUDA,4,1,1,128,1,1,21,0,25.0,0.031846
+Optimizer,Optimizer,Momentum,FullMomentumcollect_normFalse_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_0,RTX CuTe,256,1,1,256,1,1,22,0,12.0,0.029849
+Optimizer,Optimizer,Other update kernels,vectorized_elementwise_kernel,ATen CUDA,1,1,1,128,1,1,36,0,30.0,0.028614
+Backward,Shared expert,"SiTU recompute, packing and gradients",scan_GradientPeaks_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1__0,RTX CuTe,3200,1,1,128,1,1,16,0,12.0,0.02761
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,4,1,12,128,1,1,228,81920,1.0,0.026291
+Optimizer,Optimizer,AdamW and overflow checks,multi_tensor_apply_kernel,ATen CUDA,102,1,1,512,1,1,34,0,2.0,0.026157
+Backward,Router,Metadata gradient,triton_poi_fused_sum_view_11,Inductor Triton,400,1,1,256,1,1,16,0,12.0,0.025914
+Optimizer,Optimizer,Global norm and clipping,vectorized_elementwise_kernel,ATen CUDA,1,1,1,128,1,1,36,0,29.0,0.024915
+Backward,Router,Affinity and logit gradients,splitKreduce_kernel,vendor GEMM,32,4,1,32,16,1,46,0,12.0,0.023418
+Optimizer,Optimizer,Other update kernels,rows_Peaksk1024_h256_o1024_alpha05_compiledFalse_alignedTrue_experts1_fixed_weight_scaleFalse_frozenFalse_publishedFalse_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tenso_0,RTX CuTe,416,1,1,128,1,1,26,0,12.0,0.023066
+Optimizer,Optimizer,Other Muon GEMMs and publish,FullPublishcollect_peaksFalse_compact_peaksFalse_tensorptrf32_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_0,RTX CuTe,256,1,1,256,1,1,25,0,12.0,0.023008
+Optimizer,Optimizer,Expert update and publication,finish_Publicationdown25600_chunk0_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri32_gmem_o_1_0,RTX CuTe,24,1,1,256,1,1,19,32,1.0,0.021402
+Optimizer,Optimizer,AdamW and overflow checks,multi_tensor_apply_kernel,ATen CUDA,102,1,1,512,1,1,40,0,2.0,0.021011
+Optimizer,Optimizer,AdamW and overflow checks,vectorized_elementwise_kernel,ATen CUDA,64,1,1,128,1,1,40,0,24.0,0.020602
+Optimizer,Optimizer,AdamW and overflow checks,vectorized_elementwise_kernel,ATen CUDA,1,1,1,128,1,1,40,0,24.0,0.020582
+Backward,Shared expert,"SiTU recompute, packing and gradients",finish_GradientPeaks_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__1,RTX CuTe,2,1,1,256,1,1,20,32,12.0,0.020378
+Optimizer,Optimizer,AdamW and overflow checks,elementwise_kernel,ATen CUDA,1,1,1,128,1,1,21,0,24.0,0.019878
+Optimizer,Optimizer,AdamW and overflow checks,vectorized_elementwise_kernel,ATen CUDA,7,1,1,128,1,1,40,0,24.0,0.01977
+Optimizer,Optimizer,Other update kernels,Prepare_object_at__tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1___0,RTX CuTe,512,1,1,128,1,1,35,0,12.0,0.018905
+Backward,Routed experts,SiTU gradient scales and packing,triton_poi_fused_div_mul_select_situ_panel_project_10,Inductor Triton,400,1,1,256,1,1,16,0,12.0,0.018611
+Optimizer,Optimizer,Other update kernels,elementwise_kernel,ATen CUDA,24576,1,1,128,1,1,21,0,1.0,0.018381
+Forward,Router,Affinity and logits,triton_per_fused__to_copy_add_mean_mul_pow_rsqrt_3,Inductor Triton,13,1,1,64,1,1,26,2048,12.0,0.018118
+Optimizer,Optimizer,Other update kernels,Prepare_object_at__tensorptrbf16_gmem_o_1_tensorptrf32_gmem_o_1_tensorptri8_gmem_o_1_tensorptri8_gmem_o_1_tensorptrf32_gmem_o_1___0,RTX CuTe,256,1,1,128,1,1,29,0,12.0,0.017619
+Backward,Shared expert,"SiTU recompute, packing and gradients",triton_per_fused__to_copy_amax_situ_join_split_with_sizes_unbind_view_6,Inductor Triton,1,1,1,128,1,1,16,16,24.0,0.017414
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,64,4,12,128,1,1,56,9216,1.0,0.017267
+Backward,Attention,Inverse RoPE and QK norm,Finishhk16_d64_compiler0_hq16_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1_0,RTX CuTe,1,1,1,512,1,1,39,0,12.0,0.016506
+Optimizer,Optimizer,Global norm and clipping,reduce_kernel,ATen CUDA,1,1,1,32,1,1,30,0,13.0,0.016006
+Forward,Router,Finite checks,triton_per_fused__assert_async_abs_all_eq_mul_ne_7,Inductor Triton,1,1,1,256,1,1,24,8,12.0,0.015232
+Optimizer,Optimizer,Global norm and clipping,reduce_kernel,ATen CUDA,1,1,1,16,1,1,30,0,12.0,0.014227
+Backward,Router,Affinity and logit gradients,triton_per_fused__to_copy_add_div_expand_mul_pow_sum_16,Inductor Triton,100,1,1,64,1,1,16,8,12.0,0.013875
+Backward,Shared expert,"SiTU recompute, packing and gradients",triton_poi_fused_div_mul_select_situ_product_7,Inductor Triton,200,1,1,128,1,1,16,0,12.0,0.013434
+Forward,Router,Initial assignments,triton_poi_fused_ones_like_4,Inductor Triton,200,1,1,128,1,1,16,0,12.0,0.011578
+Optimizer,Optimizer,AdamW and overflow checks,elementwise_kernel,ATen CUDA,256,1,1,128,1,1,21,0,12.0,0.010867
+Optimizer,Optimizer,AdamW and overflow checks,elementwise_kernel,ATen CUDA,25,1,1,128,1,1,21,0,12.0,0.010637
+Optimizer,Optimizer,Other Muon GEMMs and publish,Kernel2,vendor GEMM,16,1,64,32,1,1,56,2816,5.0,0.010624
+Backward,Router,Affinity and logit gradients,triton_per_fused_sum_14,Inductor Triton,1,1,1,64,1,1,16,0,12.0,0.010182
+Optimizer,Optimizer,Other update kernels,elementwise_kernel,ATen CUDA,12288,1,1,128,1,1,21,0,1.0,0.00976
+Forward,Router,Affinity and logits,triton_poi_fused_add_as_strided_exp_expand_fixed_transport_log_sigmoid_forward_mul_new_zeros_view_5,Inductor Triton,40,1,1,128,1,1,16,0,12.0,0.0096
+Forward,Other,"Final norm, head, loss and metrics",triton_red_fused__log_softmax__to_copy_eq_mean_nll_loss_forward_15,Inductor Triton,1,1,1,256,1,1,74,64,1.0,0.008608
+Backward,Other,Head and final norm backward,reduce_kernel,ATen CUDA,8,1,1,32,4,1,54,2048,1.0,0.00791
+Backward,Router,Affinity and logit gradients,triton_per_fused_exp_mul_sum_15,Inductor Triton,1,1,1,64,1,1,16,0,12.0,0.007872
+Optimizer,Optimizer,Other update kernels,finish_Peaksk1024_h256_o1024_alpha05_compiledFalse_alignedTrue_experts1_fixed_weight_scaleFalse_frozenFalse_publishedFalse_tensorptrf32_gmem_o_1_tensorptrf32_gmem_o_1__tens_1,RTX CuTe,3,1,1,256,1,1,20,32,12.0,0.007814
+Optimizer,Optimizer,Other update kernels,CatArrayBatchedCopy_contig,ATen CUDA,340,2,1,512,1,1,18,0,12.0,0.007667
+Forward,Router,Checks and metadata,triton_per_fused__assert_async_all_eq_10,Inductor Triton,1,1,1,64,1,1,24,2,12.0,0.007558
+Optimizer,Optimizer,Other update kernels,elementwise_kernel,ATen CUDA,8192,1,1,128,1,1,21,0,1.0,0.006918
+Forward,Router,QB price arithmetic,triton_poi_fused__to_copy_add_arange_fused_prices_into_mul_remainder_unsqueeze_zeros_1,Inductor Triton,1,1,1,128,1,1,16,0,12.0,0.006541
+Forward,Router,Checks and metadata,triton_poi_fused_ones_like_scatter_add_view_zeros_8,Inductor Triton,1,1,1,128,1,1,16,0,12.0,0.006202
+Forward,Router,Initial assignments,triton_poi_fused_ones_like_scatter_add_view_zeros_3,Inductor Triton,1,1,1,128,1,1,16,0,12.0,0.005651
+Optimizer,Optimizer,Other update kernels,elementwise_kernel,ATen CUDA,6144,1,1,128,1,1,21,0,1.0,0.005408
+Optimizer,Optimizer,Global norm and clipping,reduce_kernel,ATen CUDA,1,33,1,512,1,1,30,2048,1.0,0.004333
+Backward,Other,Head and final norm backward,triton_per_fused__log_softmax__log_softmax_backward_data__to_copy_arange_eq_expand_nll_loss_backward_scalar_tensor_view_0,Inductor Triton,3850,1,1,32,1,1,80,0,1.0,0.003968
+Optimizer,Optimizer,Global norm and clipping,reduce_kernel,ATen CUDA,1,29,1,512,1,1,30,2048,1.0,0.003776
+Forward,Other,"Final norm, head, loss and metrics",triton_per_fused__log_softmax__to_copy_argmax_prepare_softmax_online_14,Inductor Triton,3850,1,1,32,1,1,63,0,1.0,0.00288
+Forward,Other,Inputs and embedding,unrolled_elementwise_kernel,ATen CUDA,100,1,1,128,1,1,33,0,1.0,0.002752
+Backward,Other,Head and final norm backward,splitKreduce_kernel,vendor GEMM,32,17,1,32,16,1,42,0,1.0,0.00256
+Optimizer,Optimizer,Other update kernels,CatArrayBatchedCopy_alignedK_contig,ATen CUDA,1,12,1,128,1,1,37,0,3.0,0.002477
+Forward,Other,Inputs and embedding,unrolled_elementwise_kernel,ATen CUDA,16,1,1,128,1,1,33,0,1.0,0.002426
+Optimizer,Optimizer,AdamW and overflow checks,vectorized_elementwise_kernel,ATen CUDA,258,1,1,128,1,1,40,0,2.0,0.00231
+Optimizer,Optimizer,Global norm and clipping,CatArrayBatchedCopy_vectorized,ATen CUDA,25,24,1,128,1,1,18,0,1.0,0.001926
+Backward,Other,Embedding gradient,triton_poi_fused_add_embedding_dense_backward_slice_backward_28,Inductor Triton,258,1,1,128,1,1,24,0,1.0,0.001766
+Optimizer,Optimizer,AdamW and overflow checks,elementwise_kernel,ATen CUDA,1032,1,1,128,1,1,21,0,1.0,0.001664
+Forward,Other,Inputs and embedding,vectorized_elementwise_kernel,ATen CUDA,8,1,1,128,1,1,38,0,1.0,0.001517
+Backward,Other,RNG state,distribution_elementwise_grid_stride_kernel,ATen CUDA,1,1,1,256,1,1,62,0,1.0,0.001504
+Optimizer,Optimizer,Other update kernels,CatArrayBatchedCopy_vectorized,ATen CUDA,1,16,1,128,1,1,18,0,2.0,0.001222
+Optimizer,Optimizer,Global norm and clipping,CatArrayBatchedCopy_alignedK_contig,ATen CUDA,1,128,1,128,1,1,32,0,1.0,0.001203
+Backward,Other,Embedding gradient,CatArrayBatchedCopy_alignedK_contig,ATen CUDA,1,2,1,128,1,1,32,0,1.0,0.001062
+Forward,Other,Inputs and embedding,vectorized_elementwise_kernel,ATen CUDA,1,1,1,128,1,1,22,0,2.0,0.001056
+Optimizer,Optimizer,Global norm and clipping,CatArrayBatchedCopy_alignedK_contig,ATen CUDA,1,43,1,128,1,1,32,0,1.0,0.001011
+Forward,Router,Checks and metadata,triton_poi_fused_ones_like_9,Inductor Triton,200,1,1,128,1,1,16,0,1.0,0.00096
+Backward,Other,Embedding gradient,triton_poi_fused_add_embedding_dense_backward_26,Inductor Triton,258,1,1,128,1,1,16,0,1.0,0.000768
+Optimizer,Optimizer,Other update kernels,CatArrayBatchedCopy_vectorized,ATen CUDA,1,4,1,128,1,1,18,0,1.0,0.000595
+Forward,Other,"Final norm, head, loss and metrics",vectorized_elementwise_kernel,ATen CUDA,1,1,1,128,1,1,16,0,1.0,0.000576

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RTX · 1B memory profile</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f8;color:#172842;font:15px/1.55 system-ui;font-variant-numeric:tabular-nums}main{max-width:1040px;margin:auto;padding:32px 16px}section{background:white;border:1px solid #dce2ec;border-radius:14px;margin:16px 0;padding:20px}h1,h2{margin:0;letter-spacing:-.035em}h2{font-size:20px}p{color:#485a70;margin:6px 0 16px}small{color:#35655b;font-weight:700;letter-spacing:.12em}select{font:inherit;background:white;padding:6px;border-radius:6px;max-width:100%}.row{display:grid;grid-template-columns:145px 1fr 77px;gap:10px;align-items:center;margin:6px 0;font-size:14px}.bar{display:flex;height:21px;overflow:hidden;border-radius:4px}.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:14px 0;font-size:13px}.dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}table{width:100%;border-collapse:collapse}th,td{text-align:right;padding:5px;border-bottom:1px solid #e6ebf1}th:first-child,td:first-child{text-align:left}canvas{width:100%;height:270px;cursor:crosshair}output{display:block;min-height:28px;font-size:14px}.metric{text-align:right;font-weight:650}a{color:#07599c}#selected{font-weight:750;color:#006f64}@media(max-width:620px){.row{grid-template-columns:90px 1fr 53px;font-size:12px;gap:6px}section{padding:12px}td,th{font-size:12px}h1{font-size:24px}}
+</style>
+<main><small>RTX 5090 · NVFP4 · MXFP8 · FULL MUON</small><h1>1B MoE training memory</h1>
+<p>Each sequence has 512 tokens. All tokens run in one batch. One run per configuration, 36 updates each.</p>
+<section><h2>Where the device capacity goes</h2>
+<p>GiB used after the last validation. The grey remainder is free. Hover over each segment for its size.</p>
+<div id="bars"></div><div id="legend" class="legend"></div>
+<p>Shared runs reuse routing scratch across sequential layers. The restored runs start at update 2,499.</p>
+<label for="choose">Inspect a capture </label><select id="choose"></select><div id="ledger"></div>
+</section>
+<section><h2>Inside the training graph</h2><p>Requested storage in GiB during capture. Horizontal distance counts allocator events, so it does not measure elapsed time. The dashed line marks the first backward allocation.</p>
+<div id="keys" class="legend"></div><canvas id="plot" aria-label="Captured training graph memory by allocation event"></canvas><output id="tip"></output>
+<p>Move over the plot to inspect a point. The dot marks the largest live request total. The other graph pools are excluded.</p></section>
+<section><h2>Storage retained for backward</h2><p>MiB from distinct training allocations. The last column shows how much of each group was still live at the training peak.</p><table><thead><tr><th>Group</th><th>Storages</th><th>Forward end</th><th>At peak</th></tr></thead><tbody id="saves"></tbody></table></section>
+<a href="README.md">Method and findings</a> · <a href="allocations.zip">Allocation records</a> · <a href="phases.csv">Phase measurements</a></main>
+<script>
+const data=__DATA__;
+const $=id=>document.getElementById(id);
+const titles={ram2048:'2,048 fresh',mem1:'2,048 restored',ramproof:'2,048 shared',restored:'2,048 restored + shared'};
+const components=['ordinary','training','train_route','val_route','validation','optimizer','outside_allocator','free'];
+const labels=['Ordinary pool','Training graph','Training routing','Extra validation routing','Validation graph','Optimizer graph','Outside allocator','Free'];
+const colors=['#244063','#247ec3','#ea8c2c','#bd5250','#9770bc','#19a086','#8490a6','#e4eaf1'];
+const gi=x=>(x/1024).toFixed(2);
+const legend=(ls,cs)=>ls.map((v,i)=>'<span><i class="dot" style="background:'+cs[i]+'"></i>'+v+'</span>').join('');
+const vals=d=>components.map(k=>d.ledger[k+'_MiB']);
+data.forEach((d,i)=>{
+ const title=titles[d.name]||d.load.toLocaleString('en-US')+' fresh';
+ const l=d.ledger;
+ $('choose').add(new Option(title+' · '+(25*d.load).toLocaleString('en-US')+' tokens',i));
+ const bar=vals(d).map((v,j)=>'<span style="width:'+100*v/l.capacity_MiB+'%;background:'+colors[j]+'" title="'+labels[j]+' '+gi(v)+' GiB"></span>').join('');
+ $('bars').insertAdjacentHTML('beforeend','<div class="row"><span>'+title+'</span><div class="bar">'+bar+'</div><div class="metric">'+gi(l.capacity_MiB-l.free_MiB)+'</div></div>');
+});
+$('legend').innerHTML=legend(labels,colors);
+const palette=['#247ec3','#19a086','#ea8c2c'];
+$('keys').innerHTML=legend(['Forward saves and outputs','Gradients','Temporary allocations'],palette);
+const canvas=$('plot'),ctx=canvas.getContext('2d');
+const get=()=>data[$('choose').selectedIndex];
+const total=r=>r[1]+r[2]+r[3];
+function draw(mouse){
+ const d=get(),a=d.timeline,w=canvas.clientWidth,h=canvas.clientHeight,ratio=window.devicePixelRatio||1;
+ canvas.width=w*ratio;canvas.height=h*ratio;ctx.scale(ratio,ratio);
+ const peak=a.find(r=>r[0]===d.peak),max=Math.ceil(total(peak)/1024),end=a[a.length-1][0];
+ const x=i=>32+(w-44)*i/end,y=v=>h-22-v*(h-36)/(max*1024);
+ ctx.font='12px system-ui';ctx.fillStyle='#3d5266';
+ for(let j=0;j<=max;j+=Math.ceil(max/4)){ctx.fillText(j,4,y(j*1024)+4);ctx.fillRect(32,y(j*1024),w-44,0.4)}
+ for(let j=3;j>0;j--){ctx.beginPath();ctx.moveTo(32,y(0));for(const r of a){ctx.lineTo(x(r[0]),y(r.slice(1,j+1).reduce((s,v)=>s+v,0)))}ctx.lineTo(x(end),y(0));ctx.fillStyle=palette[j-1];ctx.fill()}
+ ctx.fillStyle='#152d48';ctx.fillText('Forward',34,h-4);ctx.fillText('Backward',x(d.boundary)+5,h-4);
+ ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(x(d.boundary),6);ctx.lineTo(x(d.boundary),h-22);ctx.stroke();
+ ctx.beginPath();ctx.arc(x(d.peak),y(total(peak)),4,0,Math.PI*2);ctx.fill();
+ const r=mouse===undefined?peak:a.reduce((b,r)=>Math.abs(x(r[0])-mouse)<Math.abs(x(b[0])-mouse)?r:b);
+ if(mouse!==undefined){ctx.fillRect(x(r[0]),8,1,h-30)}
+ $('tip').textContent=(r===peak?'Peak · ':'')+'Event '+r[0]+' · '+gi(total(r))+' GiB total · '+gi(r[1])+' saved · '+gi(r[2])+' gradients · '+gi(r[3])+' temporary';
+}
+function refresh(){
+ const d=get();
+ $('ledger').innerHTML='<div class="legend">'+labels.map((l,j)=>'<span>'+l+' <b>'+gi(vals(d)[j])+'</b></span>').join('')+'</div>';
+ $('saves').innerHTML=d.saves.map(s=>'<tr><td>'+s.group+'</td><td>'+s.storages+'</td><td>'+Number(s.retained_MiB).toFixed(1)+'</td><td>'+Number(s.at_peak_MiB).toFixed(1)+'</td></tr>').join('');
+ Array.from($('bars').children).forEach((b,i)=>b.id=i===$('choose').selectedIndex?'selected':'');
+ draw();
+}
+$('choose').selectedIndex=Math.max(0,data.findIndex(d=>d.name==='ram2048'));$('choose').onchange=refresh;
+canvas.onpointermove=e=>draw(e.offsetX);canvas.onpointerleave=()=>draw();window.onresize=refresh;refresh();
+</script></html>
