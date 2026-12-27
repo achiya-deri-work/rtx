@@ -16,7 +16,7 @@ class ColumnGradient(SinkhornKernel):
     lane reduction. Every warp can sum the same published partials in registers.
     """
 
-    def __init__(self, n, e, length, groups, chunk, replicate=False):
+    def __init__(self, n, e, length, groups, chunk, replicate=False, *, factors=False):
         if (
             min(n, e, length) <= 0
             or n % length
@@ -27,6 +27,7 @@ class ColumnGradient(SinkhornKernel):
             or not 1 <= length // 32 <= 32
             or chunk not in (0, 1, 2, 4, 8, 16, 32)
             or (chunk and length // 32 % chunk)
+            or (chunk and factors)
         ):
             raise ValueError(
                 "Expected complete 32-lane columns and aligned history groups"
@@ -35,6 +36,7 @@ class ColumnGradient(SinkhornKernel):
             n, e, axis=1, threads=32 * groups, groups=groups, mode="backward"
         )
         self.length = length
+        self.factors = factors
         self.items = length // 32
         self.chunk = chunk
         self.replicate = replicate
@@ -42,20 +44,24 @@ class ColumnGradient(SinkhornKernel):
 
     @cute.jit
     def __call__(self, x, row, col, history, out, prob, iteration: Int32, stream):
-        self.kernel(x, history, out, iteration).launch(
+        self.kernel(x, history, out, prob, iteration).launch(
             grid=(self.n // self.length * self.e // self.groups, 1, 1),
             block=(self.threads, 1, 1),
             stream=stream,
         )
 
     @cute.kernel
-    def kernel(self, x, history, out, iteration: Int32):
+    def kernel(self, x, history, out, scores, iteration: Int32):
         tid = cute.arch.thread_idx()[0]
         vector = cute.arch.block_idx()[0] * self.groups + tid % self.groups
         base = (
             vector // self.e * self.length + tid // self.groups
         ) * self.e + vector % self.e
-        h = (2 * iteration + 1) * self.n * self.e + base
+        if cutlass.const_expr(self.factors):
+            h = 2 * iteration * (self.n + self.n // self.length * self.e)
+            norm = history[h + 2 * self.n + vector]
+        else:
+            h = (2 * iteration + 1) * self.n * self.e + base
         scratch = cutlass.memory.SmemAllocator().allocate_tensor(
             Float32, cute.make_layout((self.groups * self.groups,))
         )
@@ -64,7 +70,10 @@ class ColumnGradient(SinkhornKernel):
         total = Float32(0)
         for i in cutlass.range_constexpr(self.items):
             values[i] = x[base + i * 32 * self.e]
-            if cutlass.const_expr(self.chunk == 0):
+            if cutlass.const_expr(self.factors):
+                offset = history[h + self.n + base // self.e + i * 32]
+                saved[i] = cute.exp((scores[base + i * 32 * self.e] + offset) - norm)
+            elif cutlass.const_expr(self.chunk == 0):
                 saved[i] = history[h + i * 32 * self.e]
             total += values[i]
         if cutlass.const_expr(self.groups == 1):

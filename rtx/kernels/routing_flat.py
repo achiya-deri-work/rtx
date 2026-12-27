@@ -1,9 +1,10 @@
 """Static fixed-pool row/column Sinkhorn variants, preserving saved FP32 states."""
-from functools import lru_cache
-import cutlass
-import cutlass.cute as cute
 import math
-from cutlass import Int32, Float32
+from functools import lru_cache
+
+import cutlass
+from cutlass import Float32, Int32, cute
+
 from .routing_varlen import ShardedColumnSinkhorn
 
 
@@ -116,21 +117,29 @@ class StripedFlatColumns(CachedFlatColumns):
 
 class FlatRows:
     """Packed warp-row reduction on one static pool; no length or sequence buffers."""
-    def __init__(self,n,e,k,threads,mode,pool_rows=0):
+    def __init__(self,n,e,k,threads,mode,pool_rows=0,*,factors=False,pools=0):
+        self.factors = factors
+        self.pools = pools
+        self.columns = (pools or n // pool_rows) * e if factors else 0
         self.pool_rows=pool_rows
         self.n,self.e,self.k,self.threads,self.mode=n,e,k,threads,mode
         self.items=cute.ceil_div(e,32);self.warps=threads//32;self.logmass=math.log(k)
 
     @cute.jit
     def __call__(self,source,other,shift,history,out,iteration:cutlass.Int32,stream):
-        self.kernel(source,other,shift,history,out,iteration).launch(
+        self.kernel(source,other,shift,history,out,iteration,None).launch(
             grid=(cute.ceil_div(self.n,self.warps),1,1),block=(self.threads,1,1),stream=stream)
 
     @cute.kernel
-    def kernel(self,source,other,shift,history,out,iteration:cutlass.Int32):
+    def kernel(self,source,other,shift,history,out,iteration:cutlass.Int32,sequence):
         tid,_,_=cute.arch.thread_idx();block,_,_=cute.arch.block_idx()
         lane=tid%32;row=block*self.warps+tid//32
         if row<self.n:
+            pool = Int32(0)
+            if cutlass.const_expr(self.pools):
+                pool = sequence[row]
+            elif cutlass.const_expr(self.pool_rows):
+                pool = row // self.pool_rows
             values=cute.make_rmem_tensor((self.items,),Float32)
             values.fill(Float32(float('-inf') if self.mode=='forward' else 0))
             maximum=Float32(float('-inf'));total=Float32(0)
@@ -139,8 +148,7 @@ class FlatRows:
                 if col<self.e:
                     value=source[row*self.e+col]
                     if cutlass.const_expr(self.mode=='forward'):
-                        if cutlass.const_expr(self.pool_rows):value+=other[(row//self.pool_rows)*self.e+col]
-                        else:value+=other[col]
+                        value += other[pool * self.e + col]
                     values[item]=value
                 if cutlass.const_expr(self.mode=='forward'):maximum=cute.arch.fmax(maximum,values[item])
                 else:total+=values[item]
@@ -149,16 +157,38 @@ class FlatRows:
                     maximum=cute.arch.fmax(maximum,cute.arch.shuffle_sync_bfly(maximum,1<<level))
                 for item in cutlass.range_constexpr(self.items):total+=cute.exp(values[item]-maximum)
             for level in cutlass.range_constexpr(5):total+=cute.arch.shuffle_sync_bfly(total,1<<level)
-            base=2*iteration*self.n*self.e
+            # One FP32 norm and actual rounded shift per row and column.
+            # In backward the unused shift argument carries the original scores.
+            if cutlass.const_expr(self.factors):
+                base = 2 * iteration * (self.n + self.columns)
+            else:
+                base = 2 * iteration * self.n * self.e
             norm=Float32(0)
             if cutlass.const_expr(self.mode=='forward'):
                 norm=maximum+cute.log(total)
-                if lane==0:shift[row]=Float32(self.logmass)-norm
+                if lane == 0:
+                    offset = Float32(self.logmass) - norm
+                    shift[row] = offset
+                    if cutlass.const_expr(self.factors):
+                        history[base + row] = norm
+                        history[base + self.n + row] = offset
+            elif cutlass.const_expr(self.factors):
+                norm = history[base + row]
             for item in cutlass.range_constexpr(self.items):
                 col=lane+item*32;idx=row*self.e+col
                 if col<self.e:
-                    if cutlass.const_expr(self.mode=='forward'):history[base+idx]=cute.exp(values[item]-norm)
-                    else:out[idx]=values[item]-history[base+idx]*total
+                    if cutlass.const_expr(self.mode == "forward"):
+                        if cutlass.const_expr(not self.factors):
+                            history[base + idx] = cute.exp(values[item] - norm)
+                    elif cutlass.const_expr(self.factors):
+                        prior = Float32(0)
+                        if iteration > 0:
+                            vector = pool * self.e + col
+                            prior = history[base - self.columns + vector]
+                        weight = cute.exp((shift[idx] + prior) - norm)
+                        out[idx] = values[item] - weight * total
+                    else:
+                        out[idx] = values[item] - history[base + idx] * total
 
 
 @lru_cache(maxsize=128)

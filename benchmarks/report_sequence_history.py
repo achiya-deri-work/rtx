@@ -1,6 +1,7 @@
 """Check Sinkhorn history schedule search, paired updates and CUDA graph traces."""
 
 import argparse
+import gzip
 import json
 from collections import defaultdict
 from hashlib import sha256
@@ -22,6 +23,16 @@ SIZES = (8192, 16384, 32768)
 
 def digest(path):
     return sha256(path.read_bytes()).hexdigest()
+
+
+def source_digest(filename):
+    # The E32 study predates the compact Sinkhorn kernels. Check its measured
+    # kernel sources even when reproducing the report from a newer checkout.
+    if filename in ("routing_sequence.py", "routing_sequence_grad.py"):
+        source = DEST / "source" / (filename + ".gz")
+        return sha256(gzip.decompress(source.read_bytes())).hexdigest()
+    root = "rtx/kernels" if filename.startswith("routing_") else "benchmarks"
+    return digest(Path(root) / filename)
 
 
 def screen(folder, board):
@@ -64,8 +75,8 @@ def timing(folder, board, name):
     reference = json.loads(path.read_bytes())
     doc = json.loads((folder / f"{name}{board}.json").read_bytes())
     assert doc["meta"] == reference["meta"] and doc["archive"] == digest(path)
-    assert doc["source"]["routing_sequence_grad.py"] == digest(
-        Path("rtx/kernels/routing_sequence_grad.py")
+    assert doc["source"]["routing_sequence_grad.py"] == source_digest(
+        "routing_sequence_grad.py"
     )
     assert doc["plan"] == [8, 0, True] and doc["reverse"] == (
         bool(board) ^ (name == "seqagain")
@@ -73,8 +84,7 @@ def timing(folder, board, name):
     if name == "seqagain":
         assert doc["runtime"] is True
         for filename, code in doc["source"].items():
-            root = "rtx/kernels" if filename.startswith("routing_") else "benchmarks"
-            assert digest(Path(root) / filename) == code
+            assert source_digest(filename) == code
     assert [c["step"] for c in doc["checks"]] == [12, 140, 268, 396, 524]
     rows = doc["rows"]
     assert [r["key"] for r in rows] == [

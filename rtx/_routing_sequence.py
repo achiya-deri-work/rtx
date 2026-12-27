@@ -74,9 +74,9 @@ def _cacheable(key, length):
 
 @torch.library.custom_op("rtx_routing::fixed_transport", mutates_args=("buffers",), device_types="cuda")
 def _fixed_transport(inputs: list[torch.Tensor], buffers: list[torch.Tensor],
-                     config: list[int], backward: bool) -> None:
-    from .runtime import load_kernel_symbol
+                     config: list[int], backward: bool, factors: bool = False) -> None:
     from .routing import _validate_native_device
+    from .runtime import load_kernel_symbol
 
     key = packed._decode_config(tuple(config))
     n, pools, e, k, _, _, steps = key[:7]
@@ -86,13 +86,13 @@ def _fixed_transport(inputs: list[torch.Tensor], buffers: list[torch.Tensor],
     with torch.cuda.device(x.device):
         _validate_native_device(x.device.index)
         factory = load_kernel_symbol("routing_sequence", "compile_fixed")
-        rows, columns = factory(n, e, k, length, steps, threads, groups, backward)
+        rows, columns = factory(n, e, k, length, steps, threads, groups, backward, factors=factors)
         if backward:
             history = inputs[1]
             a, z, unused = buffers
             for i in reversed(range(steps)):
-                columns(x, unused, unused, history, a, x, i)
-                rows(a, unused, unused, history, z, i)
+                columns(x, unused, unused, history, a, inputs[2] if factors else x, i)
+                rows(a, unused, inputs[2] if factors else unused, history, z, i)
                 x = z
         else:
             out, history, row, col, prob = buffers
@@ -102,13 +102,13 @@ def _fixed_transport(inputs: list[torch.Tensor], buffers: list[torch.Tensor],
 
 
 @_fixed_transport.register_fake
-def _fixed_fake(inputs, buffers, config, backward):
+def _fixed_fake(inputs, buffers, config, backward, factors=False):
     pass
 
 
 class _Transport(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, scores, length, k, steps, token):
+    def forward(ctx, scores, length, k, steps, token, factors=False):
         n, e = scores.shape
         key = _layout(n, length, e, k, steps, token)
         dev = scores.device
@@ -116,14 +116,21 @@ class _Transport(torch.autograd.Function):
         ctx.fixed = _cacheable(key, length)
         if ctx.fixed:
             out, prob = torch.empty_like(scores), torch.empty_like(scores)
-            history = scores.new_empty(2 * steps * n * e)
+            # Each iteration stores [row norm, row shift, col norm, col shift].
+            # Saving both avoids undoing a rounded FP32 subtraction.
+            size = n + key[1] * e if factors else n * e
+            history = scores.new_empty(2 * steps * size)
+            ctx.factors = factors
             _fixed_transport(
                 [scores.view(-1)],
                 [out.view(-1), history, scores.new_empty(n),
                  scores.new_zeros(key[1] * e), prob.view(-1)],
-                packed._flat(key), False,
+                packed._flat(key), False, factors,
             )
-            ctx.save_for_backward(history)
+            if factors:
+                ctx.save_for_backward(history, scores.view(-1))
+            else:
+                ctx.save_for_backward(history)
             ctx.mark_non_differentiable(prob)
             return out, prob
         rowmap = torch.arange(n, device=dev, dtype=torch.int32)
@@ -148,18 +155,22 @@ class _Transport(torch.autograd.Function):
             x = grad.contiguous().view(-1)
             dx = torch.empty_like(x)
             _fixed_transport([x, *ctx.saved_tensors], [torch.empty_like(x), dx, x.new_empty(1)],
-                             packed._flat(ctx.key), True)
-            return dx.view_as(grad), None, None, None, None
+                             packed._flat(ctx.key), True, ctx.factors)
+            return (dx.view_as(grad),) + (None,) * (len(ctx.needs_input_grad) - 1)
         dx = packed.transport_backward(grad, *ctx.saved_tensors, ctx.key)
-        return dx, None, None, None, None
+        return (dx,) + (None,) * (len(ctx.needs_input_grad) - 1)
 
 
-def pooled_route(router, x, length, *, assigner=None, affinity=None):
+def pooled_route(router, x, length, *, assigner=None, affinity=None, sinkhorn_history="full"):
     """Independent fixed-length Sinkhorn, one flat QB/repair across real tokens.
 
     The batch must admit integer loads. Individual samples may have fractional
     target mass. No dummy rows participate in any sample's normalization.
+    With sinkhorn_history="factors", fixed CuTe kernels save the original
+    scores and FP32 norms and shifts. Other schedules keep their usual saves.
     """
+    if sinkhorn_history not in ("factors", "full"):
+        raise ValueError("Expected sinkhorn_history=full or factors")
     n, e, k = x.shape[0], router.num_experts, router.top_k
     if type(length) is not int or length <= 0 or not n or n % length:
         raise ValueError("Expected complete fixed-length samples")
@@ -172,7 +183,8 @@ def pooled_route(router, x, length, *, assigner=None, affinity=None):
     if router.autotune != "off":
         raise ValueError("Sample Sinkhorn requires an explicit routing schedule")
     token = tuple(router.config.to_token())
-    logp, prob = _Transport.apply(scores, length, k, router.sinkhorn_iterations, token)
+    logp, prob = _Transport.apply(scores, length, k, router.sinkhorn_iterations, token,
+                                  sinkhorn_history == "factors")
     return router._assign_pool(logp, token, n, prob, assigner=assigner)
 
 

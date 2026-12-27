@@ -12,6 +12,7 @@ from . import _routing_reference as reference
 from .routing import QB_BACKENDS, _byte_columns, _fused_columns, _wide_columns
 from .runtime import BoundedCache,tensor_storage_bytes,runner_cache_limit,runner_cache_byte_limit
 from ._managed import guard_submission
+from .routing_workspace import _current as _serial_workspace
 from ._routing_topk import _repair_targets, _select_row, repair_four
 
 _quota_stages=BoundedCache(runner_cache_limit('quota',128,namespace='ROUTING'))
@@ -353,7 +354,7 @@ class HardRoutingPlan:
     token:torch.Tensor
 
     def __init__(self,scores,k,qb_rounds,rounds,segmented=True,quota_threshold=1024,qb_backend='torch',qb_threads=128,
-                 quota_cache_items=0,quota_threads=128,quota_early_exit=False,*,stages=None,wide_repair=False,narrow_repair=False,pools=1,bin_stride=-1):
+                 quota_cache_items=0,quota_threads=128,quota_early_exit=False,*,stages=None,wide_repair=False,narrow_repair=False,pools=1,bin_stride=-1,workspace=None):
         from ._resources import install_graph_resource_tracking
         install_graph_resource_tracking()
         self.n,self.e=scores.shape;self.k=k
@@ -367,8 +368,12 @@ class HardRoutingPlan:
         self.current=torch.empty((self.n,k),device=scores.device,dtype=torch.int64)
         self.loads=torch.empty(groups,device=scores.device,dtype=torch.int64)
         self.phase=torch.zeros((),device=scores.device,dtype=torch.int64)
-        self.tie=reference._deterministic_tie_break(self.n,self.e,device=scores.device,magnitude=1e-6)
-        self.token=torch.arange(self.n,device=scores.device,dtype=torch.int64)[:,None]
+        arena = workspace.arena(scores, self.stream) if workspace is not None else None
+        if arena is None:
+            self.tie=reference._deterministic_tie_break(self.n,self.e,device=scores.device,magnitude=1e-6)
+            self.token=torch.arange(self.n,device=scores.device,dtype=torch.int64)[:,None]
+        else:
+            self.tie, self.token = arena.tie, arena.token
         self.scores.copy_(scores)
         if qb_backend not in QB_BACKENDS:raise ValueError('Invalid QB backend')
         if qb_backend in ('native_warp','native_warp_wide','native_warp_fused') and self.e>128:raise ValueError('Warp QB row selection supports at most 128 experts')
@@ -396,19 +401,21 @@ class HardRoutingPlan:
             )
         self.stages = stages
         self.initialize_op, self.body_op, self.early_op = stages.initialize, stages.body, stages.early
-        capture=torch.cuda.Stream(device=scores.device);capture.wait_stream(self.stream)
+        capture = arena.stream if arena is not None else torch.cuda.Stream(device=scores.device)
+        pools = arena.pools if arena is not None else (None, None, None)
+        capture.wait_stream(self.stream)
         with torch.no_grad(),torch.cuda.stream(capture):
             for _ in range(3):
                 self.initialize()
                 self.body()
                 if split:self.body(self.early_op)
             self.initializer_graph=torch.cuda.CUDAGraph(keep_graph=True)
-            with torch.cuda.graph(self.initializer_graph,stream=capture):self.initialize()
+            with torch.cuda.graph(self.initializer_graph,stream=capture,pool=pools[0]):self.initialize()
             self.body_graph=torch.cuda.CUDAGraph(keep_graph=True)
-            with torch.cuda.graph(self.body_graph,stream=capture):self.body()
+            with torch.cuda.graph(self.body_graph,stream=capture,pool=pools[1]):self.body()
             if split:
                 early_graph=torch.cuda.CUDAGraph(keep_graph=True)
-                with torch.cuda.graph(early_graph,stream=capture):self.body(self.early_op)
+                with torch.cuda.graph(early_graph,stream=capture,pool=pools[2]):self.body(self.early_op)
         self.stream.wait_stream(capture);capture.synchronize()
         from ._routing_graph import ConditionalRoutingGraph
         early=None
@@ -475,6 +482,10 @@ def _get_plan(scores,k,qb_rounds,rounds,segmented,owner_id,quota_threshold=1024,
     if not packed:quota_cache_items=0;quota_early_exit=False
     key=(scores.device.index,stream,owner_id,*scores.shape,k,qb_rounds,rounds,segmented,quota_threshold,qb_backend,qb_threads,
          quota_cache_items,quota_threads,quota_early_exit)
+    workspace = _serial_workspace.get() if pool_builder is None else None
+    if workspace is not None:
+        # A cache hit must never import another capture owner's arena.
+        key = (*key, workspace.key)
     if pool_builder is not None:
         key=(*key,pool_builder)
     with _plans._lock:
@@ -498,7 +509,7 @@ def _get_plan(scores,k,qb_rounds,rounds,segmented,owner_id,quota_threshold=1024,
                             return pool_builder(scores, stages=stages)
                         return pool_builder(scores)
                     return HardRoutingPlan(scores,k,qb_rounds,rounds,segmented,quota_threshold,qb_backend,qb_threads,
-                                           quota_cache_items,quota_threads,quota_early_exit,stages=stages)
+                                           quota_cache_items,quota_threads,quota_early_exit,stages=stages,workspace=workspace)
             with ThreadPoolExecutor(max_workers=1,thread_name_prefix='rtx-routing-prepare') as worker:
                 plan=worker.submit(prepare).result()
             _plans[key]=plan
