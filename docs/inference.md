@@ -12,6 +12,41 @@ All return BF16. Dynamic inference is valid: `.eval()` does not imply weight
 packing. `WeightOnlyConfig` refers to stored weights, not W8A16/W4A16 arithmetic;
 the BF16 X is still quantized for GEMM. Do not infer W4A8 from that API name.
 
+## Choose by measured inference latency
+
+On SM120, use `prepare_linear` for a fixed-shape dynamic RTX projection.
+It returns an independent eval snapshot. Its `choice.packed` flag says whether
+it kept packed weights or a frozen BF16 weight for dynamic quantization.
+
+```python
+import torch
+import rtx
+
+policy = rtx.AutotunePolicy.preset("thorough", forward_measurement_mode="cuda_graph")
+layer = rtx.NVFP4Linear(1024, 3072, device="cuda", autotune="balanced", tuning_policy=policy).eval()
+x = torch.randn(2048, 1024, device="cuda", dtype=torch.bfloat16)
+with rtx.inference(policy=policy) as session:
+    projection = session.prepare_linear(layer, x)
+    print(projection.choice)
+    y = projection(x)
+```
+
+The source layer controls dynamic tuning. The session budgets a fresh search
+over packed schedules. Setup captures both paths without gradients. It keeps a
+packed candidate only if the example output matches exactly and each of four
+interleaved timing groups reaches **1.05× dynamic forward**. The reported
+`choice.speedup` measures the packed candidate even on rejection and is
+`None` if no candidate qualified for timing. This tests warm graph latency on
+the current device. Remeasure after changing hardware, weights or shape.
+
+Use contiguous BF16 CUDA inputs with token count, input width and output
+width divisible by 128. Leading dimensions can change at constant token count.
+The search targets native MMA128 MXFP8 and JIT row-region NVFP4 schedules.
+Prepare outside graph capture and compilation, then run under `no_grad` or
+`inference_mode`. Keep the source checkpoint and recreate the snapshot after
+loading. Explicit `to_quantized_weight()` and whole-model conversion still
+force packing. [Shape-by-shape measurements](readme_bench/prepacked.md)
+
 ## Convert
 
 For one layer, `MXFP8Linear.from_float(bf16_linear)` creates an inference-only

@@ -384,8 +384,34 @@ BF16 for the two **weight gradients only**; dX remains MXFP8. Set it to
 `False` to compare saved and recomputed states without changing dW precision.
 Permission to save activations does not force saving: the measured winner
 determines the bound training plan. This option does not change inference.
-Calling `moe.autotune_(x, effort="thorough")` later changes the budget,
-not your permissions to save activations or use BF16 dW.
+Calling `moe.autotune_(x, effort="thorough")` later changes the budget while
+preserving your choices about saved activations and BF16 dW.
+
+For full, aligned top-4 assignments, the tuner can also keep the MXFP8
+gated product and the BF16 output of each routed expert. Backward uses
+that output to compute the route gradients, prepares X and output gradients
+in panels of slots, and runs the four gradient GEMMs in groups of experts.
+It recomputes gate/up from the original operands for the derivative. Only
+an explicit gate/up storage policy switches to rounded preactivations.
+
+```python
+policy = rtx.AutotunePolicy.preset(
+    "thorough", allow_saved_moe=True, max_extra_saved_bytes=256 << 20,
+)
+moe = rtx.BalancedMoE(
+    768, 60, 256, top_k=4, shared_hidden_features=768,
+    backend="mxfp8", autotune="balanced", tuning_policy=policy,
+    shared_measurement_mode="outer_capture", device="cuda",
+)
+```
+
+For this automatic panel candidate, the limit covers
+`experts × slots × (2 × model_width + 33 × hidden_width / 32)` bytes
+per layer. It excludes transient workspace, the shared expert and
+other saved-state families. With 2,048 slots per expert this is 210.94 MiB.
+If memory is tight, keep `allow_saved_moe=False`. Explicitly requested
+saves apply independently. Shapes with unfilled slots or padding retain
+the existing schedules. See the [RTX 5090 comparisons](readme_bench/moe_panels.md).
 
 If the containing block is activation-checkpointed, you can separately
 retain just the discrete packed routing decision across recomputation:

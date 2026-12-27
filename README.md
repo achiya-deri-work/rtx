@@ -2,11 +2,41 @@
 
 **Train and run PyTorch transformers on RTX 50-series GPUs.** RTX includes FlashAttention, fused Q/K normalization and RoPE, MXFP8 and NVFP4 layers, balanced mixture-of-experts routing, and a persistent GPU autotuner. Start with ordinary BF16 tensors and choose where to use lower precision.
 
-[Install](#install) · [Benchmark your GPU](#benchmark-your-gpu) · [Examples](#use-it-in-pytorch) · [Numerical studies](#measurements) · [API reference](docs/api_reference.md) · [Troubleshooting](docs/troubleshooting.md)
+[Install](#install) · [RTX 5090 results](#rtx-5090-results) · [Benchmark your GPU](#benchmark-your-gpu) · [Examples](#use-it-in-pytorch) · [Numerical studies](#measurements) · [API reference](docs/api_reference.md) · [Troubleshooting](docs/troubleshooting.md)
+
+## RTX 5090 results
+
+**MXFP8 attention ran 2.25× faster for inference and 1.69× faster for training forward plus backward** across eight shapes against PyTorch BF16 FlashAttention. The inference tuner selected CuTe DSL on all eight. For bidirectional attention with 64-wide heads, inference reached **1.47×** at 4 × 512 tokens, **2.20×** at 4 × 2,048, **2.31×** at 2 × 4,096 and **2.23×** for 16 packed images.
+
+| RTX layer | Shapes | Train forward | Backward | Forward + backward | Inference | Packed-weight inference |
+|---|---:|---:|---:|---:|---:|---:|
+| MXFP8 linear | 4 | 2.35× | 1.96× | 2.10× | 2.35× | 1.57× |
+| NVFP4 linear | 4 | 3.39× | 2.00× | 2.30× | 3.36× | 1.79× |
+| MXFP8 SwiGLU | 3 | 2.09× | 1.14× | 1.32× | 2.39× | — |
+| NVFP4 SiTU GLU | 3 | 1.66× | 1.28× | 1.37× | 1.84× | — |
+| MXFP8 BalancedMoE | 3 | 1.30× | 1.00× | 1.12× | 1.19× | — |
+| NVFP4 BalancedMoE | 3 | 1.24× | 1.19× | 1.20× | 1.18× | — |
+| MXFP8 attention | 8 | 1.78× | 1.65× | 1.69× | 2.25× | — |
+
+Each cell is the geometric mean of paired BF16 time / RTX time. Higher is faster. We measured warm CUDA graphs on single RTX 5090s with identical inputs and upstream gradients. Forward plus backward has its own timer. Layer timings exclude compilation, tuning and optimizer updates.
+
+- **Linears and MLPs** use compiled PyTorch BF16 controls with the same projections and activations. Inference includes quantization from BF16 inputs. The last column uses explicit weight conversion, which lost to dynamic inference on all eight shapes. A [separate calibrated path](docs/readme_bench/prepacked.md) kept packing for 9 of 14 cases, including six shorter QKV inputs, at **1.06–1.48× dynamic inference**.
+- **BalancedMoE** includes routing, top-4 experts, combine and a shared expert. The control uses the same router and compiled BF16 batched GEMMs. NVFP4 applies to the routed forward projections, with MXFP8 in the shared expert. These [MoE measurements](docs/readme_bench/moe_panels.md) use graph-tuned shared experts and allow saved MXFP8 products and BF16 expert outputs. The [example policy](docs/balanced_moe.md) sets a 256 MiB per-layer limit for those two tensors.
+- **NVFP4 rows use MXFP8 backward.** The separate [NVFP4 forward and backward encoder study](docs/nvfp4_goal/summary.md) compares against MXFP8 and reports validation at matched time and token counts.
+- **Attention** starts with BF16 Q/K/V and includes packing. The eight workloads span bidirectional and causal attention, MHA and GQA, D64 and D128. These measure full sequences and prompt processing.
+
+**[MoE varies by shape](docs/readme_bench/moe_panels.md).** At 4,096 tokens and 32 experts, MXFP8 was near parity for training (1.02×) and slower in backward (0.92×). At 30,720 tokens and 60 experts, MXFP8 reached 1.20× for training and NVFP4 reached 1.29×. At 100 experts, the scalar router logit-scale gradient differed from BF16 by 307% with MXFP8 and 491% with NVFP4 on synthetic inputs. See [numerical differences](docs/readme_bench/moe_panels.md#numerical-differences) before choosing a training precision.
+
+The original study covered 72 searches and 2,160 candidate evaluations. The MoE follow-up used up to 32 trials per component. Attention searched up to 64 training schedules and all 3–5 eligible inference choices per shape. [Original results](docs/readme_bench/results.md) · [Updated MoE results](docs/readme_bench/moe_panels.md) · [Method and reproduction](docs/readme_bench/README.md)
+
+<details>
+<summary>Earlier Triton attention comparison against FA2 and FA4</summary>
 
 On an RTX 5090, the Triton implementation of forward-only MXFP8 attention reached **1.47× the faster of FA2 and FA4** by geometric mean across 24 synthetic inputs. It won 22 cases, including the 16-image packed batch at **1.97×**. Both losses were 512-token causal workloads. These are attention timings with packing included. See [frozen model results](docs/attention_inference/README.md) for end-to-end latency and accuracy.
 
 ![RTX 5090 forward speed ratios by architecture, sequence length and packing](docs/attention_inference/forward.png)
+
+</details>
 
 ### Frozen checkpoints, no training
 
@@ -53,7 +83,7 @@ The distribution is `rtx-blackwell`. Import it as `rtx`. The default stack uses 
 
 ## Benchmark your GPU
 
-Run this from the checkout root on an idle SM120 GPU.
+For the full layer comparison, follow the [tuning and benchmark commands](docs/readme_bench/README.md#reproduce). For a quick attention check, run this from the checkout root on an idle SM120 GPU.
 
 ```bash
 python -m benchmarks.bench_attention
