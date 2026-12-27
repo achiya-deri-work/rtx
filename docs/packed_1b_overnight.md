@@ -34,3 +34,45 @@ Run the following from the RTX checkout, with RUN set to the output root. The CS
 ```bash
 python -m benchmarks.compare_packed_1b "$RUN" "$RUN/summary"
 ```
+
+## Matched token budget across four batch sizes
+
+[Learning curves](packed_1b_results/loads/learning.png) · [Validation and training intervals](packed_1b_results/loads/checkpoints.csv) · [Offline dashboard](packed_1b_results/loads/index.html)
+
+The follow-up used the fused NVFP4 producer and MXFP8 attention arm at revision
+`b5c75ef`. Every run consumed the same 127,948,800 tokens, including 19,242,300
+masked targets. We dropped four original batches so each larger batch contains
+whole sequences. Model, initialization, validation set, training masks, sample
+order and learning rate stayed fixed. The largest two batches split the attention
+core into groups of complete sequences. Routing still balanced the entire batch.
+
+| Tokens per expert | Tokens per update | Updates | GPU | Time to 96% | Time to end | Final loss | Final accuracy |
+|---:|---:|---:|:---:|---:|---:|---:|---:|
+| 512 | 12,800 | 9,996 | A | 7:47 | 13:34 | 0.09982 | 97.02% |
+| 1,024 | 25,600 | 4,998 | B | 6:04 | 10:34 | 0.10087 | 96.88% |
+| 1,536 | 38,400 | 3,332 | B | 6:37 | 10:26 | 0.10888 | 96.71% |
+| 2,048 | 51,200 | 2,499 | A | 6:27 | 9:43 | 0.10928 | 96.74% |
+
+Times run from the initial validation result through the indicated validation.
+They include optimizer capture, logging and subsequent evaluations. They exclude
+setup and the final checkpoint write. The first recorded hit has a resolution of
+one validation interval (3.84M tokens). A and B are different RTX 5090s. A
+single seed per load limits conclusions about small quality or timing differences.
+
+To reproduce, prepare a new directory with the original TinyStories array at
+`training_data/tinystories-train-00000.byte_tokens.npy`. Run from the repo root
+on a selected GPU. Set WORK and RUN to fresh paths. The report uses Matplotlib.
+
+```bash
+export RTX_ROUTING_HARD_CACHE_ENTRIES=32
+mkdir -p "$WORK" "$RUN"
+python -c 'from pathlib import Path; from benchmarks.train_packed_1b import prepare; import sys; prepare(Path(sys.argv[1]))' "$WORK"
+for load in 512 1024 1536 2048; do
+  python -m benchmarks.train_packed_batch "$load" --work "$WORK" --root "$RUN" --revision "$(git rev-parse HEAD)"
+done
+python -m benchmarks.report_packed_batch "$RUN" --out "$RUN/report"
+```
+
+Open `index.html` locally. The CSV uses seconds, percentage points and
+thousands of input tokens per second. Training values are interval means.
+Validation values come from individual checkpoints.

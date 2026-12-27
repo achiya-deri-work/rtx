@@ -1,0 +1,79 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>RTX · 1B learning curves</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1370px;padding:30px 4%;color:#152a40;background:#f2f6fa;font:15px/1.45 system-ui,sans-serif}
+header,.line,nav,.keys,.buttons{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,.line,nav{justify-content:space-between}header{font-size:13px;color:#526779}h1{font-size:clamp(27px,3vw,39px);letter-spacing:-1.3px;margin:14px 0 0}h2{font-size:18px;margin:0 0 10px}
+p{margin:6px 0 15px;color:#526779}a{color:#1057a6}strong{color:#1363ca;letter-spacing:1px}
+section,article{background:white;border:1px solid #dbe5ee;border-radius:13px;min-width:0;padding:20px;margin-top:16px}
+nav{margin-top:22px}button,select{cursor:pointer;background:white;color:#283f55;border:1px solid #cddae5;font:inherit;padding:7px 12px;border-radius:7px}
+button[aria-pressed=true]{color:white;background:#173750;border-color:#173750}
+button:hover{border-color:#1363ca}button:focus-visible,select:focus-visible{outline:2px solid #1363ca}.keys{gap:20px}
+.keys label{font-weight:700;cursor:pointer}input{accent-color:currentColor}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:14px}td,th{text-align:right;padding:10px 9px;border-bottom:1px solid #ebeff4}
+tr:last-child td{border:0}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:#536879;font-weight:600}
+td b{font-size:15px}.small,small{color:#5e7183;font-size:13px}.win{color:#00665b;background:#e7f6f0;font-weight:700}.dot{font-size:16px}
+svg{width:100%;display:block;overflow:visible}svg text{fill:#50667c;font:12px system-ui}svg path{stroke-linecap:round;stroke-linejoin:round}
+#tip{display:none;position:fixed;z-index:2;background:#142e43;color:white;padding:10px 14px;border-radius:8px;font-size:13px;pointer-events:none}
+summary{cursor:pointer;font-weight:700}footer{margin:18px 0} @media(max-width:900px){.grid{grid-template-columns:1fr;gap:0}body{padding:16px}article,section{padding:12px}}
+</style>
+<header><strong>RTX &nbsp; / &nbsp; 1B MASKED ENCODER</strong><span>__STAMP__ &nbsp; · &nbsp; <a href="checkpoints.csv">Checkpoint CSV</a> &nbsp; <a href="learning.png">PNG</a></span></header>
+<h1>Learning at four expert loads</h1>
+<p>NVFP4 with packed RMSNorm · MXFP8 attention · Muon at 0.0003 · 100 experts, top 4 · 127.95M tokens per run</p>
+<section><div class="line"><h2>Latest validation</h2><span id="stage" class="small"></span></div><div class="scroll" id="latest"></div>
+<div class="small">Validation metrics use the last measured checkpoint. Progress uses the latest optimizer step. Throughput includes subsequent validation and logging.</div></section>
+<nav><div class="keys" id="keys"></div><div class="buttons" id="tabs"><button data-x="seconds" aria-pressed="true">Wall time</button><button data-x="tokens">Tokens</button><button data-x="step">Updates</button></div></nav>
+<div class="grid"><article><div class="line"><h2>Validation loss</h2><select aria-label="Validation chart range" id="view"><option>Full range</option><option selected>Later training</option><option>Final stretch</option></select></div><div id="loss"></div></article>
+<article><h2>Masked-token accuracy</h2><div id="accuracy"></div></article></div>
+<p class="small">Hover or tap a marker for its exact measurement. The range selector changes both charts. Lines connect checkpoints. No extrapolation.</p>
+<section><div class="line"><h2>Time to validation targets</h2><div class="buttons"><select id="start" aria-label="Time origin"><option>After initial validation</option><option>From input verification</option></select><select id="rule" aria-label="Target criterion"><option>First hit</option><option>Two consecutive hits</option></select></div></div>
+<div class="scroll" id="hits"></div><p class="small">Times in minutes and seconds. Consecutive hits use the second checkpoint. Highlighting shows the earliest recorded time. A dash means the target has yet to be observed. Validation every 3.84M tokens gives different time resolution for each run.</p></section>
+<div class="grid"><article><h2>Training loss</h2><div id="train_loss"></div></article><article><h2>Training accuracy</h2><div id="train_accuracy"></div></article>
+<article><h2>Gradient norm before clipping</h2><div id="train_norm"></div></article><article><h2>Throughput · thousands of tokens/s</h2><div id="speed"></div></article></div>
+<p class="small">Training points average the updates between validations. Throughput uses the actual interval including the next validation. The first interval includes optimizer graph capture.</p>
+<section><h2>Update timing and stability</h2><div class="scroll" id="timing"></div><p class="small">Update timings exclude step one and validation. Setup measures input verification complete to the initial validation result. Each board is a separate RTX 5090.</p></section>
+<section><details><summary>Matched checkpoints · validation loss and accuracy</summary><div class="scroll" id="all"></div></details></section>
+<footer class="small">All arms share initialization, masks, token order, 512-token sequences and 30,800 held-out masked targets. The two largest loads split only attention into groups of complete sequences to stay within the kernel limit. Wall time starts after initial validation and ends at the reported validation. Saving the final checkpoint is excluded. Single run per load. Refresh the local file for new measurements.</footer>
+<div id="tip"></div>
+<script>
+const runs=__RUNS__, colors=['#b05212','#1363ca','#8b45bc','#008372'], el=id=>document.getElementById(id);
+runs.forEach((r,i)=>{r.color=colors[i];r.end=r.run.at(-1);r.name=r.load.toLocaleString('en-US');r.on=true});
+const num=(n,k=2)=>n.toFixed(k), clock=s=>Math.floor(Math.round(s)/60)+':'+String(Math.round(s)%60).padStart(2,'0');
+function table(id,head,rows){el(id).innerHTML='<table><thead><tr>'+head.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(c=>'<td'+(String(c).startsWith('*')?' class="win">'+c.slice(1):'>'+c)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+const badge=r=>'<b style="color:'+r.color+'">'+r.name+'</b>';
+el('stage').textContent=runs.filter(r=>r.complete).length+' / 4 at full token budget';
+table('latest',['Tokens / expert','Batch tokens','Steps','Trained tokens','Time','Loss','Accuracy','Tokens/s'],runs.map(r=>[badge(r),r.batch.toLocaleString('en-US'),r.step+' / '+r.total,num(r.end.tokens/1e6)+'M',clock(r.end.seconds),num(r.end.loss,4),num(r.end.accuracy)+'%',num(r.wall,1)+'k']));
+table('timing',['Tokens / expert','Board','Setup','Samples','p50 ms','p95 ms','p99 ms','Train tokens/s','Repairs'],runs.map(r=>[badge(r),r.board,num(r.setup,1)+' s',r.step-1,...r.timing.map(n=>num(n)),num(r.speed,1)+'k',r.repairs]));
+table('all',['Training tokens',...runs.map(badge)],Array.from(new Set(runs.flatMap(r=>r.run.map(p=>p.tokens)))).sort((a,b)=>a-b).map(t=>[num(t/1e6)+'M',...runs.map(r=>{let p=r.run.find(v=>v.tokens===t);return p?num(p.loss,4)+' / '+num(p.accuracy)+'%':'—'})]));
+function hits(){let rows=[];for(const [m,thresholds] of [['loss',[.3,.2,.15,.13,.12,.11,.10]],['accuracy',[90,94,95,96,96.5,97]]]){
+ for(let t of thresholds){const ok=p=>m==='loss'?p[m]<=t:p[m]>=t;
+ let vals=runs.map(r=>{let p=r.run.find((p,i)=>ok(p)&&(!el('rule').selectedIndex||(i&&ok(r.run[i-1]))));return p?p.seconds+(el('start').selectedIndex?r.setup:0):Infinity});
+ rows.push([(m==='loss'?'Loss ≤ '+num(t):'Accuracy ≥ '+t+'%'),...vals.map(v=>isFinite(v)?(v===Math.min(...vals)?'*':'')+clock(v):'—')])}}
+ table('hits',['Target',...runs.map(badge)],rows)}
+el('start').onchange=el('rule').onchange=hits;hits();
+let x='seconds';
+el('keys').innerHTML=runs.map((r,i)=>'<label style="color:'+r.color+'"><input type="checkbox" checked data-i="'+i+'"> '+r.name+'</label>').join('');
+el('keys').onchange=e=>{runs[e.target.dataset.i].on=e.target.checked;draw()};
+el('tabs').onclick=e=>{if(!e.target.dataset.x)return;x=e.target.dataset.x;for(let b of el('tabs').children)b.setAttribute('aria-pressed',b.dataset.x===x);draw()};
+el('view').onchange=draw;
+function draw(){
+ const [div,limit,inc,axis]=({seconds:[60,14,2,'Elapsed minutes'],tokens:[1e6,130,20,'Training tokens (millions)'],step:[1,10000,2000,'Optimizer updates']})[x];
+ const zoom=el('view').selectedIndex;
+ const domains={loss:[[[.08,.15,.3,.6,1,2,4,6],true],[[.08,.1,.15,.2,.3,.4,.5],true],[[.08,.10,.12,.14,.16,.18],false]][zoom],
+ accuracy:[[[0,20,40,60,80,100],false],[[85,88,91,94,97,98],false],[[94,95,96,97,98],false]][zoom],
+ train_loss:[[.06,.1,.2,.4,.8,1.6,3.2,6.4],true],train_accuracy:[[0,20,40,60,80,100],false],train_norm:[[.1,.2,.5,1,2,5,10,20,50,100],true],speed:[[0,50,100,150,200,250],false]};
+ for(let m in domains){
+ const [ticks,log]=domains[m],scale=log?Math.log:v=>v, lo=scale(ticks[0]),hi=scale(ticks.at(-1)),X=v=>48+480*v/limit,Y=v=>226-202*(scale(v)-lo)/(hi-lo);
+ let svg='<svg viewBox="0 0 550 280" role="img" aria-label="'+m+' by '+axis+'"><defs><clipPath id="c'+m+'"><rect x="45" y="23" width="487" height="204"/></clipPath></defs>';
+ for(let val of ticks)svg+='<path stroke="#dfebf1" d="M48 '+Y(val)+'h480"/><text x="40" text-anchor="end" y="'+(Y(val)+4)+'">'+val+(m.includes('accuracy')?'%':'')+'</text>';
+ for(let t=0;t<=limit;t+=inc)svg+='<text text-anchor="middle" x="'+X(t)+'" y="246">'+t+'</text>';
+ svg+='<text x="288" y="271" text-anchor="middle">'+axis+'</text><g clip-path="url(#c'+m+')">';
+ for(const r of runs.filter(r=>r.on)){
+ let pts=r.run.filter(p=>p[m]!==undefined);
+ svg+='<polyline fill="none" stroke="'+r.color+'" stroke-width="2.3" points="'+pts.map(p=>X(p[x]/div)+','+Y(p[m])).join(' ')+'"/>';
+ for(const p of pts)svg+='<circle data-t="'+r.name+' tokens / expert<br>'+clock(p.seconds)+' · '+num(p.tokens/1e6)+'M tokens · step '+p.step+'<br>'+m.replace('_',' ')+' '+num(p[m],4)+(m.includes('accuracy')?'%':'')+'" cx="'+X(p[x]/div)+'" cy="'+Y(p[m])+'" r="3.2" stroke="white" stroke-width=".7" fill="'+r.color+'"/>'}
+ el(m).innerHTML=svg+'</g></svg>';}}
+draw();
+document.addEventListener('pointermove',e=>{let t=el('tip');if(!e.target.dataset.t){t.style.display='none';return}t.innerHTML=e.target.dataset.t;t.style.display='block';t.style.left=Math.min(innerWidth-t.offsetWidth-8,e.clientX+12)+'px';t.style.top=Math.max(6,e.clientY-t.offsetHeight-9)+'px'});
+</script></html>
