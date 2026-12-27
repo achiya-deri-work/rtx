@@ -95,6 +95,7 @@ class PingPongGemm:
     order_depth = order_length = 2
     collect_norm = False
     defer_store_tail = False
+    split_region_factors = False
     buffer_align_bytes = 1024
     acc_dtype = cutlass.Float32
 
@@ -875,8 +876,12 @@ class PingPongGemm:
                         for i in cutlass.range_constexpr(cute.size(accumulators)):
                             row = tile_coord_mnl[0] * 128 + coords[i][0]
                             col = tile_coord_mnl[1] * 128 + coords[i][1]
-                            sx = factor[row // self.x_region]
-                            sw = factor[self.w_offset + col // self.w_region]
+                            if cutlass.const_expr(self.split_region_factors):
+                                sx = factor[0][row // self.x_region]
+                                sw = factor[1][col // self.w_region]
+                            else:
+                                sx = factor[row // self.x_region]
+                                sw = factor[self.w_offset + col // self.w_region]
                             if cutlass.const_expr(self.product_first):
                                 accumulators[i] = accumulators[i] * (sx * sw)
                             else:

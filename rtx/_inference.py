@@ -36,6 +36,19 @@ class Inference:
 
     @torch.inference_mode(False)
     @torch.no_grad()
+    def prepare_linear(self, layer: nn.Module, example: torch.Tensor) -> nn.Module:
+        """Calibrate a fixed-shape SM120 projection against its dynamic no-grad path.
+
+        Returns an eval snapshot. Inspect snapshot.choice for the four paired
+        ratios. Keep dynamic weights unless packing clears 1.05x in every group.
+        The source layer owns its dynamic autotune settings.
+        """
+        from ._inference_linear import prepare_linear
+
+        return prepare_linear(layer, example, self.policy)
+
+    @torch.inference_mode(False)
+    @torch.no_grad()
     def prepare(
         self,
         model: nn.Module,

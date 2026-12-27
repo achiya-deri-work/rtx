@@ -781,6 +781,8 @@ def compile_nvfp4_jit_region_gemm(
     x_region_rows: int,
     weight_region_rows: int,
     use_pdl: bool = False,
+    *,
+    split_region_factors: bool = False,
 ):
     """Compile native NVFP4 GEMM with local-current outer-scale fusion."""
 
@@ -789,7 +791,10 @@ def compile_nvfp4_jit_region_gemm(
             raise ValueError("ping-pong does not support PDL")
         from .pingpong import PingPongGemm
         kernel = PingPongGemm(problem, config, regions=(x_region_rows, weight_region_rows))
+        kernel.split_region_factors = split_region_factors
     else:
+        if split_region_factors:
+            raise ValueError("Independent region factors require ping-pong")
         kernel = NVFP4JITRegionGemmKernel(
             problem, config, x_region_rows, weight_region_rows, use_pdl
         )
@@ -828,6 +833,11 @@ def compile_nvfp4_jit_region_gemm(
         stride=(1,),
         assumed_align=4,
     )
+    if split_region_factors:
+        region_scales = tuple(
+            cute.runtime.make_fake_tensor(cutlass.Float32, (length,), stride=(1,), assumed_align=4)
+            for length in (x_regions, weight_regions)
+        )
     stream = cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True)
     return cute.compile(
         kernel,
