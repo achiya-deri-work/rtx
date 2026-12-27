@@ -1282,12 +1282,19 @@ def _join_spec(
     *,
     seed_rounder=None,
     seed_words=2,
+    token_index=None,
 ):
     """Validate one partner and bind its outputs for either launch shape."""
     from .kernels.situ_eden import prepare
 
     _check_sm12x(q.device)
-    m, k = q.shape[0], q.shape[1] * 2
+    rows, k = q.shape[0], q.shape[1] * 2
+    m = rows if token_index is None else token_index.numel()
+    if token_index is not None:
+        _aligned(rows, k)
+        _check_buffers(q.device, [token_index], [((m,), torch.int32)])
+        if mode != "partner_z" or route_weights is not None or m % rows or not 2 <= m // rows <= 8:
+            raise ValueError("Expected full balanced input slots for the token-order partner")
     _aligned(m, k)
     _aligned(tmp.shape[0], m // max(experts, 1))
     # The RHT of the paired operand is expert-local. Rounding the other
@@ -1301,8 +1308,8 @@ def _join_spec(
         q.device,
         [q, s, f, signs, tmp, maximum, uniforms],
         [
-            ((m, k // 2), torch.uint8),
-            ((m, k // 16), torch.float8_e4m3fn),
+            ((rows, k // 2), torch.uint8),
+            ((rows, k // 16), torch.float8_e4m3fn),
             scalar,
             ((128,), torch.float32),
             (tmp.shape, torch.bfloat16),
@@ -1320,9 +1327,7 @@ def _join_spec(
         if mode != "partner_z":
             raise ValueError("Only the dW partner may carry route weights")
         _check_buffers(q.device, [route_weights], [((m,), torch.float32)])
-    out = _join_fake(
-        q, s, f, signs, tmp, maximum, uniforms, mode, cols, experts=experts
-    )
+    out = _partner_buffers(q, s, f, tmp, experts, m)
     op = prepare(
         "weighted_z" if route_weights is not None else mode,
         *tmp.shape,
@@ -1330,6 +1335,7 @@ def _join_spec(
         segment=m // experts if experts > 1 else 0,
         panel=panel,
         reverse=reverse,
+        token_rows=rows if token_index is not None else 0,
         static_width=k
         if rotation_size == 16
         and mode in ("partner_z", "partner_down")
@@ -1381,8 +1387,12 @@ def _join_fake(
     reverse=False,
     rotation_size=128,
 ):
+    return _partner_buffers(q, s, f, tmp, experts, q.shape[0])
+
+
+def _partner_buffers(q, s, f, tmp, experts, slots):
     return [
-        *_alloc(q, q.shape[1] * 2 * experts, q.shape[0] // experts),
+        *_alloc(q, q.shape[1] * 2 * experts, slots // experts),
         s.new_empty(tmp.shape),
         f.new_empty((2,)),
     ]
@@ -1720,6 +1730,15 @@ class _SiTU(torch.autograd.Function):
         *weight_pack,
     ):
         ctx.grouped = gu.ndim == 3
+        ctx.save_tokens = (
+            ctx.grouped
+            and plan.save_tokens
+            and ctx.needs_input_grad[1]
+            and (not plan.scatter_input or plan.weights_first)
+            and not plan.grouped_scales
+            and not plan.joint_scatter
+            and inverse.shape[1] > 1
+        )
         ctx.hidden = route_gradient == "hidden"
         ctx.collect_norm = norm_gu is not None and norm_down is not None
         if ctx.collect_norm:
@@ -1872,6 +1891,10 @@ class _SiTU(torch.autograd.Function):
             if plan.scatter_input:
                 if len(weight_pack) == 14:
                     aq, sa, r, index = weight_pack[10:]
+                elif ctx.save_tokens:
+                    from .experimental_situ_moe import _scatter_saved
+
+                    aq, sa, r, index, token_q, token_s = _scatter_saved(x, fx, r, inverse)
                 elif plan.weights_first:
                     aq, sa, r, index = _scatter(x, fx, r, inverse, plan.grouped_scales)
                 a = (aq, sa, fx)
@@ -1928,6 +1951,10 @@ class _SiTU(torch.autograd.Function):
             from .experimental_situ_moe import _gather
 
             n = inverse.shape[0]
+            if ctx.save_tokens:
+                # The fallback already owns a token-order, row-major input
+                # before gathering into the padded expert scale tiles.
+                token_q, token_s = a[:2]
             aq, sa, r, index = _gather(a[0][:n], a[1][:n], r[:n], ids, inverse)
             a = (aq, sa, a[2])
         gate = "gate_stripe" if plan.gate_stripe else "gate"
@@ -1991,6 +2018,8 @@ class _SiTU(torch.autograd.Function):
             if square_weights:
                 # Only the backward layouts survive the forward call.
                 b, w = (gt, gst, fg), (wt, wst, fd)
+            if ctx.save_tokens:
+                a = (token_q, token_s, a[2])
             ctx.save_for_backward(
                 r,
                 pre,
@@ -2186,6 +2215,13 @@ class _SiTU(torch.autograd.Function):
                     experts=experts,
                 )
         if nx or ng:
+            indexed = ctx.save_tokens and ctx.plan.scatter_input and ctx.hidden and ctx.plan.square_weights and nx and ng
+            if ctx.save_tokens and ng and not indexed:
+                from .experimental_situ_moe import _gradient_gather
+
+                # Restore only after the down adjoint releases its large scratch.
+                a = (*_gradient_gather(a[0], a[1], index, True, ctx.plan.scatter_input,
+                                        not ctx.plan.scatter_input), a[2])
             mx = mw = None
             if nx and ng and ctx.plan.joint_round and ctx.joint_peaks and not peaks:
                 mx, mw = _gradient_peaks(tx, tw).split(1)
@@ -2202,6 +2238,7 @@ class _SiTU(torch.autograd.Function):
                         True,
                         ctx.plan.reuse_x or ctx.plan.x_tile,
                         ctx.reverse_x,
+                        index if indexed else None,
                     )
                     partners = [*b[:2], *merged[4:], *merged[:4]]
                 else:

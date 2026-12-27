@@ -21,7 +21,7 @@ def mx_config():
             combine_reduce_engine="token",
             dx_reduce_engine="token",
             fuse_saved_route=True,
-            prepared=replace(c.prepared, input_preparation="quantize_once"),
+            prepared=replace(c.prepared, input_preparation="quantize_once", capacity_multiple=128),
         )
     )
 
@@ -108,6 +108,8 @@ class _Hybrid(torch.autograd.Function):
 
 class Pair:
     """Two linked banks with shared scheduling and independent gradient leaves."""
+
+    save_tokens = False
 
     norm = None
 
@@ -314,13 +316,20 @@ class Pair:
                 or route[0].size(1) % 128
                 or route[0].numel() != route[2].numel()
             ):
-                plan = replace(plan, scatter_input=False, weights_first=False)
+                # A padded or partial bank cannot scatter directly. Clear
+                # its dependent schedules as a unit, including cached plans.
+                plan = replace(
+                    plan, scatter_input=False, weights_first=False, grouped_scales=False,
+                    joint_scatter=False, overlap_scan="", scatter_dy=False,
+                    dy_tile="32x16" if plan.dy_tile == "64x64x128_parallel" else plan.dy_tile,
+                )
             return _routed(
                 x,
                 gu,
                 w,
                 route,
                 schedule=plan,
+                save_tokens=self.save_tokens,
                 route_gradient=self.route_gradient,
                 rotation_size=self.rotation,
                 square_weights=self.square,

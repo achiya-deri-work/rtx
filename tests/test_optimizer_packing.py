@@ -360,7 +360,8 @@ def test_symmetric_expert_muon(width, hidden, tall):
 @gpu
 @pytest.mark.parametrize("cls", [Muon, AdamW])
 @pytest.mark.parametrize("hidden", [128, 256])
-def test_delayed_publication(cls, hidden):
+@pytest.mark.parametrize("saved_input", ["slot", "token"])
+def test_delayed_publication(cls, hidden, saved_input):
     def build(state=None):
         m = rtx.BalancedMoE(
             512,
@@ -378,7 +379,10 @@ def test_delayed_publication(cls, hidden):
         )
         if state is not None:
             m.load_state_dict(state)
-        return m, cls(m, autotune="off").enable_delayed_experts_()
+        # Save layout is ephemeral. The same checkpoint must load under
+        # the original slot policy after a token-order training update.
+        policy = saved_input if state is None else "slot"
+        return m, cls(m, autotune="off").enable_delayed_experts_(saved_input=policy)
 
     torch.manual_seed(714)
     m, opt = build()

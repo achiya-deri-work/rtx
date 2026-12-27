@@ -201,6 +201,12 @@ def _choices(unit, seed, shape):
             # Independent H256 fits have native strip adjoints and fixed panels.
             for tile in ("64x64x128_stripe64", "64x64x256"):
                 yield replace(seed, dy_tile=tile)
+            # The optimizer publishes 128-row weight panels. Smaller BF16
+            # output slices do not require repacking either orientation.
+            if shape[-1] <= 16:
+                yield replace(seed, half_panel=True)
+                yield replace(seed, half_panel=True, dy_tile="64x64x128_stripe64")
+                yield replace(seed, half_panel=True, dy_tile="64x64x256")
             yield replace(seed, gate="pingpong")
             yield replace(seed, adjoint="strips")
             yield replace(seed, down_k128=not seed.down_k128)
@@ -327,6 +333,8 @@ def _phase(unit, option, base):
             else "forward"
         )
     if unit.kind == "eden_experts":
+        if option.half_panel != base.half_panel:
+            return "both"
         return (
             "forward"
             if option.gate != base.gate or option.down_k128 != base.down_k128
@@ -465,6 +473,8 @@ class Search:
         if len(options) == 1:
             return seed
         description = repr(options)
+        if getattr(unit, "save_tokens", False):
+            description += ":saved_input=token"
         if unit.kind in ("mxfp8", "nvfp4"):
             description = description.replace(unit.mx, "default-gemm")
         context = (

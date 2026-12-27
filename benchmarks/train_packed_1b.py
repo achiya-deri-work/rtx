@@ -107,7 +107,7 @@ class MXSiTU:
         return self.run(x, plan, route)
 
 
-def bind(model, arm, work):
+def bind(model, arm, work, *, saved_input="slot"):
     opt = rtx.optim.Muon(
         model,
         weight_storage="mxfp8" if arm in MX_ARMS else "nvfp4",
@@ -118,7 +118,7 @@ def bind(model, arm, work):
         autotune_cache_dir=work / ("mx-situ-cache" if arm in MX_ARMS else "nv-cache"),
     )
     if arm not in MX_ARMS:
-        opt.enable_delayed_experts_()
+        opt.enable_delayed_experts_(saved_input=saved_input)
     else:
         for layer in model.layers:
             m = layer.ffn
@@ -133,10 +133,10 @@ def bind(model, arm, work):
     return opt
 
 
-def inputs(work, meta, key):
+def inputs(work, meta, key, *, host=False):
     values = torch.load(work / (key + ".pt"), weights_only=True)
     assert digest(*values) == meta[key]["batch"]
-    return tuple(t.cuda() for t in values)
+    return tuple(values) if host else tuple(t.cuda() for t in values)
 
 
 def tables():
@@ -210,7 +210,15 @@ def setup(work, arm, folder):
 
 
 def capture_training(opt, compiled, train):
-    args = [a[0].long().clone() for a in train]
+    staged = train[0].device.type == "cpu"
+    if staged:
+        # Only one pinned batch. The captured inputs already own the device
+        # storage. Fence the DMA before the host writes the next batch.
+        host = [torch.empty_like(a[0], dtype=torch.long, pin_memory=True) for a in train]
+        args = [a[0].to(device="cuda", dtype=torch.long) for a in train]
+        copied = torch.cuda.Event()
+    else:
+        args = [a[0].long().clone() for a in train]
 
     def fb():
         opt.zero_grad(set_to_none=True)
@@ -230,8 +238,15 @@ def capture_training(opt, compiled, train):
         metrics = fb()
 
     def apply(data, index):
-        for a, t in zip(args, data, strict=True):
-            a.copy_(t[index])
+        if staged:
+            copied.synchronize()
+            for a, buf, t in zip(args, host, data, strict=True):
+                buf.copy_(t[index])
+                a.copy_(buf, non_blocking=True)
+            copied.record()
+        else:
+            for a, t in zip(args, data, strict=True):
+                a.copy_(t[index])
         graph.replay()
         return metrics.clone()
 

@@ -504,6 +504,7 @@ class Prepare(Codec):
         reverse=False,
         rotation_size=128,
         static_width=0,
+        token_rows=0,
     ):
         # Preserve the original mode before stripping layout suffixes.
         self._compile_key = (
@@ -519,7 +520,9 @@ class Prepare(Codec):
             reverse,
             rotation_size,
             static_width,
+            token_rows,
         )
+        self.token_rows = token_rows
         self.static_width = static_width
         self.rotation_size = rotation_size
         self.reverse = reverse
@@ -790,6 +793,11 @@ class Prepare(Codec):
                 source = start_row + (
                     2 * local if local < size // 2 else 2 * local - size + 1
                 )
+            if cutlass.const_expr(self.token_rows > 0):
+                # Change only the global source. RHT rows and random signs
+                # remain in their original expert-local slot order.
+                token = args[-7][source]
+                source = token if (token >= 0) & (token < self.token_rows) else Int32(0)
             offset = source * k + col0 + c
             sr = ((r // 4) ^ ((r % 4) * bank_step)) + r % 4 * 32
             if cutlass.const_expr(self.mode != "dw"):
@@ -1019,6 +1027,7 @@ def prepare(
     reverse=False,
     rotation_size=128,
     static_width=0,
+    token_rows=0,
 ):
     return Prepare(
         mode,
@@ -1033,6 +1042,7 @@ def prepare(
         reverse,
         rotation_size,
         static_width,
+        token_rows,
     )
 
 

@@ -101,8 +101,14 @@ class Dynamic(_Packed):
 
 
 class SequenceRouter(BalancedRouter):
+    sinkhorn_history = "full"
+
     def forward(self, x, *, cu_seqlens=None):
-        return pooled_route(self, x, 512)
+        if self.routing_scope == "sequence_sinkhorn_pooled":
+            return super().forward(x, cu_seqlens=cu_seqlens)
+        if cu_seqlens is not None:
+            raise ValueError("Use sequence_sinkhorn_pooled for explicit offsets")
+        return pooled_route(self, x, 512, sinkhorn_history=self.sinkhorn_history)
 
 
 class Block(nn.Module):
@@ -233,7 +239,10 @@ class Block(nn.Module):
     def forward(self, x, cu, sin, cos):
         value = x if getattr(self, "fused_pre", False) else self.pre(x.float()).bfloat16()
         x = x + self.attention(value, cu, sin, cos)
-        return x + self.ffn(self.mid(x.float()).bfloat16())
+        hidden = self.mid(x.float()).bfloat16()
+        if getattr(getattr(self.ffn, "router", None), "routing_scope", None) == "sequence_sinkhorn_pooled":
+            return x + self.ffn(hidden, cu_seqlens=cu)
+        return x + self.ffn(hidden)
 
 
 class Encoder(nn.Module):

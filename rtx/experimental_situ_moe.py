@@ -18,6 +18,7 @@ _PARALLEL_BANKS = ("parallel_cta", "parallel_stream")
 
 @dataclass(frozen=True)
 class _ExpertPlan(SiTUSchedule):
+    save_tokens: bool = False
     rotation_size: int = 128
     token_tile: bool = False
     token_stripe: bool = False
@@ -143,6 +144,7 @@ class SiTUExpertSchedule:
         square_weights=False,
         graph_cast=False,
         fixed_weight_scale=False,
+        save_tokens=False,
     ):
         if type(self.scatter_input) is not bool:
             raise ValueError("Expected a boolean scatter_input")
@@ -263,6 +265,7 @@ class SiTUExpertSchedule:
             raise ValueError("64-slot token gather requires square weights and RHT16")
         return _ExpertPlan(
             token_tile=token_tile,
+            save_tokens=save_tokens,
             token_stripe=token_stripe,
             token_parallel=token_parallel,
             scatter_dy=self.scatter_dy,
@@ -542,6 +545,7 @@ def _routed(
     fixed_weight_scale=False,
     weight_pack=(),
     norm_leaves=(None, None),
+    save_tokens=False,
 ):
     from .moe import _validate
 
@@ -647,6 +651,7 @@ def _routed(
         schedule.plan(
             rotation_size=rotation_size,
             square_weights=square_weights or directional,
+            save_tokens=save_tokens,
             graph_cast=graph_cast,
             fixed_weight_scale=fixed_weight_scale,
         ),
@@ -772,7 +777,7 @@ def _token_dw_fake(
     "rtx_experimental::situ_gradient_gather", mutates_args=(), device_types="cuda"
 )
 def _gradient_gather(
-    q: Tensor, s: Tensor, index: Tensor, native: bool, packed: bool = False
+    q: Tensor, s: Tensor, index: Tensor, native: bool, packed: bool = False, row_major_input: bool = False
 ) -> tuple[Tensor, Tensor]:
     from .experimental_situ_eden import _aligned
     from .kernels.mxfp8_saved import launch
@@ -796,15 +801,15 @@ def _gradient_gather(
     result = _gradient_gather_fake(q, s, index, native)
     op = (
         PackedGather(n, d)
-        if packed and native and d <= 2048 and s.data_ptr() % 4 == 0
-        else GatherGradient(n, native)
+        if packed and native and not row_major_input and d <= 2048 and s.data_ptr() % 4 == 0
+        else GatherGradient(n, native, row_major_input)
     )
     launch(op, m, d, q, s, index, *result)
     return result
 
 
 @_gradient_gather.register_fake
-def _gradient_gather_fake(q, s, index, native, packed=False):
+def _gradient_gather_fake(q, s, index, native, packed=False, row_major_input=False):
     return _alloc(q, index.shape[0], q.shape[1] * 2)
 
 
@@ -1529,6 +1534,7 @@ def _reuse_pack(
     native: bool,
     tile: str,
     reverse: bool,
+    token_index: torch.Tensor | None = None,
 ) -> list[torch.Tensor]:
     from .experimental_situ_eden import _TILES, _aligned, _join_spec
     from .kernels.mxfp8_saved import launch
@@ -1565,7 +1571,12 @@ def _reuse_pack(
         0,
         reverse,
         16,
+        token_index=token_index,
     )
+    if token_index is not None:
+        if not gate or scatter or not native:
+            raise ValueError("Indexed dW needs the gate/up adjoint")
+        params = (*params, token_index)
     routes = 0
     if scatter:
         inverse = scatter[0]
@@ -1598,10 +1609,11 @@ def _reuse_pack(
 
 
 @_reuse_pack.register_fake
-def _reuse_pack_fake(args, grad, experts, gate, native, tile, reverse):
-    from .experimental_situ_eden import _join_fake
+def _reuse_pack_fake(args, grad, experts, gate, native, tile, reverse, token_index=None):
+    from .experimental_situ_eden import _partner_buffers
 
-    out = _join_fake(*args[:7], "partner_z", 16, experts=experts)
+    rows = args[0].shape[0] if token_index is None else token_index.numel()
+    out = _partner_buffers(args[0], args[1], args[2], args[4], experts, rows)
     shape = (grad[4].numel(), grad[0].shape[1]) if len(grad) == 5 else grad[0].shape
     return [*out, out[2].new_empty(shape), grad[3].new_empty(2)]
 
@@ -1623,6 +1635,22 @@ def _scatter(
     x: Tensor, outer: Tensor, r: Tensor, inverse: Tensor, grouped_scales: bool = False
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     """One destination per inverse slot. Only valid for balanced permutations."""
+    return _scatter_impl(x, outer, r, inverse, grouped_scales, False)
+
+
+@torch.library.custom_op("rtx_experimental::situ_scatter_saved", mutates_args=(), device_types="cuda")
+def _scatter_saved(
+    x: Tensor, outer: Tensor, r: Tensor, inverse: Tensor
+) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]:
+    return _scatter_impl(x, outer, r, inverse, False, True)
+
+
+@_scatter_saved.register_fake
+def _scatter_saved_fake(x, outer, r, inverse):
+    return (*_scatter_fake(x, outer, r, inverse), *_alloc(x, *x.shape))
+
+
+def _scatter_impl(x, outer, r, inverse, grouped_scales, save_tokens):
     from .kernels.mxfp8_saved import launch
     from .kernels.situ_scatter import Scatter
 
@@ -1642,13 +1670,16 @@ def _scatter(
     )
     if x.data_ptr() % 16:
         x = x.clone()
-    out = _scatter_fake(x, outer, r, inverse)
+    if save_tokens:
+        out = _scatter_saved_fake(x, outer, r, inverse)
+    else:
+        out = _scatter_fake(x, outer, r, inverse)
     if grouped_scales:
         from .kernels.situ_grouped_scatter import WarpScatter
 
         op = WarpScatter(d, k)
     else:
-        op = Scatter(d, k)
+        op = Scatter(d, k, save_tokens)
     launch(op, n, d, x, outer, r, inverse, *out)
     return out
 

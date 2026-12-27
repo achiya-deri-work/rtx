@@ -1,4 +1,4 @@
-"""Qualification of the H128 64-column expert scratch schedule."""
+"""Qualification of the H128/H256 64-column expert scratch schedule."""
 
 from dataclasses import replace
 
@@ -82,10 +82,11 @@ def test_half_panel_plan_guards():
         (False, False, False),
     ],
 )
-def test_split_weight_layout(combine, wide, k128):
+@pytest.mark.parametrize("hidden", [128, 256])
+def test_split_weight_layout(combine, wide, k128, hidden):
     stream = torch.cuda.Stream()
     with torch.no_grad(), torch.cuda.stream(stream):
-        data = inputs([8, 256, 4, 512, 128], combine)
+        data = inputs([8, 256, 4, 512, hidden], combine)
         args = (*data, 128, k128, combine, wide)
         half_panel(*args)
         graph = torch.cuda.CUDAGraph()
@@ -103,7 +104,7 @@ def test_split_weight_layout(combine, wide, k128):
                 data[6].uniform_(0, 1)
                 data[7].copy_(data[7].flip(1))
             graph.replay()
-            reference = _panel_project(*data, 128, True, combine, combine)
+            reference = _panel_project(*data, 128, k128, combine, combine and hidden==128)
             assert reference.isfinite().all() and reference.any()
             assert torch.equal(reference, output)
         with pytest.raises(ValueError, match="128-channel"):

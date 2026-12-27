@@ -538,6 +538,7 @@ class GatherGradient(Codec):
 
     tokens: int
     native: bool
+    row_major_input: bool = False
 
     @cute.jit
     def __call__(self, x, args, rows: Int32, d: Int32, stream):
@@ -561,7 +562,7 @@ class GatherGradient(Codec):
                     write_only_types=[cutlass.Uint64],
                     read_only_args=[x.iterator + src * 8],
                 )
-                if cutlass.const_expr(self.native):
+                if cutlass.const_expr(self.native and not self.row_major_input):
                     sf = from_scales[self.scale_offset(src * 16, d)]
                 else:
                     sf = from_scales[src]

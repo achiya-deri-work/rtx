@@ -35,8 +35,8 @@ def _wide_columns(rows, experts):
 
 
 def _fused_columns(rows, experts):
-    """Flat FP32 columns with up to 32 keys per lane, or the 64K shared tail."""
-    return 32 <= experts <= 128 and (4096 <= rows <= 32768 or rows == 65536)
+    """Flat expert-major FP32 columns with at most 64 keys per lane."""
+    return 32 <= experts <= 128 and 4096 <= rows <= 65536
 
 
 def _flat_cached_items(rows, threads, groups, shards):
@@ -147,7 +147,7 @@ class RoutingKernelConfig:
     flat columns up to 8192 tokens, up to 32768 with 33–64 or 128 experts,
     and exactly 65536 tokens with 128 experts.
     native_warp_fused writes the adjusted scores directly in expert order
-    for flat 4096–32768 or 65536 row pools with 32–128 experts. Other flat
+    for flat 4096–65536 row pools with 32–128 experts. Other flat
     sizes use the wide selector when supported. Packed pools retain warp QB.
     """
     forward: SinkhornKernelConfig = field(default_factory=SinkhornKernelConfig)
@@ -394,6 +394,12 @@ class BalancedRouter(nn.Module):
     Sinkhorn log-values and their per-token softmax. Shared/expert FFNs are not
     part of this module. Inputs are [N,D]; the balancing pool is explicit.
 
+    With cu_seqlens, the default solves every sample independently.
+    ``routing_scope="sequence_sinkhorn_pooled"`` requires offsets, normalizes
+    real rows per sample and balances hard assignments across the pack.
+    It uses an explicit transport and assignment schedule. Other samples
+    can affect a token's expert choices under this policy.
+
     ``backend='torch'`` is the portable policy oracle. ``auto`` selects native
     Sinkhorn on CUDA. CuTe order statistics and direct/packed radix quotas use
     cuda-python conditional graphs, without an NVCC build or caller workspace
@@ -413,7 +419,8 @@ class BalancedRouter(nn.Module):
                  rms_epsilon:float=1e-6,padding:str='minimal',backend:str='auto',
                  sinkhorn_config:SinkhornKernelConfig|None=None,config:RoutingKernelConfig|None=None,
                  autotune:str|None=None,tuning_policy=None,autotune_cache_dir=None,
-                 affinity_layout:str='auto',affinity_precision:str='fp32',device=None,dtype=torch.bfloat16):
+                 affinity_layout:str='auto',affinity_precision:str='fp32',device=None,dtype=torch.bfloat16,
+                 routing_scope:str='independent'):
         super().__init__()
         if min(d_model,num_experts,router_dim)<=0 or not 1<=top_k<=num_experts:
             raise ValueError('Require positive dimensions and 1<=K<=E')
@@ -433,6 +440,16 @@ class BalancedRouter(nn.Module):
         if config is not None and sinkhorn_config is not None:raise ValueError('Choose config or sinkhorn_config, not both')
         explicit=config is not None or sinkhorn_config is not None
         seed=sinkhorn_config or SinkhornKernelConfig()
+        if routing_scope not in ('independent', 'sequence_sinkhorn_pooled'):
+            raise ValueError("Expected routing_scope='independent' or 'sequence_sinkhorn_pooled'")
+        self.routing_scope = routing_scope
+        self._pooled_plans = {}
+        if routing_scope == 'sequence_sinkhorn_pooled' and config is None:
+            config = RoutingKernelConfig(
+                forward=seed, backward=seed, packed_row_backend='warp',
+                qb_backend='native_warp_fused', qb_threads=256, metadata_backend='cute',
+                quota_cache_items=4, quota_threads=256, quota_early_exit=True,
+            )
         self.config=config or RoutingKernelConfig(forward=seed,backward=seed)
         self.sinkhorn_config=self.config.forward
         self.autotune=('off' if explicit else 'balanced') if autotune is None else autotune
@@ -492,16 +509,28 @@ class BalancedRouter(nn.Module):
         return log_sinkhorn(loga,top_k=self.top_k,iterations=self.sinkhorn_iterations,
                              config=self.sinkhorn_config,backend=self.backend),None
 
-    def transport(self,x):
-        """Differentiable log-transport before detached scheduling."""
+    def transport(self,x,*,cu_seqlens=None):
+        """Differentiable log transport. Pooled mode returns only real rows."""
+        if self.routing_scope == 'sequence_sinkhorn_pooled':
+            from ._routing_pooled import transport
+            if cu_seqlens is None:
+                raise ValueError('Pooled sequence transport requires cu_seqlens')
+            return transport(self,x,cu_seqlens)[0][:x.shape[0]]
+        if cu_seqlens is not None:
+            raise ValueError('Packed transport inspection requires sequence_sinkhorn_pooled')
         return self._transport(x)[0]
 
-    def autotune_(self,x,*,cu_seqlens=None,tuning_policy=None,output_dir=None,phase='train',progress=None):
+    def autotune_(self,x,*,cu_seqlens=None,tuning_policy=None,output_dir=None,phase='train',progress=None,workload_samples=None):
         """Tune one pool with shared UCB/residual storage before compilation.
 
         Populates durable winners; it does not silently impose one shape's
         configuration on all future shapes. Returns the shared tuning result.
         """
+        if self.routing_scope == 'sequence_sinkhorn_pooled':
+            from .autotune.pooled_routing import tune
+            return tune(self,x,cu_seqlens,workload_samples,phase,tuning_policy,output_dir,progress)
+        if workload_samples is not None:
+            raise ValueError('workload_samples requires sequence_sinkhorn_pooled')
         from .autotune.routing import tune_routing
         if not x.is_cuda or self.backend=='torch':raise ValueError('Native CUDA routing required for tuning')
         if phase not in ('forward','train'):raise ValueError('phase must be forward/train')
@@ -540,6 +569,12 @@ class BalancedRouter(nn.Module):
         return result
 
     def forward(self,x,*,cu_seqlens=None)->BalancedRouting:
+        if self.routing_scope == 'sequence_sinkhorn_pooled':
+            if cu_seqlens is None:
+                raise ValueError('Pooled sequence routing requires cu_seqlens')
+            from ._routing_pooled import transport
+            logp,token,prob=transport(self,x,cu_seqlens)
+            return self._assign_pool(logp,token,x.shape[0],prob)
         if cu_seqlens is not None:
             from ._routing_varlen import cpu_routing
             if not x.is_cuda:return cpu_routing(self,x,cu_seqlens)
@@ -585,7 +620,7 @@ class BalancedRouter(nn.Module):
         return BalancedRouting(*reference.routing_metadata(logp,ids,num_real_tokens=real_tokens))
 
     def extra_repr(self):
-        return f'd_model={self.d_model}, num_experts={self.num_experts}, top_k={self.top_k}, backend={self.backend!r}, autotune={self.autotune!r}'
+        return f'd_model={self.d_model}, num_experts={self.num_experts}, top_k={self.top_k}, backend={self.backend!r}, autotune={self.autotune!r}, routing_scope={self.routing_scope!r}'
 
 
 def _clear_runtime_caches(*,preserve_compiled=False):

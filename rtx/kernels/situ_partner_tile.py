@@ -39,6 +39,9 @@ class _Transpose64:
                 # Read the physical gate/up pair, but apply signs and RHT
                 # to the original, logically separate weight matrices.
                 source = source % (m // 2) * 2 + source // (m // 2)
+            if cutlass.const_expr(p.token_rows > 0):
+                token = args[-7][source]
+                source = token if (token >= 0) & (token < p.token_rows) else Int32(0)
             index = source * k + col0 + col
             factor = scales[p.scale_offset(index, k)].bitcast(Float8E4M3FN).to(Float32)
             if cutlass.const_expr(p.weight_z):

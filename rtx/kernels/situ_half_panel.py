@@ -11,21 +11,23 @@ from .pingpong import PingPongGemm
 
 
 @lru_cache(maxsize=64)
-def compile_half_panel(e, c, k, half, wide, tile=128):
+def compile_half_panel(e, c, k, half, wide, tile=128, *, combine=None):
+    if combine is None:
+        combine = k == 128
     if (
         half not in (0, 1)
-        or k not in (128, 256)
+        or k not in ((128, 256) if combine else (256, 512))
         or e <= 0
         or tile not in (128, 256)
         or k % tile
     ):
-        raise ValueError("Expected H128 down or dX with one native weight panel")
+        raise ValueError("Expected H128 or H256 down or dX with one native weight panel")
     cfg = pingpong_config(fp4=True, tile_k=tile)
     kernel = PingPongGemm(
         NVFP4Problem(c, 128, k),
         cfg,
         experts=e,
-        outer_factor_mode="pair" if k == 128 else "expert_row",
+        outer_factor_mode="pair" if combine else "expert_row",
     )
     # B remains [E,128,K], with one scale tile per expert and K128.
     # Both halves use the same tile count and write [E,C,64].
@@ -49,7 +51,7 @@ def compile_half_panel(e, c, k, half, wide, tile=128):
         _fake_nvfp4_scales(e * 128, k, cfg),
         matrix(BFloat16, e * c, 64),
         cute.runtime.make_fake_tensor(
-            Float32, (2 if k == 128 else e * c,), stride=(1,), assumed_align=4
+            Float32, (2 if combine else e * c,), stride=(1,), assumed_align=4
         ),
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
         options="--enable-tvm-ffi --opt-level 3",

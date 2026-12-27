@@ -207,7 +207,7 @@ class _Packed(torch.optim.Optimizer):
             raise ValueError("Delayed AdamW needs betas (0.9, 0.95) and eps 1e-8")
 
     @torch.no_grad()
-    def enable_delayed_experts_(self, *, grad_norm="auto"):
+    def enable_delayed_experts_(self, *, grad_norm="auto", saved_input="slot"):
         """Opt into independent directional NVFP4 fits using the preceding peak.
 
         Call immediately after construction, before tuning or compiling. All
@@ -218,6 +218,10 @@ class _Packed(torch.optim.Optimizer):
         A single flag transfer checks the fits after each update, including
         captured updates. The outer scales and pending peaks are checkpointed.
 
+        saved_input="token" stores one NVFP4 input per token for the
+        ordinary balanced scatter and restores expert order in backward.
+        Other schedules retain their existing slot layout.
+
         grad_norm="auto" tunes the FP32 clipping reduction alongside grouped
         dW. Use "torch" to preserve the original order or skip partials when
         clipping is disabled. "fused" requests partials without a search.
@@ -226,6 +230,8 @@ class _Packed(torch.optim.Optimizer):
         from ._grad_norm import ExpertNorm
         from ._publication import Group
 
+        if saved_input not in ("token", "slot"):
+            raise ValueError("Expected saved_input=token or slot")
         if grad_norm not in ("auto", "torch", "fused"):
             raise ValueError("Expected grad_norm=auto, torch or fused")
 
@@ -254,6 +260,7 @@ class _Packed(torch.optim.Optimizer):
                 u.plan = plans[i]
                 u.data = publication.operands(i)
                 u.delayed = True
+                u.save_tokens = saved_input == "token"
                 if (
                     grad_norm != "torch"
                     and u.route_gradient == "hidden"

@@ -533,7 +533,7 @@ class BalancedMoE(nn.Module):
                  shared_backward_state=None,save_expert_output=None,nvfp4_gate_scale="amax",
                  shared_measurement_mode="selected_direct",situ_route_gradient="output",situ_rotation_size=128,situ_square_weights=False,
                  situ_fixed_weight_scale=False,situ_shared_rotation_size=128,
-                 tuning_policy=None,autotune_cache_dir=None,router_options=None,
+                 tuning_policy=None,autotune_cache_dir=None,router_options=None,routing_scope=None,
                  device=None,dtype=torch.bfloat16):
         super().__init__()
         explicit=config is not None
@@ -625,7 +625,11 @@ class BalancedMoE(nn.Module):
         self.shared_measurement_mode=shared_measurement_mode
         self._shared_spec=deferred_spec(self.shared_config,'mxfp8',autotune,tuning_policy,autotune_cache_dir,
                                         measurement_mode=shared_measurement_mode)
-        self.router=self._make_router(router_dim,device,dtype,dict(router_options or {}))
+        options = dict(router_options or {})
+        if routing_scope is not None:
+            if options.setdefault('routing_scope', routing_scope) != routing_scope:
+                raise ValueError('Conflicting routing_scope settings')
+        self.router=self._make_router(router_dim,device,dtype,options)
         def projection(out_features,in_features):
             return nn.Linear(in_features,out_features,bias=False,device=device,dtype=dtype)
         gate_up={f'e{e}_{kind}':projection(expert_hidden_features,d_model)
@@ -703,6 +707,10 @@ class BalancedMoE(nn.Module):
         original_shape=x.shape
         x,cu_seqlens=self._input_layout(x,cu_seqlens)
         route=self.router(x,cu_seqlens=cu_seqlens)
+        # Pooled routes have the flat physical contract, including a single
+        # optional tail. Reuse its tuning plans and scatter eligibility.
+        if getattr(self.router, 'routing_scope', None) == 'sequence_sinkhorn_pooled':
+            cu_seqlens = None
         if hasattr(self, '_rtx_routed'):
             if hasattr(self._rtx_routed, "joint"):
                 joined = self._rtx_routed.joint(x, route)
@@ -848,6 +856,11 @@ class BalancedMoE(nn.Module):
         if cu_seqlens is not None:
             from ._routing_varlen import validate_cu
             validate_cu(x,cu_seqlens)
+            if getattr(self.router, 'routing_scope', None) == 'sequence_sinkhorn_pooled':
+                if route is None:
+                    with torch.no_grad():
+                        route = self.router(x, cu_seqlens=cu_seqlens)
+                cu_seqlens = None
         if self.backend in ('nvfp4','nvfp4_situ_eden'):
             from .autotune.nvfp4_experts import tune_experts
             from .autotune.effort import AutotunePolicy

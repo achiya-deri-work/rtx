@@ -13,6 +13,7 @@ from .situ_eden import Codec
 class Scatter(Codec):
     width: int
     routes: int
+    save_tokens: bool = False
 
     @cute.jit
     def __call__(self, x, args, m: Int32, d: Int32, stream):
@@ -22,7 +23,7 @@ class Scatter(Codec):
 
     @cute.kernel
     def kernel(self, x, args, m: Int32):
-        outer, equalizer, inverse, q, s, r, index = args
+        outer, equalizer, inverse, q, s, r, index = args[:7]
         lane = cute.arch.lane_idx()
         warp = cute.arch.block_idx()[0] * 4 + cute.arch.warp_idx()
         d = self.width
@@ -48,6 +49,19 @@ class Scatter(Codec):
         codes = Uint32(scale)
         codes |= cute.arch.shuffle_sync_bfly(codes, 1) << 8
         codes |= cute.arch.shuffle_sync_bfly(codes, 2) << 16
+        if cutlass.const_expr(self.save_tokens):
+            # The same bits feed every route. Save a single token-order copy
+            # while both payload and swizzled scale codes are in registers.
+            nvvm.inline_ptx_hl(
+                "st.global.u32 [{$r0}], {$r1};",
+                read_only_args=[args[7].iterator + (row * d + start) // 2 + lane * 4, payload],
+            )
+            if (lane < 16) & (lane % 4 == 0):
+                pos = self.scale_offset(row * d + col, d)
+                nvvm.inline_ptx_hl(
+                    "st.global.u32 [{$r0}], {$r1};",
+                    read_only_args=[args[8].iterator + pos, codes],
+                )
         for rank in cutlass.range_constexpr(self.routes):
             raw = inverse[row * self.routes + rank]
             if (raw >= 0) & (raw < m * self.routes):

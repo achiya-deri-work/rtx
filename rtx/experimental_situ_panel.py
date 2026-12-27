@@ -1,4 +1,4 @@
-"""Optional H128 expert projection using half of a 128-channel weight panel."""
+"""Optional H128/H256 expert projection using half of a 128-channel weight panel."""
 
 import torch
 
@@ -28,16 +28,19 @@ def half_panel(
     _check_sm12x(a.device)
     if (
         panel != 128
+        or a.ndim != 2
         or ids.ndim != 2
         or b.ndim != 2
         or ids.shape[0] == 0
         or (wide_down and not combine)
     ):
-        raise ValueError("Expected native 128-channel H128 weight panels")
+        raise ValueError("Expected native 128-channel expert weight panels")
     _, d, e, c, k, cs = _layout(ids, inverse, b.shape[0] // ids.shape[0])
     if a.device != ids.device or k > 16:
         raise ValueError("Expected <=16 routes on the same GPU")
-    h = 128 if combine else 256
+    h = 2 * a.size(1)
+    if h not in ((128, 256) if combine else (256, 512)):
+        raise ValueError("Expected H128 or H256 expert panels")
     _aligned(e * cs, h)
     _aligned(e * d, h)
     sf = torch.float8_e4m3fn
@@ -64,10 +67,10 @@ def half_panel(
             (a, b, sa, sb, factors, ids, weights, inverse),
             scratch,
             result,
-            wide_down if combine else True,
+            wide_down or not combine or h == 256,
             4,
             16,
-            128 if combine or k128 else 256,
+            128 if h == 128 or k128 else 256,
         )
         launch()
         return result
@@ -85,12 +88,12 @@ def _prepare(data, scratch, y, wide, vector, lanes, tile):
     n, r = inverse.shape
     cs = scratch.shape[0] // e
     k = a.shape[1] * 2
-    combine = k == 128
+    combine = y.dtype == torch.float32
     d = y.shape[1]
     reduce = compile_panel_reduce(
         n, 64, e, c, r, cs, d, combine, vector=vector, lanes=lanes
     )
-    gemms = [compile_half_panel(e, cs, k, h, wide, tile) for h in range(2)]
+    gemms = [compile_half_panel(e, cs, k, h, wide, tile, combine=combine) for h in range(2)]
     aq, bq = _packed_fp4_view(a), _packed_fp4_view(b).view(d // 128, e * 128, k // 2)
     ax = sa.view(e * cs // 128, k // 128, 1024)
     bx = sb.view(d // 128, e, k // 128, 1024)

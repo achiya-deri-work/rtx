@@ -18,6 +18,12 @@ gpu = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
         (8192, 64, 8, 128),
         (16384, 96, 6, 256),
         (32768, 128, 4, 256),
+        (32769, 36, 12, 128),
+        (38400, 100, 4, 256),
+        (51200, 100, 4, 256),
+        (51225, 100, 4, 256),
+        (61440, 120, 4, 256),
+        (65535, 60, 4, 256),
         (65536, 128, 4, 256),
     ],
 )
@@ -84,7 +90,9 @@ def test_tokens_autotuning_and_precompilation():
         (8192, 16, 4, False),
         (15360, 60, 6, True),
         (32768, 128, 4, True),
-        (36864, 128, 4, False),
+        (36864, 128, 4, True),
+        (51200, 100, 4, True),
+        (65568, 128, 4, False),
         (65536, 128, 4, True),
     ]:
         adapter = make_routing_adapter(
@@ -129,7 +137,7 @@ def test_fused_schema_and_errors():
 
 @gpu
 @pytest.mark.parametrize(
-    "n,e,k", [(1024, 64, 4), (4096, 32, 2), (8192, 64, 8), (32768, 128, 4)]
+    "n,e,k", [(1024, 64, 4), (4096, 32, 2), (8192, 64, 8), (32768, 128, 4), (51200, 100, 4)]
 )
 def test_router_equivalence(n, e, k):
     from rtx.routing import BalancedRouter, RoutingKernelConfig
@@ -167,7 +175,7 @@ def test_router_equivalence(n, e, k):
 def test_progressive_opening_reaches_fused_candidate(tmp_path):
     from test_flat_router_opening import _engine
 
-    for n, e, k in [(32768, 128, 4), (15360, 60, 6), (4096, 32, 2)]:
+    for n, e, k in [(51200, 100, 4), (32768, 128, 4), (15360, 60, 6), (4096, 32, 2)]:
         engine, read = _engine(tmp_path / str(n), n=n, e=e, k=k, regions=True)
         engine.tune()
         rows = read()

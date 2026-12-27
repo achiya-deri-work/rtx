@@ -181,9 +181,9 @@ class ByteQuantileKernel(QuantileKernel):
             rank[0] = target_rank
             prefix[0] = Uint32(0)
         # At 64K rows, 64 keys per lane would alone consume the block's
-        # register budget. Keep 24 planes in shared memory. The same lane
+        # register budget. Split larger tiles between registers and shared memory. The same lane
         # writes and reads each value, with contiguous addresses per warp.
-        resident = cutlass.const_expr(40 if items == 64 else items)
+        resident = cutlass.const_expr(40 if items > 50 else items)
         keys = cute.make_rmem_tensor((resident,), Uint32)
         if cutlass.const_expr(items > resident):
             tail = smem.allocate_tensor(Uint32, cute.make_layout(((items - resident) * threads,)))
