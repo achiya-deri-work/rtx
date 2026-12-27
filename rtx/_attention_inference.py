@@ -5,15 +5,15 @@ import triton
 from torch import Tensor
 from triton.tools.tensor_descriptor import TensorDescriptor
 
-from .attention import _check_arch
+from .attention import _CUTE_INFERENCE_TILE, _check_arch
 from .kernels.attention_inference import pack_kv
 from .kernels.qk_mxfp8_packed import packed_forward
 
 
-def _operand(x):
+def _operand(x, dtype=torch.float8_e4m3fn):
     t = x.numel() // (x.shape[-2] * x.shape[-1])
     h, d = x.shape[-2:]
-    return (x.new_empty((t, h, d), dtype=torch.float8_e4m3fn),
+    return (x.new_empty((t, h, d), dtype=dtype),
             x.new_empty((t, h, d // 32), dtype=torch.uint8))
 
 
@@ -27,7 +27,58 @@ def default_tile(nq, h, batch, d, causal):
     return (3 if d == 64 and causal else 1) if narrow else 2
 
 
+def _cute_source(x):
+    # Raw vector loads require four adjacent BF16s and signed 32-bit
+    # element offsets. Preserve ordinary SDPA and fused projection views.
+    if (x.data_ptr() % 8 or any(s % 4 for s in x.stride()[:-1])
+            or sum((n - 1) * s for n, s in zip(x.shape, x.stride())) >= 2**31):
+        x = x.clone(memory_format=torch.contiguous_format)
+    return x if x.ndim == 4 else x.unsqueeze(0)
+
+
+def _launch_cute(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None):
+    from .kernels.mx_attention_cute import Forward, Pack, launch
+
+    dense = cu_q is None
+    batch = q.size(0) if dense else cu_q.numel() - 1
+    cross = nq != nk if dense else cu_q is not cu_k
+    if dense:
+        # Dense kernels derive sequence starts from the launch bound.
+        cu_q = cu_k = q.new_empty(0, dtype=torch.int32)
+        if cross:
+            cu_k = torch.arange(0, (batch + 1) * nk, nk, device=q.device, dtype=torch.int32)
+    h, d = q.shape[-2:]
+    kd, ks = _operand(k, torch.uint8)
+    vd, vs = _operand(v, torch.uint8)
+    pack = Pack(k.size(-2), d, 0, 4, dense=dense, inference=True)
+    launch(pack, kd.size(0), nk, batch, _cute_source(k), _cute_source(v), cu_k, kd, ks, vd, vs)
+    # One load retrieves the two or four E8M0 codes for a row.
+    ks, vs = (x.view(torch.uint16 if d == 64 else torch.uint32) for x in (ks, vs))
+    rows = 32 if d == 64 and not causal and nq >= 1024 else 16
+    raster = int(causal and triton.cdiv(nq, rows * 4) <= 65535)
+    op = Forward(k.size(-2), d, causal, 0, rows=rows, defer_value=True, hq=h,
+                 cross=cross, inference_scale=scale, dense=dense, write_lse=lse is not None, raster=raster)
+    out = q.new_empty(q.shape)
+    launch(op, q.numel() // (h * d), nq, batch, _cute_source(q), cu_k,
+           kd, ks, vd, vs, cu_q, out, *((lse,) if lse is not None else ()))
+    return out
+
+
+def prefer_cute(d, causal, scale):
+    # D64 bidirectional uses the paired softmax at its default scale.
+    # CuTe masks before scaling, so zero and negative scales need Triton.
+    return scale > 0 and (d == 128 or causal or scale == 0.125)
+
+
 def _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None, tile=0):
+    if tile == _CUTE_INFERENCE_TILE or (tile == 0 and prefer_cute(q.size(-1), causal, scale)):
+        if scale <= 0:
+            raise ValueError("CuTe MXFP8 inference requires a positive scale")
+        return _launch_cute(q, k, v, cu_q, cu_k, nq, nk, causal, scale, lse=lse)
+    return _launch_triton(q, k, v, cu_q, cu_k, nq, nk, causal, scale, lse=lse, tile=tile)
+
+
+def _launch_triton(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None, tile=0):
     batch = q.shape[0] if cu_q is None else cu_q.numel() - 1
     h, d = q.shape[-2:]
     g = k.shape[-2]

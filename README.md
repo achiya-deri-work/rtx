@@ -4,7 +4,7 @@
 
 [Install](#install) · [Benchmark your GPU](#benchmark-your-gpu) · [Examples](#use-it-in-pytorch) · [Numerical studies](#measurements) · [API reference](docs/api_reference.md) · [Troubleshooting](docs/troubleshooting.md)
 
-On an RTX 5090, forward-only MXFP8 attention reached **1.47× the faster of FA2 and FA4** by geometric mean across 24 synthetic inputs. It won 22 cases, including the 16-image packed batch at **1.97×**. Both losses were 512-token causal workloads. These are attention timings with packing included. See [frozen model results](docs/attention_inference/README.md) for end-to-end latency and accuracy.
+On an RTX 5090, the Triton implementation of forward-only MXFP8 attention reached **1.47× the faster of FA2 and FA4** by geometric mean across 24 synthetic inputs. It won 22 cases, including the 16-image packed batch at **1.97×**. Both losses were 512-token causal workloads. These are attention timings with packing included. See [frozen model results](docs/attention_inference/README.md) for end-to-end latency and accuracy.
 
 ![RTX 5090 forward speed ratios by architecture, sequence length and packing](docs/attention_inference/forward.png)
 
@@ -63,7 +63,7 @@ The six-case smoke benchmark compares PyTorch FlashAttention, RTX BF16 and RTX M
 
 ## Use it in PyTorch
 
-Already using PyTorch SDPA or `varlen_attn`? [Register RTX as a FlashAttention provider](docs/flash_attention.md#use-pytorch-sdpa-and-varlen_attn) to keep your model's attention calls and layouts. Choose `RTX` for BF16 or `RTX_MXFP8` for opt-in quantization under `torch.inference_mode()`.
+Already using PyTorch SDPA or `varlen_attn`? [Register RTX as a FlashAttention provider](docs/flash_attention.md#use-pytorch-sdpa-and-varlen_attn) to keep your model's attention calls and layouts. Choose `RTX` for BF16, `RTX_MXFP8` for automatic MXFP8 backend selection or `RTX_MXFP8_CUTE` for CuTe DSL. Both MXFP8 providers require `torch.inference_mode()` for quantization.
 
 ### Apply attention to a frozen model
 

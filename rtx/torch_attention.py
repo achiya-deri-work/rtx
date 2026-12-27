@@ -51,17 +51,17 @@ def _result(x, like, dense):
     return x if x.stride() == like.stride() else torch.empty_like(like).copy_(x)
 
 
-def _forward(mx, query, key, value, cu_q, cu_k, nq, nk, causal, scale):
+def _forward(mx_tile, query, key, value, cu_q, cu_k, nq, nk, causal, scale):
     dense = cu_q is None
     q, k, v = (_layout(x, dense) for x in (query, key, value))
     scale = q.size(-1) ** -0.5 if scale is None else scale
     args = (q, k, v, cu_q, cu_k, nq, nk, causal, scale)
-    if mx and torch.is_inference_mode_enabled():
+    if mx_tile is not None and torch.is_inference_mode_enabled():
         from ._attention_inference import _launch
 
         with torch.cuda.device(q.device):
             lse = q.new_empty(attention._lse_shape(q), dtype=torch.float32)
-            out = _launch(*args, lse=lse)
+            out = _launch(*args, lse=lse, tile=mx_tile)
     else:
         out, lse = attention._flash_forward(*args)
     return _result(out, query, dense), lse
@@ -73,14 +73,14 @@ def _aux(q):
             q.new_empty((0,)))
 
 
-def _sdpa(mx, query, key, value, dropout_p=0., is_causal=False, return_debug_mask=False, *, scale=None):
+def _sdpa(mx_tile, query, key, value, dropout_p=0., is_causal=False, return_debug_mask=False, *, scale=None):
     if return_debug_mask or query.is_nested or key.is_nested or query.ndim != 4 or key.ndim != 4:
         return NotImplemented
     nq, nk = query.size(2), key.size(2)
     args = (query, key, value, None, None, nq, nk)
     if not _eligible(*args, dropout_p, is_causal, scale, dense=True):
         return NotImplemented
-    out, lse = _forward(mx, *args, is_causal, scale)
+    out, lse = _forward(mx_tile, *args, is_causal, scale)
     return out, lse, None, None, nq, nk, *_aux(query)
 
 
@@ -88,7 +88,7 @@ def _full_window(causal, left, right):
     return left in (None, -1) and (right in (None, -1) or (causal and right == 0))
 
 
-def _varlen(mx, query, key, value, cum_seq_q, cum_seq_k, max_q, max_k, dropout_p, is_causal,
+def _varlen(mx_tile, query, key, value, cum_seq_q, cum_seq_k, max_q, max_k, dropout_p, is_causal,
             return_debug_mask, *, scale=None, window_size_left=None, window_size_right=None,
             seqused_k=None, alibi_slopes=None, block_table=None, num_splits=None, out=None):
     if (return_debug_mask or not _full_window(is_causal, window_size_left, window_size_right)
@@ -100,15 +100,15 @@ def _varlen(mx, query, key, value, cum_seq_q, cum_seq_k, max_q, max_k, dropout_p
     if out is not None and (out.shape != query.shape or out.device != query.device
                             or out.dtype != query.dtype or out.stride(-1) != 1):
         return NotImplemented
-    result, lse = _forward(mx, *args, is_causal, scale)
+    result, lse = _forward(mx_tile, *args, is_causal, scale)
     if out is not None:
         out.copy_(result)
         return lse
     return result, lse, *_aux(query)
 
 
-def _varlen_out(mx, out, *args, **kwargs):
-    return _varlen(mx, *args, out=out, **kwargs)
+def _varlen_out(mx_tile, out, *args, **kwargs):
+    return _varlen(mx_tile, *args, out=out, **kwargs)
 
 
 def _backward(dense, grad_out, query, key, value, out, logsumexp, cum_seq_q, cum_seq_k,
@@ -144,12 +144,12 @@ class _Handle:
         self.library = None
 
 
-def _activate(mx):
+def _activate(mx_tile):
     ops = {
-        "_scaled_dot_product_flash_attention": partial(_sdpa, mx),
+        "_scaled_dot_product_flash_attention": partial(_sdpa, mx_tile),
         "_scaled_dot_product_flash_attention_backward": partial(_backward, True),
-        "_flash_attention_forward": partial(_varlen, mx),
-        "_flash_attention_forward_no_dropout_inplace": partial(_varlen_out, mx),
+        "_flash_attention_forward": partial(_varlen, mx_tile),
+        "_flash_attention_forward_no_dropout_inplace": partial(_varlen_out, mx_tile),
         "_flash_attention_backward": partial(_backward, False),
     }
     originals = {name: torch.library.get_kernel("aten::" + name, "CUDA") for name in ops}
@@ -163,14 +163,14 @@ _registered = False
 
 
 def register_flash_attention_impls() -> None:
-    """Register RTX and RTX_MXFP8 without activating either process-wide provider."""
+    """Register the BF16, automatic MXFP8 and CuTe MXFP8 providers without activating them."""
     global _registered
     if _registered:
         return
-    providers = {"RTX": False, "RTX_MXFP8": True}
+    providers = {"RTX": None, "RTX_MXFP8": 0, "RTX_MXFP8_CUTE": attention._CUTE_INFERENCE_TILE}
     collisions = providers.keys() & set(registry.list_flash_attention_impls())
     if collisions:
         raise RuntimeError(f"FlashAttention provider names already registered: {sorted(collisions)}")
-    for name, mx in providers.items():
-        registry.register_flash_attention_impl(name, register_fn=partial(_activate, mx))
+    for name, mx_tile in providers.items():
+        registry.register_flash_attention_impl(name, register_fn=partial(_activate, mx_tile))
     _registered = True

@@ -6,6 +6,9 @@ from typing import NamedTuple
 import torch
 from torch import Tensor
 
+# Public plans retain their original Triton inference tile IDs 1 through 4.
+_CUTE_INFERENCE_TILE = 5
+
 
 def _lse_shape(q):
     # FA4 stores the query position in the last dimension for both layouts.
@@ -287,8 +290,10 @@ def flash_attention(
             raise ValueError("attention tiles must be integer IDs")
         if backward_tile == 3 and not _interleaved_gqa(mx, q, k, batch, max_q, max_k, causal):
             raise ValueError("interleaved backward requires packed causal MXFP8 QK GQA128")
-        if backward_tile not in (0, 1, 2, 3) or not 0 <= tile <= (4 if inference_precision else 3):
+        if backward_tile not in (0, 1, 2, 3) or not 0 <= tile <= (_CUTE_INFERENCE_TILE if inference_precision else 3):
             raise ValueError("invalid attention tile")
+        if tile == _CUTE_INFERENCE_TILE and scale <= 0:
+            raise ValueError("CuTe MXFP8 inference requires a positive scale")
         if inference_precision is not None and backward_tile:
             raise ValueError("inference has no backward tile")
     if inference_precision is not None:

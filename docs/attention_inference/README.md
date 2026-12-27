@@ -26,15 +26,21 @@ with torch.inference_mode():
                             inference_precision="mxfp8")
 ```
 
-Widths 64 and 128 are supported for MHA and GQA. The new option rejects sink logits, prequantized Q/K and backward. Omit the option for the existing [BF16 and MXFP8 Q/K training paths](../flash_attention.md). A CUDA custom operator owns TMA descriptor construction from real pointers, with a fake implementation for graph tracing. Projection, position encoding, transposes and the rest of the model stay outside it.
+Widths 64 and 128 are supported for MHA and GQA. The inference option rejects sink logits, prequantized Q/K and backward. Omit the option for the existing [BF16 and MXFP8 Q/K training paths](../flash_attention.md).
+
+The direct API defaults to CuTe DSL for both head dimensions and both mask modes with the standard attention scale. Nonpositive scales and bidirectional head dimension 64 with a scale other than 0.125 use Triton. `rtx.autotune.tune_flash_attention` can compare both implementations for a particular layout with a positive scale. Preparation and the attention kernel run inside one CUDA custom operator with a fake implementation for graph tracing.
+
+To use CuTe for every eligible PyTorch Flash call, select [`RTX_MXFP8_CUTE` under `torch.inference_mode()`](../flash_attention.md#use-pytorch-sdpa-and-varlen_attn). This also produces the FP32 log-sum-exp PyTorch requests. The direct API skips that output.
 
 ## Numerical contract
 
-Q and K use E4M3 payloads with one power-of-two scale per row and 32 channels. V uses one scale per sequence-local 32×32 square. Both QK and PV use native scaled tensor-core products. Online softmax uses FP32 maxima and denominators. The numerator uses E4M3 exponentials scaled by 256. The kernel omits saved training statistics. Strided Q/K/V with unit last stride are read directly. Other feature strides require a contiguous copy.
+Q and K use E4M3 payloads with one power-of-two scale per row and 32 channels. V uses one scale per sequence-local 32×32 square. Both QK and PV use native scaled tensor-core products. Online softmax uses FP32 maxima and denominators. The numerator uses E4M3 exponentials scaled by 256. The kernel omits saved training statistics. CuTe packs K and V together, then quantizes Q in registers as each attention tile starts. It reads aligned, unit-last-stride inputs directly, including interleaved projection views. The direct API copies inputs when feature strides, vector alignment or address ranges require it.
 
 V scaling can depend on other tokens within its square even when the logits are causally masked. Use BF16 when strict prefix invariance is required. The prompt adapter retains the original BF16 KV cache and uses native Torch FlashAttention for one-token appends. It provides no KV capacity saving. Do not pass an arbitrary padding or local mask to the dense example. Pack unpadded sequences or retain the model's original masked implementation.
 
 ## End-to-end inference without training
+
+The frozen-model and synthetic results below were measured with the original Triton inference implementation. They predate the CuTe provider.
 
 We changed only the attention calculation on three frozen BF16 checkpoints. The biggest end-to-end gains were on high-resolution DINOv3 and long-context Ettin. For short inputs the change was often within a few percent. All timing rows use batch latency, not latency per individual input. Candidate time comes from the pairing with FA4. A ratio above 1 favors the candidate.
 

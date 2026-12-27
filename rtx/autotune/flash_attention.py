@@ -7,7 +7,9 @@ from pathlib import Path
 
 import torch
 
-from ..attention import FlashAttentionPlan, _interleaved_gqa, _normalize, _plan_signature, flash_attention
+from ..attention import (
+    _CUTE_INFERENCE_TILE, FlashAttentionPlan, _interleaved_gqa, _normalize, _plan_signature, flash_attention,
+)
 from . import attention_plans
 
 
@@ -16,6 +18,8 @@ def _revision(family):
     root = Path(__file__).resolve().parents[1]
     sources = [Path(__file__), root / "attention.py", root / "autotune/attention_plans.py",
                root / "autotune/mxfp8_attention.py"]
+    if family == "inference":
+        sources.append(root / "kernels/mx_attention_cute.py")
     if family in ("inference", "qk"):
         sources.extend([root / "_attention_inference.py", root / "kernels/attention_inference.py",
                         root / "kernels/qk_prologue.py", root / "formats/qk_mxfp8.py",
@@ -55,16 +59,19 @@ def _profile(samples, packed, tq, tk, batch, nq, nk):
 
 # (forward tile, backward tile). The dense and packed BF16 paths can
 # profit from changing both sides at D64. Keep the search linear in size.
-_TILES = ((0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (0, 2), (1, 2), (4, 0), (0, 3), (1, 3), (2, 3))
+_TILES = ((0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (0, 2), (1, 2), (4, 0), (0, 3), (1, 3), (2, 3),
+          (_CUTE_INFERENCE_TILE, 0))
 
 
-def _choices(family, d, nq, nk, batch, heads, causal, backward):
+def _choices(family, d, nq, nk, batch, heads, causal, backward, *, scale=1.0):
     # IDs 1..3 change the forward. IDs 4 and 5 keep the default forward
     # and change only backward. Always compare the whole operation.
     if family == "inference":
-        from .._attention_inference import default_tile
+        from .._attention_inference import default_tile, prefer_cute
         seed = default_tile(nq, heads, batch, d, causal)
-        forward = tuple(i for i in range(4 if d == 64 else 3) if i != seed)
+        # Benchmark the other backend first, including its packing costs.
+        other = (seed,) if prefer_cute(d, causal, scale) else ((11,) if scale > 0 else ())
+        forward = (0, *other, *(i for i in range(1, 4 if d == 64 else 3) if i != seed))
         return (*forward, 7) if causal and nq <= 65535 * 64 else forward
     if family == "sink":
         return (0, 1, 2, 3, 4) if backward else (0, 1, 2, 3)
@@ -122,7 +129,7 @@ def tune_flash_attention(
     # Inspect these only here. Dynamo sees a logical QK tensor in the caller.
     layout = tuple((tuple(t.payload.stride()), tuple(t.scales.stride())) for t in (q, k)) if mx else None
     policy = attention_plans.effort(tuning_policy, any(mask))
-    choices = _choices(family, q.size(-1), nq, nk, batch, q.size(-2), causal, any(mask))
+    choices = _choices(family, q.size(-1), nq, nk, batch, q.size(-2), causal, any(mask), scale=scale)
 
     if any(mask) and _interleaved_gqa(mx, q, k, batch, nq, nk, causal):
         choices = (0, 8, 9, 10, *choices[1:])

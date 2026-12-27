@@ -69,7 +69,13 @@ def test_direct_attention_plan(tmp_path, precision, packed, causal, hk, d):
 
 
 def test_length_pairs_and_choices():
-    from rtx.autotune.flash_attention import _choices, _profile
+    from rtx.autotune.flash_attention import _choices, _plan, _profile
+    from rtx.attention import _CUTE_INFERENCE_TILE
+    for scale in (-1., 0., .1, .125):
+        ids = _choices("inference", 64, 512, 512, 2, 8, False, False, scale=scale)
+        tiles = [_plan((), i).tile for i in ids]
+        assert (_CUTE_INFERENCE_TILE in tiles) == (scale == .1)
+        assert len(set(tiles)) == len(tiles)
     assert _profile([(1, 3)], True, 4, 4, 2, 3, 4) == [[[1, 3], [1, 3]]]
     assert _profile([((1, 2), (3, 4))], True, 3, 7, 2, 2, 4) == [[[1, 2], [3, 4]]]
     for invalid in [[], [(1, 2)], [((1, 2), (2, 5))], [((3, 0), (3, 4))],

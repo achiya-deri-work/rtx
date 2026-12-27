@@ -102,7 +102,7 @@ import torch.nn.functional as F
 from rtx.torch_attention import register_flash_attention_impls
 
 register_flash_attention_impls()
-attention.activate_flash_attention_impl("RTX_MXFP8")
+attention.activate_flash_attention_impl("RTX_MXFP8_CUTE")
 try:
     # SDPA uses [batch, heads, sequence, head_dim].
     q, k, v = torch.randn(3, 2, 8, 2048, 64, device="cuda", dtype=torch.bfloat16)
@@ -113,7 +113,9 @@ finally:
 ```
 
 * **`RTX`** uses BF16 for inference and training. For training, omit `torch.inference_mode()` and keep the provider active through backward.
-* **`RTX_MXFP8`** quantizes BF16 inputs internally in `torch.inference_mode()`. Outside that context, including plain `torch.no_grad()`, it uses the same BF16 path as `RTX`. Both providers return BF16 on supported inputs.
+* **`RTX_MXFP8_CUTE`** uses CuTe DSL for Q/K/V packing and both attention products on eligible Flash calls. Pass ordinary BF16 tensors. The output is BF16.
+* **`RTX_MXFP8`** uses the same quantization with automatic selection. It chooses CuTe at both supported head dimensions for the default scale. Bidirectional head dimension 64 with a custom scale other than 0.125 uses Triton.
+* **Inference mode matters.** Outside `torch.inference_mode()`, including plain `torch.no_grad()`, both MXFP8 providers use the same BF16 path as `RTX`. Calling `model.eval()` alone leaves that path active.
 * **Scope.** Activation is process-wide. Activate before compilation or CUDA graph capture. Avoid switching providers during live work. Restoration selects PyTorch's default Flash implementation. If another provider was active, reactivate it by name instead.
 * **Selection.** The example forces Flash for a compatible workload. Omit the `sdpa_kernel` context to retain automatic backend selection, especially for models that also need arbitrary masks. Calls routed to cuDNN, math, or external FlashAttention packages bypass these providers.
 * **Coverage.** RTX handles SM120 BF16 MHA and GQA at head dimensions 64 and 128, with unit last stride, positive scale, and full or causal attention. Packed inputs keep Torch's `[tokens, heads, head_dim]` layout and contiguous CUDA int32 offsets. The adapter also supports `varlen_attn_out` and FP32 log-sum-exp. Unsupported calls such as FP16, dropout, sliding windows, paged KV, single-query decode, and non-square causal SDPA go to the original Flash kernel and retain its restrictions.

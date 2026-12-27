@@ -36,7 +36,7 @@ def test_registration():
     prev = registry.current_flash_attention_impl()
     register_flash_attention_impls()
     register_flash_attention_impls()
-    assert {"RTX", "RTX_MXFP8"} <= set(registry.list_flash_attention_impls())
+    assert {"RTX", "RTX_MXFP8", "RTX_MXFP8_CUTE"} <= set(registry.list_flash_attention_impls())
     assert registry.current_flash_attention_impl() == prev
     with provider("RTX"):
         with provider("RTX_MXFP8"):
@@ -64,7 +64,7 @@ def direct(xs, packed, causal, mx):
 
 
 @gpu
-@pytest.mark.parametrize("name", ["RTX", "RTX_MXFP8"])
+@pytest.mark.parametrize("name", ["RTX", "RTX_MXFP8", "RTX_MXFP8_CUTE"])
 @pytest.mark.parametrize("packed", [False, True])
 def test_bf16_training(name, packed):
     xs = tuple(x.requires_grad_() for x in inputs(packed, 64))
@@ -83,6 +83,54 @@ def test_bf16_training(name, packed):
         bwd.assert_called_once()
         for g, ref in zip(grads, reference):
             torch.testing.assert_close(g, ref, atol=.004, rtol=.01)
+
+
+@gpu
+@torch.inference_mode()
+@pytest.mark.parametrize("packed", [False, True])
+def test_cute_provider_d64(packed):
+    from rtx.kernels import mx_attention_cute as kernels
+
+    # Custom D64 scale takes Triton under the automatic policy. Exercise the
+    # override on a fused projection view with different per-token scales.
+    torch.manual_seed(932)
+    shape = (258, 8, 64) if packed else (2, 129, 8, 64)
+    x = torch.randn(shape, dtype=torch.bfloat16, device="cuda")
+    x[..., ::2, :, :32] *= 8
+    x[..., 1::2, :, 32:] *= .125
+    xs = x.split((4, 2, 2), -2)
+    if not packed:
+        xs = tuple(t.transpose(1, 2) for t in xs)
+    cu = offsets()
+
+    def run():
+        if packed:
+            return varlen_attn(*xs, cu, cu, 161, 161, enable_gqa=True, scale=.1)
+        return sdpa(*xs, enable_gqa=True, scale=.1)
+
+    with patch.object(kernels, "launch", wraps=kernels.launch) as launches:
+        with provider("RTX_MXFP8"):
+            reference = run()
+        launches.assert_not_called()
+        with provider("RTX_MXFP8_CUTE"):
+            out = run()
+        ops = [call.args[0] for call in launches.call_args_list]
+        assert len(ops) == 2 and isinstance(ops[0], kernels.Pack) and ops[0].inference
+        assert isinstance(ops[-1], kernels.Forward) and ops[-1].write_lse
+    assert (out.float() - reference.float()).norm() < .005 * reference.float().norm()
+
+
+@gpu
+@torch.no_grad()
+def test_cute_provider_requires_inference_mode():
+    from rtx import _attention_inference
+
+    xs = inputs(False, 64)
+    with provider("RTX_MXFP8_CUTE"), patch.object(_attention_inference, "_launch") as launch:
+        sdpa(*xs, enable_gqa=True)
+        with torch.inference_mode():
+            sdpa(xs[0][:, :, :1], *xs[1:], enable_gqa=True)
+        launch.assert_not_called()
 
 
 @gpu
@@ -148,10 +196,11 @@ def test_fallback_and_restore():
 
 @gpu
 @torch.inference_mode()
-def test_compiled_sdpa():
+@pytest.mark.parametrize("name", ["RTX_MXFP8", "RTX_MXFP8_CUTE"])
+def test_compiled_sdpa(name):
     xs = [x.transpose(1, 2).contiguous().transpose(1, 2) for x in inputs(False, 64)]
     expected = direct(xs, False, True, True)
-    with provider("RTX_MXFP8"):
+    with provider(name):
         def model(q, k, v):
             return sdpa(q, k, v, is_causal=True, scale=.125, enable_gqa=True)
 

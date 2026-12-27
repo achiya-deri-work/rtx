@@ -1,4 +1,4 @@
-"""SM120 square MXFP8 attention. All tile coordinates are sequence-local."""
+"""SM120 MXFP8 attention. All tile coordinates are sequence-local."""
 
 import hashlib
 import os
@@ -20,6 +20,7 @@ _DTYPES = {
     torch.float32: Float32,
     torch.int32: Int32,
     torch.uint8: Uint8,
+    torch.uint16: Uint16,
     torch.uint32: Uint32,
 }
 
@@ -56,6 +57,12 @@ def _source_digest():
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
+def _strided_inputs(op):
+    if isinstance(op, Pack) and op.inference:
+        return 2  # K, V
+    return int(isinstance(op, Forward) and op.inference_scale is not None)  # Q
+
+
 @lru_cache(maxsize=128)
 def _compile(op, types, device):
     # Symbolic vector lengths and runtime launch bounds allow consecutive
@@ -64,6 +71,17 @@ def _compile(op, types, device):
         cute.runtime.make_fake_tensor(t, (cute.sym_int(),), stride=(1,), assumed_align=t.width // 8)
         for t in types
     )
+    n = _strided_inputs(op)
+    if n:
+        # SDPA can supply BHSD, BSHD or interleaved projection views. Keep
+        # the three outer strides dynamic, including across ragged batches.
+        # Q/K/V may have different sequence lengths, layouts and head counts.
+        def operand():
+            return cute.runtime.make_fake_tensor(
+                BFloat16, tuple(cute.sym_int() for _ in range(4)),
+                stride=(cute.sym_int(), cute.sym_int(), cute.sym_int(), 1), assumed_align=8,
+            )
+        args = tuple(operand() for _ in range(n)) + args[n:]
     # Reuse FA4's locked, atomic object store. Only an explicitly configured
     # trusted directory holds executable modules. Winner JSON is separate.
     cache = None
@@ -149,7 +167,9 @@ def launch(op, tokens, bound, batch, *args):
                 op = replace(op, stage_stats=False, reload_mask=1)
     with torch.cuda.device(args[0].device):
         fn = _compile(op, tuple(_DTYPES[x.dtype] for x in args), args[0].device.index)
-        fn(args[0].view(-1), tuple(x.view(-1) for x in args[1:]), tokens, bound, batch)
+        n = _strided_inputs(op)
+        tensors = (*args[:n], *(x.view(-1) for x in args[n:]))
+        fn(tensors[0], tensors[1:], tokens, bound, batch)
 
 
 @cute.jit
@@ -251,22 +271,45 @@ class Pack:
     interleave: bool = False
     bf16_decode: bool = False
     native_encode: bool = False
+    inference: bool = False
+    dense: bool = False
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
+        if cutlass.const_expr(self.inference):
+            self.kv((x, *args), bound).launch(
+                grid=(cute.ceil_div(bound, 32), self.heads * 2, batch), block=(self.warps * 32, 1, 1), stream=stream
+            )
+            return
         grid = (cute.ceil_div(bound, 32), self.heads, batch)
         if cutlass.const_expr(self.interleave):
             grid = (self.heads, cute.ceil_div(bound, 32), batch)
-        self.kernel((x, *args), t).launch(grid=grid, block=(self.warps * 32, 1, 1), stream=stream)
+        self.kernel((x, *args), t, bound).launch(grid=grid, block=(self.warps * 32, 1, 1), stream=stream)
 
     @cute.kernel
-    def kernel(self, args, t: Int32):
-        x, cu, data, codes = args[:4]
+    def kv(self, args, nk: Int32):
+        k, v, cuk, kd, ks, vd, vs = args
+        block, h, b = cute.arch.block_idx()
+        if h < self.heads:
+            self.pack_tile((k, cuk, kd, ks), nk, nk, b, block, h, True)
+        else:
+            self.pack_tile((v, cuk, vd, vs), nk, nk, b, block, h - self.heads, False)
+
+    @cute.kernel
+    def kernel(self, args, t: Int32, bound: Int32):
         block, h, b = cute.arch.block_idx()
         if cutlass.const_expr(self.interleave):
             block, h = h, block
-        start = cu[b] + block * 32
-        end = cu[b + 1]
+        self.pack_tile(args, t, bound, b, block, h, False)
+
+    @cute.jit
+    def pack_tile(self, args, t: Int32, bound: Int32, b: Int32, block: Int32, h: Int32,
+                  feature: cutlass.Constexpr):
+        x, cu, data, codes = args[:4]
+        if cutlass.const_expr(self.dense):
+            start, end = b * bound + block * 32, (b + 1) * bound
+        else:
+            start, end = cu[b] + block * 32, cu[b + 1]
         if start < end:
             tid = cute.arch.thread_idx()[0]
             warp = tid // 32
@@ -277,14 +320,23 @@ class Pack:
             token = start + tid // lanes
             member = tid % lanes
             row = token * self.heads + h
+            if cutlass.const_expr(self.inference):
+                # K/V codes and payload share a head-major layout. Each
+                # query panel streams consecutive keys from just one head.
+                row = h * (codes.shape[0] // (groups * self.heads)) + token
             valid = token < end
             values = cute.make_rmem_tensor((groups, width), Float32)
             values.fill(0.0)
             if valid:
+                offset = token * self.stride + h * self.d
+                if cutlass.const_expr(self.inference):
+                    offset = token * x.stride[1] + h * x.stride[2]
+                    if cutlass.const_expr(self.dense):
+                        offset = b * x.stride[0] + (token - b * bound) * x.stride[1] + h * x.stride[2]
                 for i in cutlass.range_constexpr(groups):
                     for j in cutlass.range_constexpr(0, width, 4):
                         col = i * 32 + member * width + j
-                        words = _bf4(x, token * self.stride + h * self.d + col)
+                        words = _bf4(x, offset + col)
                         for l in cutlass.range_constexpr(4):
                             values[i, j + l] = words[l]
             if cutlass.const_expr(self.rotary):
@@ -311,20 +363,33 @@ class Pack:
                                 z = values[i + groups // 2, j + l] * inv_rms * (wh[l] * gain)
                                 values[i, j + l] = a * cs[l] - z * sn[l]
                                 values[i + groups // 2, j + l] = z * cs[l] + a * sn[l]
-            sm = cutlass.memory.SmemAllocator().allocate_tensor(Int32, cute.make_layout((groups, self.warps)))
+            peaks = cute.make_rmem_tensor((groups,), Int32)
+            if cutlass.const_expr(not feature):
+                sm = cutlass.memory.SmemAllocator().allocate_tensor(Int32, cute.make_layout((groups, self.warps)))
             for i in cutlass.range_constexpr(groups):
                 peak = Int32(0)
                 for j in cutlass.range_constexpr(width):
                     peak = cutlass.max(peak, values[i, j].bitcast(Int32) & 0x7FFFFFFF)
-                peak = _warp_max(peak)
-                if tid % 32 == 0:
-                    sm[i, warp] = peak
-            cute.arch.sync_threads()
+                if cutlass.const_expr(feature):
+                    # Inference Q/K scale each token independently. V still
+                    # reduces the entire sequence-local 32 x 32 square.
+                    for j in cutlass.range_constexpr(lanes.bit_length() - 1):
+                        peak = cutlass.max(peak, cute.arch.shuffle_sync_bfly(peak, 1 << j))
+                    peaks[i] = peak
+                else:
+                    peak = _warp_max(peak)
+                    if tid % 32 == 0:
+                        sm[i, warp] = peak
+            if cutlass.const_expr(not feature):
+                cute.arch.sync_threads()
+                for i in cutlass.range_constexpr(groups):
+                    peak = sm[i, 0]
+                    for widx in cutlass.range_constexpr(1, self.warps):
+                        peak = cutlass.max(peak, sm[i, widx])
+                    peaks[i] = peak
             dot, norm = Float32(0.0), Float32(0.0)
             for i in cutlass.range_constexpr(groups):
-                peak = sm[i, 0]
-                for widx in cutlass.range_constexpr(1, self.warps):
-                    peak = cutlass.max(peak, sm[i, widx])
+                peak = peaks[i]
                 code, inv = _scale(peak)
                 if cutlass.const_expr(not self.rotary and not self.grad):  # noqa: SIM102
                     # The standalone Triton packer uses minimum scale for an all-zero square.
@@ -383,9 +448,9 @@ def _mma(a0, a1, a2, a3, b0, b1, c0, c1, c2, c3, sa, sb):
 
 
 @cute.jit
-def _gemm(a, b, sa, sb, c):
-    # Each register holds four consecutive E4M3 elements. One scale
-    # covers a whole 32x32 square in either orientation.
+def _gemm(a, b, sa, sb, c, feature: cutlass.Constexpr = False):
+    # Feature-scaled QK supplies a scale for each row of the MMA via
+    # the quad selectors. Square operands reuse one per 32 x 32 block.
     for k in cutlass.range_constexpr(a.shape[1] // 2):
         for i in cutlass.range_constexpr(0, c.shape[0], 2):
             for j in cutlass.range_constexpr(c.shape[1]):
@@ -400,13 +465,13 @@ def _gemm(a, b, sa, sb, c):
                     c[i, j, 1],
                     c[i + 1, j, 0],
                     c[i + 1, j, 1],
-                    sa[i // 4, k],
-                    sb[j // 4, k],
+                    sa[i // 2 if cutlass.const_expr(feature) else i // 4, k],
+                    sb[j if cutlass.const_expr(feature) else j // 4, k],
                 )
 
 
 @cute.jit
-def _compress(x, factor):
+def _compress(x, factor, local: cutlass.Constexpr = False):
     # A quad holds two adjacent scores per lane. Gather pairs of lanes
     # into the four-byte K fragment without a shared-memory round trip.
     result = cute.make_rmem_tensor((x.shape[0], x.shape[1] // 2), Uint32)
@@ -418,11 +483,14 @@ def _compress(x, factor):
             lo = _encode(x[i, j, 0] * factor, x[i, j, 1] * factor)
             hi = _encode(x[i, j + 1, 0] * factor, x[i, j + 1, 1] * factor)
             word = Uint32(lo) | (Uint32(hi) << 16)
-            a = cute.arch.shuffle_sync(word, src)
-            b = cute.arch.shuffle_sync(word, src + 1)
-            result[i, j // 2] = nvvm.inline_ptx_hl(
-                "prmt.b32 {$w0}, {$r0}, {$r1}, {$r2};", write_only_types=[Uint32], read_only_args=[a, b, mask]
-            )
+            if cutlass.const_expr(local):
+                result[i, j // 2] = word
+            else:
+                a = cute.arch.shuffle_sync(word, src)
+                b = cute.arch.shuffle_sync(word, src + 1)
+                result[i, j // 2] = nvvm.inline_ptx_hl(
+                    "prmt.b32 {$w0}, {$r0}, {$r1}, {$r2};", write_only_types=[Uint32], read_only_args=[a, b, mask]
+                )
     return result
 
 
@@ -445,6 +513,8 @@ def _stage(
     d: cutlass.Constexpr,
     warps: cutlass.Constexpr,
     full: cutlass.Constexpr = False,
+    local: cutlass.Constexpr = False,
+    head_major: cutlass.Constexpr = False,
 ):
     tid = cute.arch.thread_idx()[0]
     for i in cutlass.range_constexpr(0, rows * (d // 16), 32 * warps):
@@ -452,8 +522,15 @@ def _stage(
         if vec < rows * (d // 16):
             r = vec // (d // 16)
             col = vec % (d // 16)
-            src = x.iterator + ((start + r) * heads + h) * d + col * 16
             dst = sm.iterator + base + _address(r, col, d)
+            if cutlass.const_expr(local):
+                # P's lane j holds columns 2j, 2j+1, 2j+8, 2j+9. Read V
+                # in the matching order within each 16-token half-square.
+                r = (r & ~15) | ((r & 12) >> 1) | ((r & 2) << 2) | (r & 1)
+            if cutlass.const_expr(head_major):
+                src = x.iterator + (h * (x.shape[0] // (heads * d)) + start + r) * d + col * 16
+            else:
+                src = x.iterator + ((start + r) * heads + h) * d + col * 16
             if cutlass.const_expr(full):
                 nvvm.inline_ptx_hl(
                     "cp.async.cg.shared.global [{$r0}], [{$r1}], 16;", read_only_args=[dst.toint(), src]
@@ -515,6 +592,59 @@ def _codes(s, start, end, h, heads: cutlass.Constexpr, rows: cutlass.Constexpr, 
 
 
 @cute.jit
+def _query_mx(q, b, h, row, end, first, rows: cutlass.Constexpr, d: cutlass.Constexpr,
+              dense: cutlass.Constexpr):
+    # Four lanes own one row, two groups of four BF16 values per lane.
+    # The first two lanes supply scales for rows r and r+8 to m16n8k32.
+    lane = cute.arch.lane_idx()
+    a = cute.make_rmem_tensor((rows // 8, d // 16), Uint32)
+    scales = cute.make_rmem_tensor((rows // 16, d // 32), Int32)
+    for i in cutlass.range_constexpr(rows // 8):
+        token = cutlass.min(row + lane // 4 + i * 8, end - 1)
+        src = token * q.stride[1] + h * q.stride[2]
+        if cutlass.const_expr(dense):
+            src = b * q.stride[0] + (token - first) * q.stride[1] + h * q.stride[2]
+        for group in cutlass.range_constexpr(d // 32):
+            peak = Int32(0)
+            x = cute.make_rmem_tensor((2, 4), Float32)
+            for j in cutlass.range_constexpr(2):
+                vals = _bf4(q, src + group * 32 + j * 16 + lane % 4 * 4)
+                for l in cutlass.range_constexpr(4):
+                    x[j, l] = vals[l]
+                    peak = cutlass.max(peak, vals[l].bitcast(Int32) & 0x7FFFFFFF)
+            peak = cutlass.max(peak, cute.arch.shuffle_sync_bfly(peak, 1))
+            peak = cutlass.max(peak, cute.arch.shuffle_sync_bfly(peak, 2))
+            code, factor = _scale(peak)
+            if cutlass.const_expr(i % 2 == 0):
+                scales[i // 2, group] = code
+            else:
+                if lane % 2 == 1:
+                    scales[i // 2, group] = code
+            for j in cutlass.range_constexpr(2):
+                lo = _encode(x[j, 0] * factor, x[j, 1] * factor)
+                hi = _encode(x[j, 2] * factor, x[j, 3] * factor)
+                a[i, group * 2 + j] = Uint32(lo) | (Uint32(hi) << 16)
+    return a, scales
+
+
+@cute.jit
+def _kv_codes(s, start, end, h, heads: cutlass.Constexpr, d: cutlass.Constexpr, value: cutlass.Constexpr):
+    # For K, lane zero in each quad selects the scale for its column.
+    # For V, every lane uses the same two 32-token square scales.
+    offset = cute.arch.lane_idx() // 4
+    step = cutlass.const_expr(32 if value else 8)
+    if cutlass.const_expr(value):
+        offset = Int32(0)
+    codes = cute.make_rmem_tensor((64 // step, d // 32), Int32)
+    for i in cutlass.range_constexpr(64 // step):
+        token = cutlass.min(start + i * step + offset, end - 1)
+        word = Uint32(s[h * (s.shape[0] // heads) + token])
+        for j in cutlass.range_constexpr(d // 32):
+            codes[i, j] = Int32((word >> (8 * j)) & 255)
+    return codes
+
+
+@cute.jit
 def _transpose(s):
     result = cute.make_rmem_tensor((s.shape[1], s.shape[0]), Int32)
     for i in cutlass.range_constexpr(s.shape[0]):
@@ -537,11 +667,12 @@ def _stage_pair(
     d: cutlass.Constexpr,
     warps: cutlass.Constexpr,
     full: cutlass.Constexpr = False,
+    local: cutlass.Constexpr = False,
 ):
     base = slot * (rows * d // 2)
     if start < end:
-        _stage(k, sm, base, start, end, h, heads, rows, d, warps, full)
-        _stage(v, sm, base + rows * d // 4, start, end, h, heads, rows, d, warps, full)
+        _stage(k, sm, base, start, end, h, heads, rows, d, warps, full, False, local)
+        _stage(v, sm, base + rows * d // 4, start, end, h, heads, rows, d, warps, full, local, local)
     cute.arch.cp_async_commit_group()
 
 
@@ -564,6 +695,9 @@ class Forward:
     hq: int = 8
     packed_output: bool = False
     persistent: int = 0
+    inference_scale: float | None = None
+    dense: bool = False
+    write_lse: bool = False
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
@@ -614,19 +748,23 @@ class Forward:
 
     @cute.jit
     def panel(self, args, t: Int32, bound: Int32, block: Int32, h: Int32, b: Int32):
-        q, qs, k, ks, v, vs, cu, out, mx, inv = args[:10]
+        # Inference uses slot 1 for KV offsets because Q is packed in registers.
+        q, qs, k, ks, v, vs, cu, out = args[:8]
+        # The default D64 scale is an exact power of two. Keep maxima in
+        # dot-product units, fold 1/8 into exp2, and restore natural-log LSE.
+        paired = cutlass.const_expr(self.inference_scale == 0.125)
         lane = cute.arch.lane_idx()
         warp = cute.arch.make_warp_uniform(cute.arch.warp_idx())
         m = cutlass.const_expr(self.warps * self.rows)
         d = cutlass.const_expr(self.d)
-        if cutlass.const_expr(self.full):
+        if cutlass.const_expr(self.full or self.dense):
             first, end = b * bound, (b + 1) * bound
         else:
             first, end = cu[b], cu[b + 1]
-        q_end = end
+        q_first, q_end = first, end
         start = first + block * m
         if cutlass.const_expr(self.cross):
-            memory = args[-1]
+            memory = args[1] if cutlass.const_expr(self.inference_scale is not None) else args[-1]
             first, end = memory[b], memory[b + 1]
         shift = end - q_end
         kh = h // (self.hq // self.hk)
@@ -634,24 +772,29 @@ class Forward:
             Uint32, cute.make_layout((self.stages * 32 * d,)), byte_alignment=128
         )
         if start < q_end:
-            _stage(q, sm, 0, start, q_end, h, self.hq, m, d, self.warps, self.full)
-            cute.arch.cp_async_commit_group()
             row = start + warp * self.rows
-            sq = _codes(qs, row, q_end, h, self.hq, self.rows, d)
+            if cutlass.const_expr(self.inference_scale is not None):
+                a, sq = _query_mx(q, b, h, row, q_end, q_first, self.rows, d, self.dense)
+            else:
+                _stage(q, sm, 0, start, q_end, h, self.hq, m, d, self.warps, self.full)
+                cute.arch.cp_async_commit_group()
+                sq = _codes(qs, row, q_end, h, self.hq, self.rows, d)
             gq = cute.make_rmem_tensor((self.rows // 8,), Float32)
             gq.fill(1.0)
             for i in cutlass.range_constexpr(self.rows // 8):
                 if cutlass.const_expr(self.mode == 2):
                     gq[i] = Float32(args[11][cutlass.min(row + lane // 4 + i * 8, end - 1) * self.hq + h])
-            cute.arch.cp_async_wait_group(0)
-            cute.arch.sync_threads()
-            a = _fragment(sm, warp * (self.rows * d // 4), self.rows, d, False)
-            cute.arch.sync_threads()
+            if cutlass.const_expr(self.inference_scale is None):
+                cute.arch.cp_async_wait_group(0)
+                cute.arch.sync_threads()
+                a = _fragment(sm, warp * (self.rows * d // 4), self.rows, d, False)
+                cute.arch.sync_threads()
             stop = end
             if cutlass.const_expr(self.causal):
                 stop = cutlass.max(first, cutlass.min(end, start + m + shift))
+            local = cutlass.const_expr(self.inference_scale is not None)
             for z in cutlass.range_constexpr(self.stages - 1):
-                _stage_pair(k, v, sm, z, first + z * 64, end, kh, self.hk, 64, d, self.warps, self.full)
+                _stage_pair(k, v, sm, z, first + z * 64, end, kh, self.hk, 64, d, self.warps, self.full, local)
             maximum = cute.make_rmem_tensor((self.rows // 8,), Float32)
             maximum.fill(float("-inf"))
             denom = cute.make_rmem_tensor((self.rows // 8,), Float32)
@@ -674,6 +817,7 @@ class Forward:
                     d,
                     self.warps,
                     self.full,
+                    local,
                 )
                 if cutlass.const_expr(self.mode > 0 and self.prefetch):
                     # Each lane fetches one adjacent pair for the entire warp
@@ -688,15 +832,19 @@ class Forward:
                         pair = Uint32(lo.bitcast(Uint16)) | (Uint32(hi.bitcast(Uint16)) << 16)
                     else:
                         left, right = Float32(lo), Float32(hi)
-                sk = _codes(ks, col, end, kh, self.hk, 64, d)
-                sv = _transpose(_codes(vs, col, end, kh, self.hk, 64, d))
+                if cutlass.const_expr(self.inference_scale is not None):
+                    sk = _kv_codes(ks, col, end, kh, self.hk, d, False)
+                    sv = _transpose(_kv_codes(vs, col, end, kh, self.hk, d, True))
+                else:
+                    sk = _codes(ks, col, end, kh, self.hk, 64, d)
+                    sv = _transpose(_codes(vs, col, end, kh, self.hk, 64, d))
                 base = (tile % self.stages) * 32 * d
                 cute.arch.cp_async_wait_group(self.stages - 1)
                 cute.arch.sync_threads()
                 keys = _fragment(sm, base, 64, d, False)
                 scores = cute.make_rmem_tensor((self.rows // 8, 8, 2), Float32)
                 scores.fill(0.0)
-                _gemm(a, keys, sq, sk, scores)
+                _gemm(a, keys, sq, sk, scores, self.inference_scale is not None)
                 if cutlass.const_expr(not self.defer_value):
                     vals = _fragment(sm, base + 16 * d, 64, d, True)
                     cute.arch.sync_threads()
@@ -705,6 +853,10 @@ class Forward:
                     for l in cutlass.range_constexpr(2):
                         token = col + j * 8 + lane % 4 * 2 + l
                         scale = Float32(d**-0.5)
+                        if cutlass.const_expr(paired):
+                            scale = Float32(1.0)
+                        elif cutlass.const_expr(self.inference_scale is not None):
+                            scale = Float32(self.inference_scale)
                         if cutlass.const_expr(self.mode > 0):
                             if cutlass.const_expr(self.prefetch and d == 64):
                                 word = cute.arch.shuffle_sync(pair, j * 4 + lane % 4)
@@ -748,26 +900,52 @@ class Forward:
                                 if token > row + i * 8 + lane // 4 + shift:
                                     s = Float32(float("-inf"))
                             scores[i, j, l] = s
-                            high = cutlass.max(high, s)
-                    high = cutlass.max(high, cute.arch.shuffle_sync_bfly(high, 1))
-                    high = cutlass.max(high, cute.arch.shuffle_sync_bfly(high, 2))
+                            if cutlass.const_expr(local):
+                                high = cute.arch.fmax(high, s)
+                            else:
+                                high = cutlass.max(high, s)
+                    for delta in cutlass.range_constexpr(2):
+                        peer = cute.arch.shuffle_sync_bfly(high, 1 << delta)
+                        if cutlass.const_expr(local):
+                            high = cute.arch.fmax(high, peer)
+                        else:
+                            high = cutlass.max(high, peer)
                     if cutlass.const_expr(self.cross and self.causal):  # noqa: SIM102
                         # Entire rows can precede the first bottom-right key.
                         if high == Float32(float("-inf")):
                             high = Float32(0.0)
-                    corr = _exp(maximum[i] - high)
+                    if cutlass.const_expr(paired):
+                        corr = _exp((maximum[i] - high) * 0.125)
+                    else:
+                        corr = _exp(maximum[i] - high)
                     maximum[i] = high
-                    total = Float32(0.0)
-                    for j in cutlass.range_constexpr(8):
-                        for l in cutlass.range_constexpr(2):
-                            p = _exp(scores[i, j, l] - high)
-                            total += p
-                            scores[i, j, l] = p
+                    if cutlass.const_expr(paired):
+                        pair_sum = (Float32(0.0), Float32(0.0))
+                        factor = Float32(0.125 * 1.4426950408889634)
+                        for j in cutlass.range_constexpr(8):
+                            center = cute.arch.add_packed_f32x2((scores[i, j, 0], scores[i, j, 1]), (-high, -high))
+                            z = cute.arch.mul_packed_f32x2(center, (factor, factor))
+                            a0, a1 = cute.math.exp2(z[0], fastmath=True), cute.math.exp2(z[1], fastmath=True)
+                            pair_sum = cute.arch.add_packed_f32x2(pair_sum, (a0, a1))
+                            scores[i, j, 0], scores[i, j, 1] = a0, a1
+                        total = pair_sum[0] + pair_sum[1]
+                    else:
+                        total = Float32(0.0)
+                        for j in cutlass.range_constexpr(8):
+                            for l in cutlass.range_constexpr(2):
+                                p = _exp(scores[i, j, l] - high)
+                                total += p
+                                scores[i, j, l] = p
                     denom[i] = denom[i] * corr + total
                     for j in cutlass.range_constexpr(d // 8):
-                        for l in cutlass.range_constexpr(2):
-                            acc[i, j, l] *= corr
-                p8 = _compress(scores, Float32(256.0))
+                        if cutlass.const_expr(paired):
+                            acc[i, j, 0], acc[i, j, 1] = cute.arch.mul_packed_f32x2(
+                                (acc[i, j, 0], acc[i, j, 1]), (corr, corr)
+                            )
+                        else:
+                            for l in cutlass.range_constexpr(2):
+                                acc[i, j, l] *= corr
+                p8 = _compress(scores, Float32(256.0), local)
                 ps = cute.make_rmem_tensor((1, 2), Int32)
                 ps.fill(119)
                 if cutlass.const_expr(self.defer_value):
@@ -777,14 +955,24 @@ class Forward:
             cute.arch.cp_async_wait_group(0)
             for i in cutlass.range_constexpr(self.rows // 8):
                 token = row + lane // 4 + i * 8
-                r = Float32(1.0) / _sum(denom[i], 4)
+                total = _sum(denom[i], 4)
+                r = Float32(1.0) / total
                 if cutlass.const_expr(self.cross):  # noqa: SIM102
                     if end == first or (self.causal and token + shift < first):
                         r = Float32(0.0)
                 if self.full or token < q_end:  # noqa: SIM102 - keep the full-tile specialization
                     if lane % 4 == 0:
-                        mx[h * t + token] = maximum[i]
-                        inv[h * t + token] = r
+                        if cutlass.const_expr(self.inference_scale is None):
+                            args[8][h * t + token] = maximum[i]
+                            args[9][h * t + token] = r
+                        elif cutlass.const_expr(self.write_lse):
+                            idx = h * t + token
+                            if cutlass.const_expr(self.dense):
+                                idx = (b * self.hq + h) * bound + token - b * bound
+                            peak = maximum[i]
+                            if cutlass.const_expr(paired):
+                                peak *= 0.125
+                            args[8][idx] = peak + cute.math.log(total)
                 base = (token * self.hq + h) * d
                 if cutlass.const_expr(self.packed_output):
                     # A four-lane subgroup holds 32 channels across four

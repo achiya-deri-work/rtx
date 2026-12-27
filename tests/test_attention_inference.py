@@ -86,6 +86,29 @@ def test_ragged(d, causal):
 
 
 @gpu
+@pytest.mark.parametrize("causal", [False, True])
+def test_cute_cross_attention_and_empty_rows(causal):
+    from rtx._attention_inference import _launch_cute, _launch_triton
+
+    torch.manual_seed(51)
+    # Distinct offsets and deliberately unaligned rows. The first example
+    # has no keys and the second has an entirely masked causal prefix.
+    cuq, cuk = (torch.tensor(row, device="cuda", dtype=torch.int32)
+                for row in ([0, 1, 102, 132], [0, 0, 65, 211]))
+    q, k, v = [torch.randn(n, h, 129, device="cuda", dtype=torch.bfloat16)[..., 1:]
+               for n, h in ((132, 4), (211, 2), (211, 2))]
+    args = (q, k, v, cuq, cuk, 101, 146, causal, .071)
+    lse = torch.empty((4, 132), dtype=torch.float32, device="cuda")
+    reference_lse = torch.empty_like(lse)
+    ref = _launch_triton(*args, lse=reference_lse)
+    out = _launch_cute(*args, lse=lse)
+    torch.testing.assert_close(lse, reference_lse, atol=2e-5, rtol=1e-5)
+    assert torch.isneginf(lse[:, :37 if causal else 1]).all()
+    assert not out[:37 if causal else 1].count_nonzero()
+    assert (out.float() - ref.float()).norm() < .005 * ref.float().norm()
+
+
+@gpu
 def test_dispatch():
     from rtx._attention_inference import forward
 
