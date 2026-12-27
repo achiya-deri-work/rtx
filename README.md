@@ -31,6 +31,7 @@ These are selected RTX 5090 results. Short prompts and small images can favor BF
 | [Gated activations](docs/mxfp8_glu.md) and feed-forward blocks | `MXFP8GLU`, `glu_down`, [`MXFP8MLP`](docs/mxfp8_mlp.md), [`NVFP4MLP`](docs/nvfp4_mlp.md) | Experimental. [BF16 or MXFP8 saved activations and training results](docs/saved_glu/README.md). MLPs default to recomputation |
 | [Balanced MoE](docs/balanced_moe.md) | `rtx.BalancedMoE`, `rtx.BalancedRouter` | Experimental shared and routed experts, fixed top-k, balanced packed sequences and selectable product, gate/up and expert output storage |
 | [Conversion](docs/model_conversion.md) and [PTQ](docs/quantization_policy.md) | `convert_to_mxfp8_training`, `convert_to_nvfp4_training`, `rtx.quantize_` | Select modules, preserve training parameters or pack weights for deployment |
+| [Optimizer-owned training weights](docs/packed_training.md) | `rtx.optim.AdamW`, `rtx.optim.Muon` | Experimental on SM120. Prepare packed weights after updates for reuse across forward and backward |
 | [Autotuning](docs/first_hit_autotuning.md) | `rtx.AutotunePolicy`, [`rtx.autotune`](rtx/autotune/README.md) | Bounded first-use search for supported layers, persistent winners, offline campaigns and resumable search |
 
 **Hardware.** Native linear kernels target Linux on SM120/SM121. FlashAttention requires SM120. Check the [precision policy](PRECISION_POLICY.md) and [release checklist](docs/release_checklist.md) before deploying this development build.
