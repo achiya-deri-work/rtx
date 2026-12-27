@@ -4,6 +4,22 @@
 
 [Current bidirectional checklist](checklist.md) · [Active full-update scorecard](bidi_active.csv) · [Earlier scorecard including E32](bidi_targets.csv) · [D1024 Muon qualification](masked_dense/refresh/confirm1024/README.md)
 
+**Replaying historical reports.** The [raw traces](raw_traces.tar.xz) bundle
+1,494 individual run records. The [inventory](.gitignore) lists their exact
+paths relative to this directory. Summary tables, linked evidence and test
+fixtures remain available directly. To rerun an analysis that reads these
+records, run the following from the checkout root with GNU tar. It preserves
+any existing local copies.
+
+```bash
+tar -xJf docs/nvfp4_goal/raw_traces.tar.xz -C docs/nvfp4_goal --skip-old-files
+```
+
+The archive contains the original bytes from `b5c75ef`. Its SHA-256 is
+`be040c4caa54d0956e7bea4b6325984a7acc8f30220e54e5e66086510a73582f`.
+Use a fresh output directory for new measurements. Git ignores only the
+listed paths in this study.
+
 The full training target is **1.25× matched MXFP8**. All 96 timing groups cleared it across four active bidirectional models, two optimizers and three seeds. The minimum was 1.2533×. E32 is deferred. [D512 with overlapping backward products](masked_dense/refresh/overlap/README.md) reached 1.257× with Muon and 1.359× with AdamW. The kernel thresholds remain separate.
 
 [Layer-local E128 routing](masked_e128/depth8/restart/layer/README.md) reproduced the 331M checkpoint trajectory under both optimizers. This fixed 64 × 512 policy is opt-in.
