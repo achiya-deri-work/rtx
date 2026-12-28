@@ -538,6 +538,10 @@ def _pack_grid_fake(x, gu, down, r, ones, factors, grid):
 
 def _hidden_panel_rows(m, h, k, experts):
     """Qualified scratch sizes for the paired RHT16 adjoint."""
+    if (k, h, experts) == (1024, 256, 100) and m in (51200, 102400, 153600, 204800):
+        # 20 experts for the smaller capacities, 10 for the larger ones.
+        # Keep 10–20 MiB of dHidden live without splitting a scale stripe.
+        return m // (5 if m <= 102400 else 10)
     if k == 768:
         if experts == 128 and h == 128 and m in (131072, 262144):
             return 65536
@@ -687,7 +691,8 @@ def _run_product(
     if mode == "adjoint_paired_panel":
         # Reuse the full validation and fallback semantics of the parent
         # schedule, including its behavior for unaligned saved activations.
-        mode = "adjoint_paired_stream" if reuse_gate else "adjoint_paired_wide"
+        # Directional H256 panels must keep paired_wide's divisions.
+        mode = "adjoint_paired_stream" if reuse_gate and n == 128 else "adjoint_paired_wide"
         if (experts > 1) == reuse_gate:
             panel_rows = _hidden_panel_rows(m, n, k, experts)
     direct_dw = mode == "adjoint_paired_direct"
@@ -830,7 +835,7 @@ def _run_product(
                 out,
                 experts,
                 panel_rows,
-                corrected=not half_panels,
+                corrected=not half_panels and (experts == 1 or corrected),
                 stream=half_panels or (experts == 1 and m == 32768),
             )
             return out

@@ -201,7 +201,23 @@ def _choices(unit, seed, shape):
             # Directional H256 always publishes 128-column panels. Each
             # 128-wide half of dHidden can also feed both gradients at once.
             # Open both scratch widths before spending the budget on strips.
+            from ..experimental_situ_eden import _hidden_panel_rows
+
             paired = replace(seed, adjoint="paired_wide")
+            e, d, h = unit.edges[1].shape
+            if (
+                shape[1] and shape[-1] <= 16 and h == 256
+                and _hidden_panel_rows(e * shape[-2], h, d, e)
+            ):
+                # Compare both changes against the same dY and dX schedule.
+                # Token saves can feed a tiled transpose straight from X.
+                parent = replace(paired, half_panel=True, dy_tile="64x64x128_stripe64")
+                panel = replace(parent, adjoint="paired_panel")
+                yield parent
+                if unit.save_tokens:
+                    yield replace(panel, x_tile="64x64x256")
+                    yield replace(parent, x_tile="64x64x256")
+                yield panel
             for half in (False, True) if shape[-1] <= 16 else (False,):
                 yield replace(paired, half_panel=half, dy_tile="64x64x128_stripe64")
                 yield replace(paired, half_panel=half)

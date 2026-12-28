@@ -67,7 +67,9 @@ class SiTUExpertSchedule:
     L2 evict-first hints to that derivative and the FP32 scatter source.
     paired_panel keeps the scatter hint and consumes 32 MiB hidden gradient
     panels at D768 E128 H128 with 1024 or 2048 slots per expert. Other
-    capacities use paired_stream.
+    H128 capacities use paired_stream. Directional D1024 E100 H256 consumes
+    10–20 MiB panels at 512, 1024, 1536 and 2048 slots per expert, with
+    paired_wide arithmetic and a full-size fallback at other capacities.
     BF16 dY stays reusable for the following token transpose.
     down_peaks batches independent maxima. packed_gather uses vectorized
     scale loads on the native split path. Both apply only to hidden routing.
@@ -79,8 +81,9 @@ class SiTUExpertSchedule:
     H256 weights with hidden route gradients and RHT16.
     scatter_input writes packed inputs directly into the expert slots of
     a full, balanced permutation with the same policies and D divisible by 256.
-    For H128 square weights, x_tile and z_tile also accept 64x32x128
-    and 64x64x256 (slots, channels, threads) for joint gradient packs.
+    With square H128 or published directional H256 weights, x_tile and
+    z_tile also accept 64x32x128 and 64x64x256 (slots, channels, threads)
+    for joint gradient packs.
     dy_tile accepts 64x64x256 for the RHT16 token gather with square weights.
     64x64x128_stripe64 sweeps 64 channels across the entire routed pool.
     64x64x128_parallel reads FP32 dY on two streams for the E32 top-four
@@ -613,7 +616,7 @@ def _routed(
     directional = h == 256 and len(weight_pack) in (9, 14, 16)
     if directional and (
         not panel_layout
-        or schedule.adjoint not in ("strips", "strips_wide", "paired", "paired_wide")
+        or schedule.adjoint not in ("strips", "strips_wide", "paired", "paired_wide", "paired_panel")
         or schedule.dx_panel != 128
         or schedule.down_panel != 128
     ):

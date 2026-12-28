@@ -6,6 +6,7 @@ uses existing outer scales. Compare complete updates in packed_recovery.
 
 import argparse
 import json
+import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -141,14 +142,69 @@ def bench(shape, modes, output):
         output.write_text(json.dumps(records))
 
 
+def compare_panels(capacity):
+    """Replay the four directional E100 schedules with shared weights and route."""
+    from .compare_situ_backward import ORDERS, capture
+
+    args, ids, inv, dy = sample(100, capacity, 4, 1024, 256)
+    dy = dy.bfloat16()  # Hold the captured upstream buffer through all replays.
+    unit = make(args, "dual")
+    unit.save_tokens = True
+    for p, bank in unit.group.writers:
+        bank.encode(p.detach())
+    parent = replace(unit.plan, adjoint="paired_wide", half_panel=True, dy_tile="64x64x128_stripe64")
+    plans = {
+        "A": parent,
+        "B": replace(parent, adjoint="paired_panel", x_tile="64x64x256"),
+        "C": replace(parent, adjoint="paired_panel"),
+        "D": replace(parent, x_tile="64x64x256"),
+    }
+    arms = {}
+    for name, plan in plans.items():
+        def forward(x, gu, down, weights, plan=plan):
+            return unit._routed(x, plan, (ids, weights, inv))
+
+        arms[name] = capture(forward, args, dy)
+
+    samples = {name: [] for name in arms}
+    for i, order in enumerate(ORDERS):
+        if i:
+            time.sleep(4)
+        rng = torch.cuda.get_rng_state()
+        for name, (f, b, y, grads) in arms.items():
+            torch.cuda.set_rng_state(rng)
+            f.replay()
+            b.replay()
+            result = y, *grads, torch.cuda.get_rng_state()
+            if name == "A":
+                assert all(t.isfinite().all() for t in (y, *grads))
+                reference = [t.clone() for t in result]
+            else:
+                assert all(torch.equal(x, z) for x, z in zip(reference, result, strict=True)), name
+        for name in ("DC" if i % 2 else "CD") + order:
+            f, b = arms[name][:2]
+            f.replay()
+            b.replay()
+            samples[name].append([_measure(g.replay, 3, 4) for g in (f, b)])
+    return {"capacity": capacity, "plans": {k: repr(p) for k, p in plans.items()}, "us": samples}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("shape", choices=("303", "1b", "numerics"))
     parser.add_argument("modes", nargs="*", choices=("base", "row", "dual"))
+    parser.add_argument(
+        "--panels", type=int, choices=(512, 1024, 1536, 2048),
+        help="Slots per expert for the compiled 1b dual panel comparison",
+    )
     a = parser.parse_args()
     with torch.cuda.stream(torch.cuda.Stream()):
-        if a.shape == "numerics":
+        if a.panels:
+            if a.shape != "1b" or a.modes != ["dual"]:
+                parser.error("--panels requires 1b dual")
+            a.output.write_text(json.dumps(compare_panels(a.panels)))
+        elif a.shape == "numerics":
             a.output.write_text(json.dumps(numerics()))
         else:
             bench(

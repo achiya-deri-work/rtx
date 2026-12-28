@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from rtx.experimental_situ_eden import _dual_gradient, _prepare
+from rtx.experimental_situ_eden import _dual_gradient, _hidden_panel_rows, _prepare
 from rtx.experimental_situ_moe import SHARED_SCHEDULE
 from rtx.optim._experts import Pair
 from rtx.optim._tuning import _choices, _phase
@@ -36,6 +36,56 @@ def test_packed_h256_choices():
     assert {p.half_panel for p in options[:8] if p.adjoint == "paired_wide"} == {False, True}
     assert _phase(pair, replace(seed, adjoint="paired_wide"), seed) == "backward"
     assert not any(p.half_panel for p in _choices(pair, seed, (*shape[:-1], 32)))
+
+
+@pytest.mark.parametrize("capacity,banks", [(512, 20), (1024, 20), (1536, 10), (2048, 10)])
+def test_directional_panel_search(capacity, banks):
+    pair = Pair(
+        torch.empty(100, 512, 1024, device="meta"),
+        torch.empty(100, 1024, 256, device="meta"),
+        "eden_experts",
+    )
+    pair.delayed = pair.save_tokens = True
+    seed = pair.delayed_plan()
+    shape = (25 * capacity, True, 3, capacity, 4)
+    choices = list(_choices(pair, seed, shape))
+    assert choices[0] == seed
+    assert _hidden_panel_rows(100 * capacity, 256, 1024, 100) == banks * capacity
+    for adjoint in ("paired_wide", "paired_panel"):
+        for tile in ("32x16", "64x64x256"):
+            option = replace(
+                seed, adjoint=adjoint, half_panel=True, dy_tile="64x64x128_stripe64", x_tile=tile
+            )
+            assert option in choices[:5]
+            if option != choices[1]:
+                assert _phase(pair, option, choices[1]) == "backward"
+    for other in [(19200, True, 3, 768, 4), (*shape[:-1], 32)]:
+        assert all(p.adjoint != "paired_panel" for p in _choices(pair, seed, other))
+
+
+@gpu
+def test_directional_panel_gradients():
+    from benchmarks.packed_h256 import make, sample
+
+    args, ids, inv, dy = sample(100, 512, 4, 1024, 256)
+    unit = make(args, "dual")
+    unit.save_tokens = True
+    for p, bank in unit.group.writers:
+        bank.encode(p.detach())
+    parent = replace(unit.plan, adjoint="paired_wide", half_panel=True, dy_tile="64x64x128_stripe64")
+
+    def run(plan):
+        torch.manual_seed(89)
+        y = unit._routed(args[0], plan, (ids, args[-1], inv))
+        return y, *torch.autograd.grad(y, args, dy), torch.cuda.get_rng_state()
+
+    expected = run(parent)
+    for plan in (
+        replace(parent, adjoint="paired_panel"),
+        replace(parent, x_tile="64x64x256"),
+        replace(parent, adjoint="paired_panel", x_tile="64x64x256"),
+    ):
+        assert all(torch.equal(a, b) for a, b in zip(expected, run(plan), strict=True))
 
 
 @pytest.mark.parametrize("rotation,grad,eligible", [(16, True, False), (128, False, False), (128, True, True)])
