@@ -263,31 +263,37 @@ def _norm_vjp(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     import triton
 
-    from ..kernels.prenorm import norm_dgain_part, norm_dgain_sum, norm_dx
+    from ..kernels.prenorm import (
+        norm_dgain_part,
+        norm_dgain_sum,
+        norm_dx,
+        norm_dx_dgain_part,
+    )
 
     dx, dg = _norm_vjp_fake(x, w, inv, dz, need_x, need_gain)
     m, k = x.shape
     with torch.cuda.device(x.device):
-        if need_x:
+        # Fusing saves a second X/dZ read once the pair outgrows L2.
+        # Small batches benefit from the parallelism of the two grids.
+        joint = need_x and need_gain and k == 1024 and m >= 32768 and m % 64 == 0
+        if need_x and not joint:
             norm_dx[(m,)](
                 x, w, inv, dz, dx, m, k, triton.next_power_of_2(k), num_warps=4, enable_fp_fusion=False
             )
         if need_gain:
-            tile_m, tile_k = 128, 32
+            tile_m, tile_k = (64 if joint else 128), 32
             parts = triton.cdiv(m, tile_m)
             partial = x.new_empty((parts, k), dtype=torch.float32) if parts > 1 else dg
-            norm_dgain_part[(parts, triton.cdiv(k, tile_k))](
-                x,
-                inv,
-                dz,
-                partial,
-                m,
-                k,
-                tile_m,
-                tile_k,
-                num_warps=4,
-                enable_fp_fusion=False,
-            )
+            if joint:
+                norm_dx_dgain_part[(parts,)](
+                    x, w, inv, dz, dx, partial, k, tile_m,
+                    num_warps=4, num_stages=2, enable_fp_fusion=False,
+                )
+            else:
+                norm_dgain_part[(parts, triton.cdiv(k, tile_k))](
+                    x, inv, dz, partial, m, k, tile_m, tile_k,
+                    num_warps=4, enable_fp_fusion=False,
+                )
             if parts > 1:
                 norm_dgain_sum[(triton.cdiv(k, tile_k),)](
                     partial,
@@ -573,7 +579,7 @@ def _project_norm(x, projection, norm_weight, eps, *, start=0, count=None, autot
         if (
             nv and (m, n, k) == (51200, 3072, 1024) and real_rows == m
             and torch.is_grad_enabled() and a.requires_grad and norm_weight.requires_grad
-            and edge.requires_grad and packed[-1] == (2, 9, 4, 41, 6)
+            and edge.requires_grad and packed[-1] in ((2, 9, 4, 41, 6), (2, 9, 4, 43, 6), (2, 9, 4, 44, 6))
         ):
             from . import _packed_qkv
 

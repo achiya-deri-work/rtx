@@ -159,6 +159,30 @@ def norm_dx(X, Gain, R, DZ, DX, M: tl.constexpr, K: tl.constexpr, COLS: tl.const
 
 
 @triton.jit
+def norm_dx_dgain_part(
+    X, Gain, R, DZ, DX, PART, K: tl.constexpr, TM: tl.constexpr
+):
+    # Each program visits TM complete rows. Preserve norm_dx's FP32 row
+    # reduction while accumulating gain partials from the same two loads.
+    cols = tl.arange(0, K)
+    gain = tl.load(Gain + cols)
+    partial = tl.full((K,), 0, tl.float32)
+    block = tl.program_id(0)
+    for i in tl.range(0, TM):
+        row = block * TM + i
+        idx = row * K + cols
+        x = tl.load(X + idx).to(tl.float32)
+        dz = tl.load(DZ + idx).to(tl.float32)
+        inv = tl.load(R + row)
+        scaled = x * inv
+        z = dz * gain
+        correction = tl.sum(z * scaled, 0) / K
+        partial += scaled * dz
+        tl.store(DX + idx, (z - scaled * correction) * inv)
+    tl.store(PART + block * K + cols, partial)
+
+
+@triton.jit
 def norm_dgain_part(
     X, R, DZ, PART, M: tl.constexpr, K: tl.constexpr, TM: tl.constexpr, TK: tl.constexpr
 ):

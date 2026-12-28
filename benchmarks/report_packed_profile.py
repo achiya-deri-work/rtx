@@ -27,7 +27,7 @@ def load_trace(path):
                 "g": g,
                 "name": short(n),
                 "backend": "RTX Triton"
-                if n in {"inverse_rms", "pack_both", "norm_dx", "norm_dgain_part", "norm_dgain_sum"}
+                if n in {"inverse_rms", "pack_both", "norm_dx", "norm_dx_dgain_part", "norm_dgain_part", "norm_dgain_sum"}
                 else backend(n),
                 "grid": (x, y, z),
                 "block": (b, c, d),
@@ -71,6 +71,12 @@ def label(rows):
     b = "Backward"
     fwd, bwd = hit("inverse_rms"), hit("norm_dgain_sum")
     assert len(fwd) == len(bwd) == 12 and fwd[0] == 6
+    # Anchor the projection offsets two launches past the start of prenorm
+    # even when dX and the partial gain reduction share that first launch.
+    fused_norm = names[bwd[0] - 1] == "norm_dx_dgain_part"
+    if fused_norm:
+        assert all(names[i - 1] == "norm_dx_dgain_part" for i in bwd)
+        bwd = [i + 1 for i in bwd]
     single = not names[fwd[0] + 10].startswith("Forwardhk")
     joint = not single and names[bwd[0] - 19].startswith("Backwardhk")
     skip = 7 if single else int(joint)
@@ -134,7 +140,8 @@ def label(rows):
         assert names[t - 20].startswith("Backwardhk") and (single or names[t - 15].startswith("Backwardhk"))
         assert single or joint or "slice_backward" in names[t - 9]
         assert names[t - 54].startswith("MetadataBackward") and names[t - 56].startswith("PingPong")
-        assert names[t - 29].startswith("triton_per_fused__fused_rms") and names[t - skip - 2] == "norm_dx"
+        assert names[t - 29].startswith("triton_per_fused__fused_rms")
+        assert names[t - skip - 2] == ("norm_dx_dgain_part" if fused_norm else "norm_dx")
         t -= extra
         assert "TokenTile" in names[t - 86]
         if l == 0:
@@ -182,7 +189,8 @@ def label(rows):
             tag(t - 11, t - 8, b, "Attention", "Join QKV gradients")
             tag(t - 8, t - 4, b, "Attention", "QKV gradient packing")
         tag(t - 4, t - 2, b, "Attention", "QKV projection GEMMs")
-        tag(t - 2, t + 1, b, "Attention", "QKV pre-norm gradients")
+        tag(t - 2, t + 1 - int(fused_norm), b, "Attention", "QKV pre-norm gradients")
+    t -= int(fused_norm)
     tag(t + 1, t + 5, b, "Other", "Embedding gradient")
     assert rows[t + 4]["g"] == rows[t]["g"] and rows[t + 5]["g"] != rows[t]["g"]
     main = max({r["g"] for r in rows[t + 5 :]}, key=lambda g: sum(r["g"] == g for r in rows[t + 5 :]))

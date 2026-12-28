@@ -39,7 +39,7 @@ def measure(arm):
     ]
 
 
-def run(folder, precision, *, inverse=False):
+def run(folder, precision, *, inverse=False, paired_rows=False):
     torch.manual_seed(743)
     n = text.SIZE
     x = torch.randn(n, 1024, device="cuda", dtype=torch.bfloat16, requires_grad=True)
@@ -86,7 +86,11 @@ def run(folder, precision, *, inverse=False):
 
         return capture(forward, leaves, dy)
 
-    if inverse:
+    if paired_rows:
+        old = SimpleNamespace(attn=attn, pre=norm, ragged_bound=1024, plan=(2, 9, 4, 41, 6))
+        fn = fused_attention if precision == "nvfp4" else joint_attention
+        arms = {"A": build(fn, old), "B": build(fn, joint)}
+    elif inverse:
         arms = {"A": build(joint_attention, joint), "B": build(fused_attention, joint)}
     else:
         arms = {"A": build(full_attention, layer), "B": build(joint_attention, joint)}
@@ -124,12 +128,14 @@ def run(folder, precision, *, inverse=False):
         "device": torch.cuda.get_device_name(),
         "torch": str(torch.__version__),
         "projections": precision,
-        "control": plan if inverse else layer.plan,
+        "control": old.plan if paired_rows else plan if inverse else layer.plan,
         "candidate": plan,
         "columns": ["forward", "backward", "combined"],
         "groups": groups,
     }
     prefix = "edu-attention-inverse" if inverse else "edu-attention"
+    if paired_rows:
+        prefix = "edu-attention-paired"
     (folder / f"{prefix}-{precision}.json").write_text(
         json.dumps(result, allow_nan=False, indent=2) + "\n"
     )
@@ -139,7 +145,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--precision", choices=["nvfp4", "mxfp8"], default="nvfp4")
-    parser.add_argument(
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument(
+        "--paired-rows",
+        action="store_true",
+        help="Compare the previous packed schedule with lane-local P and dS pairs",
+    )
+    comparison.add_argument(
         "--inverse",
         action="store_true",
         help="Compare separate vs fused inverse and NVFP4 gradient packing",
@@ -149,4 +161,4 @@ if __name__ == "__main__":
         parser.error("--inverse requires NVFP4 projections")
     args.folder.mkdir(parents=True, exist_ok=True)
     with torch.cuda.stream(torch.cuda.Stream()):
-        run(args.folder, args.precision, inverse=args.inverse)
+        run(args.folder, args.precision, inverse=args.inverse, paired_rows=args.paired_rows)

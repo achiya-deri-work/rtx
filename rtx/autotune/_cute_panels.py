@@ -39,15 +39,16 @@ def _opening(d, rotary, hk, causal, batch, bound, hq=8, ragged_stats=True):
         d, rotary, hq=hq, hk=hk, causal=causal, batch=batch, bound=bound, ragged_stats=ragged_stats
     )
     normal = mx.native_plan(d, rotary, hq=hq, hk=hk, causal=causal)
-    if seed.backward == 41:
+    if seed.backward == 43:
         return (
-            seed, normal, seed._replace(backward=42), seed._replace(backward=39),
+            seed, seed._replace(backward=41), normal, seed._replace(backward=44),
+            seed._replace(backward=42), seed._replace(backward=39),
             seed._replace(prepare=2), seed._replace(inverse=7 if rotary else 0),
         )
     if seed.backward == 29 and ragged_stats and batch > 64 and 0 < bound <= 1024:
         staged = seed._replace(prepare=4, backward=41, inverse=6 if rotary else 0)
         return (
-            seed, staged, staged._replace(backward=42), seed._replace(forward=8),
+            seed, staged, staged._replace(backward=43), staged._replace(backward=42), seed._replace(forward=8),
             seed._replace(forward=12), seed._replace(backward=11),
         )
     if seed.backward == 40:
@@ -136,7 +137,7 @@ def candidates(rotary, d=64, allow_mixed=False, *, hk=8, hq=8, causal=False, bat
     if d == 64 and hk == hq and not (causal or cross or mode) and 0 < bound <= 1024:
         extra = tuple(
             mx.Plan(2, 9, 4, backward, inverse)
-            for backward in (41, 42)
+            for backward in (41, 42, 43, 44)
             for inverse in ((6, 7) if rotary else (0,))
         )
     return tuple(
@@ -189,7 +190,7 @@ def _quick_order(plans, d, causal, hint):
     priority = [
         hint,
         seed,
-        seed._replace(backward=42) if seed.backward == 41 else None,
+        seed._replace(backward=41) if seed.backward == 43 else None,
         # Probe grouped dK/dV before two raster misses can stop a GQA
         # search. The membership check below excludes unsupported groups.
         seed._replace(backward=20) if causal and d == 128 else None,
@@ -265,7 +266,7 @@ def _search(
     # A tie, failed validation or timeout preserves public dispatch.
     if quick:
         order = _quick_order(plans, d, causal, hint)
-        if batch > 64 and rotary and plans[0].backward != 41:
+        if batch > 64 and rotary and plans[0].backward not in (41, 43):
             paired = plans[0]._replace(inverse=2)
             if paired in plans:
                 order = (0, plans.index(paired), *order)

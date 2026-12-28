@@ -251,3 +251,25 @@ def test_nvfp4_attention_tail(tokens):
             assert torch.isfinite(u).all()
             torch.testing.assert_close(u,v,rtol=0,atol=0)
     assert owner is not None
+
+
+@gpu
+@pytest.mark.parametrize("m", [32768, 32769, 51200])
+def test_large_prenorm_backward(m):
+    """Check the fused grid and its tail fallback against FP32 autograd."""
+    torch.manual_seed(112)
+    x = torch.randn(m, 1024, device="cuda", dtype=torch.bfloat16)
+    dz = torch.randn_like(x)
+    gain = torch.randn(1024, device="cuda")
+    gain[::4] = 0
+    x[::257] = 0
+    inv = (x.float().square().mean(-1) + EPS).rsqrt()
+    dx, dg = _norm_vjp(x, gain, inv, dz, True, True)
+    xf = x.float().requires_grad_()
+    gain.requires_grad_()
+    y = torch.nn.functional.rms_norm(xf, (1024,), gain, EPS)
+    rx, rg = torch.autograd.grad(y, (xf, gain), dz.float())
+    assert dx.dtype == torch.bfloat16 and dg.dtype == torch.float32
+    assert (dx.float() - rx.bfloat16()).norm() < 1e-4 * rx.norm()
+    assert (dg - rg).norm() < 2e-6 * rg.norm()
+    assert torch.equal(dx, _norm_vjp(x, gain, inv, dz, True, False)[0])

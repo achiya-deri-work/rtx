@@ -558,6 +558,13 @@ def _stage(
 
 
 @cute.jit
+def _paired_row(i):
+    # Each lane packs adjacent pairs from two 8-column MMA fragments.
+    # The two 16-row halves stay inside the original 32-token scale group.
+    return (i & 17) | ((i & 12) >> 1) | ((i & 2) << 2)
+
+
+@cute.jit
 def _fragment(
     sm,
     base,
@@ -566,8 +573,11 @@ def _fragment(
     transpose: cutlass.Constexpr,
     offset=0,
     stride: cutlass.Constexpr = 0,
+    local_pairs: cutlass.Constexpr = False,
 ):
     lane = cute.arch.lane_idx()
+    if cutlass.const_expr(local_pairs):
+        lane = _paired_row(lane)
     height = cutlass.const_expr(d if transpose else rows)
     width = cutlass.const_expr(rows if transpose else d)
     x = cute.make_rmem_tensor((height // 8, width // 16), Uint32)
@@ -1035,7 +1045,7 @@ def _stage_stats(sm, slot, maximum, inverse, delta, offset):
 
 
 @cute.jit
-def _stage_ragged_stats(sm, slot, fields, start, end):
+def _stage_ragged_stats(sm, slot, fields, start, end, zero_pad: cutlass.Constexpr):
     # A sequence can start at any FP32 element. The first warp issues
     # scalar asynchronous copies and clamps the last partial square.
     lane = cute.arch.thread_idx()[0]
@@ -1043,9 +1053,17 @@ def _stage_ragged_stats(sm, slot, fields, start, end):
         for field in cutlass.range_constexpr(len(fields)):
             dst = sm.iterator + (slot * len(fields) + field) * 32 + lane
             src = fields[field].iterator + cutlass.min(start + lane, end - 1)
-            nvvm.inline_ptx_hl(
-                "cp.async.ca.shared.global [{$r0}], [{$r1}], 4;", read_only_args=[dst.toint(), src]
-            )
+            if cutlass.const_expr(zero_pad):
+                # Q and dO already zero-fill missing rows. Zero all three
+                # statistics so exp(0 - 0) * reciprocal is exactly zero.
+                nvvm.inline_ptx_hl(
+                    "cp.async.ca.shared.global [{$r0}], [{$r1}], 4, {$r2};",
+                    read_only_args=[dst.toint(), src, Int32(start + lane < end) * 4],
+                )
+            else:
+                nvvm.inline_ptx_hl(
+                    "cp.async.ca.shared.global [{$r0}], [{$r1}], 4;", read_only_args=[dst.toint(), src]
+                )
 
 
 @dataclass(frozen=True)
@@ -1068,6 +1086,7 @@ class Backward:
     hq: int = 8
     stage_stats: bool = False
     ragged_stats: bool = False
+    local_pairs: bool = False
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
@@ -1133,6 +1152,7 @@ class Backward:
         peaks = cutlass.memory.SmemAllocator().allocate_tensor(
             Int32, cute.make_layout((self.warps + self.warps // 2,))
         )
+        local = cutlass.const_expr(self.ragged_stats and self.local_pairs)
         staged = cutlass.const_expr(self.stage_stats or self.ragged_stats)
         if cutlass.const_expr(staged):
             stats_s = cutlass.memory.SmemAllocator().allocate_tensor(
@@ -1193,7 +1213,7 @@ class Backward:
                 if cutlass.const_expr(self.stage_stats):
                     _stage_stats(stats_s, z, mx, inv, delta, h0 * t + lo + z * 32)
                 elif cutlass.const_expr(self.ragged_stats):
-                    _stage_ragged_stats(stats_s, z, (mx, inv, delta), h0 * t + lo, h0 * t + q_end)
+                    _stage_ragged_stats(stats_s, z, (mx, inv, delta), h0 * t + lo, h0 * t + q_end, local)
                 _stage_pair(
                     q,
                     dy,
@@ -1228,7 +1248,7 @@ class Backward:
                 elif cutlass.const_expr(self.ragged_stats):  # noqa: SIM102
                     if new < tiles:
                         _stage_ragged_stats(
-                            stats_s, new % self.stages, (mx, inv, delta), h0 * t + lo + new * 32, h0 * t + q_end
+                            stats_s, new % self.stages, (mx, inv, delta), h0 * t + lo + new * 32, h0 * t + q_end, local
                         )
                 _stage_pair(
                     q,
@@ -1323,7 +1343,10 @@ class Backward:
                             else:
                                 s = scores[i, j, l] * (d**-0.5) * gk[i] * gq
                             p = _exp(s - maximum) * reciprocal
-                            if not self.full and (key >= end or token >= q_end):
+                            if cutlass.const_expr(local):
+                                if not self.full and key >= end:
+                                    p = Float32(0.0)
+                            elif not self.full and (key >= end or token >= q_end):
                                 p = Float32(0.0)
                             if cutlass.const_expr(self.causal):  # noqa: SIM102
                                 if key > token + shift:
@@ -1343,23 +1366,23 @@ class Backward:
                 peak = _warp_max(peak)
                 if lane == 0:
                     peaks[warp] = peak
-                p8 = _compress(scores, Float32(256.0))
+                p8 = _compress(scores, Float32(256.0), local)
                 ps = cute.make_rmem_tensor((1, 1), Int32)
                 ps.fill(119)
-                dt = _fragment(pipe, base + 8 * d, 32, d, True)
+                dt = _fragment(pipe, base + 8 * d, 32, d, True, local_pairs=local)
                 _gemm(p8, dt, ps, _transpose(sy), grad_v)
                 cute.arch.sync_threads()
                 shared_peak = cutlass.max(peak, peaks[warp ^ 1])
                 code, recip = _scale(shared_peak)
                 if lane == 0 and warp % 2 == 0:
                     peaks[self.warps + warp // 2] = code
-                ds8 = _compress(ds, recip)
+                ds8 = _compress(ds, recip, local)
                 for i in cutlass.range_constexpr(2):
                     for j in cutlass.range_constexpr(2):
                         scratch[_address(warp * 16 + i * 8 + lane // 4, j, 32) + lane % 4] = ds8[i, j]
                 sds = cute.make_rmem_tensor((1, 1), Int32)
                 sds[0, 0] = code
-                qt = _fragment(pipe, base, 32, d, True)
+                qt = _fragment(pipe, base, 32, d, True, local_pairs=local)
                 if cutlass.const_expr(not staged):
                     cute.arch.sync_threads()
                 _gemm(ds8, qt, sds, _transpose(sq), grad_k)
@@ -1381,7 +1404,11 @@ class Backward:
                     kt = kt_cache
                 _gemm(dst, kt, sdqt, st, grad_q)
                 for i in cutlass.range_constexpr(2):
-                    token = col + warp % 2 * 16 + i * 8 + lane // 4
+                    # dS still has paired rows after the shared transpose.
+                    qrow = i * 8 + lane // 4
+                    if cutlass.const_expr(local):
+                        qrow = _paired_row(qrow)
+                    token = col + warp % 2 * 16 + qrow
                     if self.full or token < q_end:
                         for j in cutlass.range_constexpr(width // 8):
                             idx = (token * self.hq + query_head) * d + feature + j * 8 + lane % 4 * 2

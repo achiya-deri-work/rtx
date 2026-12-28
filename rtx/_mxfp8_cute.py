@@ -57,6 +57,7 @@ class Bwd(NamedTuple):
     prefetch_stats: bool = False
     stage_stats: bool = False
     ragged_stats: bool = False
+    local_pairs: bool = False
 
 
 class Packing(NamedTuple):
@@ -148,6 +149,8 @@ BWD = (
     Bwd(8, 2, 6, compiler=2, raster=2, prefetch_stats=True, stage_stats=True),
     Bwd(8, 2, 1, raster=2, ragged_stats=True),
     Bwd(8, 2, 0, raster=4, ragged_stats=True),
+    Bwd(8, 2, 0, raster=2, ragged_stats=True, local_pairs=True),
+    Bwd(8, 2, 0, compiler=5, raster=2, ragged_stats=True, local_pairs=True),
 )
 ROWS = (
     None,
@@ -172,7 +175,7 @@ def native_plan(d, rotary=True, *, hk=8, hq=8, causal=False, bound=0, batch=1, r
         return Plan(2, 20 if d == 128 else 19, 2, 24 if d == 128 else 21, int(rotary))
     if hk == hq and not causal:
         if ragged_stats and d == 64 and hk == 16 and bound == 1024 and batch == 100:
-            return Plan(2, 9, 4, 41, 6 if rotary else 0)
+            return Plan(2, 9, 4, 43, 6 if rotary else 0)
         if d == 64 and hk == 16 and bound == 512 and batch == 50:
             return Plan(2, 9, 2, 40, 2 if rotary else 0)
         if d == 64 and hk == 12 and bound == 512 and batch in (30, 60):

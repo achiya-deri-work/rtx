@@ -88,7 +88,7 @@ def test_packed_bound_is_capacity_not_stride():
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
-@pytest.mark.parametrize("plan", [(2, 9, 2, 29, 1), (2, 9, 4, 41, 6), (2, 9, 4, 42, 7)])
+@pytest.mark.parametrize("plan", [(2, 9, 2, 29, 1), (2, 9, 4, 41, 6), (2, 9, 4, 42, 7), (2, 9, 4, 43, 6), (2, 9, 4, 44, 6)])
 def test_changed_ragged_offsets_replay(plan):
     from rtx._mxfp8_cute_batch import packed_qkv
 
@@ -140,10 +140,12 @@ def test_changed_ragged_offsets_replay(plan):
 def test_stats_schedule_scope():
     opts = {"hq": 16, "hk": 16, "batch": 100, "bound": 1024}
     plans = candidates(True, **opts)
-    assert plans[1] == mx.native_plan(64, **opts) == (2, 9, 4, 41, 6)
+    assert plans[1] == mx.native_plan(64, **opts) == (2, 9, 4, 43, 6)
+    assert plans[2] == (2, 9, 4, 41, 6)
+    assert mx.BWD[43].local_pairs and mx.BWD[44].local_pairs
     assert mx.BWD[41].ragged_stats and mx.ROWS[6].interleave
     nearby = candidates(True, **(opts | {"batch": 97}))
     assert nearby[1].backward == 29 and nearby[2].backward == 41
     assert (2, 9, 4, 42, 7) in plans and (2, 9, 2, 29, 1) in plans
     for change in ({"bound": 1025}, {"cross": True}, {"causal": True}, {"mode": 1}, {"hk": 4}, {"d": 128}):
-        assert all(p.backward not in (41, 42) for p in candidates(True, **(opts | change)))
+        assert all(p.backward not in (41, 42, 43, 44) for p in candidates(True, **(opts | change)))

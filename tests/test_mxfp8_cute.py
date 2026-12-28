@@ -46,6 +46,8 @@ def compare(actual, ref):
         (8, 64, False, 0, False, mx.Plan(2, 2, 2, 3, 0)),
         (8, 64, False, 0, False, mx.Plan(2, 9, 4, 41, 0)),
         (8, 64, False, 0, True, mx.Plan(2, 9, 4, 42, 7)),
+        (8, 64, False, 0, True, mx.Plan(2, 9, 4, 43, 6)),
+        (8, 64, False, 0, False, mx.Plan(2, 9, 4, 44, 0)),
         (2, 64, True, 2, True, mx.Plan(1, 4, 1, 2, 2)),
         (8, 128, True, 1, False, mx.Plan(2, 1, 2, 6, 0)),
         (2, 128, False, 2, True, mx.Plan(2, 2, 2, 3, 3)),
@@ -393,4 +395,6 @@ def test_ragged_statistics_plan_long_sequence_fallback():
         y = mx.attention(q, k, v, cu, 1151, plan=mx.Plan(2, 9, 4, bwd, 0))
         return (y, *torch.autograd.grad(y, (q, k, v), dy))
 
-    compare(run(41), run(29))
+    ref = run(29)
+    for bwd in (41, 43, 44):
+        compare(run(bwd), ref)
