@@ -71,3 +71,33 @@ def repair_four(scores: torch.Tensor, tie: torch.Tensor, current: torch.Tensor,
 @repair_four.register_fake
 def _repair_four_fake(scores, tie, current, deficit, pool_rows=0):
     return torch.empty_like(current), scores.new_empty(current.shape)
+
+
+@torch.library.custom_op("rtx_routing::repair_max", mutates_args=(), device_types="cuda")
+def repair_max(scores: torch.Tensor, tie: torch.Tensor, current: torch.Tensor,
+               loads: torch.Tensor, threads: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Four early proposals for active rows. Masked IDs carry no assignment."""
+    from .runtime import load_kernel_symbol
+
+    n, e = scores.shape
+    if not (32 <= e <= 128 and e % 4 == 0 and threads in (64, 128, 256)
+            and 0 < n and n * e < 2**31 and n % (threads // 32) == 0 and n * 4 % e == 0
+            and tie.shape == scores.shape and current.shape == (n, 4) and loads.shape == (e,)
+            and scores.dtype == tie.dtype == torch.float32
+            and current.dtype == loads.dtype == torch.int64
+            and all(t.device == scores.device and t.is_contiguous()
+                    for t in (scores, tie, current, loads))):
+        raise ValueError("Invalid warp repair state")
+    with torch.cuda.device(scores.device):
+        ids, values = torch.empty_like(current), scores.new_empty(current.shape)
+        fn = load_kernel_symbol("routing_parallel", "compile_max")(
+            e, threads, True, True, 1, None, 0, 0, 0)
+        # The phase argument is unused for the exact, unperturbed selector.
+        fn(tuple(t.view(-1) for t in (scores, tie, current, loads, loads)),
+           values.view(-1), ids.view(-1), n, e, 16)
+    return ids, values
+
+
+@repair_max.register_fake
+def _repair_max_fake(scores, tie, current, loads, threads):
+    return torch.empty_like(current), scores.new_empty(current.shape)

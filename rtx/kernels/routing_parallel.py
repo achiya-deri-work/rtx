@@ -12,7 +12,9 @@ from .routing_topk import SelectRows
 
 class RepairMax(SelectRows):
     def __init__(self, e, threads, skip, fast, pools, bonus, after, amp):
-        super().__init__(e, 32, threads, repair=True)
+        width = 1 << (e - 1).bit_length()
+        super().__init__(width, 32, threads, repair=True)
+        self.padded = width != e
         self.skip, self.fast, self.pools = skip, fast, pools
         self.bonus, self.after, self.amp = bonus, after, amp
 
@@ -76,13 +78,21 @@ class RepairMax(SelectRows):
         for j in cutlass.range_constexpr(4):
             held[j] = Int32(current[row * 4 + j]) - offset
             if cutlass.const_expr(self.skip):
-                active |= Int32(loads[offset + (held[j] & (e - 1))] > capacity)
+                # A bit mask aliases valid expert IDs when e is not a power of two.
+                if cutlass.const_expr(self.padded):
+                    local = held[j] if Uint32(held[j]) < Uint32(e) else Int32(0)
+                else:
+                    local = held[j] & (e - 1)
+                active |= Int32(loads[offset + local] > capacity)
         if active != 0 or cutlass.const_expr(not self.skip):
             keys = cute.make_rmem_tensor(self.items, Uint32)
             vals = cute.make_rmem_tensor(self.items, Float32)
             for j in cutlass.range_constexpr(self.items):
                 col = lane + j * 32
-                eligible = loads[offset + col] < capacity
+                if cutlass.const_expr(self.padded):
+                    eligible = (col < e) & (loads[offset + cutlass.min(col, e - 1)] < capacity)
+                else:
+                    eligible = loads[offset + col] < capacity
                 for i in cutlass.range_constexpr(4):
                     eligible = eligible & (held[i] != col)
                 x = Float32(float("-inf"))
@@ -99,12 +109,18 @@ class RepairMax(SelectRows):
                         x += Float32(self.bonus / 1000.0) * log_slots
                 vals[j] = x
                 bits = x.bitcast(Uint32)
-                keys[j] = (~bits) if (bits >> 31) != 0 else bits ^ Uint32(0x80000000)
+                key = (~bits) if (bits >> 31) != 0 else bits ^ Uint32(0x80000000)
+                # Padding must sort below masked entries even on the tie fallback.
+                if cutlass.const_expr(self.padded):
+                    keys[j] = key if col < e else Uint32(0)
+                else:
+                    keys[j] = key
             if cutlass.const_expr(self.fast):
                 chosen, score, fallback = self.maxima(keys, lane)
                 if fallback == 0:
                     if lane < 4:
-                        ids[row * 4 + lane] = Int64(chosen)
+                        # The sum of IDs for a masked -inf tie is arbitrary.
+                        ids[row * 4 + lane] = Int64(chosen if chosen < e else 0)
                         values[row * 4 + lane] = score
                 else:
                     self._finish(keys, vals, values, ids, n, k, tid, lane, row)

@@ -41,7 +41,7 @@ def select(
     tensors = (scores, tie, current, loads, phase if amp else loads)
     pools = loads.numel() // e if e else 0
     if not (
-        e in (32, 64, 128)
+        (e in (32, 64, 128) or (e == 100 and pools == 1))
         and 0 <= bonus <= 32
         and threads in (64, 128, 256)
         and 0 < n

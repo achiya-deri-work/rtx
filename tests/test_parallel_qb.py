@@ -12,12 +12,12 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.mark.parametrize("e", [32, 128])
+@pytest.mark.parametrize("e", [32, 100, 128])
 def test_max_repair(e):
     from benchmarks.repair_max import select
 
     gen = torch.Generator(device="cuda").manual_seed(813)
-    n = 1024
+    n = 3200 if e == 100 else 1024
     current = torch.rand((n, e), generator=gen, device="cuda").topk(4).indices
     loads = ref.assignment_loads(current, e)
     values = torch.randn((n, e), generator=gen, device="cuda")
@@ -208,3 +208,44 @@ def test_route_compiled_backward(e, steps, offset):
     torch.testing.assert_close(ds, scale_grad, atol=2e-3, rtol=2e-4)
     torch.testing.assert_close(db, bias_grad, atol=2e-3, rtol=2e-4)
     assert (grad.float() - dx.float()).norm() < 0.02 * dx.float().norm()
+
+
+def test_flat_edu_repair_graph(monkeypatch):
+    n, e = 51200, 100
+    gen = torch.Generator(device="cuda").manual_seed(221)
+    x = torch.rand((n, e), device="cuda", generator=gen)
+    args = (4, 5, 64, True, 1024, "native_warp_fused", 256, 4, 256, True)
+    with monkeypatch.context() as patch:
+        patch.setattr(hard, "_early_max_threads", lambda *_: 0)
+        baseline = hard.HardRoutingPlan(x, *args)
+    candidate = hard.HardRoutingPlan(x, *args)
+    for scores in (x, x.round(), torch.zeros_like(x), x.softmax(1)):
+        expected = baseline(scores)
+        actual = candidate(scores)
+        assert torch.equal(actual, expected)
+        assert torch.equal(candidate.phase, baseline.phase)
+        assert torch.equal(candidate.loads, baseline.loads)
+        assert torch.equal(candidate.loads, actual.flatten().bincount(minlength=e))
+        assert (actual.sort(1).values.diff(dim=1) > 0).all()
+        if candidate.phase.item() < 64:
+            assert (candidate.loads == 2048).all()
+
+    # Exercise both sides of the stage boundary even for easy inputs.
+    for plan in (baseline, candidate):
+        plan.scores.copy_(x)
+        plan.initialize()
+        plan.phase.fill_(15)
+        plan.body(plan.early_op)
+        plan.body()
+    for name in ("current", "loads", "phase"):
+        assert torch.equal(getattr(candidate, name), getattr(baseline, name))
+    assert candidate.phase.item() == 17
+
+
+@pytest.mark.parametrize("steps", [3, 1])
+def test_edu_selector_does_not_enable_four_pool_policy(steps):
+    from rtx.experimental_parallel_qb import _assign
+
+    x = torch.empty((25600, 100), device="cuda")
+    with pytest.raises(ValueError, match="Expected E128"):
+        _assign(x, 733, steps)

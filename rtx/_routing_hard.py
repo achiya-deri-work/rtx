@@ -13,7 +13,7 @@ from .routing import QB_BACKENDS, _byte_columns, _fused_columns, _wide_columns
 from .runtime import BoundedCache,tensor_storage_bytes,runner_cache_limit,runner_cache_byte_limit
 from ._managed import guard_submission
 from .routing_workspace import _current as _serial_workspace
-from ._routing_topk import _repair_targets, _select_row, repair_four
+from ._routing_topk import _repair_targets, _select_row, repair_four, repair_max
 
 _quota_stages=BoundedCache(runner_cache_limit('quota',128,namespace='ROUTING'))
 _quantile_stages=BoundedCache(runner_cache_limit('quantile',128,namespace='ROUTING'))
@@ -299,6 +299,11 @@ def fake_apply(sources,targets,gains,surplus,deficit,slots,loads,phase,segmented
     return torch.empty(slots.shape,device=slots.device,dtype=torch.int64),torch.empty_like(loads),torch.empty_like(phase)
 
 
+def _early_max_threads(n, e, k):
+    # Qualified on the flat Edu solver. Leave pooled, wide and late policies intact.
+    return 128 if (n, e, k) == (51200, 100, 4) else 0
+
+
 def _repair_step_fused(scores, tie_break, current, loads, phase, token,segmented=True,cache_items=0,
                        threads=128,early_exit=False,stage='mixed',native_topk=False,wide_repair=False,narrow_repair=False,early_selector=None):
     """One functional round, matching repair_balanced_assignment verbatim."""
@@ -308,15 +313,17 @@ def _repair_step_fused(scores, tie_break, current, loads, phase, token,segmented
     pool_size = min(e, max(2 * k, 16))
     surplus = (loads - capacity).clamp_min(0)
     deficit = (capacity - loads).clamp_min(0)
-    # Single-stripe and four-stripe repair are independently opt-in.
+    max_threads = _early_max_threads(n, e, k) if not wide_repair else 0
     min_experts = 16 if narrow_repair else 33
-    max_experts = 128 if wide_repair else 64
+    max_experts = 128 if wide_repair or max_threads else 64
     if (stage == "early" and native_topk and k == 4
             and min_experts <= e <= max_experts and n * e < 2**31):
-        if early_selector is None:
-            targets,target_values=repair_four(scores,tie_break,current,deficit)
-        else:
+        if early_selector is not None:
             targets,target_values=early_selector(scores,tie_break,current,loads)
+        elif max_threads:
+            targets,target_values=repair_max(scores,tie_break,current,loads,max_threads)
+        else:
+            targets,target_values=repair_four(scores,tie_break,current,deficit)
     else:
         held = torch.zeros_like(scores, dtype=torch.bool).scatter(1, current, True)
         eligible = (deficit[None, :] > 0) & ~held
