@@ -369,10 +369,17 @@ def _mx_vjp(dy, qt, st, tq, ts, mode, key, need_norm, need_weight):
 
 
 def _nv_vjp(dy, qt, st, tq, ts, tiles, need_norm, need_weight):
-    from ..experimental_direct_projection import _direct_axes, _direct_products, _gemm
+    from ..experimental_direct_projection import _direct_axes
 
     draws = torch.rand(dy.numel() // 8 + 256, device=dy.device, dtype=torch.float32)
-    qx, ax, qw, aw, fx, fw = _direct_axes(dy, draws[256:], [])
+    axes = _direct_axes(dy, draws[256:], [])
+    return _nv_products(axes, qt, st, tq, ts, tiles, need_norm, need_weight)
+
+
+def _nv_products(axes, qt, st, tq, ts, tiles, need_norm, need_weight):
+    from ..experimental_direct_projection import _direct_products, _gemm
+
+    qx, ax, qw, aw, fx, fw = axes
     dx_inputs, dw_inputs = [qx, tq, ax, ts, fx], [qw, qt, aw, st, fw]
     if tiles[3] != "serial" and need_norm and need_weight:
         return _direct_products(dx_inputs, dw_inputs, tiles[1], tiles[2], tiles[3] == "dx_first")
@@ -496,6 +503,10 @@ def rmsnorm_linear(x, projection, norm_weight, eps=1e-5, *, start=0, count=None,
     Pass an optimizer-owned linear, joint QKV attention module or packed Stack. For a stack,
     `start` and `count` select the logical projection range.
     """
+    return _project_norm(x, projection, norm_weight, eps, start=start, count=count, autotune=autotune)
+
+
+def _project_norm(x, projection, norm_weight, eps, *, start=0, count=None, autotune=None, packed=None):
     unit, edge, data = _projection_entry(projection, start, count)
     k = edge.size(1)
     if (
@@ -556,6 +567,20 @@ def rmsnorm_linear(x, projection, norm_weight, eps=1e-5, *, start=0, count=None,
                 lambda value, option, route: project(value, leaf, option),
                 joined=leaf,
             )
+    if packed is not None:
+        # Only the measured packed Edu training layout uses the fused adjoint.
+        # Padded inputs and frozen edges keep the ordinary projection contract.
+        if (
+            nv and (m, n, k) == (51200, 3072, 1024) and real_rows == m
+            and torch.is_grad_enabled() and a.requires_grad and norm_weight.requires_grad
+            and edge.requires_grad and packed[-1] == (2, 9, 4, 41, 6)
+        ):
+            from . import _packed_qkv
+
+            return _packed_qkv.apply(a, norm_weight, edge, *data, eps, schedule, tuning, *packed)
+        from .._mxfp8_cute_batch import packed_qkv
+
+        return packed_qkv(project(a, edge, schedule)[:real_rows].view(real_rows, -1, 64), *packed)
     y = project(a, edge, schedule)
     return (y[:real_rows] if real_rows != m else y).view(*x.shape[:-1], n)
 

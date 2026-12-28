@@ -60,6 +60,16 @@ def replay_tables():
     return offsets, angle.sin(), angle.cos()
 
 
+def fused_attention(self, x, cu, sin, cos):
+    """Let training consume the inverse prologue in the direct gradient packer."""
+    from rtx.optim._prenorm import _project_norm
+
+    a = self.attn
+    packed = (a.qk_weight, a.log_gain, sin, cos, cu, self.ragged_bound, a.eps, self.plan)
+    out = _project_norm(x, a, self.pre.weight, self.pre.eps, packed=packed)
+    return a.out_proj(out.flatten(1))
+
+
 def joint_attention(self, x, cu, sin, cos):
     """Keep dQ, dK and dV in the final contiguous projection-gradient buffer."""
     a = self.attn

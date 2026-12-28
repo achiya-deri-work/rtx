@@ -14,7 +14,7 @@ from rtx import _mxfp8_cute as mx
 
 from . import train_packed_text as text
 from .compare_situ_backward import capture
-from .profile_packed_batch import full_attention, joint_attention
+from .profile_packed_batch import full_attention, fused_attention, joint_attention
 from .readme_bench import errors
 
 PROFILES = Path(__file__).with_name("edu_attention_lengths.json")
@@ -39,7 +39,7 @@ def measure(arm):
     ]
 
 
-def run(folder, precision):
+def run(folder, precision, *, inverse=False):
     torch.manual_seed(743)
     n = text.SIZE
     x = torch.randn(n, 1024, device="cuda", dtype=torch.bfloat16, requires_grad=True)
@@ -86,7 +86,10 @@ def run(folder, precision):
 
         return capture(forward, leaves, dy)
 
-    arms = {"A": build(full_attention, layer), "B": build(joint_attention, joint)}
+    if inverse:
+        arms = {"A": build(joint_attention, joint), "B": build(fused_attention, joint)}
+    else:
+        arms = {"A": build(full_attention, layer), "B": build(joint_attention, joint)}
     groups = []
     for i, order in enumerate(ORDERS):
         if i:
@@ -121,12 +124,13 @@ def run(folder, precision):
         "device": torch.cuda.get_device_name(),
         "torch": str(torch.__version__),
         "projections": precision,
-        "control": layer.plan,
+        "control": plan if inverse else layer.plan,
         "candidate": plan,
         "columns": ["forward", "backward", "combined"],
         "groups": groups,
     }
-    (folder / f"edu-attention-{precision}.json").write_text(
+    prefix = "edu-attention-inverse" if inverse else "edu-attention"
+    (folder / f"{prefix}-{precision}.json").write_text(
         json.dumps(result, allow_nan=False, indent=2) + "\n"
     )
 
@@ -135,7 +139,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--precision", choices=["nvfp4", "mxfp8"], default="nvfp4")
+    parser.add_argument(
+        "--inverse",
+        action="store_true",
+        help="Compare separate vs fused inverse and NVFP4 gradient packing",
+    )
     args = parser.parse_args()
+    if args.inverse and args.precision != "nvfp4":
+        parser.error("--inverse requires NVFP4 projections")
     args.folder.mkdir(parents=True, exist_ok=True)
     with torch.cuda.stream(torch.cuda.Stream()):
-        run(args.folder, args.precision)
+        run(args.folder, args.precision, inverse=args.inverse)
