@@ -55,6 +55,7 @@ class BF16Apply:
     hidden: int = 256
     width: int = 768
     collect_peaks: bool = True
+    vector_store: bool = False
 
     @property
     def split_down(self):
@@ -71,6 +72,8 @@ class BF16Apply:
             raise ValueError("Invalid paired application mode")
         if self.single_barrier and self.stages < 3:
             raise ValueError("Overlapped copies require at least three stages")
+        if self.vector_store and (self.columns != 2 or self.publish_unroll or self.pair_mode):
+            raise ValueError("Vector stores require a non-publishing 64x128 BF16 tile")
         if self.min_blocks not in (0, 2, 3):
             raise ValueError("Invalid apply launch bound")
         if self.publish_unroll not in (0, 2, 4, 8) or (
@@ -236,7 +239,7 @@ class BF16Apply:
                     not self.single_barrier and t < self.stages + panels - 2
                 ):
                     cute.arch.sync_threads()
-        if cutlass.const_expr(self.publish_unroll != 0):
+        if cutlass.const_expr(self.publish_unroll != 0 or self.vector_store):
             # Stage the rounded direction in the now-dead operand panels.
             # One warp can then update a full contiguous 128-element group.
             cute.arch.sync_threads()
@@ -258,7 +261,7 @@ class BF16Apply:
                         Float32(Uint16(value).bitcast(BFloat16)),
                         Float32(Uint16(value >> 16).bitcast(BFloat16)),
                     )
-            if cutlass.const_expr(self.publish_unroll != 0):
+            if cutlass.const_expr(self.publish_unroll != 0 or self.vector_store):
                 sm[u * 64 + (v ^ ((u % 8) * 4))] = value
             else:
                 outputs[0][
@@ -267,6 +270,25 @@ class BF16Apply:
                     + c * 32
                     + v
                 ] = value
+        if cutlass.const_expr(self.vector_store):
+            # Regroup MMA fragments in the retired operand space. A half warp
+            # owns a full 128-element row, with eight BF16 values per lane.
+            cute.arch.sync_threads()
+            tid = cute.arch.thread_idx()[0]
+            for j in cutlass.range_constexpr(4):
+                u = j * 16 + tid // 16
+                v = tid % 16 * 4
+                addr = sm.iterator + u * 64 + (v ^ ((u % 8) * 4))
+                start = b * (self.hidden * self.width // 2) + (r * 64 + u) * nc * 32
+                words = nvvm.inline_ptx_hl(
+                    "ld.shared.v4.b32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
+                    write_only_types=[Uint32] * 4,
+                    read_only_args=[addr.toint()],
+                )
+                nvvm.inline_ptx_hl(
+                    "st.global.v4.b32 [{$r0}], { {$r1}, {$r2}, {$r3}, {$r4} };",
+                    read_only_args=[outputs[0].iterator + start + c * 32 + v, *words],
+                )
         if cutlass.const_expr(self.publish_unroll != 0):
             cute.arch.sync_threads()
             self.publish(prefetched, sm, b, r, c, nc, *outputs)

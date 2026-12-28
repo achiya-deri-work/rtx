@@ -63,9 +63,24 @@ def _shift(energy):
 
 
 @cute.jit
-def _lookahead4(m, grad, clip, i):
+def _lookahead4(m, grad, clip, i, stream_grad: cutlass.Constexpr = False):
     old = stream_read_f4(m, i)
-    g = load_bf4(grad, i)
+    if cutlass.const_expr(stream_grad):
+        # Leave cache space for the other stream's repeatedly read Gram inputs.
+        a, b = nvvm.inline_ptx_hl(
+            "{.reg .b64 policy; createpolicy.fractional.L2::evict_first.b64 policy, 1.0; "
+            "ld.global.L2::cache_hint.v2.b32 { {$w0}, {$w1} }, [{$r0}], policy;}",
+            write_only_types=[Uint32, Uint32],
+            read_only_args=[grad.iterator + i],
+        )
+        g = (
+            Float32(Uint16(a).bitcast(BFloat16)),
+            Float32(Uint16(a >> 16).bitcast(BFloat16)),
+            Float32(Uint16(b).bitcast(BFloat16)),
+            Float32(Uint16(b >> 16).bitcast(BFloat16)),
+        )
+    else:
+        g = load_bf4(grad, i)
     mean = cute.make_rmem_tensor(4, Float32)
     out = cute.make_rmem_tensor(4, Float32)
     for j in cutlass.range_constexpr(4):
@@ -82,6 +97,23 @@ def _lookahead4(m, grad, clip, i):
         out[j] = fma(Float32(-0.050000011920928955), mean[j] - v, mean[j])
     stream_write_f4(m, i, mean)
     return out
+
+
+@dataclass(frozen=True)
+class StreamMomentum:
+    """Read two gradient vectors per lane and retain the BF16 lookahead in L2."""
+
+    @cute.jit
+    def __call__(self, m, args, n: Int32, d: Int32, stream):
+        self.kernel(m, *args).launch(
+            grid=(n // 2048, 1, 1), block=(256, 1, 1), stream=stream
+        )
+
+    @cute.kernel
+    def kernel(self, m, grad, clip, direction):
+        for part in cutlass.range_constexpr(2):
+            i = (cute.arch.block_idx()[0] * 2 + part) * 1024 + cute.arch.thread_idx()[0] * 4
+            store_bf4(direction, i, _lookahead4(m, grad, clip, i, True))
 
 
 @dataclass(frozen=True)

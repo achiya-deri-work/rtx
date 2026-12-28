@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 import torch
 
 from ..kernels.expert_gram_sym import SymGram
-from ..kernels.expert_muon import FinishNorm, FullMomentum, NormMomentum
+from ..kernels.expert_muon import FinishNorm, FullMomentum, NormMomentum, StreamMomentum
 from ..kernels.expert_muon_apply import BF16Apply
 from ..kernels.mxfp8_saved import launch
 from . import _gram
@@ -24,6 +24,8 @@ class Schedule:
     publish_stages: int = 3
     poly_stages: int = 2
     poly_warps: int = 4
+    stream_grad: bool = False
+    vector_apply: bool = False
 
 
 def norm_parts(device, experts, hidden, width):
@@ -56,6 +58,13 @@ def options(group):
         replace(base, stages=4),
         replace(pipeline, fit=1),
     ]
+    if (e, h, d) == (100, 256, 1024) and not isinstance(group, _MXGroup):
+        # Try the combination and both controls before the wider pipeline sweep.
+        plans[3:3] = [
+            replace(pipeline, stream_grad=True, vector_apply=True),
+            replace(pipeline, stream_grad=True),
+            replace(pipeline, vector_apply=True),
+        ]
     if norm_parts(p.device, e, h, d)[0]:
         plans.extend([replace(base, chunk=n, partial=True) for n in (100, 50, 0, 25)])
     plans.extend(
@@ -199,6 +208,10 @@ def advance(group, clip, rates, plan, worker, *, split_hidden=False):
         op = NormMomentum(k, elements=elements) if k else FullMomentum(
             split_width=d if split_hidden and slot else 0
         )
+        if plan.stream_grad and not (split_hidden and slot):
+            if k or x[0].numel() % 2048:
+                raise ValueError("Streaming momentum requires whole aligned matrices and separate norms")
+            op = StreamMomentum()
         for j in range(0, len(x), chunk):
             sl = slice(j, j + chunk)
             extra = (partials[slot][sl],) if k else ()
@@ -233,6 +246,7 @@ def advance(group, clip, rates, plan, worker, *, split_hidden=False):
             columns=plan.columns,
             stages=plan.stages,
             single_barrier=True,
+            vector_store=plan.vector_apply,
         )
         if mx:
             writer = BF16Apply(

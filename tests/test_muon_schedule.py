@@ -1,6 +1,7 @@
 """Numerical and graph-lifetime checks for the packed Muon schedules."""
 
 import copy
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -8,7 +9,8 @@ import torch
 import rtx
 from rtx.autotune.effort import AutotunePolicy
 from rtx.kernels.expert_gram_sym import SymGram
-from rtx.optim import Muon
+from rtx.kernels.expert_muon_apply import BF16Apply
+from rtx.optim import Muon, _muon_schedule
 from rtx.optim._gram import dense_solve
 from rtx.optim._muon_schedule import Schedule, norm_parts, options, tune_banks
 from rtx.optim._tuning import Search
@@ -64,6 +66,31 @@ def test_square_solve(dim, count):
     assert torch.equal(dense_solve(x, 5, plan), dense_solve(x, 5, None))
 
 
+def test_stream_and_vector_options(monkeypatch):
+    monkeypatch.setattr(_muon_schedule, "norm_parts", lambda *_: (0, 0))
+
+    def variants(shape, mx=False):
+        writers = [None, (torch.empty(shape, device="meta"), None)]
+        group = (
+            _muon_schedule._MXGroup([], writers)
+            if mx
+            else SimpleNamespace(writers=writers)
+        )
+        return [
+            (p.stream_grad, p.vector_apply)
+            for p in options(group)
+            if p.stream_grad or p.vector_apply
+        ]
+
+    assert variants((100, 1024, 256)) == [(True, True), (True, False), (False, True)]
+    assert not variants((100, 1024, 256), mx=True)
+    assert not variants((60, 768, 256))
+    assert not variants((100, 1024, 128))
+    for kwargs in ({"columns": 1}, {"publish_unroll": 2}, {"pair_mode": "apply"}):
+        with pytest.raises(ValueError, match="Vector stores"):
+            BF16Apply(down=False, vector_store=True, **kwargs)
+
+
 @gpu
 @pytest.mark.parametrize("h,d,e", [(128, 512, 8), (256, 768, 60), (256, 1024, 100)])
 def test_overlap_resume_and_repair(h, d, e):
@@ -79,6 +106,7 @@ def test_overlap_resume_and_repair(h, d, e):
     group = test._delayed
     group.worker = torch.cuda.Stream()
     modes = [options(group)[2], Schedule(chunk=3, early=True, split=True)]
+    modes.extend(p for p in options(group) if p.stream_grad or p.vector_apply)
     if norm_parts(group.outer.device, e, h, d)[0]:
         modes.append(Schedule(chunk=25, split=True, partial=True))
     for mode in modes:
