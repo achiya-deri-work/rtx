@@ -50,6 +50,7 @@ are separate choices.
 ## Training and profiling
 
 - [Packed optimizer API](packed_training.md) and [qualification](packed_training_qualification.md)
+- [Packed MXFP8 attention backward](edu_attention_backward.md) covers staged softmax statistics, direct QKV gradients and a matched 1B timing run.
 - [Shared and routed SiTU experts](edu_expert_reuse.md) covers prepacked NVFP4 schedules, standalone timings and numerical checks.
 - [1B encoder precision study](packed_1b_overnight.md) and [batch-size curves](packed_1b_results/loads/learning.png)
 - [1B profiling](packed_1b_results/profile_2048/README.md), [split Muon](packed_1b_results/split_muon/README.md) and [activation memory](packed_1b_results/vram/README.md)

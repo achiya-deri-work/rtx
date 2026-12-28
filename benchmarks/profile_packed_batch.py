@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 import torch
 
+from rtx._mxfp8_cute_batch import packed_qkv
 from rtx._routing_hard import HardRoutingPlan
 from rtx.optim._muon_schedule import options
 
@@ -57,6 +58,24 @@ def replay_tables():
     positions = torch.cat([torch.arange(n) for n in lengths]).to("cuda")
     angle = positions.float()[:, None] * (10000.0 ** (-torch.arange(32, device="cuda").float() / 32))
     return offsets, angle.sin(), angle.cos()
+
+
+def joint_attention(self, x, cu, sin, cos):
+    """Keep dQ, dK and dV in the final contiguous projection-gradient buffer."""
+    a = self.attn
+    qkv = batch.rmsnorm_linear(x, a, self.pre.weight, self.pre.eps)
+    out = packed_qkv(
+        qkv.view(len(x), -1, 64),
+        a.qk_weight,
+        a.log_gain,
+        sin,
+        cos,
+        cu,
+        self.ragged_bound,
+        a.eps,
+        self.plan,
+    )
+    return a.out_proj(out.flatten(1))
 
 
 def full_attention(self, x, cu, sin, cos):
