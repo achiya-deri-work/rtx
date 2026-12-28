@@ -25,6 +25,15 @@ def half_panel(
     wide_down: bool = False,
 ) -> torch.Tensor:
     """The weight ABI is still 128 channels. Only the BF16 scratch is narrower."""
+    return _half_panel(
+        a, b, sa, sb, factors, ids, weights, inverse, panel, k128, combine, wide_down
+    )
+
+
+def _half_panel(
+    a, b, sa, sb, factors, ids, weights, inverse, panel, k128, combine, wide_down,
+    *, shared=None, residual=None,
+):
     _check_sm12x(a.device)
     if (
         panel != 128
@@ -33,6 +42,7 @@ def half_panel(
         or b.ndim != 2
         or ids.shape[0] == 0
         or (wide_down and not combine)
+        or (shared is not None and not combine)
     ):
         raise ValueError("Expected native 128-channel expert weight panels")
     _, d, e, c, k, cs = _layout(ids, inverse, b.shape[0] // ids.shape[0])
@@ -59,7 +69,7 @@ def half_panel(
     if any(x.data_ptr() % 16 for x in (a, b, sa, sb)):
         raise ValueError("Expected aligned expert operands")
     with torch.cuda.device(a.device):
-        result = _panel_project_fake(
+        result = torch.empty_like(shared) if shared is not None else _panel_project_fake(
             a, b, sa, sb, factors, ids, weights, inverse, panel, k128, combine
         )
         scratch = a.new_empty((e * cs, 64), dtype=torch.bfloat16)
@@ -71,6 +81,8 @@ def half_panel(
             4,
             16,
             128 if h == 128 or k128 else 256,
+            shared=shared,
+            residual=residual,
         )
         launch()
         return result
@@ -79,7 +91,7 @@ def half_panel(
 half_panel.register_fake(_panel_project_fake)
 
 
-def _prepare(data, scratch, y, wide, vector, lanes, tile):
+def _prepare(data, scratch, y, wide, vector, lanes, tile, *, shared=None, residual=None):
     from .kernels.mxfp8_moe_token_reduce import compile_panel_reduce
     from .kernels.situ_half_panel import compile_half_panel
 
@@ -88,10 +100,17 @@ def _prepare(data, scratch, y, wide, vector, lanes, tile):
     n, r = inverse.shape
     cs = scratch.shape[0] // e
     k = a.shape[1] * 2
-    combine = y.dtype == torch.float32
-    d = y.shape[1]
+    combine = y.dtype == torch.float32 or shared is not None
+    d = b.shape[0] // e
+    if shared is not None or residual is not None:
+        if shared is None or residual is None:
+            raise ValueError("Expected both shared output and residual")
+        _check_buffers(a.device, [shared, residual, y], [((n, d), torch.bfloat16)] * 3)
+        if any(t.data_ptr() % (2 * vector) for t in (shared, residual, y)):
+            raise ValueError("Expected aligned token matrices")
     reduce = compile_panel_reduce(
-        n, 64, e, c, r, cs, d, combine, vector=vector, lanes=lanes
+        n, 64, e, c, r, cs, d, combine, vector=vector, lanes=lanes,
+        add_shared=shared is not None, add_residual=residual is not None,
     )
     gemms = [compile_half_panel(e, cs, k, h, wide, tile, combine=combine) for h in range(2)]
     aq, bq = _packed_fp4_view(a), _packed_fp4_view(b).view(d // 128, e * 128, k // 2)
@@ -108,9 +127,9 @@ def _prepare(data, scratch, y, wide, vector, lanes, tile):
                     ids,
                     inverse,
                     weights,
-                    scratch,
+                    scratch if shared is None else shared.narrow(1, start, 64),
                     y.narrow(1, start, 64),
-                    weights,
+                    weights if residual is None else residual.narrow(1, start, 64),
                 )
 
     return run

@@ -112,3 +112,53 @@ def test_split_weight_layout(combine, wide, k128, hidden):
         with pytest.raises(ValueError):
             half_panel(data[0][:-1], *args[1:])
         stream.synchronize()
+
+
+@gpu
+def test_half_panel_shared_residual():
+    from benchmarks.packed_situ_combine import _residual
+
+    data = inputs([8, 256, 4, 512, 256], True)
+    routed = half_panel(*data, 128, False, True)
+    shared = torch.randn_like(routed, dtype=torch.bfloat16)
+    residual = torch.randn_like(shared)
+    expected = (residual.float() + (routed + shared.float())).bfloat16()
+    actual = _residual(list(data), shared, residual)
+    assert torch.equal(actual, expected)
+    with pytest.raises(ValueError):
+        _residual(list(data), shared[:, :-1], residual)
+
+
+@pytest.mark.parametrize("producer,other_use,expected", [(True, False, 1), (False, False, 0), (True, True, 0)])
+def test_combine_requires_materialized_residual(producer, other_use, expected):
+    from torch._subclasses.fake_tensor import FakeTensorMode
+
+    from benchmarks.packed_situ_combine import PackedCombine
+    from rtx.optim import _prenorm  # noqa: F401
+
+    graph = torch.fx.Graph()
+    with FakeTensorMode():
+        bf = torch.empty((51200, 1024), dtype=torch.bfloat16, device="cuda")
+        fp = torch.empty((51200, 1024), dtype=torch.float32, device="cuda")
+    args = [graph.placeholder(f"p{i}") for i in range(8)]
+    residual, shared = graph.placeholder("residual"), graph.placeholder("shared")
+    panel = graph.call_function(
+        torch.ops.rtx_experimental.situ_half_panel.default, (*args, 128, False, True)
+    )
+    convert = torch.ops.prims.convert_element_type.default
+    wide = graph.call_function(convert, (shared, torch.float32))
+    add = graph.call_function(torch.ops.aten.add.Tensor, (panel, wide))
+    cast = graph.call_function(convert, (add, torch.bfloat16))
+    out = graph.call_function(torch.ops.aten.add.Tensor, (residual, cast))
+    for node in (*args, shared, residual, cast, out):
+        node.meta["val"] = bf
+    for node in (wide, add, panel):
+        node.meta["val"] = fp
+    result = graph.call_function(torch.ops.rtx.optim_prenorm_pack.default, (out,)) if producer else out
+    graph.output((result, panel) if other_use else result)
+    rewrite = PackedCombine()
+    rewrite(graph)
+    graph.lint()
+    assert rewrite.count == expected
+    if expected:
+        assert out.target == torch.ops.rtx_study.packed_half_residual.default
