@@ -190,6 +190,7 @@ class Attention:
                 causal=causal,
                 bound=max(bound, bound_k),
                 batch=cu.numel() - 1,
+                ragged_stats=cu_k is None,
             )
         cu, plan = mx._validate(
             q, k, v, cu, bound, 0, causal, tables, eps, plan, cu_k, bound_k

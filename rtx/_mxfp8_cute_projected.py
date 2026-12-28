@@ -17,7 +17,7 @@ def _cross_inverse(dq, dk, tables, state, schedule, combined):
     qr, kr = state[-2:]
     t, h, d = q.shape
     tk, hk, _ = k.shape
-    rows, unroll = mx.ROWS[schedule]
+    rows, unroll, _ = mx.ROWS[schedule]
     nq, nk = (t + rows - 1) // rows, (tk + rows - 1) // rows
     partial = w.new_empty((nq * h + nk * hk, d))
     dxq = torch.empty_like(dq, dtype=torch.bfloat16)
@@ -162,9 +162,11 @@ class _Projected(torch.autograd.Function):
             q, k, v = q.split((hq, hk, hk), dim=1)
         d = q.size(2)
         plan = mx.native_plan(
-            d, hq=q.size(1), hk=k.size(1), causal=causal, bound=max(bound, bound_k), batch=cu.numel() - 1
+            d, hq=q.size(1), hk=k.size(1), causal=causal, bound=max(bound, bound_k),
+            batch=cu.numel() - 1, ragged_stats=not ctx.cross,
         )
-        plan = plan._replace(inverse=2)
+        if not mx.BWD[plan.backward].ragged_stats:
+            plan = plan._replace(inverse=2)
         # The sparse training recipe budgets a temporary FP32 dW in addition
         # to dense O. Existing three-field plans only budget the latter.
         forward_schedule, packed_output, restore = schedule[:3]

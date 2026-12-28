@@ -149,7 +149,18 @@ def launch(op, tokens, bound, batch, *args):
                 and (op.d != 64 or any(args[i].data_ptr() % 8 for i in (7, 8, 11)))
             ):
                 op = replace(op, prefetch_stats=False)
-        if isinstance(op, Backward) and op.stage_stats:
+        if isinstance(op, Backward) and op.ragged_stats:
+            # Each lane caches one 32-token square. Never wrap a shuffle
+            # index when an explicit plan is used outside the tuned family.
+            if (
+                bound > 1024 or op.cross or op.causal
+                or op.mode or op.hk != op.hq or op.stage_stats
+                or (op.d, op.group, op.warps, op.stages) != (64, 1, 8, 2)
+            ):
+                op = replace(op, ragged_stats=False)
+            elif op.prefetch_stats:
+                op = replace(op, prefetch_stats=False)
+        if isinstance(op, Backward) and op.stage_stats:  # noqa: SIM102
             # The staged plan issues 16-byte copies and executes exactly
             # sixteen 32-token iterations. Fall back for explicit plans
             # on partial, shifted, differently shaped or sliced inputs.
@@ -1023,6 +1034,20 @@ def _stage_stats(sm, slot, maximum, inverse, delta, offset):
             )
 
 
+@cute.jit
+def _stage_ragged_stats(sm, slot, fields, start, end):
+    # A sequence can start at any FP32 element. The first warp issues
+    # scalar asynchronous copies and clamps the last partial square.
+    lane = cute.arch.thread_idx()[0]
+    if lane < 32:
+        for field in cutlass.range_constexpr(len(fields)):
+            dst = sm.iterator + (slot * len(fields) + field) * 32 + lane
+            src = fields[field].iterator + cutlass.min(start + lane, end - 1)
+            nvvm.inline_ptx_hl(
+                "cp.async.ca.shared.global [{$r0}], [{$r1}], 4;", read_only_args=[dst.toint(), src]
+            )
+
+
 @dataclass(frozen=True)
 class Backward:
     hk: int
@@ -1042,6 +1067,7 @@ class Backward:
     cross: bool = False
     hq: int = 8
     stage_stats: bool = False
+    ragged_stats: bool = False
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
@@ -1107,7 +1133,8 @@ class Backward:
         peaks = cutlass.memory.SmemAllocator().allocate_tensor(
             Int32, cute.make_layout((self.warps + self.warps // 2,))
         )
-        if cutlass.const_expr(self.stage_stats):
+        staged = cutlass.const_expr(self.stage_stats or self.ragged_stats)
+        if cutlass.const_expr(staged):
             stats_s = cutlass.memory.SmemAllocator().allocate_tensor(
                 Float32, cute.make_layout((self.stages * 96,)), byte_alignment=128
             )
@@ -1148,10 +1175,14 @@ class Backward:
                     # Keep dS scale groups aligned to the query sequence origin.
                     skip = cutlass.max(0, start - shift - q_first)
                     lo = cutlass.min(q_end, q_first + (skip // 32) * 32)
-            if cutlass.const_expr(self.stage_stats):
-                # Exactly sixteen full 32-token squares. Each half-warp
-                # caches the four scale bytes per square in one register.
-                scale_idx = ((lo + (lane % 16) * 32) * self.hq + h0) * 2
+            if cutlass.const_expr(staged):
+                # Each lane owns one Q/dO code packet. The fixed 512 path
+                # duplicates the packets across the two half-warps.
+                if cutlass.const_expr(self.ragged_stats):
+                    source = cutlass.min(lo + lane * 32, q_end - 1)
+                else:
+                    source = lo + (lane % 16) * 32
+                scale_idx = (source * self.hq + h0) * 2
                 all_codes = (
                     Int32(qs[scale_idx])
                     | (Int32(qs[scale_idx + 1]) << 8)
@@ -1161,6 +1192,8 @@ class Backward:
             for z in cutlass.range_constexpr(self.stages - 1):
                 if cutlass.const_expr(self.stage_stats):
                     _stage_stats(stats_s, z, mx, inv, delta, h0 * t + lo + z * 32)
+                elif cutlass.const_expr(self.ragged_stats):
+                    _stage_ragged_stats(stats_s, z, (mx, inv, delta), h0 * t + lo, h0 * t + q_end)
                 _stage_pair(
                     q,
                     dy,
@@ -1192,6 +1225,11 @@ class Backward:
                 if cutlass.const_expr(self.stage_stats):
                     if new < 16:
                         _stage_stats(stats_s, new % self.stages, mx, inv, delta, h0 * t + lo + new * 32)
+                elif cutlass.const_expr(self.ragged_stats):  # noqa: SIM102
+                    if new < tiles:
+                        _stage_ragged_stats(
+                            stats_s, new % self.stages, (mx, inv, delta), h0 * t + lo + new * 32, h0 * t + q_end
+                        )
                 _stage_pair(
                     q,
                     dy,
@@ -1206,7 +1244,7 @@ class Backward:
                     self.warps,
                     self.full,
                 )
-                if cutlass.const_expr(self.stage_stats):
+                if cutlass.const_expr(staged):
                     codes = cute.arch.shuffle_sync(all_codes, tile)
                     sq = cute.make_rmem_tensor((1, 2), Int32)
                     sy = cute.make_rmem_tensor((1, 2), Int32)
@@ -1222,7 +1260,7 @@ class Backward:
                 if cutlass.const_expr(self.prefetch_stats and not self.full):
                     where = query_head * t + cutlass.min(col + lane, q_end - 1)
                     row_max, row_inv, row_delta = mx[where], inv[where], delta[where]
-                if cutlass.const_expr(self.prefetch_stats and self.full and not self.stage_stats):
+                if cutlass.const_expr(self.prefetch_stats and self.full and not staged):
                     stats = cute.make_rmem_tensor((4, 2, 3), Float32)
                     for part in cutlass.range_constexpr(4):
                         where = query_head * t + col + part * 8 + lane % 4 * 2
@@ -1253,7 +1291,7 @@ class Backward:
                 ds = cute.make_rmem_tensor((2, 4, 2), Float32)
                 ds.fill(0.0)
                 _gemm(vals, dout, sv, sy, ds)
-                if cutlass.const_expr(self.stage_stats):
+                if cutlass.const_expr(staged):
                     # Shorten the serial max chain without changing the dS scale.
                     local_peak = cute.make_rmem_tensor((4,), Int32)
                     local_peak.fill(0)
@@ -1267,7 +1305,7 @@ class Backward:
                             maximum = cute.arch.shuffle_sync(row_max, owner)
                             reciprocal = cute.arch.shuffle_sync(row_inv, owner)
                             correction = cute.arch.shuffle_sync(row_delta, owner)
-                        elif cutlass.const_expr(self.stage_stats):
+                        elif cutlass.const_expr(staged):
                             off = (tile % self.stages) * 96 + j * 8 + lane % 4 * 2 + l
                             maximum, reciprocal, correction = stats_s[off], stats_s[off + 32], stats_s[off + 64]
                         elif cutlass.const_expr(self.prefetch_stats):
@@ -1294,11 +1332,11 @@ class Backward:
                             diff = p * (ds[i, j, l] - correction) * gk[i] * gq
                             ds[i, j, l] = diff
                             magnitude = diff.bitcast(Int32) & 0x7FFFFFFF
-                            if cutlass.const_expr(self.stage_stats):
+                            if cutlass.const_expr(staged):
                                 local_peak[j] = cutlass.max(local_peak[j], magnitude)
                             else:
                                 peak = cutlass.max(peak, magnitude)
-                if cutlass.const_expr(self.stage_stats):
+                if cutlass.const_expr(staged):
                     peak = cutlass.max(
                         cutlass.max(local_peak[0], local_peak[1]), cutlass.max(local_peak[2], local_peak[3])
                     )
@@ -1322,10 +1360,10 @@ class Backward:
                 sds = cute.make_rmem_tensor((1, 1), Int32)
                 sds[0, 0] = code
                 qt = _fragment(pipe, base, 32, d, True)
-                if cutlass.const_expr(not self.stage_stats):
+                if cutlass.const_expr(not staged):
                     cute.arch.sync_threads()
                 _gemm(ds8, qt, sds, _transpose(sq), grad_k)
-                if cutlass.const_expr(self.stage_stats):
+                if cutlass.const_expr(staged):
                     # dK uses only warp-local fragments. Wait for peer
                     # writes to scratch just before dQ reads them.
                     cute.arch.sync_threads()

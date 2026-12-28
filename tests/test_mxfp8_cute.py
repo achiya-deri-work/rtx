@@ -44,6 +44,8 @@ def compare(actual, ref):
     [
         (8, 64, False, 1, True, mx.Plan(2, 1, 2, 6, 1)),
         (8, 64, False, 0, False, mx.Plan(2, 2, 2, 3, 0)),
+        (8, 64, False, 0, False, mx.Plan(2, 9, 4, 41, 0)),
+        (8, 64, False, 0, True, mx.Plan(2, 9, 4, 42, 7)),
         (2, 64, True, 2, True, mx.Plan(1, 4, 1, 2, 2)),
         (8, 128, True, 1, False, mx.Plan(2, 1, 2, 6, 0)),
         (2, 128, False, 2, True, mx.Plan(2, 2, 2, 3, 3)),
@@ -375,3 +377,20 @@ def test_tuner_rejects_missing_offsets():
     x, _, _ = inputs(8, 64, "meta")
     with pytest.raises(ValueError, match="packed"):
         tune_mxfp8_flash_attention(*x.chunk(3, 1), cu_seqlens_q=None, max_seqlen_q=136)
+
+
+@gpu
+def test_ragged_statistics_plan_long_sequence_fallback():
+    # A single warp's scale cache can hold 32 tiles. An explicit plan must
+    # fall back instead of reading tile 0 again when it reaches tile 32.
+    torch.manual_seed(27)
+    x = torch.randn(1152, 24, 64, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    q, k, v = x.chunk(3, 1)
+    cu = torch.tensor([0, 1, 1152], device="cuda", dtype=torch.int32)
+    dy = torch.randn_like(q)
+
+    def run(bwd):
+        y = mx.attention(q, k, v, cu, 1151, plan=mx.Plan(2, 9, 4, bwd, 0))
+        return (y, *torch.autograd.grad(y, (q, k, v), dy))
+
+    compare(run(41), run(29))

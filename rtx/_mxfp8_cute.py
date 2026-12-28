@@ -56,6 +56,7 @@ class Bwd(NamedTuple):
     vector_kv: bool = False
     prefetch_stats: bool = False
     stage_stats: bool = False
+    ragged_stats: bool = False
 
 
 class Packing(NamedTuple):
@@ -67,6 +68,7 @@ class Packing(NamedTuple):
 class Reconstruction(NamedTuple):
     rows: int
     unroll: int = 2
+    interleave: bool = False
 
 
 # The first seven forward and backward entries preserve the original
@@ -144,6 +146,8 @@ BWD = (
     Bwd(8, 2, 3, compiler=2),
     Bwd(8, 2, 1, raster=4, prefetch_stats=True),
     Bwd(8, 2, 6, compiler=2, raster=2, prefetch_stats=True, stage_stats=True),
+    Bwd(8, 2, 1, raster=2, ragged_stats=True),
+    Bwd(8, 2, 0, raster=4, ragged_stats=True),
 )
 ROWS = (
     None,
@@ -152,12 +156,14 @@ ROWS = (
     Reconstruction(4),
     Reconstruction(8, 8),
     Reconstruction(8, 4),
+    Reconstruction(16, interleave=True),
+    Reconstruction(8, interleave=True),
 )
 CONTROL = Plan(0, 0, 0, 0, 0)
 NATIVE = Plan()
 
 
-def native_plan(d, rotary=True, *, hk=8, hq=8, causal=False, bound=0, batch=1):
+def native_plan(d, rotary=True, *, hk=8, hq=8, causal=False, bound=0, batch=1, ragged_stats=True):
     # Seed the offline search only where there are enough independent
     # KV tiles to fill the GPU after grouping four heads into each CTA.
     if causal and 0 < bound <= 1024 and batch >= 16:
@@ -165,6 +171,8 @@ def native_plan(d, rotary=True, *, hk=8, hq=8, causal=False, bound=0, batch=1):
             return Plan(2, 18 if d == 128 else 19, 2, 20 if d == 128 else 19, int(rotary))
         return Plan(2, 20 if d == 128 else 19, 2, 24 if d == 128 else 21, int(rotary))
     if hk == hq and not causal:
+        if ragged_stats and d == 64 and hk == 16 and bound == 1024 and batch == 100:
+            return Plan(2, 9, 4, 41, 6 if rotary else 0)
         if d == 64 and hk == 16 and bound == 512 and batch == 50:
             return Plan(2, 9, 2, 40, 2 if rotary else 0)
         if d == 64 and hk == 12 and bound == 512 and batch in (30, 60):
@@ -536,12 +544,12 @@ def _inverse(dq, dk, tables, state, schedule, *, combined=False, projected=False
     if not schedule:
         return control._pair_backward(*args)
     t, hk, d = k.shape
-    rows, unroll = ROWS[schedule]
+    rows, unroll, interleave = ROWS[schedule]
     dxq = dk if combined else torch.empty_like(dq, dtype=torch.bfloat16)
     dxk = dk if projected else torch.empty_like(dk)
     partial = w.new_empty(((t + rows - 1) // rows, q.size(1) + hk, d))
     launch(
-        Inverse(hk, d, rows, hq=q.size(1), unroll=unroll, combined=combined),
+        Inverse(hk, d, rows, hq=q.size(1), unroll=unroll, combined=combined, interleave=interleave),
         t,
         1,
         1,
@@ -709,6 +717,7 @@ def attention(
             causal=causal,
             bound=max(bound, bound_k),
             batch=cu.numel() - 1,
+            ragged_stats=cu_k is None and not mode,
         )
     cu, plan = _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k, bound_k)
     return _apply(q, k, v, cu, bound, mode, causal, eps, tuple(plan), cu_k, bound_k, *tables)

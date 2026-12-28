@@ -34,9 +34,22 @@ def _sources():
     return digest.hexdigest()
 
 
-def _opening(d, rotary, hk, causal, batch, bound, hq=8):
-    seed = mx.native_plan(d, rotary, hq=hq, hk=hk, causal=causal, batch=batch, bound=bound)
+def _opening(d, rotary, hk, causal, batch, bound, hq=8, ragged_stats=True):
+    seed = mx.native_plan(
+        d, rotary, hq=hq, hk=hk, causal=causal, batch=batch, bound=bound, ragged_stats=ragged_stats
+    )
     normal = mx.native_plan(d, rotary, hq=hq, hk=hk, causal=causal)
+    if seed.backward == 41:
+        return (
+            seed, normal, seed._replace(backward=42), seed._replace(backward=39),
+            seed._replace(prepare=2), seed._replace(inverse=7 if rotary else 0),
+        )
+    if seed.backward == 29 and ragged_stats and batch > 64 and 0 < bound <= 1024:
+        staged = seed._replace(prepare=4, backward=41, inverse=6 if rotary else 0)
+        return (
+            seed, staged, staged._replace(backward=42), seed._replace(forward=8),
+            seed._replace(forward=12), seed._replace(backward=11),
+        )
     if seed.backward == 40:
         return (seed, normal, seed._replace(backward=31), seed._replace(inverse=int(rotary)),
                 seed._replace(forward=8), seed._replace(forward=12), seed._replace(backward=8))
@@ -115,13 +128,23 @@ def _neighbors(seed, d, rotary, allow_mixed, hk, causal, mode, hq=8):
             yield mx.CONTROL._replace(forward=seed.forward)
 
 
-def candidates(rotary, d=64, allow_mixed=False, *, hk=8, hq=8, causal=False, batch=1, bound=0, mode=0):
-    opening = _opening(d, rotary, hk, causal, batch, bound, hq)
+def candidates(rotary, d=64, allow_mixed=False, *, hk=8, hq=8, causal=False, batch=1, bound=0, mode=0, cross=False):
+    opening = _opening(d, rotary, hk, causal, batch, bound, hq, not (cross or mode))
+    # Offer the coupled packing, statistics and inverse schedules on other
+    # compatible batches without changing their default.
+    extra = ()
+    if d == 64 and hk == hq and not (causal or cross or mode) and 0 < bound <= 1024:
+        extra = tuple(
+            mx.Plan(2, 9, 4, backward, inverse)
+            for backward in (41, 42)
+            for inverse in ((6, 7) if rotary else (0,))
+        )
     return tuple(
         dict.fromkeys(
             [
                 mx.CONTROL,
                 *opening,
+                *extra,
                 *(
                     plan
                     for seed in opening
@@ -166,6 +189,7 @@ def _quick_order(plans, d, causal, hint):
     priority = [
         hint,
         seed,
+        seed._replace(backward=42) if seed.backward == 41 else None,
         # Probe grouped dK/dV before two raster misses can stop a GQA
         # search. The membership check below excludes unsupported groups.
         seed._replace(backward=20) if causal and d == 128 else None,
@@ -196,6 +220,7 @@ def _search(
     *,
     pack_active=True,
     staged=True,
+    cross=False,
     hint=None,
     hq=8,
 ):
@@ -240,14 +265,14 @@ def _search(
     # A tie, failed validation or timeout preserves public dispatch.
     if quick:
         order = _quick_order(plans, d, causal, hint)
-        if batch > 64 and rotary:
+        if batch > 64 and rotary and plans[0].backward != 41:
             paired = plans[0]._replace(inverse=2)
             if paired in plans:
                 order = (0, plans.index(paired), *order)
     else:
         # Wider layouts have no Triton control. Counting a missing control
         # would accidentally promote the first neighbor to an opening seed.
-        seeds = {mx.CONTROL, *_opening(d, rotary, hk, causal, batch, bound, hq)}
+        seeds = {mx.CONTROL, *_opening(d, rotary, hk, causal, batch, bound, hq, not (cross or mode))}
         order = (i for i, plan in enumerate(plans) if plan in seeds)
     opening = tuple(distinct(order))[: policy.max_trials]
     results = measure(opening[1:])
@@ -320,7 +345,7 @@ def tune(
     # Admit two- and four-head CTAs only within one KV head.
     limit = max(bound, bound_k)
     plans = candidates(
-        bool(tables), d, allow_mixed, hk=hk, hq=h, causal=causal, batch=batch, bound=limit, mode=mode
+        bool(tables), d, allow_mixed, hk=hk, hq=h, causal=causal, batch=batch, bound=limit, mode=mode, cross=cross
     )
     cu, _ = mx._validate(q, k, v, cu, bound, mode, causal, tables, eps, plans[1], cu_k, bound_k)
     if native_only:
@@ -418,6 +443,7 @@ def tune(
             mode,
             hq=h,
             pack_active=pack_active,
+            cross=cross,
             staged=not cross and mode == 0 and t == batch * bound,
             hint=_HINTS.peek(hint_key) if hint_key else None,
             full_d128=not cross and d == 128 and t == batch * bound and bound % 128 == 0,
