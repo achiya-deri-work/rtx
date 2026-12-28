@@ -71,14 +71,14 @@ schedule took 4.616 ms and direct gradient writes brought it to 4.115 ms.
 These single-batch breakdowns explain the improvement. The table above
 uses independent trials.
 
-The local Edu study uses `packed_qkv_v1` and schedule
-`(2, 9, 4, 41, 6)` for fresh runs. Earlier manifests retain their
-original layout, bound and schedule. The published block benchmark
-uses [joint_attention](../benchmarks/profile_packed_batch.py) with
-the same plan and cap. The full training run below used the local
-Edu trainer and its linear router. The block benchmark needs neither
-the trainer nor the corpus. The native seed targets 100 slots with
-a 1,024-token bound and 16 equal Q and KV heads of width 64.
+The original Edu study used `packed_qkv_v1` and schedule
+`(2, 9, 4, 41, 6)`. The benchmark now uses the native plan for fresh runs.
+The [paired-row follow-up](edu_attention_profile/paired_rows/README.md)
+compares plan 41 with plan 43 using `--paired-rows`. The native opening
+targets 100 slots with a 1,024-token bound and 16 equal Q and KV heads
+of width 64. The full training run below used the local Edu trainer and
+its linear router. The [block benchmark](../benchmarks/benchmark_edu_attention.py)
+runs without the trainer or corpus.
 Other eligible bidirectional MHA64 shapes can try the two tile orders
 through tuning. Causal, GQA, cross-attention and longer sequences have
 separate scheduling rules.

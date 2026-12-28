@@ -1,10 +1,26 @@
-# Packed 1B Edu profile after the attention backward update
+# Packed Edu 1B training profiles
 
-The [router repair follow-up](repair.md) reached 266,679 positions/s.
-[Fusing QKV gradient preparation](inverse.md) then reached 268,715
-positions/s against a fresh control of 266,927. [Routed expert backward](routed.md)
-reached 271,928 positions/s against a matched control of 269,028.
-The measurements below isolate the earlier attention backward change.
+In the [3,000-step comparison](paired_rows/convergence/README.md), the new
+attention backward and prenorm kernels reached **277,027 positions/s** on
+one RTX 5090, up 1.84%. Packed validation loss finished at 0.29494 versus
+0.29292. The runs shared the same initialization and all 3,000 batches.
+This is a single-seed stability check.
+
+## Short profiling runs
+
+Each measurement below averages steps 17–96. The linked reports identify
+the control, selected kernels and numerical checks for each change.
+
+| Stage | Positions/s |
+|---|---:|
+| [Router repair](repair.md) | 266,679 |
+| [QKV gradient preparation](inverse.md) | 268,715 |
+| [Routed expert backward](routed.md) | 271,928 |
+| [Clean repeat at 64b800c](release_64b800c/README.md) | 271,954 |
+| [Exact Muon](muon/README.md) | 273,188 |
+| [Attention backward and QKV prenorm](paired_rows/README.md) | 277,391 |
+
+## Original attention backward comparison
 
 On an RTX 5090, the post-attention recipe averaged **260,439 positions/s** over
 80 steady updates. The previous attention path averaged **241,265**.

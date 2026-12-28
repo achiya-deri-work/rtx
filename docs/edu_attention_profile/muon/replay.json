@@ -1,0 +1,73 @@
+{
+  "device": "NVIDIA GeForce RTX 5090",
+  "arms": {
+    "A": "Schedule(chunk=2, split=True, early=False, partial=False, columns=2, stages=4, fit=2, publish_stages=3, poly_stages=3, poly_warps=4, stream_grad=False, vector_apply=False)",
+    "B": "Schedule(chunk=2, split=True, early=False, partial=False, columns=2, stages=4, fit=2, publish_stages=3, poly_stages=3, poly_warps=4, stream_grad=True, vector_apply=True)",
+    "C": "Schedule(chunk=2, split=True, early=False, partial=False, columns=2, stages=4, fit=2, publish_stages=3, poly_stages=3, poly_warps=4, stream_grad=True, vector_apply=False)",
+    "D": "Schedule(chunk=2, split=True, early=False, partial=False, columns=2, stages=4, fit=2, publish_stages=3, poly_stages=3, poly_warps=4, stream_grad=False, vector_apply=True)"
+  },
+  "milliseconds": {
+    "A": [
+      33.926273345947266,
+      33.94367980957031,
+      33.92591857910156,
+      33.94694519042969,
+      33.585792541503906,
+      33.596927642822266,
+      33.662113189697266,
+      33.67753601074219,
+      33.56438446044922,
+      33.593441009521484,
+      33.7053108215332,
+      33.63340759277344,
+      33.58598327636719,
+      33.581153869628906,
+      33.646881103515625,
+      33.64691162109375
+    ],
+    "B": [
+      33.29439926147461,
+      33.3021125793457,
+      33.295326232910156,
+      33.34601593017578,
+      33.02444839477539,
+      33.08000183105469,
+      33.10102462768555,
+      33.10255813598633,
+      33.0049934387207,
+      33.08003234863281,
+      33.18729782104492,
+      33.10496139526367,
+      33.01881790161133,
+      33.0340461730957,
+      33.08259201049805,
+      33.14972686767578
+    ],
+    "C": [
+      33.46995162963867,
+      33.4760627746582,
+      32.40739059448242,
+      33.1929931640625,
+      33.296287536621094,
+      33.18291091918945,
+      32.414398193359375,
+      33.149566650390625
+    ],
+    "D": [
+      33.57727813720703,
+      33.66227340698242,
+      33.490047454833984,
+      33.36412811279297,
+      32.62144088745117,
+      33.412384033203125,
+      33.55878448486328,
+      33.396385192871094
+    ]
+  },
+  "medians": {
+    "A": 33.64689636230469,
+    "B": 33.10179138183594,
+    "C": 33.18795204162598,
+    "D": 33.451215744018555
+  }
+}

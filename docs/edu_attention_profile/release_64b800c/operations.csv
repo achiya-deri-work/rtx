@@ -1,0 +1,67 @@
+phase,component,operation,previous_ms,current_ms,saved_ms,pct_current_trace
+Forward,Head and other,Embedding and batch setup,0.129,0.1233,0.0058,0.0654
+Forward,Attention,Prenorm and input packing,1.781,1.7788,0.0022,0.9444
+Forward,Attention,QKV GEMM,2.8397,2.8312,0.0085,1.5031
+Forward,Attention,"QK norm, rotary and QKV packing",4.0722,4.0715,0.0007,2.1615
+Forward,Attention,MXFP8 attention core,6.0365,6.0412,-0.0047,3.2072
+Forward,Attention,Output packing,1.1049,1.1048,0.0002,0.5865
+Forward,Attention,Output GEMM,1.1028,1.1014,0.0014,0.5847
+Forward,Residuals and FFN norm,Attention residual and FFN norm,3.0615,3.059,0.0025,1.624
+Forward,Router,Projection and logits,1.2369,1.2375,-0.0007,0.657
+Forward,Router,Sinkhorn,1.5354,1.5373,-0.0019,0.8161
+Forward,Router,Quantile balancing and checks,3.2119,3.2038,0.0081,1.7009
+Forward,Router,Assignment and repair,2.0508,2.0523,-0.0015,1.0896
+Forward,Router,Metadata,1.047,1.0467,0.0003,0.5557
+Forward,Routed experts,Joint input packing and dispatch,2.5245,2.5241,0.0004,1.34
+Forward,Routed experts,Routed gate/up and SiTU,3.9642,3.962,0.0021,2.1034
+Forward,Routed experts,Down GEMM,2.5851,2.5915,-0.0064,1.3758
+Forward,Routed experts,Weighted combine,1.5657,1.5689,-0.0032,0.8329
+Forward,Shared expert,Input scales,0.0158,0.016,-0.0001,0.0085
+Forward,Shared expert,"Shared gate/up, SiTU and down",1.6957,1.7024,-0.0067,0.9038
+Forward,Residuals and FFN norm,Expert combine and residual,3.3364,3.3321,0.0044,1.769
+Forward,Head and other,"Final residual, norm, head and loss",0.1407,0.1403,0.0004,0.0745
+Backward,Head and other,Head and final norm,0.2036,0.2021,0.0015,0.1073
+Backward,Shared expert,Shared upstream gradient packing,1.8018,1.8041,-0.0024,0.9578
+Backward,Residuals and FFN norm,Final gradient fan-out,0.2793,0.2786,0.0007,0.1479
+Backward,Shared expert,Shared operand preparation,1.6359,1.6378,-0.002,0.8695
+Backward,Shared expert,Shared gradient GEMMs,2.4052,2.4065,-0.0013,1.2776
+Backward,Shared expert,Shared fused backward,1.6661,1.6584,0.0077,0.8804
+Backward,Routed experts,Down upstream prep and rounding,1.8353,1.8302,0.0051,0.9716
+Backward,Routed experts,Down token tile,2.0137,2.028,-0.0143,1.0767
+Backward,Routed experts,Down gradient repacking,1.6261,1.6283,-0.0023,0.8645
+Backward,Routed experts,Down dW,1.3118,1.3134,-0.0016,0.6973
+Backward,Routed experts,Gather,1.2842,1.2885,-0.0043,0.6841
+Backward,Routed experts,Hidden dX,1.9378,1.9376,0.0003,1.0286
+Backward,Routed experts,SiTU and route gradient,3.2929,3.2892,0.0037,1.7462
+Backward,Routed experts,Gate/up gradient packing,3.1061,3.1081,-0.002,1.65
+Backward,Routed experts,Gate/up dX,4.2036,4.1572,0.0465,2.207
+Backward,Routed experts,Gradient combine,1.0215,1.014,0.0076,0.5383
+Backward,Routed experts,Gate/up dW,2.1133,2.1167,-0.0033,1.1237
+Backward,Router,Metadata,0.2004,0.199,0.0015,0.1056
+Backward,Router,Sinkhorn,2.685,2.681,0.004,1.4233
+Backward,Router,Logit gradients,3.1254,3.1266,-0.0012,1.6599
+Backward,Residuals and FFN norm,Residual gradients,4.0406,4.0384,0.0022,2.1439
+Backward,Residuals and FFN norm,FFN norm and residual,5.062,5.0662,-0.0042,2.6896
+Backward,Attention,Output gradient packing,1.8609,1.8606,0.0003,0.9878
+Backward,Attention,Output gradient GEMMs,2.8242,2.8187,0.0055,1.4964
+Backward,Attention,Random,0.4704,0.4696,0.0008,0.2493
+Backward,Attention,dO packing and delta,3.8809,3.8816,-0.0007,2.0607
+Backward,Attention,MXFP8 attention core,16.9272,17.0672,-0.1399,9.0608
+Backward,Attention,Gradient operands,7.7467,7.7464,0.0003,4.1125
+Backward,Attention,Scales,1.3482,1.3564,-0.0082,0.7201
+Backward,Attention,Param reductions,0.2955,0.2922,0.0032,0.1552
+Backward,Attention,QKV gradient GEMMs,7.5318,7.5455,-0.0136,4.0058
+Backward,Attention,QKV prenorm dX,1.9202,1.911,0.0092,1.0145
+Backward,Attention,QKV prenorm gain gradient,2.4885,2.4975,-0.009,1.3259
+Backward,Head and other,Embedding gradients,0.1357,0.1358,-0.0001,0.0721
+Forward,Router,Conditional repair interval (unattributed),7.7383,7.1514,0.5869,3.7966
+Gaps,Gaps,model,0.8662,0.872,-0.0057,0.4629
+Update,Optimizer,"Clipping, AdamW and other",1.0739,1.0923,-0.0184,0.5799
+Update,Optimizer,Reductions,2.0866,2.0889,-0.0023,1.109
+Update,Optimizer,Momentum,5.6564,5.657,-0.0006,3.0032
+Update,Optimizer,Other optimizer GEMMs,2.1017,2.1001,0.0016,1.1149
+Update,Optimizer,Update and publish,7.3404,7.3318,0.0087,3.8924
+Update,Optimizer,Gram and polynomial,9.7676,9.7577,0.0099,5.1803
+Update,Optimizer,Normalization,0.9954,0.9989,-0.0036,0.5303
+Update,Optimizer,Apply polynomial,9.6533,9.5318,0.1215,5.0603
+Gaps,Gaps,update,2.267,2.3629,-0.096,1.2545
