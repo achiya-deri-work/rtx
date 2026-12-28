@@ -10,6 +10,13 @@ project follows semantic versioning while it is in active alpha development.
   MXFP8 gradients. Saved-product training can also tune the transpose
   used to prepare weight gradients.
 
+- Tune prepacked H256 SiTU experts and add two optional
+  [shared training policies](docs/packed_training.md#shared-situ-training)
+  to `enable_delayed_experts_`. Use `shared_input="row"` for one-pass
+  D1024 input scaling or `shared_dw="forward"` for early dW preparation.
+  Both change seeded replay. The default keeps global input scaling
+  and prepares dW in backward.
+
 - Move both CUDA 13.2 environments to CuTe DSL 4.9.0 and separate
   autotuning results and compiled attention objects by compiler.
   [Migration notes](docs/installation.md#requirements)

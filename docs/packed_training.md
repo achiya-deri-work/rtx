@@ -126,6 +126,39 @@ the range. A finite overflow re-encodes just that bank immediately.
 Nonfinite weights raise an error and require restoring a checkpoint.
 Inspect `opt.expert_repairs` for the number of bank repairs since binding.
 
+### Shared SiTU training
+
+For delayed H256 experts, the tuner can compute both SiTU derivatives in
+one pass per 128-channel panel. With one shared SiTU expert, it can also
+reuse the forward input codes across branches while keeping each branch's
+backward rotation. The shared RHT128 path can prepare both gradient layouts
+from one read. Warm each token count with `opt.autotune_` before compilation.
+See [expert measurements on packed Edu](edu_expert_reuse.md).
+
+For a D1024 H256 shared SiTU expert with RHT128, opt into row-local
+input scaling before the first tuning call.
+
+```python
+opt.enable_delayed_experts_(saved_input="token", shared_input="row")
+```
+
+This mode packs the shared and routed inputs separately, generates
+stochastic scale draws inside the backward kernels and splits long
+weight-gradient reductions. Keep the setting fixed on resume. It changes
+quantization, the random sequence and reduction order. The measured
+speedups apply to the standalone shared expert. Full-model convergence
+with this setting remains unverified. It requires the default
+`shared_dw="backward"`.
+
+With the default `shared_input="global"`, pass `shared_dw="forward"` in the
+same call to `enable_delayed_experts_`. This requires delayed H256 routed
+experts and one shared SiTU expert with `situ_shared_rotation_size=128`.
+The optimizer prepares the two rotated dW activation operands during the
+layer forward. The rotation signs are drawn earlier, so this policy changes
+seeded replay. Keep the policy fixed on resume. The default
+`shared_dw="backward"` keeps the usual draw order. Both policies can
+overlap dW with the input gradient, with separate tuning for each projection.
+
 ### Clipping routed gradients
 
 When using `step(max_grad_norm=...)`, the default `grad_norm="auto"`
