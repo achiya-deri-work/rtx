@@ -526,8 +526,14 @@ class _Packed(torch.optim.Optimizer):
         self._update(rebuild=True)
 
     @torch.no_grad()
-    def capture_step_(self):
-        """Capture the owned update after one warm step. Keep gradient storage stable."""
+    def capture_step_(self, *, pool=None):
+        """Capture the owned update after one warm step. Keep gradient storage stable.
+
+        An optional CUDA graph pool may be shared with the preceding training
+        graph. Capture both on the same non-default stream. Replay training
+        then update in order, without concurrency. Keep gradients and any
+        other outputs needed by the update alive across both captures.
+        """
         group = self.param_groups[0]
         self._capture = None
         params = group["params"]
@@ -559,7 +565,8 @@ class _Packed(torch.optim.Optimizer):
             else:
                 control = torch.empty(4, device=self._device, dtype=torch.float32)
             graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph):
+            stream = torch.cuda.current_stream() if pool is not None else None
+            with torch.cuda.graph(graph, pool=pool, stream=stream):
                 self._update(control=control)
         self._capture = (
             graph,

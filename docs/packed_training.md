@@ -267,6 +267,18 @@ changing the captured recipe. AdamW capture requires the default betas and
 epsilon and synchronized step counts. Its LR and weight decay can vary.
 Muon capture requires fixed hyperparameters. The fallback group runs separately.
 
+### Reusing training scratch for the update
+
+When a separate update graph would exceed the memory budget, pass
+`opt.capture_step_(pool=training_graph.pool())` after the first warm step.
+Capture both graphs on the same non-default CUDA stream. Keep the training
+graph, gradient buffers, and any outputs needed by the optimizer alive.
+Replay training followed by the update on that stream, with no concurrent
+graph using the pool. Only temporary storage can be reused. Masters, moments,
+gradients and packed weights still have independent lifetimes.
+
+The default keeps separate pools.
+
 ## Checkpoints and limitations
 
 Save `model.state_dict()` and `opt.state_dict()` together. The model exports

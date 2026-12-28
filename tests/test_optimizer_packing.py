@@ -542,3 +542,54 @@ def test_h256_fused_update(experts, width, muon):
         packed = bank.payload.clone()
         bank.encode(w.bfloat16())
         assert torch.equal(packed, bank.payload)
+
+
+@gpu
+@pytest.mark.parametrize("opt_class", [AdamW, Muon])
+@pytest.mark.parametrize("storage", ["mxfp8", "nvfp4"])
+def test_serial_training_update_pool_matches_private_graph(opt_class, storage):
+    """The training graph may reuse update scratch, never persistent state."""
+    torch.manual_seed(137)
+    inputs = torch.randn(6, 2048, 512, **cuda)
+    dys = torch.randn_like(inputs)
+    original = _model("MXFP8Linear").state_dict()
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+
+    def execute(shared):
+        torch.manual_seed(193)
+        layer = _model("MXFP8Linear")
+        layer.load_state_dict(original)
+        opt = opt_class(layer, weight_storage=storage, autotune="off")
+        x, dy = inputs[0].clone(), dys[0].clone()
+
+        def fb():
+            opt.zero_grad(set_to_none=True)
+            y = layer(x)
+            y.backward(dy)
+            return y
+
+        fb()
+        opt.zero_grad(set_to_none=True)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=stream):
+            y = fb()
+        outputs = []
+        for i, (a, b) in enumerate(zip(inputs, dys, strict=True)):
+            x.copy_(a)
+            dy.copy_(b)
+            graph.replay()
+            opt.step(max_grad_norm=1.0)
+            if i == 0:
+                opt.capture_step_(pool=graph.pool() if shared else None)
+                assert (opt._capture[0].pool() == graph.pool()) == shared
+            outputs.append((y.detach().clone(), layer.weight.grad.clone(), opt.last_grad_norm.clone()))
+        state = copy.deepcopy(opt.state_dict()["state"])
+        packed = [v.view(torch.uint8).clone() for u in opt._units for v in u.data]
+        return outputs, state, packed
+
+    with torch.cuda.stream(stream):
+        ref = execute(False)
+        candidate = execute(True)
+        torch.testing.assert_close(candidate, ref, rtol=0, atol=0)
+    torch.cuda.current_stream().wait_stream(stream)
