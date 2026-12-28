@@ -322,8 +322,9 @@ def _dual_gradient(
     dy: torch.Tensor,
     sx: torch.Tensor,
     sw: torch.Tensor,
+    rht128_threads: int = 0,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    from .kernels.eden_dual_gradient import DualGradient
+    from .kernels.eden_dual_gradient import DualGradient, DualGradient128
     from .kernels.mxfp8_saved import launch
 
     _check_sm12x(dy.device)
@@ -331,9 +332,14 @@ def _dual_gradient(
     _aligned(m, k)
     sign = ((128,), torch.float32)
     _check_buffers(dy.device, [dy, sx, sw], [((m, k), torch.bfloat16), sign, sign])
+    if rht128_threads not in (0, 256, 512):
+        raise ValueError("Expected RHT16 or a 256/512-thread RHT128 schedule")
+    if rht128_threads:
+        sx = sx if sx.data_ptr() % 16 == 0 else sx.clone()
+        sw = sw if sw.data_ptr() % 16 == 0 else sw.clone()
     out = _dual_gradient_fake(dy, sx, sw)
     launch(
-        DualGradient(),
+        DualGradient128(rht128_threads) if rht128_threads else DualGradient(),
         m,
         k,
         dy if dy.data_ptr() % 16 == 0 else dy.clone(),
@@ -345,7 +351,7 @@ def _dual_gradient(
 
 
 @_dual_gradient.register_fake
-def _dual_gradient_fake(dy, sx, sw):
+def _dual_gradient_fake(dy, sx, sw, rht128_threads=0):
     m, k = dy.shape
     return (*_alloc(dy, m, k, True), *_alloc(dy, k, m, True))
 
@@ -724,6 +730,7 @@ def _run_product(
         "adjoint_paired_wide",
         "adjoint_route16",
         "adjoint_alternating",
+        "adjoint_wide_corrected",
         *(
             base + suffix
             for base in ("adjoint", "adjoint_keep", "adjoint_keep_xor", "adjoint_xor")
@@ -772,16 +779,21 @@ def _run_product(
     if route_dot:
         spec.extend([((m, n // 2), torch.uint8), ((m, n // 16), torch.float8_e4m3fn)])
     _check_buffers(a.device, [a, b, sa, sb, factors, *aux], spec)
+    # RHT16 H256 banks carry two independent 128-channel route partials.
+    # Each CTA still owns one 128-channel tile and stays within one expert.
+    directional = n == 256 and reuse_gate and mode in (
+        "adjoint_strips", "adjoint_strips_wide", "adjoint_paired", "adjoint_paired_wide"
+    )
     if reuse_gate and (
         not mode.startswith("adjoint")
         or rotation_size != 16
-        or not (n == 128 or (n == 256 and mode in ("adjoint_strips", "adjoint_strips_wide")))
+        or not (n == 128 or directional)
     ):
         raise ValueError("Expected compatible packed-weight adjoint")
     if mode in ("adjoint_paired", "adjoint_paired_wide") and (
-        rotation_size != 16 or (route_dot and n != 128)
+        rotation_size != 16 or (route_dot and n != 128 and not directional)
     ):
-        raise ValueError("Paired derivative needs RHT16 and H128 for route gradients")
+        raise ValueError("Paired route gradients require RHT16 and H128 or directional H256")
     if mode == "adjoint_route16" and n == 128 and aux[1].data_ptr() % 16:
         raise ValueError("H128 route dot requires aligned SiTU pairs")
     if mode == "adjoint_route16" and (not route_dot or warps != 16):
@@ -1522,6 +1534,10 @@ def _gradient_peaks_fake(x, w):
 
 
 def _primary_args(primary, path, k128):
+    if path == "wide_corrected" and len(primary) == 9:
+        return (*primary[:5], list(primary[5:]), "adjoint_wide_corrected", 16, False, 1, 128, False, True)
+    if path == "wide_refine" and len(primary) == 9:
+        return (*primary[:5], list(primary[5:]), "adjoint_keep_v16_bank_refine", 16, False, 1, 128, False, True)
     if path == "row_restore" and len(primary) == 5:
         return (*primary, [], path, 16, k128, 1, 16, False, True)
     if path not in _JOINED or len(primary) != 9:
@@ -1695,6 +1711,17 @@ class _DenseRotationPlan(SiTUSchedule):
     rotation_size: int = 16
 
 
+@dataclass(frozen=True)
+class _Dual128Plan(SiTUSchedule):
+    """Optimizer-only RHT128 schedule. The public joint_dy flag remains RHT16."""
+
+    rht128_threads: int = 256
+    overlap_down: bool = False
+    overlap_gu: bool = False
+    prepare_dw: bool = False
+    overlap_save: bool = False
+
+
 _DENSE_FIELDS = tuple(f.name for f in fields(SiTUSchedule))
 
 
@@ -1772,7 +1799,7 @@ class _SiTU(torch.autograd.Function):
             r, factors = weight_pack
             rg = rd = None
             weight_pack = ()
-        elif len(weight_pack) in (14, 17):
+        elif len(weight_pack) in (14, 16, 17):
             if len(weight_pack) == 17:
                 gate_result = weight_pack[14:]
                 weight_pack = weight_pack[:14]
@@ -1889,8 +1916,10 @@ class _SiTU(torch.autograd.Function):
                     down, fd, experts, False, native, plan.down_panel
                 )
             if plan.scatter_input:
-                if len(weight_pack) == 14:
-                    aq, sa, r, index = weight_pack[10:]
+                if len(weight_pack) in (14, 16):
+                    aq, sa, r, index = weight_pack[10:14]
+                    if ctx.save_tokens:
+                        token_q, token_s = weight_pack[14:]
                 elif ctx.save_tokens:
                     from .experimental_situ_moe import _scatter_saved
 
@@ -2003,6 +2032,18 @@ class _SiTU(torch.autograd.Function):
                 True,
                 plan.wide_down,
             )
+        elif getattr(plan, "prepare_dw", False) and all(ctx.needs_input_grad[:3]):
+            # Both dW operands depend on the same random signs as their
+            # eventual gradients. Save them alongside the down projection.
+            from .optim._shared import _save_partners
+
+            signs = torch.rand(512, device=x.device, dtype=torch.float32)
+            out, aq, sa, zq, sz = _save_partners(
+                [*a, *z, signs, *w[:2], factors[2:]], plan.x_tile, plan.z_tile,
+                plan.down_k128, plan.overlap_save,
+            )
+            ctx.save_for_backward(r, pre, aq, sa, a[2] * 32, *b, *w, zq, sz, z[2] * 32, signs)
+            return out
         else:
             out = _mm(
                 z,
@@ -2055,6 +2096,15 @@ class _SiTU(torch.autograd.Function):
 
         dy = dy.contiguous()
         dx = dg = dd = None
+        if not ctx.grouped and nx and ng and nd and (
+            getattr(ctx.plan, "overlap_down", False)
+            or getattr(ctx.plan, "overlap_gu", False)
+            or getattr(ctx.plan, "prepare_dw", False)
+        ):
+            from .optim._shared import shared_backward
+
+            result = shared_backward(ctx.plan, dy, r, pre, a, b, w, z, *packed[12:])
+            return result + (None,) * (len(ctx.needs_input_grad) - 3)
         joined = (
             not ctx.grouped and ctx.plan.adjoint_path in _JOINED and nx and ng and nd
         )
@@ -2097,7 +2147,8 @@ class _SiTU(torch.autograd.Function):
                 sx = _signs(dy) if nx or ng else None
             if ctx.grouped:
                 dy, dr, *rotated = _slot_grad(dy, out, weights, index, sx)
-            joint_dy = batch and not ctx.grouped and ctx.plan.joint_dy
+            threads = getattr(ctx.plan, "rht128_threads", 0)
+            joint_dy = batch and not ctx.grouped and (ctx.plan.joint_dy or threads != 0)
             dx_max = dw_max = down_pair = None
             if joint_dy:
                 if joined:
@@ -2117,7 +2168,7 @@ class _SiTU(torch.autograd.Function):
                         joint_tile=ctx.plan.joint_tile,
                     )
                 else:
-                    row_q, row_t, col_q, col_t = _dual_gradient(dy, sx, sw)
+                    row_q, row_t, col_q, col_t = _dual_gradient(dy, sx, sw, threads)
                 rotated = (row_q, row_t)
             parallel = joined and bool(ctx.plan.down_parallel)
             if parallel:

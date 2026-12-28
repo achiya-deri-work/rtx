@@ -198,7 +198,14 @@ def _choices(unit, seed, shape):
             yield replace(plan, scatter_input=True, weights_first=True), shared, warps
     elif unit.kind == "eden_experts":
         if getattr(unit, "delayed", False) and not unit.square:
-            # Independent H256 fits have native strip adjoints and fixed panels.
+            # Directional H256 always publishes 128-column panels. Each
+            # 128-wide half of dHidden can also feed both gradients at once.
+            # Open both scratch widths before spending the budget on strips.
+            paired = replace(seed, adjoint="paired_wide")
+            for half in (False, True) if shape[-1] <= 16 else (False,):
+                yield replace(paired, half_panel=half, dy_tile="64x64x128_stripe64")
+                yield replace(paired, half_panel=half)
+                yield replace(paired, half_panel=half, dy_tile="64x64x256")
             for tile in ("64x64x128_stripe64", "64x64x256"):
                 yield replace(seed, dy_tile=tile)
             # The optimizer publishes 128-row weight panels. Smaller BF16
@@ -224,6 +231,63 @@ def _choices(unit, seed, shape):
             yield replace(seed, scatter_input=False, weights_first=False)
         yield replace(seed, dx_k128=not seed.dx_k128)
     elif unit.kind == "dense_eden":
+        from ._shared_row import RowPlan
+
+        if isinstance(seed, RowPlan):
+            yield replace(seed, chunks=1)
+            yield replace(seed, down_swizzle=1)
+            yield replace(seed, rht128_threads=512)
+            yield replace(seed, down_swizzle=2)
+            yield replace(seed, gate_path="tma")
+            yield replace(seed, transpose_cols=64)
+            yield replace(seed, evict_input=False)
+            for chunks in (4, 5):
+                if shape[0] % (128 * chunks) == 0:
+                    yield replace(seed, chunks=chunks)
+            return
+        if getattr(seed, "prepare_dw", False):
+            # Keep draw timing fixed throughout the search. The public
+            # policy chooses whether the signs belong to forward or backward.
+            for down, gu in (("64x128", "64x128"), ("64x64", "64x128"), ("64x64", "64x64")):
+                plan = replace(seed, down_dw_tile=down, gu_dw_tile=gu)
+                yield plan
+                yield replace(plan, overlap_gu=False)
+                yield replace(plan, overlap_down=False, overlap_gu=False)
+                yield replace(plan, rht128_threads=512)
+            yield replace(seed, x_tile="32x16", z_tile="32x16")
+            yield replace(seed, overlap_save=True)
+            yield replace(seed, gate_path="pingpong")
+            return
+        if (
+            unit.rotation == 128
+            and seed.batch_draws
+            and not seed.joint_dy
+            and shape[0] % 128 == 0
+            and shape[1]
+        ):
+            from ..experimental_situ_eden import _DENSE_FIELDS, _Dual128Plan
+
+            # Share one BF16 load across dX and dW. Try both CTA sizes
+            # coupled to the small dW tiles as well as the original tiles.
+            dual = _Dual128Plan(**{k: getattr(seed, k) for k in _DENSE_FIELDS})
+            if (
+                seed.adjoint_path == "wide_refine" and seed.keep_derivative
+                and seed.row_restore and seed.joint_peaks and seed.joint_round
+                and seed.gate_path != "standard"
+                and all((seed.down_tile, seed.z_tile, seed.gu_tile, seed.x_tile))
+            ):
+                fork = replace(
+                    dual, pack_scales=True, overlap_down=True, overlap_gu=True,
+                    down_dw_tile="64x128", gu_dw_tile="64x128",
+                )
+                yield fork
+                yield replace(fork, overlap_gu=False)
+                yield replace(fork, down_dw_tile="64x64")
+            for threads in (256, 512):
+                yield replace(dual, rht128_threads=threads, down_dw_tile="64x64", gu_dw_tile="64x64")
+            yield dual
+            yield replace(dual, down_dw_tile="64x64", gu_dw_tile="64x128")
+            yield replace(dual, down_dw_tile="64x128", gu_dw_tile="64x128")
         if shape[0] % 128 == 0:
             for down, gu in (
                 ("64x64", "64x128"),
@@ -322,6 +386,20 @@ def _phase(unit, option, base):
     if unit.kind == "rht16" and option[0] == base[0]:
         return "backward"
     if unit.kind == "dense_eden":
+        from ._shared_row import RowPlan
+
+        if isinstance(option, RowPlan):
+            if (option.transpose_cols, option.rht128_threads) != (base.transpose_cols, base.rht128_threads):
+                return "backward"
+            return "forward"
+        if getattr(option, "prepare_dw", False):
+            if option.overlap_save != base.overlap_save:
+                return "forward"
+            if (option.x_tile, option.z_tile, option.gate_path) != (base.x_tile, base.z_tile, base.gate_path):
+                return "forward"
+            return "backward"
+        if getattr(option, "rht128_threads", 0) != getattr(base, "rht128_threads", 0):
+            return "backward"
         return (
             "backward"
             if (
@@ -475,6 +553,8 @@ class Search:
         description = repr(options)
         if getattr(unit, "save_tokens", False):
             description += ":saved_input=token"
+        if unit.kind == "joint_experts":
+            description += f":saved_tokens={unit.routed.save_tokens}:shared_rht={unit.dense.pair.rotation}"
         if unit.kind in ("mxfp8", "nvfp4"):
             description = description.replace(unit.mx, "default-gemm")
         context = (

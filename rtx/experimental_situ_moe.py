@@ -58,7 +58,8 @@ class SiTUExpertSchedule:
     hidden route gradients, wide_route fuses a 16-value route dot into
     the adjoint without writing a full FP32 hidden gradient. At H128
     it shares the projected values with the SiTU derivative in registers.
-    paired computes both H128 derivatives in a single 32-row tile for
+    paired computes both derivatives per 128-channel panel for H128
+    or optimizer-prepared directional H256. It uses a 32-row tile for
     hidden routing with 16-point rotations. paired_wide also uses
     256-bit loads when both sources are sufficiently aligned. paired_fma
     uses that layout with corrected FP32 divisions and a signed-zero-safe
@@ -609,18 +610,18 @@ def _routed(
         )
     # The internal square_weights plan bit also denotes ready-to-use dX
     # panels. Optimizer-published H256 banks have two independent 1x16 fits.
-    directional = h == 256 and len(weight_pack) == 9
+    directional = h == 256 and len(weight_pack) in (9, 14, 16)
     if directional and (
         not panel_layout
-        or schedule.adjoint not in ("strips", "strips_wide")
+        or schedule.adjoint not in ("strips", "strips_wide", "paired", "paired_wide")
         or schedule.dx_panel != 128
         or schedule.down_panel != 128
     ):
-        raise ValueError("Directional H256 banks require hidden RHT16 strip derivatives and 128 panels")
+        raise ValueError("Directional H256 banks require hidden RHT16 derivatives and 128 panels")
     if (square_weights or directional) and not schedule.pack_scales:
         raise ValueError("Prepacked dX weights require packed scales")
-    if schedule.adjoint in _PAIRED and (rotation_size != 16 or h != 128):
-        raise ValueError("paired requires H128 and rotation_size=16")
+    if schedule.adjoint in _PAIRED and (rotation_size != 16 or (h != 128 and not directional)):
+        raise ValueError("paired requires H128 or directional H256 and rotation_size=16")
     if schedule.partner_fusion != "none" and h != 128:
         raise ValueError("Partner fusion requires H128")
     width = schedule.down_panel

@@ -207,7 +207,9 @@ class _Packed(torch.optim.Optimizer):
             raise ValueError("Delayed AdamW needs betas (0.9, 0.95) and eps 1e-8")
 
     @torch.no_grad()
-    def enable_delayed_experts_(self, *, grad_norm="auto", saved_input="slot"):
+    def enable_delayed_experts_(
+        self, *, grad_norm="auto", saved_input="slot", shared_dw="backward", shared_input="global"
+    ):
         """Opt into independent directional NVFP4 fits using the preceding peak.
 
         Call immediately after construction, before tuning or compiling. All
@@ -222,6 +224,16 @@ class _Packed(torch.optim.Optimizer):
         ordinary balanced scatter and restores expert order in backward.
         Other schedules retain their existing slot layout.
 
+        shared_dw="forward" prepares the shared RHT128 SiTU expert's two
+        dW inputs in forward. This moves the random sign draws earlier
+        and trades forward time for a shorter backward. Use the same setting
+        on resume. Requires one shared expert per delayed H256 bank.
+
+        shared_input="row" opts into one-pass equalization for a separate
+        D1024 H256 shared RHT128 expert. Requires shared_dw="backward".
+        This changes input scales, stochastic draws and dW reduction order.
+        Use the same option on resume. Routed experts retain their own scales.
+
         grad_norm="auto" tunes the FP32 clipping reduction alongside grouped
         dW. Use "torch" to preserve the original order or skip partials when
         clipping is disabled. "fused" requests partials without a search.
@@ -232,6 +244,12 @@ class _Packed(torch.optim.Optimizer):
 
         if saved_input not in ("token", "slot"):
             raise ValueError("Expected saved_input=token or slot")
+        if shared_dw not in ("forward", "backward"):
+            raise ValueError("Expected shared_dw=forward or backward")
+        if shared_input not in ("global", "row"):
+            raise ValueError("Expected shared_input=global or row")
+        if shared_input == "row" and shared_dw != "backward":
+            raise ValueError("Row equalization requires shared_dw=backward")
         if grad_norm not in ("auto", "torch", "fused"):
             raise ValueError("Expected grad_norm=auto, torch or fused")
 
@@ -240,6 +258,22 @@ class _Packed(torch.optim.Optimizer):
         self._check_recipe()
         pairs = tuple(u for u in self._units if u.kind == "eden_experts")
         plans = [u.delayed_plan() for u in pairs]
+        if shared_dw == "forward" or shared_input == "row":
+            from ._shared import forward_plan
+
+            if any(
+                not hasattr(u, "joint")
+                or u.square
+                or u.joint.dense.pair.rotation != 128
+                or u.joint.dense.pair.search.by_shape
+                for u in pairs
+            ):
+                raise ValueError("Expected H256 experts with one untuned shared RHT128 SiTU expert")
+            if shared_input == "row" and any(
+                tuple(w.shape for w in u.joint.dense.pair.edges) != ((512, 1024), (1024, 256))
+                for u in pairs
+            ):
+                raise ValueError("Row equalization requires a D1024 H256 shared expert")
         if not pairs or any(
             u.fixed
             or u.rotation != 16
@@ -261,6 +295,13 @@ class _Packed(torch.optim.Optimizer):
                 u.data = publication.operands(i)
                 u.delayed = True
                 u.save_tokens = saved_input == "token"
+                if shared_dw == "forward":
+                    u.joint.dense.plan = forward_plan(u.joint.dense.plan)
+                elif shared_input == "row":
+                    from ._shared_row import RowPlan
+
+                    u.joint.dense.plan = RowPlan()
+                    u.joint.policy = "separate"
                 if (
                     grad_norm != "torch"
                     and u.route_gradient == "hidden"

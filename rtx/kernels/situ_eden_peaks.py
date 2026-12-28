@@ -195,6 +195,35 @@ class Peaks:
                 factors[idx] = peak * Float32(1 / 1536)
 
 
+class PairedInputPeaks(Peaks):
+    """Scan back toward the first rows consumed by the forward pack."""
+
+    @cute.jit
+    def __call__(self, x, args, m: Int32, width: Int32, stream):
+        r, outer, partial, factors = args
+        self.pairs(x, r, partial, m).launch(
+            grid=(m // 8, 1, 1), block=(128, 1, 1), stream=stream
+        )
+        self.finish(partial, factors, m // 2, outer).launch(
+            grid=(1, 1, 1), block=(256, 1, 1), stream=stream
+        )
+
+    @cute.kernel
+    def pairs(self, x, r, partial, m: Int32):
+        pair = m // 2 - 1 - (cute.arch.block_idx()[0] * 4 + cute.arch.warp_idx())
+        # Store both FP32 equalizers. Only the final max reduction needs
+        # fewer inputs. Keep the same nonnegative bit ordering for NaNs.
+        bits = Int32(0)
+        for i in cutlass.range_constexpr(2):
+            row = pair * 2 + i
+            peak = self.peak(x, row, self.k)
+            if cute.arch.lane_idx() == 0:
+                value = self.equalize(peak, row, r)
+                bits = cutlass.max(bits, value.bitcast(Int32) & 0x7FFFFFFF)
+        if cute.arch.lane_idx() == 0:
+            partial[pair] = bits.bitcast(Float32)
+
+
 @cute.jit
 def _block_max(partial, lo, hi):
     # Each input has a multiple of four FP32 partials.

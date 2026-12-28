@@ -219,8 +219,11 @@ class Bindings:
                     if (
                         pair is not None
                         and len(m.shared_gate_up) == 1
-                        and pair.square
-                        and pair.rotation == shared.rotation == 16
+                        and pair.rotation == 16
+                        and (
+                            (pair.square and shared.rotation == 16)
+                            or (not pair.square and pair.edges[1].size(-1) == 256)
+                        )
                         and pair.route_gradient == "hidden"
                     ):
                         from ._shared import Shared

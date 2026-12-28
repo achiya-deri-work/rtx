@@ -272,12 +272,23 @@ class Pair:
         from .._frozen_situ import _input_factors
         from ..experimental_situ_eden import _DENSE_FIELDS, _DenseRotationPlan, _SiTU
         from ..experimental_situ_moe import _pad
+        from ._shared_row import RowPlan, RowSiTU
 
         gu, w = self.edges
+        if isinstance(plan, RowPlan):
+            if prepared is not None:
+                raise ValueError("Row equalization needs a separate shared input")
+            a = x.reshape(-1, gu.shape[1]).contiguous()
+            out = RowSiTU.apply(_pad(a), gu, w, plan, *self.data)
+            return out[: a.size(0)].view_as(x)
         if not plan.linear_pack or plan.gate_path == "standard":
             raise ValueError("Prepared SiTU needs a native linear gate")
         if self.rotation == 16:
             plan = _DenseRotationPlan(**{k: getattr(plan, k) for k in _DENSE_FIELDS})
+        elif getattr(plan, "prepare_dw", False) and not torch.is_grad_enabled():
+            # Function.forward runs with grad disabled even while training.
+            # Decide before apply so inference never draws signs or prepares dW.
+            plan = replace(plan, prepare_dw=False)
         a = x.reshape(-1, gu.shape[1]).contiguous()
         flat = _pad(a)
         outer, *weights = self.data

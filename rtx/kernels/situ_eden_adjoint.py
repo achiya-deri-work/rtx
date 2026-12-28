@@ -398,6 +398,13 @@ class CorrectedDerivative(Derivative):
         return (t * sigmoid) * (Float32(100) * v), dg, du
 
 
+class CorrectedFused(Fused):
+    """Reuse the corrected SiTU divisions for the wide RHT128 adjoint."""
+
+    zero_safe = True
+    _values = CorrectedDerivative._values
+
+
 class Alternating(Hidden, Codec):
     """One warp group consumes the previous tile while its peer does MMA."""
 

@@ -1,4 +1,4 @@
-"""Two RHT16 MS-EDEN gradient orientations from one BF16 input tile."""
+"""Two RHT16 or RHT128 MS-EDEN gradient orientations from one BF16 input tile."""
 
 from dataclasses import dataclass
 
@@ -96,3 +96,67 @@ class GuardedDualGradient(DualGradient):
     """Keep zero elements on the corrected reciprocal path, including -0."""
 
     zero_safe = True
+
+
+@dataclass(frozen=True)
+class DualGradient128(Codec):
+    """One 128x128 tile, signed independently along each reduction axis.
+
+    Eight lanes own each row. Keep BF16 pairs in 32 KiB of shared
+    memory until the barrier, then give eight lanes a column pair.
+    The row XOR separates both reads and writes across banks.
+    """
+
+    threads: int = 256
+    refine = True
+    ptx_pairs = False
+    rotation_size = 128
+    vpl = 16
+    vector_signs = True
+
+    @cute.jit
+    def __call__(self, x, args, m: Int32, k: Int32, stream):
+        self.kernel(x, args, m, k).launch(
+            grid=(m * k // 16384, 1, 1), block=(self.threads, 1, 1), stream=stream
+        )
+
+    @cute.kernel
+    def kernel(self, x, args, m: Int32, k: Int32):
+        sx, sw, qx, tx, qw, tw = args
+        tid = cute.arch.thread_idx()[0]
+        block = cute.arch.block_idx()[0]
+        col = block % (k // 128) * 128
+        row = block // (k // 128) * 128
+        lane = tid % 8
+        scratch = cutlass.memory.SmemAllocator().allocate_tensor(
+            Uint32, cute.make_layout((128, 64), stride=(64, 1))
+        )
+        for i in cutlass.range(0, 1024 // self.threads, unroll=1):
+            lr = tid // 8 + i * (self.threads // 8)
+            start = (row + lr) * k + col + lane * 16
+            t = cute.make_rmem_tensor(16, Float32)
+            for u in cutlass.range_constexpr(2):
+                words = nvvm.inline_ptx_hl(
+                    "ld.global.v4.b32 { {$w0}, {$w1}, {$w2}, {$w3} }, [{$r0}];",
+                    write_only_types=[Uint32] * 4,
+                    read_only_args=[x.iterator + start + 8 * u],
+                )
+                for j in cutlass.range_constexpr(4):
+                    sc = ((u * 4 + j) * 8 + lane) ^ ((lr % 4) * 8) ^ (lr // 16)
+                    scratch[lr, sc] = words[j]
+                    t[u * 8 + 2 * j] = Uint16(words[j]).bitcast(BFloat16).to(Float32)
+                    t[u * 8 + 2 * j + 1] = Uint16(words[j] >> 16).bitcast(BFloat16).to(Float32)
+            self.wide_eden(t, sx, qx, tx, start)
+        cute.arch.sync_threads()
+        for i in cutlass.range(0, 512 // self.threads, unroll=1):
+            axis = tid // 8 + i * (self.threads // 8)
+            start = (col + axis * 2) * m + row + lane * 16
+            a = cute.make_rmem_tensor(16, Float32)
+            b = cute.make_rmem_tensor(16, Float32)
+            for j in cutlass.range_constexpr(16):
+                sc = (axis % 8 * 8 + axis // 8) ^ ((j % 4) * 8) ^ lane
+                word = scratch[lane * 16 + j, sc]
+                a[j] = Uint16(word).bitcast(BFloat16).to(Float32)
+                b[j] = Uint16(word >> 16).bitcast(BFloat16).to(Float32)
+            self.wide_eden(a, sw, qw, tw, start)
+            self.wide_eden(b, sw, qw, tw, start + m)

@@ -989,7 +989,7 @@ class JointPartners:
     @cute.kernel
     def kernel(self, x, args, tiles1: cutlass.Constexpr):
         # A weighted Z partner carries an extra route-weight buffer.
-        n = 10 + int(self.first.weight_z)
+        n = 10 + int(self.first.weight_z) if cutlass.const_expr(self.first.joint) else 5
         a, y, b = args[:n], args[n], args[n + 1 :]
         block = cute.arch.block_idx()[0]
         # Only one branch runs in a CTA. Both transpose layouts can use
@@ -1000,9 +1000,11 @@ class JointPartners:
         )
         rounds = self.first.extra + self.second.extra
         if block < self.first.extra:
-            self.first.finish_scales(a, block)
+            if cutlass.const_expr(self.first.joint):
+                self.first.finish_scales(a, block)
         elif block < rounds:
-            self.second.finish_scales(b, block - self.first.extra)
+            if cutlass.const_expr(self.second.joint):
+                self.second.finish_scales(b, block - self.first.extra)
         elif block < rounds + tiles1:
             self.first.transpose(
                 x, a, Int32(self.m1), Int32(self.k1), block - rounds, space
@@ -1832,6 +1834,9 @@ def compile_fused(
         "situ_fused", m, n, k, mode, warps, experts, route_dot, rotation_size,
         reuse_gate, save_pre,
     )
+    corrected = mode == "adjoint_wide_corrected"
+    if corrected:
+        mode = "adjoint_keep_v16_bank_refine"
     paired_save = mode == "gate_pairs_row"
     if paired_save:
         if warps != 16:
@@ -1844,6 +1849,10 @@ def compile_fused(
     if error:
         raise ValueError(error)
     impl = RegisterGate if mode == "gate_register_row" else Fused
+    if corrected:
+        from .situ_eden_adjoint import CorrectedFused
+
+        impl = CorrectedFused
     if paired_save and save_pre:
         impl = PairedSaveGate
     if mode == "gate_fma_row":

@@ -35,7 +35,7 @@ from .fp4 import _check_sm12x
 )
 def _input_factors(x: Tensor, outer: Tensor, compiled: bool) -> tuple[Tensor, Tensor]:
     from .kernels.mxfp8_saved import launch
-    from .kernels.situ_eden_peaks import Peaks
+    from .kernels.situ_eden_peaks import PairedInputPeaks, Peaks
 
     m, d = x.shape
     _aligned(m, d)
@@ -45,7 +45,8 @@ def _input_factors(x: Tensor, outer: Tensor, compiled: bool) -> tuple[Tensor, Te
     r, f = _input_factors_fake(x, outer, compiled)
     # The empty weight grid never addresses either placeholder. Use the
     # original eager/compiled division semantics for the input equalizer.
-    op = Peaks(
+    paired = m >= 8192 and d == 1024 and x.data_ptr() % 16 == 0
+    op = (PairedInputPeaks if paired else Peaks)(
         d,
         128,
         d,
@@ -55,7 +56,10 @@ def _input_factors(x: Tensor, outer: Tensor, compiled: bool) -> tuple[Tensor, Te
         fixed_weight_scale=True,
         frozen=True,
     )
-    launch(op, m, d, x, x, x, r, outer, torch.empty_like(r), f)
+    if paired:
+        launch(op, m, d, x, r, outer, r.new_empty(m // 2), f)
+    else:
+        launch(op, m, d, x, x, x, r, outer, torch.empty_like(r), f)
     return r, f
 
 
