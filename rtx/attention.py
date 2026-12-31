@@ -227,15 +227,16 @@ class FlashAttentionPlan(NamedTuple):
 
 
 def _plan_signature(q, k, v, batch, max_q, max_k, causal, scale, inference_precision,
-                    sink_logit=None, mx=False):
+                    sink_logit=None, mx=False, window=(-1, -1)):
     if isinstance(sink_logit, Tensor):
         sink = (sink_logit.dtype, tuple(sink_logit.stride()), sink_logit.requires_grad and torch.is_grad_enabled())
     else:
         sink = sink_logit
-    return (q.device.index, tuple(q.shape), tuple(k.shape), tuple(q.stride()), tuple(k.stride()),
+    signature = (q.device.index, tuple(q.shape), tuple(k.shape), tuple(q.stride()), tuple(k.stride()),
             tuple(v.stride()), batch, max_q, max_k, causal, scale, inference_precision,
             tuple(t.requires_grad and torch.is_grad_enabled() for t in (q, k, v)),
             torch.are_deterministic_algorithms_enabled(), sink, mx)
+    return signature if window == (-1, -1) else (*signature, window)
 
 
 def _interleaved_gqa(mx, q, k, batch, mq, mk, causal):
@@ -243,19 +244,36 @@ def _interleaved_gqa(mx, q, k, batch, mq, mk, causal):
             and 1 <= batch <= 64 and 0 < mq <= 8192 and 0 < mk <= 8192)
 
 
+def _window(window_size, causal):
+    """Canonical inclusive distances in bottom-right coordinates."""
+    if type(causal) is not bool:
+        raise TypeError("causal must be a bool")
+    if (not isinstance(window_size, tuple) or len(window_size) != 2
+            or any(type(side) is not int or not -1 <= side < 2**29 for side in window_size)):
+        raise ValueError("window_size must be a pair of integer distances in [-1, 2**29)")
+    left, right = window_size
+    if causal:
+        right = 0
+    if left == -1 and right == 0:
+        return True, (-1, -1)
+    return causal or right == 0, (left, right)
+
+
 def flash_attention(
     q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None = None,
     cu_seqlens_k: Tensor | None = None, max_seqlen_q: int | None = None,
     max_seqlen_k: int | None = None, causal: bool = False, scale: float | None = None,
     sink_logit: Tensor | float | None = None, inference_precision: str | None = None,
-    plan: FlashAttentionPlan | None = None,
+    plan: FlashAttentionPlan | None = None, window_size: tuple[int, int] = (-1, -1),
 ) -> Tensor:
     """Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 tensors.
 
     Use rtx.autotune.tune_flash_attention outside compilation to prepare an optional plan.
     Set inference_precision="mxfp8" under no_grad for MXFP8 QK and PV
     from ordinary BF16 inputs. The default preserves existing behavior.
-    This opt-in path does not accept sinks or prequantized operands.
+    This opt-in path also accepts window_size=(left, right), inclusive
+    around the bottom-right diagonal. -1 means unbounded on that side.
+    It does not accept sinks or prequantized operands.
 
     Q and K may also be BF16-logical MXFP8 tensors produced by the RTX Q/K
     prologue. This path consumes the packed values directly, supports ordinary
@@ -279,11 +297,14 @@ def flash_attention(
     """
     mx, cu_seqlens_q, cu_seqlens_k, batch, max_q, max_k, scale = _normalize(
         q, k, v, cu_seqlens_q, cu_seqlens_k, max_seqlen_q, max_seqlen_k, causal, scale)
+    causal, window = _window(window_size, causal)
+    if window != (-1, -1) and inference_precision != "mxfp8":
+        raise ValueError("window_size requires MXFP8 inference or rtx.mxfp8_flash_attention for training")
     tile = backward_tile = 0
     if plan is not None:
         if (not isinstance(plan, FlashAttentionPlan) or
                 plan.signature != _plan_signature(q, k, v, batch, max_q, max_k, causal, float(scale),
-                                                  inference_precision, sink_logit, mx)):
+                                                  inference_precision, sink_logit, mx, window)):
             raise ValueError("incompatible FlashAttention plan")
         tile, backward_tile = plan.tile, plan.backward_tile
         if type(tile) is not int or type(backward_tile) is not int:
@@ -305,7 +326,7 @@ def flash_attention(
             raise RuntimeError("MXFP8 inference is forward-only. Use no_grad or inference_mode")
         from ._attention_inference import forward
 
-        return forward(q, k, v, cu_seqlens_q, cu_seqlens_k, max_q, max_k, causal, float(scale), tile)
+        return forward(q, k, v, cu_seqlens_q, cu_seqlens_k, max_q, max_k, causal, float(scale), tile, *window)
 
     # FA4 applies its mask before scaling. Keep masked -inf entries intact
     # also for zero and negative scales; BF16 sign changes are exact.

@@ -5,6 +5,10 @@ project follows semantic versioning while it is in active alpha development.
 
 ## Unreleased
 
+- Add [sliding windows](docs/flash_attention.md#sliding-window-mxfp8-attention)
+  to CuTe MXFP8 attention. Packed training and inference skip out-of-window
+  tiles. Prepared causal inference can roll a bounded KV cache.
+
 - Add [SM120 ping-pong GEMM candidates](docs/cute49/pingpong.md) for
   MXFP8 and NVFP4 linears, SwiGLU and packed experts, including unsplit
   MXFP8 gradients. Saved-product training can also tune the transpose

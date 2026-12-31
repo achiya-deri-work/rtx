@@ -8,6 +8,7 @@ import torch
 from torch import Tensor, nn
 from torch.utils.checkpoint import checkpoint
 
+from .attention import _window
 from ._attention_projection import BACKWARD_STRIDE, CORE_STRIDE, PANEL_STRIDE, describe, split_fits, valid_schedule
 from ._qk_mxfp8_projected import _projected_qkv
 from ._qk_mxfp8_schedule import (
@@ -28,6 +29,8 @@ class MXFP8AttentionConfig:
 
     projection_precision selects BF16 or MXFP8 Q/K/V projection arithmetic.
     The projected activations remain BF16 before Q/K normalization and RoPE.
+    window_size=(left, right) selects inclusive sequence-local distances.
+    The native window path uses Q/K normalization and fixed position tables.
     With qkv_projection="auto", separate projections are the seed.
     The tuner can combine projections that share an input gradient.
     This combines QKV in self-attention and only KV in cross-attention.
@@ -55,8 +58,10 @@ class MXFP8AttentionConfig:
     qkv_projection: Literal["auto", "separate", "combined"] = "auto"
     output_storage: Literal["bf16", "mxfp8", "mxfp8_residual", "mxfp8_square"] = "bf16"
     output_backward: Literal["bf16", "mxfp8"] = "bf16"
+    window_size: tuple[int, int] = (-1, -1)
 
     def __post_init__(self):
+        _window(self.window_size, False)
         if self.output_backward not in ("bf16", "mxfp8"):
             raise ValueError("output_backward must be bf16 or mxfp8")
         if self.output_backward == "mxfp8" and self.output_storage not in ("mxfp8", "mxfp8_square"):
@@ -124,7 +129,7 @@ def _validate(tensors, cu, bound, d, causal, eps, config, *, prepared=False):
             or hq not in QUERY_HEADS or hk < 1 or hq % hk):
         raise ValueError("invalid projection shapes or query/KV head grouping")
     wide_pack = (cu[0] if context else cu).numel() > 65
-    if wide_pack or hq != 8 or hk not in (2, 8):
+    if wide_pack or hq != 8 or hk not in (2, 8) or config.window_size != (-1, -1):
         if not _cute_output(config) or not _can_combine(tensors, config):
             raise ValueError("this head geometry requires Q/K normalization, fixed tables, output state "
                              "and BF16 or row-scaled MXFP8 O with BF16 projection backward")
@@ -243,7 +248,8 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
             if context and sin_k is None:
                 sin_k = affine.new_zeros((memory.size(0), d // 2))
                 cos_k = torch.ones_like(sin_k)
-        if choice.cute or cu.numel() > 65 or wq.size(0) != 8*d or wk.size(0) not in (2*d, 8*d):
+        if (config.window_size != (-1, -1) or choice.cute or cu.numel() > 65
+                or wq.size(0) != 8*d or wk.size(0) not in (2*d, 8*d)):
             from ._mxfp8_cute_projected import projected_cute
 
             if combined and context:
@@ -261,7 +267,8 @@ def _run(tensors, cu, bound, d, causal, eps, config, schedule, plan=0, *, checkp
             return projected_cute(q, k, v, wo, affine, gain, sin, cos, cu, bound, causal, eps,
                                   residual, (override or forward, pack_o == "mxfp8", choice.restore_o, False, backward),
                                   cu_k if context else None, bound_k if context else 0,
-                                  sin_k if context else None, cos_k if context else None)
+                                  sin_k if context else None, cos_k if context else None,
+                                  window=_window(config.window_size, causal)[1])
         if combined:
             from ._qk_mxfp8_encoder import combined_attention
             if context:
@@ -286,9 +293,9 @@ def _packed_args(tensors, memory, cu, bound, sin_k, cos_k, cu_k, bound_k, d, cau
             raise ValueError("memory requires cu_seqlens_k and max_seqlen_k")
         tensors = (*tensors, memory, sin_k, cos_k)
         cu, bound = (cu, cu_k), (bound, bound_k)
-    args = (tensors, cu, bound, d, causal, eps, config)
-    _validate(*args, prepared=prepared)
-    return args
+    _validate(tensors, cu, bound, d, causal, eps, config, prepared=prepared)
+    causal, _ = _window(config.window_size, causal)
+    return tensors, cu, bound, d, causal, eps, config
 
 
 class MXFP8AttentionPlan(NamedTuple):
@@ -338,6 +345,8 @@ def _plan_key(args, checkpoint_norm=None, residual=None):
            bool(context and tensors[10] is not None), ties,
            # The rounded 2048 bucket also includes smaller KV bounds.
            d == 64 and not causal and bound_k >= 2048)
+    if config.window_size != (-1, -1):
+        key += (config.window_size,)
     return (*key, tensors[1].size(0) // d), mask
 
 
@@ -349,6 +358,7 @@ def _plan_choices(args, mask):
         cu, bound = cu[0], bound[0]
     return candidates(tensors[0].size(0), cu.numel()-1, bound, d, tensors[2].size(0) // d, causal,
                       any(mask), config.max_extra_scratch_bytes, kv_extent=kv_extent, hq=tensors[1].size(0) // d,
+                      native_only=config.window_size != (-1, -1),
                       combined=config.qkv_projection == "auto" and _can_combine(tensors, config),
                       cute=_cute_output(config) and _can_combine(tensors, config),
                       mx_backward=config.output_backward == "mxfp8",
@@ -367,7 +377,8 @@ def _checked_index(plan, args, checkpoint_norm, residual):
 def _core_axes(args, mask, panel):
     tensors, cu, bound, d, causal, _, _ = args
     hq, hk = tensors[1].size(0) // d, tensors[2].size(0) // d
-    native = panel == 0 and (hq != 8 or hk not in (2, 8) or (cu[0] if len(tensors) > 9 else cu).numel() > 65)
+    slots = (cu[0] if len(tensors) > 9 else cu).numel() - 1
+    native = panel == 0 and (args[-1].window_size != (-1, -1) or hq != 8 or hk not in (2, 8) or slots > 64)
     if not (PLANS[panel].cute or native):
         return (), ()
     if len(tensors) > 9:
@@ -458,7 +469,7 @@ class MXFP8Attention(nn.Module):
         _validate_options(head_dim, causal, eps, config)
         if any(type(flag) is not bool for flag in (qk_norm, rope, learnable_scale)):
             raise TypeError("qk_norm, rope and learnable_scale must be bool")
-        if (num_heads != 8 or num_kv_heads not in (2, 8)) and (
+        if (config.window_size != (-1, -1) or num_heads != 8 or num_kv_heads not in (2, 8)) and (
                 not qk_norm or not _cute_output(config) or config.backward_state != "output"):
             raise ValueError("this head geometry requires Q/K normalization, output state "
                              "and BF16 or row-scaled MXFP8 O with BF16 projection backward")

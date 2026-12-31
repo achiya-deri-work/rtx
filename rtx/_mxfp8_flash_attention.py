@@ -124,15 +124,18 @@ class MXFP8FlashAttentionPlan(NamedTuple):
     schedule: tuple[int, ...]
 
 
-def _signature(q, k, v, batch, bound, causal, bound_k=None):
+def _signature(q, k, v, batch, bound, causal, bound_k=None, window=(-1, -1)):
     from .attention import _plan_signature
     base = _plan_signature(q, k, v, batch, bound, bound, causal, None, None)
+    if window != (-1, -1):
+        base = (*base, "window", window)
     return base if bound_k is None else (*base, "cross", bound_k)
 
 
 def mxfp8_flash_attention(
     q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor, max_seqlen_q: int,
     cu_seqlens_k: Tensor | None = None, max_seqlen_k: int | None = None,
+    window_size: tuple[int, int] = (-1, -1),
     causal: bool = False, scale: float | None = None, plan: MXFP8FlashAttentionPlan | None = None,
 ) -> Tensor:
     """Packed SM120 training attention from post-RoPE BF16 Q, K and V.
@@ -150,11 +153,14 @@ def mxfp8_flash_attention(
     an optional training plan with shared or independent offsets and standard scaling.
 
     Scores use scale (default 1/sqrt(D)). Causal masking aligns bottom
-    right. Fully masked rows return zero. Uses sequence-local 32x32 MXFP8
+    right. window_size=(left, right) includes keys from i+Sk-Sq-left
+    through i+Sk-Sq+right. -1 disables a side, causal clips right to 0.
+    Finite windows require the standard scale. Fully masked rows return zero. Uses sequence-local 32x32 MXFP8
     scaling, FP32 dQ accumulation and first-order straight-through
     gradients. Atomic training reductions are nondeterministic.
     """
-    from .attention import _normalize
+    from .attention import _normalize, _window
+    causal, window = _window(window_size, causal)
     if q.ndim != 3:
         raise ValueError("mxfp8_flash_attention requires packed [T,H,D] inputs")
     if cu_seqlens_k is None and max_seqlen_k is None:
@@ -184,14 +190,16 @@ def mxfp8_flash_attention(
     standard = scale == 1.0 / math.sqrt(q.size(2))
     if plan is not None and (not standard or not isinstance(plan, MXFP8FlashAttentionPlan)
                              or plan.signature != _signature(q, k, v, batch, max_seqlen_q, causal,
-                                                              None if shared else max_seqlen_k)):
+                                                              None if shared else max_seqlen_k, window)):
         raise ValueError("MXFP8 flash plan does not match the packed training call")
     extended = batch > 64 or q.size(1) != 8 or k.size(1) not in (2, 8)
     if extended and not standard:
         raise ValueError("this head geometry requires the standard score scale")
-    if standard and (shared or plan is not None or extended):
+    if window != (-1, -1) and not standard:
+        raise ValueError("sliding-window training requires the standard score scale")
+    if standard and (shared or plan is not None or extended or window != (-1, -1)):
         from ._mxfp8_cute import attention
         return attention(q, k, v, cu_q, mq, causal=causal, mode=0,
                          plan=None if plan is None else plan.schedule,
-                         cu_k=None if shared else cu_k, bound_k=0 if shared else mk)
+                         cu_k=None if shared else cu_k, bound_k=0 if shared else mk, window=window)
     return panels(q, k, v, cu_q, cu_k, mq, mk, causal, scale)

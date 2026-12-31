@@ -126,7 +126,7 @@ def uniform_panels(tokens, batch, bound):
 
 
 def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, combined=False, native_dw=False,
-               kv_extent=None, mx_backward=False, cute=False, hq=8):
+               kv_extent=None, mx_backward=False, cute=False, hq=8, native_only=False):
     """Distinct, legal panel alternatives in search order, including the seed."""
     tk, max_k = kv_extent if kv_extent is not None else (tokens, bound)
     uniform = tk == tokens and max_k == bound and uniform_panels(tokens, batch, bound)
@@ -152,7 +152,7 @@ def candidates(tokens, batch, bound, d, hk, causal, backward, extra_bytes=0, *, 
                 and (not plan.long_first or cute_long)
                 and (not plan.rows or small))
 
-    if batch > 64 or hq != 8 or hk not in (2, 8):
+    if native_only or batch > 64 or hq != 8 or hk not in (2, 8):
         # Plan zero is native CuTe. Avoid duplicate separate projections.
         return (0, *(i for i, p in enumerate(PLANS) if p.cute and eligible(p)
                      and (p.combined or p.long_first or p.rows or p.restore_o)))

@@ -36,7 +36,7 @@ def _cute_source(x):
     return x if x.ndim == 4 else x.unsqueeze(0)
 
 
-def _launch_cute(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None):
+def _launch_cute(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None, window=(-1, -1), tile=0):
     from .kernels.mx_attention_cute import Forward, Pack, launch
 
     dense = cu_q is None
@@ -55,9 +55,21 @@ def _launch_cute(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None):
     # One load retrieves the two or four E8M0 codes for a row.
     ks, vs = (x.view(torch.uint16 if d == 64 else torch.uint32) for x in (ks, vs))
     rows = 32 if d == 64 and not causal and nq >= 1024 else 16
-    raster = int(causal and triton.cdiv(nq, rows * 4) <= 65535)
-    op = Forward(k.size(-2), d, causal, 0, rows=rows, defer_value=True, hq=h,
-                 cross=cross, inference_scale=scale, dense=dense, write_lse=lse is not None, raster=raster)
+    warps, stages = 4, 2
+    if window != (-1, -1):
+        # 64 and 128 queries per block, with a two-warp alternative for
+        # short windows and a deeper K/V pipeline for long windows.
+        if tile == 1:
+            rows = 16
+        elif tile == 2:
+            rows = 32
+        elif tile == 3:
+            rows, warps = 32, 2
+        elif tile == 4:
+            rows, stages = 16, 3
+    raster = int(causal and triton.cdiv(nq, rows * warps) <= 65535)
+    op = Forward(k.size(-2), d, causal, 0, rows=rows, warps=warps, stages=stages, defer_value=True, hq=h,
+                 cross=cross, inference_scale=scale, dense=dense, write_lse=lse is not None, raster=raster, window=window)
     out = q.new_empty(q.shape)
     launch(op, q.numel() // (h * d), nq, batch, _cute_source(q), cu_k,
            kd, ks, vd, vs, cu_q, out, *((lse,) if lse is not None else ()))
@@ -70,11 +82,11 @@ def prefer_cute(d, causal, scale):
     return scale > 0 and (d == 128 or causal or scale == 0.125)
 
 
-def _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None, tile=0):
-    if tile == _CUTE_INFERENCE_TILE or (tile == 0 and prefer_cute(q.size(-1), causal, scale)):
+def _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None, tile=0, window=(-1, -1)):
+    if window != (-1, -1) or tile == _CUTE_INFERENCE_TILE or (tile == 0 and prefer_cute(q.size(-1), causal, scale)):
         if scale <= 0:
             raise ValueError("CuTe MXFP8 inference requires a positive scale")
-        return _launch_cute(q, k, v, cu_q, cu_k, nq, nk, causal, scale, lse=lse)
+        return _launch_cute(q, k, v, cu_q, cu_k, nq, nk, causal, scale, lse=lse, window=window, tile=tile)
     return _launch_triton(q, k, v, cu_q, cu_k, nq, nk, causal, scale, lse=lse, tile=tile)
 
 
@@ -116,7 +128,7 @@ def _launch_triton(q, k, v, cu_q, cu_k, nq, nk, causal, scale, *, lse=None, tile
 # in a fake tensor implementation or reconstructed from tensor metadata alone.
 @torch.library.custom_op("rtx::flash_attention_mxfp8_inference", mutates_args=(), device_types="cuda")
 def forward(q: Tensor, k: Tensor, v: Tensor, cu_q: Tensor | None, cu_k: Tensor | None,
-            nq: int, nk: int, causal: bool, scale: float, tile: int = 0) -> Tensor:
+            nq: int, nk: int, causal: bool, scale: float, tile: int = 0, left: int = -1, right: int = -1) -> Tensor:
     _check_arch(q.device)
     if not q.numel() or not k.numel():
         return q.new_zeros(q.shape)
@@ -124,9 +136,9 @@ def forward(q: Tensor, k: Tensor, v: Tensor, cu_q: Tensor | None, cu_k: Tensor |
         raise ValueError("MXFP8 attention needs fewer than 2**31 elements per operand")
     with torch.cuda.device(q.device):
         q, k, v = (x if x.stride(-1) == 1 else x.contiguous() for x in (q, k, v))
-        return _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, tile=tile)
+        return _launch(q, k, v, cu_q, cu_k, nq, nk, causal, scale, tile=tile, window=(left, right))
 
 
 @forward.register_fake
-def _fake(q, k, v, cu_q, cu_k, nq, nk, causal, scale, tile=0):
+def _fake(q, k, v, cu_q, cu_k, nq, nk, causal, scale, tile=0, left=-1, right=-1):
     return q.new_empty(q.shape)

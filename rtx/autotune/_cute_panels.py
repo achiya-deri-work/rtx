@@ -274,7 +274,7 @@ def _search(
         # Wider layouts have no Triton control. Counting a missing control
         # would accidentally promote the first neighbor to an opening seed.
         seeds = {mx.CONTROL, *_opening(d, rotary, hk, causal, batch, bound, hq, not (cross or mode))}
-        order = (i for i, plan in enumerate(plans) if plan in seeds)
+        order = (i for i, plan in enumerate(plans) if i == 0 or plan in seeds)
     opening = tuple(distinct(order))[: policy.max_trials]
     results = measure(opening[1:])
     remaining = policy.max_trials - len(opening)
@@ -317,6 +317,7 @@ def tune(
     autotune_cache_dir=None,
     cache_only=False,
     allow_mixed=False,
+    window=(-1, -1),
 ):
     """Prepare a private fixed-policy training plan before compilation.
 
@@ -340,7 +341,7 @@ def tune(
     if k.ndim != 3 or k.size(1) < 1:
         raise ValueError("expected packed K")
     hk = k.size(1)
-    native_only = batch > 64 or h != 8 or hk not in (2, 8)
+    native_only = window != (-1, -1) or batch > 64 or h != 8 or hk not in (2, 8)
     if (cross or native_only) and allow_mixed:
         raise ValueError("mixed schedules require 8:8 or 8:2 self-attention")
     # Admit two- and four-head CTAs only within one KV head.
@@ -349,7 +350,12 @@ def tune(
         bool(tables), d, allow_mixed, hk=hk, hq=h, causal=causal, batch=batch, bound=limit, mode=mode, cross=cross
     )
     cu, _ = mx._validate(q, k, v, cu, bound, mode, causal, tables, eps, plans[1], cu_k, bound_k)
-    if native_only:
+    if window != (-1, -1):
+        seed = mx.native_plan(d, bool(tables), hq=h, hk=hk, causal=causal, batch=batch,
+                              bound=limit, window=window)
+        neighbors = _neighbors(seed, d, bool(tables), False, hk, causal, mode, h)
+        plans = tuple(dict.fromkeys((seed, *plans[1:], *neighbors)))
+    elif native_only:
         plans = plans[1:]
     elif not cross:
         plans = (plans[1], plans[0], *plans[2:])
@@ -384,6 +390,7 @@ def tune(
         cutlass.__version__,
         tuple(c.options() for c in mx.COMPILERS),
         allow_mixed,
+        window,
     )
 
     # Nearby distributions share only the opening suggestion. Qualify it
@@ -391,7 +398,7 @@ def tune(
     hint_key = None
     if profile:
         work = sum(n * m for a, b in profile for n, m in zip(a, b)) // (t * len(profile) * 256)
-        hint_key = (q.device.index, layout, batch, bound, bound_k, mode, causal, eps, allow_mixed, work)
+        hint_key = (q.device.index, layout, batch, bound, bound_k, mode, causal, eps, allow_mixed, work, window)
 
     def evaluate():
         gen = torch.Generator(device=q.device).manual_seed(7321)
@@ -411,7 +418,7 @@ def tune(
                     # The projected path accepts separate rotary tables. The
                     # ordinary projection-free helper has no cross RoPE ABI.
                     y = mx._apply(*params[:3], offsets, bound, mode, causal, eps,
-                                  tuple(plans[i]), memory, bound_k, *params[3:])
+                                  tuple(plans[i]), memory, bound_k, *params[3:], window=window)
                     return (y.detach(), *torch.autograd.grad(y, leaves, dy))
                 y = mx.attention(
                     *params[:3],
@@ -423,6 +430,7 @@ def tune(
                     eps=eps,
                     plan=plans[i],
                     cu_k=memory,
+                    window=window,
                     bound_k=bound_k,
                 )
                 return (y.detach(), *torch.autograd.grad(y, leaves, dy))
@@ -445,7 +453,7 @@ def tune(
             hq=h,
             pack_active=pack_active,
             cross=cross,
-            staged=not cross and mode == 0 and t == batch * bound,
+            staged=window == (-1, -1) and not cross and mode == 0 and t == batch * bound,
             hint=_HINTS.peek(hint_key) if hint_key else None,
             full_d128=not cross and d == 128 and t == batch * bound and bound % 128 == 0,
         )
@@ -482,6 +490,7 @@ def tune_mxfp8_flash_attention(
     cu_seqlens_k=None,
     max_seqlen_k=None,
     causal=False,
+    window_size=(-1, -1),
     workload_samples=None,
     tuning_policy=None,
     autotune_cache_dir=None,
@@ -496,7 +505,9 @@ def tune_mxfp8_flash_attention(
     the default schedule for the layout.
     """
     from .._mxfp8_flash_attention import MXFP8FlashAttentionPlan, _signature
-    from ..attention import _max_length
+    from ..attention import _max_length, _window
+
+    causal, window = _window(window_size, causal)
 
     if cu_seqlens_q is None or max_seqlen_q is None or q.ndim != 3:
         raise ValueError("expected packed [T,H,D] inputs and a host length bound")
@@ -521,10 +532,11 @@ def tune_mxfp8_flash_attention(
         cu_k=cu_seqlens_k,
         bound_k=bound_k,
         causal=causal,
+        window=window,
         workload_samples=workload_samples,
         tuning_policy=tuning_policy,
         autotune_cache_dir=autotune_cache_dir,
         cache_only=cache_only,
     )
-    signature = _signature(q, k, v, cu_seqlens_q.numel() - 1, max_seqlen_q, causal, max_seqlen_k)
+    signature = _signature(q, k, v, cu_seqlens_q.numel() - 1, max_seqlen_q, causal, max_seqlen_k, window)
     return MXFP8FlashAttentionPlan(signature, tuple(schedule))

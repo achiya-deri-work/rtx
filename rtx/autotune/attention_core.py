@@ -17,6 +17,7 @@ def _proposals(args, mask, base):
     if not forward:
         return ()
     from .._mxfp8_cute import native_plan
+    from ..attention import _window
 
     tensors, cu, bound, d, causal, _, _ = args
     cross = len(tensors) > 9
@@ -24,7 +25,8 @@ def _proposals(args, mask, base):
         cu, bound = cu[0], max(bound)
     batch = cu.numel() - 1
     hq, hk = tensors[1].size(0) // d, tensors[2].size(0) // d
-    seed = native_plan(d, hq=hq, hk=hk, causal=causal, batch=batch, bound=bound)
+    seed = native_plan(d, hq=hq, hk=hk, causal=causal, batch=batch, bound=bound,
+                       window=_window(args[-1].window_size, causal)[1])
     current = seed.forward
     if PLANS[panel].long_first:
         current = 19 if d == 64 else 18

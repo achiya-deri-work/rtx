@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 
 from ..attention import (
-    _CUTE_INFERENCE_TILE, FlashAttentionPlan, _interleaved_gqa, _normalize, _plan_signature, flash_attention,
+    _CUTE_INFERENCE_TILE, _window, FlashAttentionPlan, _interleaved_gqa, _normalize, _plan_signature, flash_attention,
 )
 from . import attention_plans
 
@@ -92,7 +92,7 @@ def _plan(signature, index):
 def tune_flash_attention(
     q, k, v, *, cu_seqlens_q=None, cu_seqlens_k=None, max_seqlen_q=None, max_seqlen_k=None,
     causal=False, scale=None, sink_logit=None, inference_precision=None, workload_samples=None,
-    tuning_policy=None, autotune_cache_dir=None, cache_only=False,
+    tuning_policy=None, autotune_cache_dir=None, cache_only=False, window_size=(-1, -1),
 ) -> FlashAttentionPlan:
     """Prepare a plan for rtx.flash_attention on a fixed tensor layout.
 
@@ -109,6 +109,9 @@ def tune_flash_attention(
     if inference_precision not in (None, "mxfp8"):
         raise ValueError("invalid inference_precision")
     inference = inference_precision == "mxfp8"
+    causal, window = _window(window_size, causal)
+    if window != (-1, -1) and (not inference or scale <= 0):
+        raise ValueError("finite windows require MXFP8 inference with positive scale")
     if mx and inference or sink_logit is not None and (inference or mx):
         raise ValueError("sinks, packed Q/K and MXFP8 inference are separate modes")
     tensor_sink = isinstance(sink_logit, torch.Tensor)
@@ -124,13 +127,17 @@ def tune_flash_attention(
     if inference and any(mask):
         raise RuntimeError("MXFP8 inference is forward-only")
     profile = _profile(workload_samples, cq is not None, q.size(-3), k.size(-3), batch, nq, nk)
-    signature = _plan_signature(q, k, v, batch, nq, nk, causal, scale, inference_precision, sink_logit, mx)
+    signature = _plan_signature(q, k, v, batch, nq, nk, causal, scale, inference_precision, sink_logit, mx, window)
     # The packed ABI reads real payload and scale strides in the kernel.
     # Inspect these only here. Dynamo sees a logical QK tensor in the caller.
     layout = tuple((tuple(t.payload.stride()), tuple(t.scales.stride())) for t in (q, k)) if mx else None
     policy = attention_plans.effort(tuning_policy, any(mask))
     choices = _choices(family, q.size(-1), nq, nk, batch, q.size(-2), causal, any(mask), scale=scale)
 
+    if window != (-1, -1):
+        # Tile 0 already uses one of the 4-warp two-stage candidates.
+        other = 1 if q.size(-1) == 64 and not causal and nq >= 1024 else 2
+        choices = (0, other, 3, 7) if q.size(-1) == 64 else (0, 7)
     if any(mask) and _interleaved_gqa(mx, q, k, batch, nq, nk, causal):
         choices = (0, 8, 9, 10, *choices[1:])
 
@@ -159,7 +166,7 @@ def tune_flash_attention(
             def run(index):
                 y = flash_attention(*tensors[:3], cu_seqlens_q=cu_q, cu_seqlens_k=cu_k, sink_logit=sink,
                                     max_seqlen_q=nq, max_seqlen_k=nk, causal=causal, scale=scale,
-                                    inference_precision=inference_precision, plan=_plan(signature, index))
+                                    inference_precision=inference_precision, window_size=window, plan=_plan(signature, index))
                 grads = torch.autograd.grad(y, leaves, dy) if leaves else ()
                 return (y.detach(), *grads)
             return run

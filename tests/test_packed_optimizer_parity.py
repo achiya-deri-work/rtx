@@ -183,13 +183,15 @@ def test_dynamic_control_and_accumulation(optimizer):
 
 
 @pytest.mark.parametrize("cross", [False, True])
-def test_dynamic_attention_and_gradients(cross):
+@pytest.mark.parametrize("window", [(-1, -1), (12, 7)])
+def test_dynamic_attention_and_gradients(cross, window):
     """Same native attention and BF16 O boundary, all four weights packed from scratch."""
     from rtx import _mxfp8_cute as mx
     from rtx.fp8 import mxfp8_linear
 
     torch.manual_seed(436)
-    a, b = (rtx.MXFP8Attention(512, **CUDA) for _ in range(2))
+    config = rtx.MXFP8AttentionConfig(window_size=window)
+    a, b = (rtx.MXFP8Attention(512, config=config, **CUDA) for _ in range(2))
     with torch.no_grad():
         a.log_gain.normal_(std=0.2)
         a.qk_weight.normal_(mean=1.0, std=0.1)
@@ -219,7 +221,7 @@ def test_dynamic_attention_and_gradients(cross):
         k, v = mxfp8_linear(mem, torch.cat(weights[1:]), autotune="off").chunk(2, dim=-1)
     else:
         q, k, v = mxfp8_linear(x, torch.cat(weights), autotune="off").chunk(3, dim=-1)
-    plan = mx.native_plan(64, True, hk=8, hq=8, bound=64, batch=16)
+    plan = mx.native_plan(64, True, hk=8, hq=8, bound=64, batch=16, window=window)
     output = mx._apply(
         *(t.view(-1, 8, 64) for t in (q, k, v)),
         cu,
@@ -231,6 +233,7 @@ def test_dynamic_attention_and_gradients(cross):
         inputs.get("cu_seqlens_k"),
         inputs.get("max_seqlen_k", 0),
         *tables,
+        window=window,
     )
     y = mxfp8_linear(output.flatten(1), a.out_proj.weight, autotune="off")
     z = b(other, **inputs)

@@ -122,6 +122,7 @@ class MXFP8AttentionConfig:
     qkv_projection: Literal['auto', 'separate', 'combined'] = 'auto'
     output_storage: Literal['bf16', 'mxfp8', 'mxfp8_residual', 'mxfp8_square'] = 'bf16'
     output_backward: Literal['bf16', 'mxfp8'] = 'bf16'
+    window_size: tuple[int, int] = (-1, -1)
 ```
 
 ## `rtx.mxfp8_self_attention`
@@ -145,7 +146,7 @@ Stable runtime export; provider `rtx.attention.flash_attention`.
 Apply scaled dot-product attention to dense [B,S,H,D] or packed [T,H,D] BF16 tensors.
 
 ```python
-flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_q: int | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, sink_logit: Tensor | float | None=None, inference_precision: str | None=None, plan: FlashAttentionPlan | None=None)
+flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor | None=None, cu_seqlens_k: Tensor | None=None, max_seqlen_q: int | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, sink_logit: Tensor | float | None=None, inference_precision: str | None=None, plan: FlashAttentionPlan | None=None, window_size: tuple[int, int]=(-1, -1))
 ```
 
 ## `rtx.mxfp8_flash_attention`
@@ -157,7 +158,7 @@ Stable runtime export; provider `rtx._mxfp8_flash_attention.mxfp8_flash_attentio
 Packed SM120 training attention from post-RoPE BF16 Q, K and V.
 
 ```python
-mxfp8_flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor, max_seqlen_q: int, cu_seqlens_k: Tensor | None=None, max_seqlen_k: int | None=None, causal: bool=False, scale: float | None=None, plan: MXFP8FlashAttentionPlan | None=None)
+mxfp8_flash_attention(q: Tensor, k: Tensor, v: Tensor, *, cu_seqlens_q: Tensor, max_seqlen_q: int, cu_seqlens_k: Tensor | None=None, max_seqlen_k: int | None=None, window_size: tuple[int, int]=(-1, -1), causal: bool=False, scale: float | None=None, plan: MXFP8FlashAttentionPlan | None=None)
 ```
 
 ## `rtx.qknorm_rope_scale`
@@ -215,11 +216,11 @@ FP32 sigmoid affinities -> Sinkhorn -> detached QB/repair -> soft weights.
 
 ```python
 class BalancedRouter(nn.Module):
-    def __init__(self, d_model: int, num_experts: int, *, top_k: int=8, router_dim: int=64, sinkhorn_iterations: int=5, dual_iterations: int=5, repair_rounds: int=64, rms_epsilon: float=1e-06, padding: str='minimal', backend: str='auto', sinkhorn_config: SinkhornKernelConfig | None=None, config: RoutingKernelConfig | None=None, autotune: str | None=None, tuning_policy=None, autotune_cache_dir=None, affinity_layout: str='auto', affinity_precision: str='fp32', device=None, dtype=torch.bfloat16)
+    def __init__(self, d_model: int, num_experts: int, *, top_k: int=8, router_dim: int=64, sinkhorn_iterations: int=5, dual_iterations: int=5, repair_rounds: int=64, rms_epsilon: float=1e-06, padding: str='minimal', backend: str='auto', sinkhorn_config: SinkhornKernelConfig | None=None, config: RoutingKernelConfig | None=None, autotune: str | None=None, tuning_policy=None, autotune_cache_dir=None, affinity_layout: str='auto', affinity_precision: str='fp32', device=None, dtype=torch.bfloat16, routing_scope: str='independent')
     def reset_parameters(self)
     def log_affinities(self, x)
-    def transport(self, x)
-    def autotune_(self, x, *, cu_seqlens=None, tuning_policy=None, output_dir=None, phase='train', progress=None)
+    def transport(self, x, *, cu_seqlens=None)
+    def autotune_(self, x, *, cu_seqlens=None, tuning_policy=None, output_dir=None, phase='train', progress=None, workload_samples=None)
     def forward(self, x, *, cu_seqlens=None)
     def extra_repr(self)
 ```
@@ -306,7 +307,7 @@ Experimental balanced SwiGLU experts plus ordinary shared SwiGLU.
 
 ```python
 class BalancedMoE(nn.Module):
-    def __init__(self, d_model, num_experts, expert_hidden_features, *, top_k, shared_hidden_features, num_shared_experts=1, router_dim=64, config=None, backend='mxfp8', autotune=None, shared_config=None, backward_state='recompute', shared_backward_state=None, save_expert_output=None, nvfp4_gate_scale='amax', shared_measurement_mode='selected_direct', situ_route_gradient='output', situ_rotation_size=128, situ_square_weights=False, situ_fixed_weight_scale=False, situ_shared_rotation_size=128, tuning_policy=None, autotune_cache_dir=None, router_options=None, device=None, dtype=torch.bfloat16)
+    def __init__(self, d_model, num_experts, expert_hidden_features, *, top_k, shared_hidden_features, num_shared_experts=1, router_dim=64, config=None, backend='mxfp8', autotune=None, shared_config=None, backward_state='recompute', shared_backward_state=None, save_expert_output=None, nvfp4_gate_scale='amax', shared_measurement_mode='selected_direct', situ_route_gradient='output', situ_rotation_size=128, situ_square_weights=False, situ_fixed_weight_scale=False, situ_shared_rotation_size=128, tuning_policy=None, autotune_cache_dir=None, router_options=None, routing_scope=None, device=None, dtype=torch.bfloat16)
     def reset_expert_parameters(self)
     def reset_parameters(self)
     def extra_repr(self)

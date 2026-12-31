@@ -9,10 +9,28 @@ from torch import Tensor
 from ._qk_mxfp8_projected import _project_output
 from ._qk_mxfp8_pv import mx_pv_forward, pack_mx_pv_value
 from ._qk_mxfp8_square import square_forward
-from .attention import _check_arch
+from .attention import _check_arch, _window
 from .kernels.qk_mxfp8_decode import cached_decode
 from .kernels.qk_mxfp8_output import pack_output_weight, prepacked_output_linear
 from .self_attention import _validate_pack, _validate_residual
+
+
+@torch.library.custom_op("rtx::prepared_window_attention", mutates_args=(), device_types="cuda")
+def _window_forward(q: Tensor, qs: Tensor, k: Tensor, ks: Tensor, v: Tensor, vs: Tensor, cu: Tensor,
+                    cu_k: Tensor | None, bound: int, left: int, right: int, packed: bool) -> list[Tensor]:
+    from ._mxfp8_cute import _attention
+
+    schedule = 9 if q.size(-1) == 64 and left + right >= 512 else 8
+    out, _, _, *extra = _attention((q, qs, k, ks, v, vs, cu), bound, right == 0, 0, schedule, [],
+                                  cu_k, packed, (left, right))
+    return [out, *extra]
+
+
+@_window_forward.register_fake
+def _window_fake(q, qs, k, ks, v, vs, cu, cu_k, bound, left, right, packed):
+    if packed:
+        return [torch.empty_like(q), torch.empty_like(qs)]
+    return [torch.empty_like(q, dtype=torch.bfloat16)]
 
 
 @dataclass(frozen=True, eq=False)
@@ -27,10 +45,11 @@ class _DecodeCache:
     def __init__(self, owner, kv, batch, length, capacity):
         self.owner = owner
         self._length = length
+        self._next = min(length, capacity) % capacity
         self.cu = torch.arange(batch + 1, device=kv[0].device, dtype=torch.int32)
         self.kv = tuple(t.new_empty((batch, capacity, *t.shape[1:])) for t in kv)
         for buf, t in zip(self.kv, kv):
-            buf[:, :length].copy_(t.unflatten(0, (batch, length)))
+            buf[:, :length].copy_(t.unflatten(0, (batch, length))[:, -capacity:])
 
     @property
     def length(self):
@@ -54,7 +73,8 @@ class PreparedMXFP8Attention:
         _check_arch(q.device)
         self._owner = object()
         self._d, self._hq, self._hk = layer.head_dim, layer.num_heads, layer.num_kv_heads
-        self._rope, self._causal, self._eps = layer.rope, layer.causal, layer.eps
+        self._rope, self._eps = layer.rope, layer.eps
+        self._causal, self._window = _window(layer.config.window_size, layer.causal)
         self._affine = None if layer.qk_weight is None else layer.qk_weight.clone()
         self._gain = None if layer.log_gain is None else layer.log_gain.flatten().clone()
         self._projection_precision = layer.config.projection_precision
@@ -136,6 +156,10 @@ class PreparedMXFP8Attention:
         return _project_output(out, self._out, residual, *extra)
 
     def _attend(self, q, kv, cu, bound, cu_k, bound_k, residual):
+        if self._window != (-1, -1):
+            out, *extra = _window_forward(*q, *kv, cu, None if cu_k is cu else cu_k,
+                                          bound, *self._window, self._storage == "mxfp8")
+            return self._finish(out, extra, residual)
         k, ks, v, vs = kv
         result = mx_pv_forward(*q, k, ks, v, cu, cu_k, bound, bound_k, 1 / math.sqrt(self._d),
                                packed_v=(v, vs), paired=True, causal=self._causal,
@@ -175,8 +199,10 @@ class PreparedMXFP8Attention:
         if not self._causal or x.ndim != 3 or not x.is_contiguous():
             raise ValueError("prefill requires a causal layer and contiguous [B,L,E] input")
         batch, length, _ = x.shape
-        if type(capacity) is not int or not 1 <= length <= capacity <= 8192 or not 1 <= batch <= 64:
-            raise ValueError("expected B in [1,64] and 1 <= length <= capacity <= 8192")
+        needed = min(length, self._window[0] + 1) if self._window[0] >= 0 else length
+        if (type(capacity) is not int or not 1 <= length <= 8192 or not needed <= capacity <= 8192
+                or not 1 <= batch <= 64):
+            raise ValueError("expected B in [1,64], length in [1,8192] and capacity for the visible prefix")
         if any(t is not None and t.shape != (batch, length, self._d // 2) for t in (sin, cos)):
             raise ValueError("expected prefill position tables [B,L,D/2]")
         sin = None if sin is None else sin.flatten(0, 1)
@@ -186,6 +212,8 @@ class PreparedMXFP8Attention:
         self._validate(flat, sin, cos, cu, length, self._q)
         q, kv = self._self(flat, sin, cos, cu, length)
         y = self._attend(q, kv, cu, length, cu, length, None)
+        if self._window[0] >= 0:
+            capacity = min(capacity, self._window[0] + 1)
         return y.view_as(x), _DecodeCache(self._owner, kv, batch, length, capacity)
 
     @torch.inference_mode()
@@ -201,15 +229,18 @@ class PreparedMXFP8Attention:
                 raise RuntimeError("decode uses an eager host cursor")
         batch, capacity = cache.kv[0].shape[:2]
         pos = cache.length
-        if pos >= capacity:
+        if pos >= capacity and capacity != self._window[0] + 1:
             raise ValueError("decode cache at capacity")
         if x.ndim != 2 or x.size(0) != batch:
             raise ValueError("expected a decode token for every sequence")
         self._validate(x, sin, cos, cache.cu, 1, self._q)
         q, kv = self._self(x, sin, cos, cache.cu, 1)
         for buf, row in zip(cache.kv, kv):
-            buf[:, pos].copy_(row)
-        result = cached_decode(*q, *cache.kv, pos + 1, self._storage)
+            # RoPE has already encoded each absolute position. After wraparound,
+            # the last W key/value pairs can be reduced in physical slot order.
+            buf[:, cache._next].copy_(row)
+        result = cached_decode(*q, *cache.kv, min(pos + 1, capacity), self._storage)
         y = self._finish(result[0], result[1:], None)
+        cache._next = (cache._next + 1) % capacity
         cache._length = pos + 1
         return y

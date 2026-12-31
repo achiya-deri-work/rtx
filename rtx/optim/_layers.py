@@ -143,6 +143,7 @@ class Attention:
 
     def autotune(self, args, norms, samples, policy, root, cache_only):
         from ..autotune._cute_panels import tune
+        from ..attention import _window
 
         if torch.compiler.is_compiling() or torch.cuda.is_current_stream_capturing():
             raise RuntimeError("Warm optimizer-owned attention before capture")
@@ -160,6 +161,7 @@ class Attention:
             cu_k=cu_k,
             bound_k=bound_k,
             causal=args[4],
+            window=_window(args[-1].window_size, args[4])[1],
             tables=tables,
             eps=args[5],
             workload_samples=samples,
@@ -167,7 +169,7 @@ class Attention:
             autotune_cache_dir=root,
             cache_only=cache_only,
         )
-        key = self._key(*inputs)
+        key = self._key(*inputs), args[-1].window_size
         if len(self.plans) >= 64 and key not in self.plans:
             self.plans.pop(next(iter(self.plans)))
         self.plans[key] = plan
@@ -175,12 +177,13 @@ class Attention:
 
     def __call__(self, args, norms, residual):
         from .. import _mxfp8_cute as mx
+        from ..attention import _window
 
         inputs = self._inputs(args, norms)
         q, k, v, cu, bound, cu_k, bound_k, tables = inputs
         d, causal, eps = args[3:6]
         o_proj = self.products[3]
-        plan = self.plans.get(self._key(*inputs)) if self.plans else None
+        plan = self.plans.get((self._key(*inputs), args[-1].window_size)) if self.plans else None
         if plan is None:
             plan = mx.native_plan(
                 d,
@@ -191,12 +194,14 @@ class Attention:
                 bound=max(bound, bound_k),
                 batch=cu.numel() - 1,
                 ragged_stats=cu_k is None,
+                window=_window(args[-1].window_size, causal)[1],
             )
         cu, plan = mx._validate(
             q, k, v, cu, bound, 0, causal, tables, eps, plan, cu_k, bound_k
         )
         o = mx._apply(
-            q, k, v, cu, bound, 0, causal, eps, tuple(plan), cu_k, bound_k, *tables
+            q, k, v, cu, bound, 0, causal, eps, tuple(plan), cu_k, bound_k, *tables,
+            window=_window(args[-1].window_size, causal)[1],
         )
         y = o_proj(o.flatten(1))
         return y if residual is None else y + residual

@@ -51,7 +51,7 @@ def _result(x, like, dense):
     return x if x.stride() == like.stride() else torch.empty_like(like).copy_(x)
 
 
-def _forward(mx_tile, query, key, value, cu_q, cu_k, nq, nk, causal, scale):
+def _forward(mx_tile, query, key, value, cu_q, cu_k, nq, nk, causal, scale, window=(-1, -1)):
     dense = cu_q is None
     q, k, v = (_layout(x, dense) for x in (query, key, value))
     scale = q.size(-1) ** -0.5 if scale is None else scale
@@ -61,7 +61,7 @@ def _forward(mx_tile, query, key, value, cu_q, cu_k, nq, nk, causal, scale):
 
         with torch.cuda.device(q.device):
             lse = q.new_empty(attention._lse_shape(q), dtype=torch.float32)
-            out = _launch(*args, lse=lse, tile=mx_tile)
+            out = _launch(*args, lse=lse, tile=mx_tile, window=window)
     else:
         out, lse = attention._flash_forward(*args)
     return _result(out, query, dense), lse
@@ -91,7 +91,15 @@ def _full_window(causal, left, right):
 def _varlen(mx_tile, query, key, value, cum_seq_q, cum_seq_k, max_q, max_k, dropout_p, is_causal,
             return_debug_mask, *, scale=None, window_size_left=None, window_size_right=None,
             seqused_k=None, alibi_slopes=None, block_table=None, num_splits=None, out=None):
-    if (return_debug_mask or not _full_window(is_causal, window_size_left, window_size_right)
+    window = (-1, -1)
+    if not _full_window(is_causal, window_size_left, window_size_right):
+        if mx_tile is None or not torch.is_inference_mode_enabled():
+            return NotImplemented
+        sides = tuple(-1 if x is None else x for x in (window_size_left, window_size_right))
+        if any(type(x) is not int or not -1 <= x < 2**29 for x in sides):
+            return NotImplemented
+        is_causal, window = attention._window(sides, is_causal)
+    if (return_debug_mask
             or any(x is not None for x in (seqused_k, alibi_slopes, block_table, num_splits))):
         return NotImplemented
     args = query, key, value, cum_seq_q, cum_seq_k, max_q, max_k
@@ -100,7 +108,7 @@ def _varlen(mx_tile, query, key, value, cum_seq_q, cum_seq_k, max_q, max_k, drop
     if out is not None and (out.shape != query.shape or out.device != query.device
                             or out.dtype != query.dtype or out.stride(-1) != 1):
         return NotImplemented
-    result, lse = _forward(mx_tile, *args, is_causal, scale)
+    result, lse = _forward(mx_tile, *args, is_causal, scale, window)
     if out is not None:
         out.copy_(result)
         return lse

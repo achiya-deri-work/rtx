@@ -166,7 +166,20 @@ CONTROL = Plan(0, 0, 0, 0, 0)
 NATIVE = Plan()
 
 
-def native_plan(d, rotary=True, *, hk=8, hq=8, causal=False, bound=0, batch=1, ragged_stats=True):
+def native_plan(d, rotary=True, *, hk=8, hq=8, causal=False, bound=0, batch=1, ragged_stats=True,
+                window=(-1, -1)):
+    if window != (-1, -1):
+        # Fewer query rows limit work on partially covered panels. At D128
+        # reloading K/V shortens live ranges; 4:1 GQA can finish KV locally.
+        narrow = min(window) >= 0 and sum(window) < 512
+        forward = (18 if causal else 8) if d == 128 else (8 if narrow else 9)
+        if hq == hk:
+            backward = (22 if causal else 13) if d == 128 else 29
+        elif hq == 4 * hk and batch * bound >= 8192:
+            backward = 20 if d == 128 else 36
+        else:
+            backward = 9 if d == 128 else 8
+        return Plan(2, forward, 2, backward, int(rotary))
     # Seed the offline search only where there are enough independent
     # KV tiles to fill the GPU after grouping four heads into each CTA.
     if causal and 0 < bound <= 1024 and batch >= 16:
@@ -267,7 +280,7 @@ def _pack(x, cu, bound, fit, warps, rotary=None):
     return data, codes, *saved
 
 
-def _attention(args, bound, causal, mode, schedule, gains, cu_k=None, packed_output=False):
+def _attention(args, bound, causal, mode, schedule, gains, cu_k=None, packed_output=False, window=(-1, -1)):
     q, qs, k, ks, v, vs, cu = args
     if packed_output and (not schedule or mode):
         raise ValueError("row-scaled output requires native attention without gain fitting")
@@ -300,6 +313,7 @@ def _attention(args, bound, causal, mode, schedule, gains, cu_k=None, packed_out
         hq=q.size(1),
         cross=cu_k is not None,
         packed_output=packed_output,
+        window=window,
         **FWD[schedule]._asdict(),
     )
     out = _forward_outputs(q, True, "mxfp8" if packed_output else "bf16")
@@ -373,6 +387,8 @@ def _forward(
     cu_k: Tensor | None = None,
     bound_k: int = 0,
     packed_output: bool = False,
+    left: int = -1,
+    right: int = -1,
 ) -> list[Tensor]:
     _check_arch(q.device)
     cu, plan = _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k, bound_k)
@@ -387,12 +403,12 @@ def _forward(
     b = _pack(k, offsets, extent, mode > 0, warps, kr)
     data = (*a[:2], *b[:2], *_pack(v, offsets, extent, False, warps))
     gains = ([b[-1]] if mode else []) + ([a[-1]] if mode == 2 else [])
-    out = _attention((*data, cu), bound, causal, mode, plan.forward, gains, cu_k, packed_output)
+    out = _attention((*data, cu), bound, causal, mode, plan.forward, gains, cu_k, packed_output, (left, right))
     return [*out, *data, *gains, *([a[2], b[2]] if tables else [])]
 
 
 @_forward.register_fake
-def _fake(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k=None, bound_k=0, packed_output=False):
+def _fake(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k=None, bound_k=0, packed_output=False, left=-1, right=-1):
     out = list(_forward_outputs(q, True, "mxfp8" if packed_output else "bf16"))
     for x in (q, k, v):
         out.extend(
@@ -440,7 +456,7 @@ def _prepare(dy, cu, state, bound, schedule):
 
 
 def _grad(dy, cu, state, bound, mode, causal, plan, *, prepared=None, combined=False, cu_k=None, bound_k=0,
-          destination=None):
+          destination=None, window=(-1, -1)):
     out, mx, inv, q, qs, k, ks, v, vs = state[:9]
     gains = state[9 : 9 + mode]
     gk = gains[0] if mode else None
@@ -484,7 +500,8 @@ def _grad(dy, cu, state, bound, mode, causal, plan, *, prepared=None, combined=F
     spec = BWD[plan.backward]
     direct = k.size(1) * spec.group == q.size(1)
     op = Backward(
-        k.size(1), d, causal, mode, hq=q.size(1), cross=cross, combined=combined and direct, **spec._asdict()
+        k.size(1), d, causal, mode, hq=q.size(1), cross=cross, combined=combined and direct,
+        window=window, **spec._asdict()
     )
 
     def write():
@@ -631,10 +648,12 @@ def _backward(
     plan: list[int],
     cu_k: Tensor | None = None,
     bound_k: int = 0,
+    left: int = -1,
+    right: int = -1,
 ) -> list[Tensor]:
     plan = _check_backward(dy, cu, state, tables, bound, mode, plan, cu_k=cu_k, bound_k=bound_k)
     with torch.cuda.device(dy.device):
-        dq, dk, dv = _grad(dy, cu, state, bound, mode, causal, plan, cu_k=cu_k, bound_k=bound_k)
+        dq, dk, dv = _grad(dy, cu, state, bound, mode, causal, plan, cu_k=cu_k, bound_k=bound_k, window=(left, right))
         if tables and cu_k is not None:
             from ._mxfp8_cute_projected import _cross_inverse
 
@@ -658,14 +677,15 @@ def _backward(
 
 
 @_backward.register_fake
-def _fake_backward(dy, cu, state, tables, bound, mode, causal, plan, cu_k=None, bound_k=0):
+def _fake_backward(dy, cu, state, tables, bound, mode, causal, plan, cu_k=None, bound_k=0, left=-1, right=-1):
     return [dy.new_empty(x.shape) for x in state[3:9:2]] + [torch.empty_like(x) for x in tables[:2]]
 
 
 class _Study(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, q, k, v, cu, bound, mode, causal, eps, plan, cu_k, bound_k, *tables):
-        state = _forward(q, k, v, cu, bound, mode, causal, list(tables), eps, list(plan), cu_k, bound_k)
+    def forward(ctx, q, k, v, cu, bound, mode, causal, eps, plan, cu_k, bound_k, window, *tables):
+        ctx.window = window
+        state = _forward(q, k, v, cu, bound, mode, causal, list(tables), eps, list(plan), cu_k, bound_k, False, *window)
         ctx.save_for_backward(cu, cu_k, *tables, *state)
         ctx.opts = bound, mode, causal, list(plan)
         ctx.bound_k = bound_k
@@ -676,9 +696,10 @@ class _Study(torch.autograd.Function):
     @torch.autograd.function.once_differentiable
     def backward(ctx, dy):
         cu, cu_k, *tensors = ctx.saved_tensors
-        grads = _backward(dy, cu, tensors[ctx.nt :], tensors[: ctx.nt], *ctx.opts, cu_k, ctx.bound_k)
+        grads = _backward(dy, cu, tensors[ctx.nt :], tensors[: ctx.nt], *ctx.opts, cu_k, ctx.bound_k, *ctx.window)
         return (
             *grads[:3],
+            None,
             None,
             None,
             None,
@@ -693,18 +714,22 @@ class _Study(torch.autograd.Function):
 
 
 @torch.compiler.allow_in_graph
-def _apply(*args):
-    return _Study.apply(*args)
+def _apply(q, k, v, cu, bound, mode, causal, eps, plan, cu_k, bound_k, *tables, window=(-1, -1)):
+    if window != (-1, -1) and not (plan[1] and plan[3]):
+        raise ValueError("sliding windows require native CuTe forward and backward schedules")
+    return _Study.apply(q, k, v, cu, bound, mode, causal, eps, plan, cu_k, bound_k, window, *tables)
 
 
 def attention(
-    q, k, v, cu, bound, *, mode=0, causal=False, tables=(), eps=1.0e-6, plan=None, cu_k=None, bound_k=0
+    q, k, v, cu, bound, *, mode=0, causal=False, tables=(), eps=1.0e-6, plan=None, cu_k=None, bound_k=0, window=(-1, -1)
 ):
     """Packed attention with optional affine, log gain and fixed self-attention RoPE."""
     if cu_k is not None:
         if tables or mode:
             raise ValueError("independent RoPE requires the projected attention path")
         if plan is not None and _check(plan) == CONTROL:
+            if window != (-1, -1):
+                raise ValueError("sliding windows require native CuTe schedules")
             import math
 
             from ._mxfp8_flash_attention import panels
@@ -721,6 +746,7 @@ def attention(
             bound=max(bound, bound_k),
             batch=cu.numel() - 1,
             ragged_stats=cu_k is None and not mode,
+            window=window,
         )
     cu, plan = _validate(q, k, v, cu, bound, mode, causal, tables, eps, plan, cu_k, bound_k)
-    return _apply(q, k, v, cu, bound, mode, causal, eps, tuple(plan), cu_k, bound_k, *tables)
+    return _apply(q, k, v, cu, bound, mode, causal, eps, tuple(plan), cu_k, bound_k, *tables, window=window)

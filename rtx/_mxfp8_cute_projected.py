@@ -64,6 +64,8 @@ def _backward(
     combined: bool,
     cu_k: Tensor | None = None,
     bound_k: int = 0,
+    left: int = -1,
+    right: int = -1,
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     # O is dead after the projection derivative. Excluding it here lets
     # Inductor reclaim its storage before allocating the projected gradients.
@@ -97,6 +99,7 @@ def _backward(
             combined=combined,
             cu_k=cu_k,
             bound_k=bound_k,
+            window=(left, right),
         )
         if cu_k is not None:
             dxq, dxk, partial = _cross_inverse(dq, dk, tables, state, plan.inverse, combined)
@@ -112,7 +115,7 @@ def _backward(
 
 
 @_backward.register_fake
-def _fake(y, ys, delta, scratch, cu, saved, tables, bound, causal, schedule, combined, cu_k=None, bound_k=0):
+def _fake(y, ys, delta, scratch, cu, saved, tables, bound, causal, schedule, combined, cu_k=None, bound_k=0, left=-1, right=-1):
     t, hk, d = saved[4].shape
     rows = mx.ROWS[schedule[-1]].rows
     if cu_k is not None:
@@ -151,7 +154,9 @@ class _Projected(torch.autograd.Function):
         bound_k,
         sin_k,
         cos_k,
+        window,
     ):
+        ctx.window = window
         ctx.combined = v is None
         ctx.cross = cu_k is not None
         if ctx.combined and ctx.cross:
@@ -163,7 +168,7 @@ class _Projected(torch.autograd.Function):
         d = q.size(2)
         plan = mx.native_plan(
             d, hq=q.size(1), hk=k.size(1), causal=causal, bound=max(bound, bound_k),
-            batch=cu.numel() - 1, ragged_stats=not ctx.cross,
+            batch=cu.numel() - 1, ragged_stats=not ctx.cross, window=window,
         )
         if not mx.BWD[plan.backward].ragged_stats:
             plan = plan._replace(inverse=2)
@@ -181,7 +186,7 @@ class _Projected(torch.autograd.Function):
         if ctx.cross:
             tables.extend((sin_k, cos_k))
         state = mx._forward(
-            q, k, v, cu, bound, 0, causal, tables, eps, list(plan), cu_k, bound_k, packed_output
+            q, k, v, cu, bound, 0, causal, tables, eps, list(plan), cu_k, bound_k, packed_output, *window
         )
         ctx.options = bound, causal, list(plan)
         ctx.bound_k = bound_k
@@ -224,6 +229,7 @@ class _Projected(torch.autograd.Function):
             ctx.combined,
             cu_k,
             ctx.bound_k,
+            *ctx.window,
         )
         # Let Inductor schedule the small FP32 reductions once dQ is dead.
         w, gain = tables[:2]
@@ -245,9 +251,9 @@ class _Projected(torch.autograd.Function):
         else:
             dq, dk, dv = grads[:3]
         skip = dy if ctx.needs_input_grad[12] else None
-        return (dq, dk, dv, dweight, dw, dg) + (None,) * 6 + (skip, None, None, None, None, None)
+        return (dq, dk, dv, dweight, dw, dg) + (None,) * 6 + (skip, None, None, None, None, None, None)
 
 
 @torch.compiler.allow_in_graph
-def projected_cute(*args):
-    return _Projected.apply(*args)
+def projected_cute(*args, window=(-1, -1)):
+    return _Projected.apply(*args, window)

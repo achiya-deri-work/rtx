@@ -91,6 +91,60 @@ cover packing costs, gradient differences and peak memory with and
 without the surrounding projections. The [20M byte study](byte_attention/cute20/README.md)
 compares the fused prologue and attention implementations in training.
 
+## Sliding-window MXFP8 attention
+
+Window distances are inclusive. A query at position `i` is centered on
+`i + kv_length - query_length` within its own sequence. A distance of
+`-1` leaves that side unbounded. The default `(-1, -1)` preserves full
+attention. Set `causal=True` to clip the right side to zero. For example,
+`(511, 0)` sees up to 512 keys including the current token, while
+`(128, 128)` sees up to 257. Rows with no visible keys return zero.
+
+```python
+import rtx.autotune
+
+# Training with BF16 [tokens, heads, head_dim] inputs after RoPE.
+options = dict(cu_seqlens_q=cu, max_seqlen_q=bound, window_size=(128, 128))
+o = rtx.mxfp8_flash_attention(q, k, v, **options)
+
+# Optional offline calibration uses the same options as the forward.
+plan = rtx.autotune.tune_mxfp8_flash_attention(q, k, v, **options)
+o = rtx.mxfp8_flash_attention(q, k, v, plan=plan, **options)
+
+# Dense [batch, sequence, heads, head_dim] inference.
+with torch.inference_mode():
+    y = rtx.flash_attention(q_dense, k_dense, v_dense,
+                            inference_precision="mxfp8", window_size=(511, 0))
+
+# Projected self- or cross-attention.
+layer = rtx.MXFP8Attention(
+    512, num_heads=8, device="cuda", autotune="balanced",
+    config=rtx.MXFP8AttentionConfig(window_size=(128, 128)),
+)
+```
+
+Both CuTe passes skip panels outside the window. Forward traverses the
+intersecting KV panels. Backward reverses the interval for each KV tile
+and keeps 32-token scale squares aligned to the sequence origin.
+Only the boundary warps evaluate per-element window predicates.
+For two finite sides the attention work grows linearly with sequence
+length at fixed window width. No dense mask is allocated.
+
+* Packed training supports independent query and memory offsets at the
+  standard score scale. The existing head and length limits apply.
+  Projected layers use Q/K normalization, fixed RoPE tables if supplied,
+  output state, BF16 or row-scaled MXFP8 O and BF16 projection backward.
+* Direct MXFP8 inference supports packed and dense inputs with positive
+  scale. Pass the same window to `rtx.autotune.tune_flash_attention`.
+  Window geometry participates in plan validation and cache keys.
+* With `RTX_MXFP8_CUTE` or `RTX_MXFP8` active under
+  `torch.inference_mode()`, pass `window_size` to Torch's `varlen_attn` or
+  `varlen_attn_out`. A generic SDPA mask does not select this implementation.
+  Use the direct RTX training API for MXFP8 gradients.
+
+See [the SM120 measurements](mxfp8_window.md) for matched local attention,
+ragged inputs and the cost of full attention on the same inputs.
+
 ## Use PyTorch SDPA and varlen_attn
 
 If a model already calls PyTorch's `scaled_dot_product_attention` or `torch.nn.attention.varlen.varlen_attn`, it can use RTX without changing the model. Register the [FlashAttention providers](https://docs.pytorch.org/docs/2.15/generated/torch.nn.attention.register_flash_attention_impl.html) once per process. Registration leaves the active implementation unchanged.
@@ -114,11 +168,11 @@ finally:
 
 * **`RTX`** uses BF16 for inference and training. For training, omit `torch.inference_mode()` and keep the provider active through backward.
 * **`RTX_MXFP8_CUTE`** uses CuTe DSL for Q/K/V packing and both attention products on eligible Flash calls. Pass ordinary BF16 tensors. The output is BF16.
-* **`RTX_MXFP8`** uses the same quantization with automatic selection. It chooses CuTe at both supported head dimensions for the default scale. Bidirectional head dimension 64 with a custom scale other than 0.125 uses Triton.
+* **`RTX_MXFP8`** uses the same quantization with automatic selection. It chooses CuTe at both supported head dimensions for the default scale. Full bidirectional head dimension 64 with a custom scale other than 0.125 uses Triton. Finite windows use CuTe.
 * **Inference mode matters.** Outside `torch.inference_mode()`, including plain `torch.no_grad()`, both MXFP8 providers use the same BF16 path as `RTX`. Calling `model.eval()` alone leaves that path active.
 * **Scope.** Activation is process-wide. Activate before compilation or CUDA graph capture. Avoid switching providers during live work. Restoration selects PyTorch's default Flash implementation. If another provider was active, reactivate it by name instead.
 * **Selection.** The example forces Flash for a compatible workload. Omit the `sdpa_kernel` context to retain automatic backend selection, especially for models that also need arbitrary masks. Calls routed to cuDNN, math, or external FlashAttention packages bypass these providers.
-* **Coverage.** RTX handles SM120 BF16 MHA and GQA at head dimensions 64 and 128, with unit last stride, positive scale, and full or causal attention. Packed inputs keep Torch's `[tokens, heads, head_dim]` layout and contiguous CUDA int32 offsets. The adapter also supports `varlen_attn_out` and FP32 log-sum-exp. Unsupported calls such as FP16, dropout, sliding windows, paged KV, single-query decode, and non-square causal SDPA go to the original Flash kernel and retain its restrictions.
+* **Coverage.** RTX handles SM120 BF16 MHA and GQA at head dimensions 64 and 128, with unit last stride, positive scale, and full or causal attention. Packed inputs keep Torch's `[tokens, heads, head_dim]` layout and contiguous CUDA int32 offsets. The adapter also supports `varlen_attn_out` and FP32 log-sum-exp. The MXFP8 inference providers also support sliding windows on packed inputs. Other providers and training delegate windowed calls to PyTorch. Unsupported calls such as FP16, dropout, paged KV, single-query decode, and non-square causal SDPA go to the original Flash kernel and retain its restrictions.
 
 Use `rtx.flash_attention` directly for sinks or prequantized Q/K. Direct inference can skip computing log-sum-exp and avoids layout copies that SDPA may require. Timings for the direct API measure a different path.
 
@@ -267,11 +321,16 @@ next_y = decoder.decode(token, cache, sin=token_sin, cos=token_cos)
 ```
 
 Use compact FP32 position tables `[B,L,D/2]` and `[B,D/2]`. Omit both when
-RoPE is disabled. Prefill requires 1–64 sequences and
-`1 <= L <= capacity <= 8192`. Use one cache per request on the same CUDA
+RoPE is disabled. Prefill requires 1–64 sequences, `1 <= L <= 8192` and
+capacity up to 8192. Full attention needs capacity at least L. For a causal
+window `(left, 0)` with finite left, capacity must cover at least
+`min(L, left + 1)`. Give it `left + 1` slots to roll indefinitely. Prefill
+keeps only the visible suffix, and decode overwrites the oldest K/V row
+when full. A smaller cache stops at capacity.
+Use one cache per request on the same CUDA
 stream. Each eager decode call appends one token to every sequence and
 advances `cache.length`. The Python cursor precludes graph capture and
-compilation of decode. Previously packed rows stay fixed. The new row has
+compilation of decode. Retained rows keep their original scales. The new row has
 independent scales and decode uses FP32 softmax and weighted sums. Full
 prefix evaluation can round differently. See the [measurements and
 accuracy limits](transformer_stack/unified.md) before deployment.

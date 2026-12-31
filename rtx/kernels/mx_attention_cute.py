@@ -168,6 +168,7 @@ def launch(op, tokens, bound, batch, *args):
                 op.full
                 and not op.cross
                 and not op.causal
+                and op.window == (-1, -1)
                 and op.mode == 0
                 and (op.d, op.group, op.warps, op.stages) == (64, 1, 8, 2)
                 and bound == 512
@@ -700,6 +701,25 @@ def _stage_pair(
     cute.arch.cp_async_commit_group()
 
 
+@cute.jit
+def _window_mask(scores, center, col, rows: cutlass.Constexpr, cols: cutlass.Constexpr,
+                 left: cutlass.Constexpr, right: cutlass.Constexpr):
+    # Warp owns rows x cols. Lane (4*r+c) owns rows r+8*i, columns 2*c+8*j+{0,1}.
+    # Reverse the window when replaying K @ Q.T. Interior warps skip all predicates.
+    lane = cute.arch.lane_idx()
+    low = cutlass.const_expr(left if left >= 0 else 1 << 29)
+    high = cutlass.const_expr(right if right >= 0 else 1 << 29)
+    offset = col - center
+    if offset < rows - 1 - low or offset + cols - 1 > high:
+        base = offset + lane % 4 * 2 - lane // 4
+        for i in cutlass.range_constexpr(rows // 8):
+            for j in cutlass.range_constexpr(cols // 8):
+                for l in cutlass.range_constexpr(2):
+                    distance = base + (j - i) * 8 + l
+                    if distance < -low or distance > high:
+                        scores[i, j, l] = Float32(float("-inf"))
+
+
 @dataclass(frozen=True)
 class Forward:
     hk: int
@@ -722,6 +742,7 @@ class Forward:
     inference_scale: float | None = None
     dense: bool = False
     write_lse: bool = False
+    window: tuple[int, int] = (-1, -1)
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
@@ -813,27 +834,40 @@ class Forward:
                 cute.arch.sync_threads()
                 a = _fragment(sm, warp * (self.rows * d // 4), self.rows, d, False)
                 cute.arch.sync_threads()
-            stop = end
-            if cutlass.const_expr(self.causal):
+            # Preserve the sequence origin of every 64-key panel. The prologue
+            # and each refill use the same clipped range and commit count.
+            begin, stop = first, end
+            windowed = cutlass.const_expr(self.window != (-1, -1))
+            if cutlass.const_expr(windowed):
+                if cutlass.const_expr(self.window[0] >= 0):
+                    skip = cutlass.max(0, start + shift - self.window[0] - first)
+                    begin = first + (skip // 64) * 64
+                if cutlass.const_expr(self.window[1] >= 0):
+                    stop = cutlass.max(begin, cutlass.min(end, start + m + shift + self.window[1]))
+            elif cutlass.const_expr(self.causal):
                 stop = cutlass.max(first, cutlass.min(end, start + m + shift))
+            # Predicating the speculative refill avoids fetching up to two
+            # whole K/V panels beyond the window. Keep the final panel intact.
+            if cutlass.const_expr(windowed):
+                end = cutlass.min(end, begin + cute.ceil_div(stop - begin, 64) * 64)
             local = cutlass.const_expr(self.inference_scale is not None)
             for z in cutlass.range_constexpr(self.stages - 1):
-                _stage_pair(k, v, sm, z, first + z * 64, end, kh, self.hk, 64, d, self.warps, self.full, local)
+                _stage_pair(k, v, sm, z, begin + z * 64, end, kh, self.hk, 64, d, self.warps, self.full, local)
             maximum = cute.make_rmem_tensor((self.rows // 8,), Float32)
             maximum.fill(float("-inf"))
             denom = cute.make_rmem_tensor((self.rows // 8,), Float32)
             denom.fill(0.0)
             acc = cute.make_rmem_tensor((self.rows // 8, d // 8, 2), Float32)
             acc.fill(0.0)
-            for tile in cutlass.range(cute.ceil_div(stop - first, 64), unroll=1):
-                col = first + tile * 64
+            for tile in cutlass.range(cute.ceil_div(stop - begin, 64), unroll=1):
+                col = begin + tile * 64
                 new = tile + self.stages - 1
                 _stage_pair(
                     k,
                     v,
                     sm,
                     new % self.stages,
-                    first + new * 64,
+                    begin + new * 64,
                     end,
                     kh,
                     self.hk,
@@ -908,6 +942,8 @@ class Forward:
                                 for i in cutlass.range_constexpr(self.rows // 8):
                                     scores[i, j, l] *= d**-0.5
                         key_scale[j, l] = scale
+                if cutlass.const_expr(windowed):
+                    _window_mask(scores, row + shift, col, self.rows, 64, self.window[0], self.window[1])
                 if not self.full and col + 64 > end:
                     for j in cutlass.range_constexpr(8):
                         for l in cutlass.range_constexpr(2):
@@ -920,7 +956,7 @@ class Forward:
                         for l in cutlass.range_constexpr(2):
                             token = col + j * 8 + lane % 4 * 2 + l
                             s = scores[i, j, l] * key_scale[j, l] * gq[i]
-                            if cutlass.const_expr(self.causal):  # noqa: SIM102
+                            if cutlass.const_expr(self.causal and not windowed):  # noqa: SIM102
                                 if token > row + i * 8 + lane // 4 + shift:
                                     s = Float32(float("-inf"))
                             scores[i, j, l] = s
@@ -934,15 +970,18 @@ class Forward:
                             high = cute.arch.fmax(high, peer)
                         else:
                             high = cutlass.max(high, peer)
-                    if cutlass.const_expr(self.cross and self.causal):  # noqa: SIM102
-                        # Entire rows can precede the first bottom-right key.
+                    # A row may have no keys yet, even for self-attention.
+                    # Use a finite exponent center but retain -inf as the running
+                    # maximum until a real key arrives (including negative logits).
+                    running = high
+                    if cutlass.const_expr(windowed or (self.cross and self.causal)):  # noqa: SIM102
                         if high == Float32(float("-inf")):
                             high = Float32(0.0)
                     if cutlass.const_expr(paired):
                         corr = _exp((maximum[i] - high) * 0.125)
                     else:
                         corr = _exp(maximum[i] - high)
-                    maximum[i] = high
+                    maximum[i] = running if cutlass.const_expr(windowed) else high
                     if cutlass.const_expr(paired):
                         pair_sum = (Float32(0.0), Float32(0.0))
                         factor = Float32(0.125 * 1.4426950408889634)
@@ -981,7 +1020,11 @@ class Forward:
                 token = row + lane // 4 + i * 8
                 total = _sum(denom[i], 4)
                 r = Float32(1.0) / total
-                if cutlass.const_expr(self.cross):  # noqa: SIM102
+                if cutlass.const_expr(windowed):
+                    if total == 0.0:
+                        r = Float32(0.0)
+                        maximum[i] = Float32(0.0)
+                elif cutlass.const_expr(self.cross):  # noqa: SIM102
                     if end == first or (self.causal and token + shift < first):
                         r = Float32(0.0)
                 if self.full or token < q_end:  # noqa: SIM102 - keep the full-tile specialization
@@ -1087,6 +1130,7 @@ class Backward:
     stage_stats: bool = False
     ragged_stats: bool = False
     local_pairs: bool = False
+    window: tuple[int, int] = (-1, -1)
 
     @cute.jit
     def __call__(self, x, args, t: Int32, bound: Int32, batch: Int32, stream):
@@ -1189,7 +1233,17 @@ class Backward:
                 vals_cache = _fragment(pipe, warp * 4 * d, 16, d, False)
             cute.arch.sync_threads()
             lo = q_first
-            if cutlass.const_expr(self.causal):
+            windowed = cutlass.const_expr(self.window != (-1, -1))
+            if cutlass.const_expr(windowed):
+                # Reverse [i+shift-L, i+shift+R] for a CTA owning n keys.
+                # Round outward to sequence-local 32-token Q/dO scale squares.
+                if cutlass.const_expr(self.window[1] >= 0):
+                    skip = cutlass.max(0, start - shift - self.window[1] - q_first)
+                    lo = cutlass.min(q_end, q_first + (skip // 32) * 32)
+                if cutlass.const_expr(self.window[0] >= 0):
+                    span = cutlass.max(0, start + n - shift + self.window[0] - lo)
+                    q_end = cutlass.min(q_end, lo + cute.ceil_div(span, 32) * 32)
+            elif cutlass.const_expr(self.causal):
                 lo = start
                 if cutlass.const_expr(self.cross):
                     # Keep dS scale groups aligned to the query sequence origin.
@@ -1311,6 +1365,8 @@ class Backward:
                 ds = cute.make_rmem_tensor((2, 4, 2), Float32)
                 ds.fill(0.0)
                 _gemm(vals, dout, sv, sy, ds)
+                if cutlass.const_expr(windowed):
+                    _window_mask(scores, row - shift, col, 16, 32, self.window[1], self.window[0])
                 if cutlass.const_expr(staged):
                     # Shorten the serial max chain without changing the dS scale.
                     local_peak = cute.make_rmem_tensor((4,), Int32)
@@ -1348,7 +1404,7 @@ class Backward:
                                     p = Float32(0.0)
                             elif not self.full and (key >= end or token >= q_end):
                                 p = Float32(0.0)
-                            if cutlass.const_expr(self.causal):  # noqa: SIM102
+                            if cutlass.const_expr(self.causal and not windowed):  # noqa: SIM102
                                 if key > token + shift:
                                     p = Float32(0.0)
                             scores[i, j, l] = p
